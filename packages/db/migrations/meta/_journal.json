@@ -3494,6 +3494,13 @@
       "when": 1797902351174,
       "tag": "0673_agent_proactive_enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 674,
+      "version": "7",
+      "when": 1797906688883,
+      "tag": "0674_surface_binding_listen_changed",
+      "breakpoints": true
     }
   ]
 }

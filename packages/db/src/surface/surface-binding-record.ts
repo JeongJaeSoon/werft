@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type {
+  BindingListen,
   SlackSurfaceAction,
   SurfaceMembershipState,
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { bindingModeRead } from "./dm-rows.ts";
 
 // The statuses a deletion or a lost channel changes: a binding in use, one
 // waiting, one the bot left. A revoked, gone or legacy row stays.
@@ -92,11 +95,74 @@ export async function writeReceipt(
   return id;
 }
 
+/** The columns a binding is read with: `SurfaceBindingRow`'s. */
+export const bindingColumns = {
+  id: surfaceBindings.id,
+  workspaceId: surfaceBindings.workspaceId,
+  agentId: surfaceBindings.agentId,
+  installationId: surfaceBindings.installationId,
+  channelId: surfaceBindings.externalSurfaceId,
+  channelKind: surfaceBindings.surfaceKind,
+  mode: bindingModeRead(),
+  listen: surfaceBindings.listen,
+  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
+  reportMode: surfaceBindings.reportMode,
+  ceilingActions: surfaceBindings.ceilingActions,
+  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
+  home: surfaceBindings.home,
+  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
+  status: surfaceBindings.status,
+  approvedAt: surfaceBindings.approvedAt,
+  membershipState: surfaceBindings.membership,
+  membershipError: surfaceBindings.membershipError,
+  muted: surfaceBindings.muted,
+  externalShared: surfaceBindings.externalShared,
+  sharingObservedAt: surfaceBindings.externalSharedAt,
+  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
+  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
+  emergencyStopReason: surfaceBindings.emergencyStopReason,
+  emergencyStoppedByName: sql<string | null>`(
+    SELECT u.display_name FROM users u
+    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
+  listenChangedAt: surfaceBindings.listenChangedAt,
+  listenChangedBy: surfaceBindings.listenChangedBy,
+  listenChangedVia: surfaceBindings.listenChangedVia,
+  listenChangedByName: sql<string | null>`(
+    SELECT u.display_name FROM users u
+    WHERE u.id = ${surfaceBindings.listenChangedBy})`,
+  revision: surfaceBindings.revision,
+  createdAt: surfaceBindings.createdAt,
+  revokedAt: surfaceBindings.revokedAt,
+};
+
+/**
+ * The columns a save from the console adds when it changes what a channel
+ * hears: who, when, and that it was the web. None for a new channel or a
+ * save that leaves `listen` as it was.
+ */
+export function webListenChange(
+  before: BindingListen | undefined,
+  next: BindingListen | undefined,
+  userId: string,
+) {
+  return before === undefined || next === undefined || next === before
+    ? {}
+    : {
+        listenChangedAt: DB_NOW,
+        listenChangedBy: userId,
+        listenChangedVia: "web" as const,
+      };
+}
+
 /** A binding as its columns are selected, before it is read as a record. */
 export type SurfaceBindingRow = Omit<
   SurfaceBindingRecord,
-  "ceiling" | "membership" | "emergencyStop"
+  "ceiling" | "membership" | "emergencyStop" | "listenChanged"
 > & {
+  listenChangedAt: Date | null;
+  listenChangedBy: string | null;
+  listenChangedVia: "slack" | "web" | null;
+  listenChangedByName: string | null;
   ceilingActions: string[];
   ceilingDisclosure: SurfaceBindingRecord["ceiling"]["disclosure"];
   membershipState: SurfaceMembershipState | null;
@@ -117,10 +183,25 @@ export function recordOf(row: SurfaceBindingRow): SurfaceBindingRecord {
     emergencyStoppedBy,
     emergencyStopReason,
     emergencyStoppedByName,
+    listenChangedAt,
+    listenChangedBy,
+    listenChangedVia,
+    listenChangedByName,
     ...rest
   } = row;
   return {
     ...rest,
+    listenChanged:
+      listenChangedAt === null || listenChangedVia === null
+        ? null
+        : {
+            at: listenChangedAt,
+            by:
+              listenChangedBy === null || listenChangedByName === null
+                ? null
+                : { userId: listenChangedBy, name: listenChangedByName },
+            via: listenChangedVia,
+          },
     emergencyStop:
       emergencyStoppedAt === null || emergencyStopReason === null
         ? null

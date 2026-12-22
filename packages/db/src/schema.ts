@@ -39,5 +39,6 @@ export * from "./sessions/schema-turn-settled-totals.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-slack-people.ts";
+export * from "./surface/schema-thread-personal-sessions.ts";
 export * from "./usage/schema.ts";
 export * from "./waits/schema.ts";

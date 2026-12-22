@@ -87,6 +87,10 @@ import type {
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
  * operator run that widened them.
+ * `listen_change`: Werft's own line, in the thread of a proposal, telling that
+ * a person set its channel to "only when mentioned", with no session
+ * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
+ * per change (`listenChangeKey`); it is edited, not replaced, when undone.
  * `agent_admin_dm`: Werft's own line to one admin of an agent in their direct
  * message with the agent (`channelId` is their Slack user id, `threadTs` ""),
  * with a link to the session it is about (`body.session_id`; the row has no
@@ -116,6 +120,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "publish_notice",
   "channel_scope_notice",
   "agent_admin_dm",
+  "listen_change",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -152,6 +157,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
   channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
   agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
+  listen_change: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -291,6 +297,8 @@ export type SurfaceOutboxBody = {
   proposal_id?: TaskProposalId;
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
+  /** On a `listen_change`: the binding its [Undo] names. */
+  binding_id?: string;
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.

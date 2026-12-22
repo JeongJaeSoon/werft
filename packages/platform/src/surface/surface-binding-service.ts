@@ -118,6 +118,14 @@ export function surfaceBindingView(
                   },
             reason: record.emergencyStop.reason,
           },
+    listen_changed:
+      record.listenChanged == null
+        ? null
+        : {
+            at: record.listenChanged.at.toISOString(),
+            by_name: record.listenChanged.by?.name ?? null,
+            via: record.listenChanged.via,
+          },
     revision: record.revision,
     created_at: record.createdAt.toISOString(),
     revoked_at: record.revokedAt?.toISOString() ?? null,
