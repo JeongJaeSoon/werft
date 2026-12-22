@@ -605,6 +605,9 @@ test("a success, a new reason or edited commands restart the count and a thread 
       setup: [{ run: "changed", when: ["session_start"] }],
     },
   });
+  // The old stop is still the last thing counted, and is not told again.
+  expect(await deliver(++sequence)).toContain("changed");
+  await closeTurn("interrupted");
   for (let i = 0; i < 3; i++) {
     expect(await deliver(++sequence)).toContain("changed");
     expect(await store.record(grant, failure)).toBe("failed");
