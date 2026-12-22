@@ -371,6 +371,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "credential.bind",
   // User variables: a workspace's own, and one agent's.
   "variable.workspace.manage",
+  "api_connection.manage",
   "variable.agent.manage",
   "binding.manage",
   "binding.approve",
@@ -482,6 +483,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.budget.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),
+  "api_connection.manage": new Set(["workspace"]),
   "variable.agent.manage": new Set(["agent"]),
   "binding.manage": new Set(["workspace", "agent", "surface_binding"]),
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
