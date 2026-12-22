@@ -1,8 +1,12 @@
 import {
   ADMISSION_STATE_VALUES,
   type CountSessionsQuery,
+  type CountSessionsResponse,
+  CUT_OFF_TURN_REASONS,
   FLEET_COST_DAYS,
+  SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
+  type SessionStatus,
 } from "@werft-ai/contracts";
 import {
   type AgentFleetRead,
@@ -10,7 +14,7 @@ import {
   type SessionFleetReader,
   type SessionViewer,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import {
   agentNamedInSession,
   sessionRelationIs,
@@ -19,7 +23,8 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, sessions } from "../schema.ts";
+import { agentReleases, agents, sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
@@ -39,13 +44,18 @@ function filterSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
   hideCleanedUp: boolean,
+  unseen = false,
 ) {
   const q = query.q?.toLowerCase();
   const statuses = query.status?.split(",");
   const admissionStates = query.admission_state?.split(",");
   return and(
     eq(sessions.ownerId, ownerId),
-    sessionVisibleTo(db, viewer),
+    // IS NOT TRUE: a visibility test on a session no person started compares
+    // NULL, and that session is out of view too.
+    unseen
+      ? sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`
+      : sessionVisibleTo(db, viewer),
     statuses === undefined
       ? undefined
       : or(
@@ -117,6 +127,78 @@ export function sessionFilter(
   return filterSessions(db, sources, ownerId, query, viewer, true);
 }
 
+// The session's last turn was cut off: by its worker's lost lease, or by an
+// emergency stop of its channel. One cancelled before it ran (an emergency
+// stop's) is not the last.
+export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
+  SELECT t.status = 'failed' AND t.terminal_reason IN (${sql.join(
+    CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
+    sql`, `,
+  )})
+  FROM ${turns} t
+  WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
+  ORDER BY t.sequence DESC LIMIT 1
+), false)`;
+
+/**
+ * GET /v1/sessions/counts' figures over the sessions `listed` keeps: the live
+ * statuses are counted to the end, the ones that pile up (idle, cut off,
+ * failed, stopped) to one past SESSION_COUNT_EXACT_UP_TO, each read from the
+ * `branches` that together hold them, so a count costs the same over a
+ * million sessions.
+ */
+export async function statusCounts(
+  db: Database,
+  listed: SQL | undefined,
+  branches: (SQL | undefined)[],
+): Promise<CountSessionsResponse["counts"]> {
+  const all = (where: SQL | undefined) =>
+    sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
+  const upTo = (where: SQL | undefined) =>
+    sql`(SELECT count(*)::int FROM (${sql.join(
+      branches.map(
+        (branch) =>
+          sql`(${db
+            .select({ id: sessions.id })
+            .from(sessions)
+            .where(and(listed, branch, where))
+            .limit(SESSION_COUNT_EXACT_UP_TO + 1)})`,
+      ),
+      sql` UNION `,
+    )}) AS counted)`;
+  const piled = (count: number) =>
+    Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
+  const is = (status: SessionStatus) => publicStatusOfSessionIs(db, status);
+  // The per-row visibility and input subqueries push the plan's cost past
+  // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
+  // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
+  const [row] = await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL jit = off`);
+    return rowsOf<CountSessionsResponse["counts"]>(
+      await tx.execute(sql`SELECT
+        ${all(is("queued"))} AS queued,
+        ${all(is("running"))} AS running,
+        ${all(is("needs_input"))} AS needs_input,
+        ${upTo(and(is("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
+        ${upTo(and(is("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
+        ${upTo(is("failed"))} AS failed,
+        ${upTo(is("stopped"))} AS stopped`),
+    );
+  });
+  if (row === undefined) throw new Error("The session counts read no row");
+  return {
+    queued: row.queued,
+    running: row.running,
+    needs_input: row.needs_input,
+    // Read as two parts, so the idle tab (idle less cut_off) stays above
+    // the figure shown when its own part is.
+    idle: piled(row.idle) + piled(row.cut_off),
+    cut_off: piled(row.cut_off),
+    failed: piled(row.failed),
+    stopped: piled(row.stopped),
+  };
+}
+
 /**
  * The sessions the viewer may see, cleaned up or not: what money spent is
  * summed over, since a cleanup hides a session and does not unspend its cost.
@@ -182,6 +264,15 @@ export function createPostgresSessionFleet(
           ),
         );
       return row?.cost ?? "0";
+    },
+
+    // Numbers only, whatever `query` filters on.
+    outOfViewCounts(ownerId, query, viewer) {
+      return statusCounts(
+        db,
+        filterSessions(db, sources, ownerId, query, viewer, true, true),
+        [undefined],
+      );
     },
 
     async agentFleet(ownerId, agentIds, viewer) {

@@ -371,6 +371,86 @@ describe("the fleet reads the sessions the list shows", () => {
     });
   });
 
+  describe("what a viewer cannot read, as numbers", () => {
+    const none = {
+      queued: 0,
+      running: 0,
+      needs_input: 0,
+      idle: 0,
+      failed: 0,
+      stopped: 0,
+      cut_off: 0,
+    };
+    const unseen = (viewer: SessionViewer, query = {}) =>
+      fleet().outOfViewCounts(ws, query, viewer);
+
+    test("counts what the list leaves out of the viewer's view, status by status", async () => {
+      // The private session of the requester and, unconfirmed, the channel's.
+      expect(await unseen(viewerOf(member))).toEqual({
+        ...none,
+        needs_input: 2,
+      });
+      expect(await unseen(viewerOf(member, [privConv]))).toEqual({
+        ...none,
+        needs_input: 1,
+      });
+      expect(await unseen(viewerOf(requester))).toEqual({
+        ...none,
+        needs_input: 1,
+      });
+      expect(await unseen(viewerOf(stranger))).toEqual({
+        ...none,
+        needs_input: 4,
+        idle: 2,
+      });
+    });
+
+    test("is exactly the counts' complement: in view plus out of view is the workspace", async () => {
+      const reader = createPostgresSessionReader(db);
+      for (const who of [member, requester, stranger]) {
+        const viewer = viewerOf(who);
+        const seen = await reader.countSessions(ws, {}, viewer);
+        const out = await unseen(viewer);
+        expect(seen.total + out.needs_input + out.idle).toBe(6);
+      }
+    });
+
+    test("another workspace's sessions are not in it", async () => {
+      const otherWs = randomUUID();
+      const release = await makeFixtureRelease(db, { workspaceId: otherWs });
+      await db.insert(sessions).values({
+        id: randomUUID(),
+        ownerId: otherWs,
+        workspaceId: otherWs,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        agentReleaseId: release,
+        ...sessionPinColumns(),
+        status: "failed",
+      });
+      expect(await unseen(viewerOf(stranger))).toEqual({
+        ...none,
+        needs_input: 4,
+        idle: 2,
+      });
+    });
+
+    test("narrows by status, agent and relation like the counts", async () => {
+      const outside = viewerOf(stranger);
+      expect(await unseen(outside, { status: "idle" })).toEqual({
+        ...none,
+        idle: 2,
+      });
+      const creator = viewerOf(requester);
+      expect(await unseen(creator, { agent_id: agentA })).toEqual({
+        ...none,
+        needs_input: 1,
+      });
+      expect(await unseen(creator, { agent_id: agentB })).toEqual(none);
+      expect(await unseen(outside, { relation: "started" })).toEqual(none);
+    });
+  });
+
   test("an agent whose sessions are all idle has no current task", async () => {
     const creator = viewerOf(requester);
     const byAgent = await fleet().agentFleet(ws, [agentA, agentB], creator);

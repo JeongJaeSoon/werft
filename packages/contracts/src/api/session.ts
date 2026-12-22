@@ -1064,24 +1064,27 @@ export const FLEET_COST_DAYS = 30;
  */
 export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
+const sessionStatusCountsSchema = z.object({
+  queued: sessionCountSchema,
+  running: sessionCountSchema,
+  needs_input: sessionCountSchema,
+  idle: sessionCountSchema,
+  failed: sessionCountSchema,
+  stopped: sessionCountSchema,
+  // Defaults so a reader ahead of its server, during a rollout, reads none.
+  cut_off: sessionCountSchema.default(0).meta({
+    description:
+      "How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.",
+  }),
+} satisfies Record<SessionStatus | "cut_off", z.ZodType>);
+const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
 export const countSessionsResponseSchema = z.object({
-  counts: z
-    .object({
-      queued: sessionCountSchema,
-      running: sessionCountSchema,
-      needs_input: sessionCountSchema,
-      idle: sessionCountSchema,
-      failed: sessionCountSchema,
-      stopped: sessionCountSchema,
-      // Defaults so a reader ahead of its server, during a rollout, reads none.
-      cut_off: sessionCountSchema.default(0).meta({
-        description:
-          "How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.",
-      }),
-    } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
-    .meta({
-      description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\` and \`q\` filters. Statuses excluded by the filters count as zero. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
-    }),
+  counts: sessionStatusCountsSchema.meta({
+    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
+  }),
+  out_of_view: sessionStatusCountsSchema.optional().meta({
+    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,
+  }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
   }),

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentSummary,
   ANSWERABLE_PENDING_REQUESTS_MAX,
+  type CountSessionsQuery,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
@@ -24,14 +25,20 @@ const viewer: SessionViewer = {
   privateChannels: [],
 };
 
-/** Allows session.approve on every request but those in `refused`. */
-function answering(refused: string[] = []) {
+/**
+ * Allows session.approve on every request but those in `refused`, and
+ * session.admin_list unless `admin` is false.
+ */
+function answering(refused: string[] = [], admin = true) {
   const asked: (string | undefined)[] = [];
   const policy: AuthorizationPolicy = {
     authorize: async (request) => {
       const id = request.resource.pending_request_id;
       if (request.action === "session.approve") asked.push(id);
-      const allowed = id === undefined || !refused.includes(id);
+      const allowed =
+        request.action === "session.admin_list"
+          ? admin
+          : id === undefined || !refused.includes(id);
       return {
         outcome: allowed ? "allow" : "deny",
         reason_code: allowed ? "ok" : "role",
@@ -47,6 +54,16 @@ function answering(refused: string[] = []) {
   };
   return { policy, asked };
 }
+
+const NO_COUNTS = {
+  queued: 0,
+  running: 0,
+  needs_input: 0,
+  idle: 0,
+  failed: 0,
+  stopped: 0,
+  cut_off: 0,
+};
 
 const ref = (requestId: string, agentId: string | null = null) => ({
   sessionId: crypto.randomUUID(),
@@ -79,6 +96,10 @@ function fakeFleet(
     costOf: async (...args) => {
       seen.push(["costOf", ...args]);
       return "3.500000";
+    },
+    outOfViewCounts: async (...args) => {
+      seen.push(["outOfViewCounts", ...args]);
+      return { ...NO_COUNTS, failed: 2, idle: 3 };
     },
     agentFleet: async (_owner, agentIds) =>
       new Map(
@@ -323,6 +344,49 @@ describe("GET /v1/sessions/counts with the fleet", () => {
     });
     expect(listed[0]?.privateChannels).toEqual([CHANNEL]);
     expect(seen).toContainEqual(["costOf", "owner-a", {}, listed[0]]);
+  });
+
+  // 94S-3027: what an admin cannot read is a number per status, with the
+  // tab's own filters, and never with a search.
+  describe("out_of_view", () => {
+    const countsWith = async (admin: boolean, query: CountSessionsQuery) => {
+      const seen: unknown[] = [];
+      const service = createSessionService({
+        authorization: answering([], admin).policy,
+        reader: {
+          countSessions: async () => ({ counts: NO_COUNTS, total: 0 }),
+        },
+        fleet: fakeFleet([], seen),
+      } as unknown as Parameters<typeof createSessionService>[0]);
+      const counts = await service.countSessions(caller, query);
+      return {
+        counts,
+        read: seen.filter(
+          (call) => (call as string[])[0] === "outOfViewCounts",
+        ),
+      };
+    };
+
+    test("an admin reads it with the same filters as the counts", async () => {
+      const query = { status: "idle,failed", agent_id: CHANNEL };
+      const { counts, read } = await countsWith(true, query);
+      expect(counts.out_of_view).toEqual({ ...NO_COUNTS, failed: 2, idle: 3 });
+      expect(read).toEqual([
+        ["outOfViewCounts", "owner-a", query, expect.anything()],
+      ]);
+    });
+
+    test("someone who cannot administer sessions gets none and the fleet is not asked", async () => {
+      const { counts, read } = await countsWith(false, {});
+      expect(counts).not.toHaveProperty("out_of_view");
+      expect(read).toEqual([]);
+    });
+
+    test("an admin who searches gets none, since it would tell what unreadable titles hold", async () => {
+      const { counts, read } = await countsWith(true, { q: "secret" });
+      expect(counts).not.toHaveProperty("out_of_view");
+      expect(read).toEqual([]);
+    });
   });
 });
 
