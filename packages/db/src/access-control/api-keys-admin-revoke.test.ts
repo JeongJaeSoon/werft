@@ -209,9 +209,19 @@ test("another admin revokes the primary owner's key too", async () => {
 test("an admin's revoke reaches no other key, and takes an admin", async () => {
   const theirs = await key(other);
   const own = await key(member);
+  const agentId = crypto.randomUUID();
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId,
+    managingTeamId: await fixtureTeam(db, workspaceId),
+    slug: "bot",
+    name: "bot",
+  });
+  const agentKey = await key(member, { kind: "agent", agentId });
   const byAdmin = { ownerUserId: member, reason: "no" };
 
   expect((await revoke(theirs, { byAdmin })).outcome).toBe("not_found");
+  expect((await revoke(agentKey, { byAdmin })).outcome).toBe("not_found");
   expect((await revoke(own, { as: other, byAdmin })).outcome).toBe("outranked");
   expect((await ownList(member)).get(own)?.revokedAt).toBeNull();
   expect((await ownList(other)).get(theirs)?.revokedAt).toBeNull();
