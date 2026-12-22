@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { rootRouteId, useRouteContext } from "@tanstack/react-router";
 import { type ApiClient, isApiError, type RetryTiming } from "@werft-ai/client";
+import { MASKED_HEADER_NAME } from "@werft-ai/contracts";
 import { useSyncExternalStore } from "react";
 import { createApiClient, type WebClientOptions } from "./api/client.ts";
 
@@ -18,6 +19,11 @@ export interface Services {
   readonly repositoryWait?: RepositoryWait;
   /** Set by the app once its router exists; a 401 anywhere calls it. */
   onUnauthorized: () => void;
+  /**
+   * Set by the app's notice; an answer saying a key was masked in what the
+   * person wrote calls it.
+   */
+  onMasked: () => void;
   /**
    * Leaves the app for another site (an identity provider's consent page).
    * `false` when the page stays where it is (the demo).
@@ -91,9 +97,18 @@ export function createServices(
       }),
     }),
     onUnauthorized: () => {},
+    onMasked: () => {},
     leave: options.leave ?? ((url) => window.location.assign(url)),
     leaving,
   };
+  services.client.use({
+    onResponse({ response }) {
+      // A refused request stored nothing, so there is nothing to tell.
+      if (response.ok && response.headers.has(MASKED_HEADER_NAME)) {
+        services.onMasked();
+      }
+    },
+  });
   return services;
 }
 
