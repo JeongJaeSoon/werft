@@ -137,7 +137,11 @@ function members(
 }
 
 const plain: IdentityReader = {
-  reread: async (s) => ({ status: "ok", principal: s.principal }),
+  reread: async (s) => ({
+    status: "ok",
+    principal: s.principal,
+    ...(s.principal.id === USERS.owner ? { primaryOwner: true } : {}),
+  }),
 };
 
 function person(who: Person): Caller {
@@ -675,6 +679,7 @@ describe("taking over a private channel's session", () => {
           throw new Error("not a takeover");
         },
         listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+        listDepartedRequesterSessions: async () => null,
         takeOver: async (input) => {
           taken.push({
             sessionId: input.sessionId,

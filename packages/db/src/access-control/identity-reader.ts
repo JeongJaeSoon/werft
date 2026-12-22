@@ -16,6 +16,7 @@ import {
   liveApiKey,
   selectLiveApiKey,
 } from "./api-key-records.ts";
+import { isPrimaryOwner } from "./people-locks.ts";
 
 export async function findLiveRole(
   db: Database,
@@ -237,8 +238,14 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
         );
         if (role === null) return { status: "disabled" };
         const ceiling = new Set(scopesForRole(role));
+        const primaryOwner = await isPrimaryOwner(
+          db,
+          principal.id,
+          principal.workspace_id,
+        );
         return {
           status: "ok",
+          ...(primaryOwner ? { primaryOwner } : {}),
           principal: {
             ...principal,
             role,
