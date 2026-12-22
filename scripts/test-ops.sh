@@ -409,13 +409,13 @@ restorable_args() {
   RESTORABLE_ARGS=(--restorable-runtimes "$file")
 }
 
-# compose on the installation's settings: the env file through --env-file,
-# the release's images, and nothing else from the caller's environment,
-# which compose would otherwise prefer to the env file.
 conversation_runtime_on() {
   [ "$CONVERSATION_RUNTIME" = 1 ] || [ -e "$CONVERSATION_RUNTIME_MARK" ]
 }
 
+# compose on the installation's settings: the env file through --env-file,
+# the release's images, and nothing else from the caller's environment,
+# which compose would otherwise prefer to the env file.
 ops_compose() {
   local pass=(PATH="$PATH" HOME="$HOME") name overlay=()
   ! conversation_runtime_on || overlay=(-f "${REPO_ROOT}/infra/compose.conversation-runtime.yml")
