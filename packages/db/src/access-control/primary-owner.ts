@@ -1,0 +1,153 @@
+import { parseRequestId } from "@werft-ai/contracts";
+import type {
+  TransferPrimaryOwnerInput,
+  TransferPrimaryOwnerResult,
+} from "@werft-ai/platform";
+import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { receipts, users, workspaces } from "../schema.ts";
+import * as receiptWrites from "../sessions/index.ts";
+import { adminBySignIn } from "./login-settings.ts";
+import { lockPeople, namePrimaryOwner } from "./people-locks.ts";
+
+export type OperatorPrimaryOwnerResult =
+  | {
+      outcome: "set" | "unchanged";
+      userId: string;
+      workspaceId: string;
+      previousUserId: string | null;
+    }
+  /** No live admin has this address. */
+  | { outcome: "not_found" };
+
+/** The workspace's primary owner, held against every other write of it. */
+async function lockOwnerName(
+  tx: Database,
+  workspaceId: string,
+): Promise<string | null> {
+  const [workspace] = await tx
+    .select({ owner: workspaces.primaryOwnerUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .for("no key update");
+  return workspace?.owner ?? null;
+}
+
+export async function transferPrimaryOwner(
+  db: Database,
+  input: TransferPrimaryOwnerInput,
+): Promise<TransferPrimaryOwnerResult> {
+  const { workspaceId, fromUserId, toUserId } = input;
+  return db.transaction(async (tx) => {
+    const people = await lockPeople(tx, workspaceId, [fromUserId, toUserId]);
+    // A second transfer waits here and then finds the name has moved.
+    if ((await lockOwnerName(tx, workspaceId)) !== fromUserId) {
+      return { outcome: "not_primary_owner" };
+    }
+    const [sender] = await tx
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, fromUserId));
+    if (sender?.passwordHash !== input.fromPasswordHash) {
+      return { outcome: "sender_changed" };
+    }
+    const to = people.find((person) => person.userId === toUserId);
+    if (!to?.live || to.role !== "admin") return { outcome: "not_live_admin" };
+    if (toUserId === fromUserId) return { outcome: "transferred" };
+    await namePrimaryOwner(tx, workspaceId, toUserId);
+    await receiptWrites.insertRequestReceipt(tx, {
+      id: input.receiptId,
+      ownerId: workspaceId,
+      requestId: parseRequestId(input.requestId),
+      operation: "transfer_primary_owner",
+      targetRef: {
+        resource: { kind: "workspace", id: workspaceId },
+        workspace_id: workspaceId,
+      },
+      status: "succeeded",
+      result: { user_id: toUserId, previous_user_id: fromUserId },
+      actor: {
+        principal: { kind: "user", id: fromUserId },
+        actor_user_id: fromUserId,
+        agent_id: null,
+      },
+    });
+    return { outcome: "transferred" };
+  });
+}
+
+/** Read from the receipts, so the upgrade's own naming is told apart. */
+export async function primaryOwnerNamedAt(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  since: Date,
+): Promise<Date | null> {
+  const [latest] = await db
+    .select({ result: receipts.result, at: receipts.createdAt })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.ownerId, workspaceId),
+        inArray(receipts.operation, [
+          "transfer_primary_owner",
+          "set_primary_owner",
+        ]),
+        gt(receipts.createdAt, since),
+      ),
+    )
+    .orderBy(desc(receipts.createdAt), desc(receipts.id))
+    .limit(1);
+  const result = latest?.result as
+    | { user_id?: unknown; via?: unknown }
+    | null
+    | undefined;
+  return latest && result?.user_id === userId && result.via !== "upgrade"
+    ? latest.at
+    : null;
+}
+
+/**
+ * `admin set-primary-owner`: names the live admin of this address, for when
+ * the primary owner is gone or cannot sign in.
+ */
+export async function setPrimaryOwnerAsOperator(
+  db: Database,
+  input: { email: string; receiptId: string },
+): Promise<OperatorPrimaryOwnerResult> {
+  return db.transaction(async (tx) => {
+    const [user] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
+      .for("share");
+    if (!user) return { outcome: "not_found" };
+    const landing = await adminBySignIn(tx, user.id);
+    if (!landing) return { outcome: "not_found" };
+    const { workspaceId } = landing;
+    // People before the workspace row, as every write by a person locks. The
+    // database refuses the name if they stopped being a live admin meanwhile.
+    await lockPeople(tx, workspaceId, [user.id]);
+    const previousUserId = await lockOwnerName(tx, workspaceId);
+    const named = { userId: user.id, workspaceId, previousUserId };
+    if (previousUserId === user.id) return { outcome: "unchanged", ...named };
+    await namePrimaryOwner(tx, workspaceId, user.id);
+    await receiptWrites.insertSystemReceipt(tx, {
+      id: input.receiptId,
+      ownerId: workspaceId,
+      requestId: null,
+      operation: "set_primary_owner",
+      targetRef: {
+        resource: { kind: "workspace", id: workspaceId },
+        workspace_id: workspaceId,
+      },
+      status: "succeeded",
+      result: {
+        user_id: user.id,
+        previous_user_id: previousUserId,
+        via: "operator_cli",
+      },
+    });
+    return { outcome: "set", ...named };
+  });
+}

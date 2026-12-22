@@ -1188,6 +1188,7 @@ const NOTICE_FOR: Record<
   cleaned_up: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
+  primary_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
   scope_not_grantable: "noRight",

@@ -14,6 +14,7 @@ import {
   type Caller,
   type LoginSettingsRecord,
   type LoginSettingsStore,
+  requireLoginMethodOwner,
   requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -85,7 +86,7 @@ export function createLoginSettingsAdmin(deps: {
       caller: Caller,
       change: UpdateLoginSettingsRequest,
     ): Promise<UpdateLoginSettingsResponse> {
-      const audit = await requireSignInAdmin(deps.authorization, caller);
+      const audit = await requireLoginMethodOwner(deps.authorization, caller);
       const { password_login: value, emergency_admin_user_id: userId } = change;
       // The request schema lets through exactly one of the two.
       if ((value === undefined) === (userId === undefined)) {
