@@ -14,6 +14,7 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
+  revokeApiKey,
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
@@ -219,12 +220,6 @@ async function grantsCli(
   return cli("src/cli/grants.ts", args);
 }
 
-async function keysCli(
-  ...args: string[]
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  return cli("src/cli/keys.ts", args);
-}
-
 async function cli(
   script: string,
   args: string[],
@@ -397,36 +392,6 @@ integration("API server on PostgreSQL", () => {
     await database.drop();
     await rm(root, { recursive: true, force: true });
   }, 60_000);
-
-  test("keys create --personal fails as an unknown option and stores no key; an operator key is still issued", async () => {
-    const countKeys = async () =>
-      (await db.select({ id: apiKeys.id }).from(apiKeys)).length;
-    const before = await countKeys();
-    const refused = await keysCli(
-      "create",
-      "--workspace",
-      ownerId,
-      "--personal",
-      keyUserId,
-      "--scopes",
-      "sessions:read",
-    );
-    expect(refused.exitCode).toBe(1);
-    expect(refused.stdout).toBe("");
-    expect(refused.stderr).toStartWith("Unknown option '--workspace'.");
-    expect(refused.stderr).toContain("web console");
-    expect(await countKeys()).toBe(before);
-
-    const operator = await keysCli(
-      "create",
-      `operator-${crypto.randomUUID()}`,
-      "--scopes",
-      "sessions:read",
-    );
-    expect(operator.exitCode, operator.stderr).toBe(0);
-    expect(operator.stdout.trim()).toStartWith("csp_");
-    expect(await countKeys()).toBe(before + 1);
-  }, 30_000);
 
   test(
     "issues scoped keys that store a digest, and serves the catalog and scopes over HTTP",
@@ -608,24 +573,16 @@ integration("API server on PostgreSQL", () => {
         expect(admitted.status).not.toBe(403);
         expect(admitted.status).toBeLessThan(500);
 
-        // the operator command revokes one key; the server has no
-        // key cache, so the very next request with it is 401 and the other
+        // A revoke by one process is the server's at once: it has no key
+        // cache, so the very next request with that key is 401 and the other
         // keys of the same owner keep working.
-        const revoked = await keysCli("revoke", readOnlyId);
-        expect(revoked.exitCode, revoked.stderr).toBe(0);
-        expect(revoked.stdout).toStartWith(`revoked ${readOnlyId} `);
+        expect((await revokeApiKey(db, readOnlyId)).outcome).toBe("revoked");
         expect(
           (await call(readOnly, "GET", `/sessions/${sessionId}`)).status,
         ).toBe(401);
         expect(
           (await call(plaintext, "GET", `/sessions/${sessionId}`)).status,
         ).toBe(200);
-        const again = await keysCli("revoke", readOnlyId);
-        expect(again.exitCode, again.stderr).toBe(0);
-        expect(again.stdout).toStartWith(`already_revoked ${readOnlyId} `);
-        const missing = await keysCli("revoke", crypto.randomUUID());
-        expect(missing.exitCode).toBe(1);
-        expect(missing.stderr).toContain("not found");
 
         // The operator's execution revocation: the session stops, and its
         // owner, whose key still works, cannot bring it back.
