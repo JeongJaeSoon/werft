@@ -186,17 +186,17 @@ Changing a team role is not blocked. Deleting a responsible team returns `409 TE
 - **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
 - A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
-- It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
+- Whoever it includes starts the agent in public channels, DMs, the Werft web and private channels they are in, outside the responsible team too. The cost counts against the agent's [monthly budget](/usage-and-limits). With chosen teams only, people outside those teams cannot start it, post in web conversations (DMs included) or send new input to existing sessions.
 - Caller limits, which narrow tools, repositories, MCP servers and credentials per person, are stored separately.
 
 In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
 
 ### Members outside the responsible team [#outside-members]
 
-Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
+Only workspace admins, agent administrators, and responsible team members ("inside") can view and manage an agent. An outside `member` uses it only when [Who can use it](#who-can-use) includes them. Only the inside creates a routine, turns one on again, or stops someone else's.
 
-- To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible with the agent hidden.
-- Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
+- To an outside `member`, the agent is absent from the agent list and counts, and reading it returns `404`. Whoever may use it finds it in the list of agents they can call (`GET /v1/usable-agents`) and can start a session; for anyone else starting returns `404`. Shared sessions remain visible, with an agent they may not use hidden.
+- Slack mentions or DMs from a `member` who may not use the agent start no session and return a short permission notice (unlinked Slack users get a link-account notice).
 - `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
