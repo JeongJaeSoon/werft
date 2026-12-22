@@ -281,6 +281,10 @@ Kubernetes 설치의 worker는 실행 격리 수준에 따라 다른 runtime에�
 
 chart는 RuntimeClass를 만들지 않고 이름만 받는다. 어느 수준도 NetworkPolicy를 대신하지 않으므로 worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다. 설치 값에 적은 이름이 클러스터에 없으면 worker Pod 생성이 거절돼 세션이 시작되지 않으며, 더 낮은 수준으로 조용히 낮춰 띄우지 않는다. scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치는 설치·업그레이드 뒤 격리 확인 Job이 표준 수준의 runtime(값이 비면 노드의 기본 runtime)으로 한 번 돌고, `worker.vm.runtimeClassName`을 채웠으면 그 runtime으로 한 번 더 돈다. 두 값의 준비물과 이름 규칙, EKS 노드 안내는 [Kubernetes 설치의 더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)를 따른다.
 
+### docker 세션 [#docker-session]
+
+docker 세션은 전용 VM 안에서 root docker 데몬을 돌린다. 그 root는 같은 VM의 worker 프로세스를 들여다볼 수 있어서, 위의 non-dumpable 막음이 통하지 않는다. 그래서 docker 세션의 도구는 그 세션의 자격을 읽을 수 있다. session credential(이 세션의 attempt에서만 통하는 토큰), MCP 표, object store 표, provider·저장소·패키지 표가 여기에 든다. 모델 provider 키, GitHub App 키, MCP 서버의 진짜 토큰, GitHub Packages PAT, object store 자격, 세션 비밀의 진짜 값은 VM 안에 없다. 읽힌 자격으로 다른 세션이나 다른 attempt를 바꾸는 길은 없다. 설치 값과 거부 규칙은 [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)를 따른다.
+
 ### API server 인증
 
 API server 인증은 `KUBECONFIG`가 있으면 해당 파일을 쓰고, 없으면 Pod의 ServiceAccount(`KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`, token·CA 파일)를 사용한다. scheduler Role 동사와 `pidsLimit` 처리는 저장소의 Kubernetes 실행 어댑터 README에 정리되어 있다.
