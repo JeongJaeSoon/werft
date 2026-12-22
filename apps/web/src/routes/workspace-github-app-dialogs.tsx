@@ -22,6 +22,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  focusBack,
   Input,
   Link,
   RadioGroup,
@@ -32,7 +33,6 @@ import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { GITHUB_APP_ID_MAX } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
 import { reasonKey } from "../components/refusal.ts";
-import { focusBack } from "../components/row-menu.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { NewAppForm } from "./workspace-github-new-app.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";

@@ -84,6 +84,7 @@ export type TurnEventMessageKey =
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.catalogMcpSkipped"
+  | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
   | "session.event.inputWaitParked"
@@ -572,6 +573,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             server: clip(data.server),
           }),
         ],
+      };
+    }
+    if (data.subtype === "look_around_interjected") {
+      return {
+        label,
+        summary: [message("session.event.lookAroundInterjected")],
       };
     }
     const waited = inputWaitNoticeStage(data);
