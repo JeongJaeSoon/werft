@@ -1,6 +1,6 @@
 {
-  "id": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
-  "prevId": "91870443-2f79-4eea-8df7-6c933595d549",
+  "id": "3adf5278-7051-4d30-b696-550abfa80e97",
+  "prevId": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23003,6 +23003,19 @@
         "end_reason": {
           "name": "end_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retire_after_turn": {
+          "name": "retire_after_turn",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "retire_deadline": {
+          "name": "retire_deadline",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
