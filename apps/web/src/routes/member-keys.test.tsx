@@ -80,6 +80,12 @@ describe("a member's personal API keys", () => {
     });
     expect(within(trail).getByRole("link", { name: "구성원" })).toBeDefined();
     expect(within(trail).getByText("Mate")).toBeDefined();
+    const tabs = screen.getByRole("navigation", { name: ko["members.tabs"] });
+    expect(
+      within(tabs)
+        .getByRole("link", { name: "구성원" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
   });
 
   test("says so when the member has no key", async () => {
