@@ -993,7 +993,9 @@ exit 0
       git: `#!/bin/sh\ncase "$*" in *rev-parse*) echo ${manifest.source_commit} ;; esac\nexit 0\n`,
       curl: `#!/bin/sh\necho '{"status":"ready"}'\n`,
       // check-render needs the whole installation; the rest is the real helper.
-      bun: `#!/bin/sh\ncase "$*" in *check-render*) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
+      // It reads the render first: leaving it unread breaks the script's pipe
+      // on a busy machine, which pipefail turns into a refusal.
+      bun: `#!/bin/sh\ncase "$*" in *check-render*) cat >/dev/null; exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
     };
     for (const [name, body] of Object.entries(stubs))
       await writeFile(join(dir, "bin", name), body, { mode: 0o755 });
@@ -1099,7 +1101,7 @@ exit 0`,
         `#!/bin/sh
 for last; do :; done
 case "$*" in
-  *check-render*) exit 0 ;;
+  *check-render*) cat >/dev/null; exit 0 ;;
   *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;;
 esac
 case "$*" in
@@ -1619,7 +1621,7 @@ exec "${process.execPath}" "$@"
                     await writeFile(
                       join(dir, "bin", "bun"),
                       `#!/bin/sh
-case "$*" in *check-render*) exit 0 ;; esac
+case "$*" in *check-render*) cat >/dev/null; exit 0 ;; esac
 case "$*" in *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;; esac
 once() { [ -e "${world}/$1" ] && rm "${world}/$1"; }
 case "$*" in
