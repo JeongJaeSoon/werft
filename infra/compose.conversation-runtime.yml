@@ -9,17 +9,38 @@
 # stack only: set your own CONVERSATION_RUNTIME_TOKEN anywhere else.
 x-conversation-runtime-token: &conversation-runtime-token ${CONVERSATION_RUNTIME_TOKEN:-local-conversation-runtime-token-0123456789}
 
+# Where the runtime enrols: a memory volume only the API and the runtime
+# mount, owned by the uid both run as, so reaching the API's socket on it is
+# the credential. Gone with the stack.
+volumes:
+  conversation-runtime-enroll:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=1000,gid=1000,mode=0700
+
 services:
   conversation-runtime:
     profiles: !reset []
     environment:
       CONVERSATION_RUNTIME_TOKEN: *conversation-runtime-token
+    # Reading the socket is the runtime's whole credential for enrolling: it
+    # holds the volume read-only, and no other service mounts it.
+    volumes:
+      - conversation-runtime-enroll:/run/werft-conversation-runtime:ro
     depends_on:
       egress-proxy:
+        condition: service_healthy
+      # The API opens the enrolment socket before it answers ready.
+      api:
         condition: service_healthy
   # The runtime's only neighbour, and its only way to the API and a provider.
   egress-proxy:
     networks: [default, conversation-runtime]
   api:
+    # The API makes the enrolment socket here for the runtime alone.
+    volumes:
+      - conversation-runtime-enroll:/run/werft-conversation-runtime
     environment:
       CONVERSATION_RUNTIME_TOKEN: *conversation-runtime-token
