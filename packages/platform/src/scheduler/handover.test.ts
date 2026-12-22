@@ -452,6 +452,42 @@ describe("seatHandoversWanted", () => {
     expect(names(seatHandoversWanted(f).ask)).toEqual(["a", "b"]);
   });
 
+  test.each([
+    ["NaN", Number.NaN],
+    ["negative", -1],
+    ["infinite", Number.POSITIVE_INFINITY],
+    ["negative infinite", Number.NEGATIVE_INFINITY],
+  ])("a %s warm count is no warm seat", (_, warm) => {
+    // A third worker that may be asked: a count taken off the seat on its
+    // way back would leave three people and ask it too.
+    const f = facts({
+      returning: 1,
+      waiting: [person("ann"), person("ben"), person("cho")],
+      workers: [worker("a", 600), worker("b", 300), worker("c", 200)],
+    });
+
+    expect(seatHandoversWanted({ ...f, warm })).toEqual(
+      seatHandoversWanted({ ...f, warm: 0 }),
+    );
+    // The seat on its way back still serves one of the three people.
+    expect(names(seatHandoversWanted({ ...f, warm }).ask)).toEqual(["a", "b"]);
+  });
+
+  test("a fractional warm count gives its whole seats only", () => {
+    const f = facts({
+      waiting: [person("ann"), person("ben"), person("cho")],
+      workers: [worker("a", 600), worker("b", 300), worker("c", 200)],
+    });
+
+    expect(seatHandoversWanted({ ...f, warm: 1.5 })).toEqual(
+      seatHandoversWanted({ ...f, warm: 1 }),
+    );
+    expect(names(seatHandoversWanted({ ...f, warm: 1.5 }).ask)).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
   test("a seat on its way back and a warm seat serve two people, and no worker is asked", () => {
     const verdict = seatHandoversWanted(
       facts({
