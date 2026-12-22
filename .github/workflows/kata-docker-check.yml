@@ -29,6 +29,13 @@ on:
           - loop
           - direct
         default: loop
+      cni:
+        description: Who enforces the NetworkPolicies
+        type: choice
+        options:
+          - flannel
+          - calico
+        default: flannel
       workers:
         description: "Worker kinds to try, any of: docker-kata kata runc gvisor"
         type: string
@@ -54,12 +61,13 @@ jobs:
           HYPERVISOR: ${{ inputs.hypervisor }}
           DOCKER_DISK: ${{ inputs.docker_disk }}
           WORKER_KINDS: ${{ inputs.workers }}
+          CNI: ${{ inputs.cni }}
           OUT_DIR: ${{ runner.temp }}/kata-check
         run: deploy/kata-check/run.sh
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: kata-check-${{ inputs.hypervisor }}-${{ inputs.docker_disk }}
+          name: kata-check-${{ inputs.cni }}-${{ inputs.hypervisor }}-${{ inputs.docker_disk }}
           path: ${{ runner.temp }}/kata-check
           if-no-files-found: ignore
           retention-days: 14
