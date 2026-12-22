@@ -6,6 +6,7 @@ import {
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ParkReadiness } from "@werft-ai/runtime-core";
+import type { Settlement } from "./worker-host-types.ts";
 
 /**
  * The worker's own reason to stop a turn before its next tool: the turn ran
@@ -54,6 +55,28 @@ export function stoppedTurnReason(reason: TurnBoundaryStopReason): string {
   return isOwnStop(reason)
     ? OWN_STOPS[reason].terminalReason
     : BOUNDARY_STOP_TURN_REASONS[reason];
+}
+
+/**
+ * How a turn that was asked to stop ends at its boundary; undefined unless
+ * that cut is what ended it. A drain's cut the engine gave no end for counts
+ * as one with nothing saved: finalized as unknown, its turn would wait for a
+ * person rather than end with its worker.
+ */
+export function boundaryEnd(
+  ask: BoundaryStopAsk | undefined,
+  reported: Settlement,
+): Settlement | undefined {
+  if (ask?.cut !== true) return undefined;
+  const unended =
+    ask.reason === DRAIN_STOP_REASON &&
+    reported.reason === "interrupt_unanswered";
+  if (reported.status !== "interrupted" && !unended) return undefined;
+  return {
+    ...reported,
+    status: "interrupted",
+    reason: stoppedTurnReason(ask.reason),
+  };
 }
 
 /**

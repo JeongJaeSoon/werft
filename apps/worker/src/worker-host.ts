@@ -34,9 +34,9 @@ import {
 import { noteTurnCoAuthor } from "./attribution-repair.ts";
 import {
   askAfterPoll,
+  boundaryEnd,
   DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
-  stoppedTurnReason,
 } from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
@@ -1817,25 +1817,12 @@ export class WorkerHost {
     // own end first keeps that end, and what it held is settled after all.
     const parked = parking !== undefined && reported.status === "interrupted";
     if (parking !== undefined && !parked) this.pending?.unpark();
-    // Likewise stopped at a boundary only when that cut is what ended it.
     const ask = interruptTurn?.boundaryStop;
-    // A drain's cut the engine gave no end for is an unsaved one: finalized
-    // as unknown, its turn would wait for a person rather than end with its
-    // worker.
-    const unended =
-      ask?.reason === DRAIN_STOP_REASON &&
-      reported.reason === "interrupt_unanswered";
-    const stopped =
-      ask?.cut === true && (reported.status === "interrupted" || unended);
+    const cutEnd = boundaryEnd(ask, reported);
+    const stopped = cutEnd !== undefined;
     const settlement: Settlement = parked
       ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
-      : stopped
-        ? {
-            ...reported,
-            status: "interrupted",
-            reason: stoppedTurnReason(ask.reason),
-          }
-        : reported;
+      : (cutEnd ?? reported);
     this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
