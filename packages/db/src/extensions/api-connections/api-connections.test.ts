@@ -369,6 +369,22 @@ describe("API connections as stored", () => {
     expect(await api.putKey(adminOfAgent, agentId, own.id, request)).toEqual({
       version: 1,
     });
+    // Opening an address stays a workspace admin's, at either level.
+    const theirs = await api.create(adminOfAgent, agentId, {
+      ...registration(),
+      name: "Theirs",
+    });
+    const opens = async (connectionId: string) => {
+      const [row] = await db
+        .select({ opensHosts: apiConnections.opensHosts })
+        .from(apiConnections)
+        .where(eq(apiConnections.id, connectionId));
+      return row?.opensHosts;
+    };
+    expect([await opens(own.id), await opens(theirs.id)]).toEqual([
+      true,
+      false,
+    ]);
     // A team keeps a lead, so someone else takes over first.
     await joinTeam(
       db,
@@ -387,6 +403,14 @@ describe("API connections as stored", () => {
     for (const write of writes(adminOfAgent, agentId, own.id)) {
       await expect(write()).rejects.toMatchObject(refused);
     }
+    // The write reads the right again itself, past the policy's decision.
+    const store = createPostgresApiConnectionStore(db, key);
+    expect(
+      await store.create(adminOfAgent, agentId, registration(), {
+        methods: null,
+        pathPatterns: [],
+      }),
+    ).toEqual({ refused: "outranked" });
   });
 
   test("rejects a workspace admin outside a console session for every management write", async () => {
