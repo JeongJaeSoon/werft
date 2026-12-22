@@ -11,6 +11,7 @@ import {
 } from "./cut-turn-retry.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
+import { agentIsDeleted } from "./runnable-gates.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
@@ -54,11 +55,14 @@ export async function prepareTurnHandoff(
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
   if (!revoked) return { delivered, memoryAccess, preface };
-  await cancelQueuedInput(tx, session.id, {
-    by: "permission revocation",
-    turnId: turn.id,
-    now,
-  });
+  // One queued before deletions ended what waits lost no permission.
+  await cancelQueuedInput(
+    tx,
+    session.id,
+    (await agentIsDeleted(tx, session.agentReleaseId))
+      ? { by: "agent deletion", now }
+      : { by: "permission revocation", turnId: turn.id, now },
+  );
   await notifyAfterCommit(tx, "session_events", session.id);
   return "revoked";
 }

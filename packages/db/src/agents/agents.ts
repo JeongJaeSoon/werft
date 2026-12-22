@@ -13,6 +13,7 @@ import {
   parseWorkspaceId,
   type ReceiptOperation,
   storedAgentCardSchema,
+  TURN_AGENT_DELETED_REASON,
   type UnreadableRelease,
 } from "@werft-ai/contracts";
 import type {
@@ -23,6 +24,7 @@ import type {
   SavedBehavior,
 } from "@werft-ai/platform";
 import {
+  REQUEST_CANCELLED_BY_AGENT_DELETION,
   receiptActorOf,
   roleHolds,
   storedRuntimeRuns,
@@ -46,6 +48,7 @@ import {
   actorStillMember,
   administers,
   agentUsable,
+  callerHoldsRight,
   credentialsAllowed,
   holdsRight,
   insideAgent,
@@ -59,14 +62,18 @@ import {
   revokeAgentIdentities,
   teamKeepsAdmin,
 } from "../access-control/index.ts";
-import { containsPattern, UUID } from "../control-shared.ts";
+import {
+  containsPattern,
+  transactionWithBindingRetry,
+  UUID,
+} from "../control-shared.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import {
   dropAgentApiConnections,
   dropWorkspaceMcpConnectionsOf,
@@ -86,9 +93,15 @@ import {
   memberTeams,
   surfaceBindings,
 } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
+import {
+  cancelWaitingRequests,
+  insertPrincipalReceipt,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
+import {
+  destroyAgentSlackAppSecrets,
+  stopAgentSessions,
+} from "../surface/index.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
@@ -1070,10 +1083,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
     },
 
     archive(input) {
-      return db.transaction(async (tx) => {
-        // Membership, then the agent's keys, then the agent: the order a
-        // session start takes them in (requester-locks.ts). The issue lock
-        // first keeps a new key out of the set locked here.
+      return transactionWithBindingRetry(db, async (tx, attempt) => {
+        // Membership, then the agent's keys, its sessions, then the agent: the
+        // order a session start takes them in (requester-locks.ts). The issue
+        // lock first keeps a new key out of the set locked here, and one
+        // deletion of the agent behind another.
         await lockAgentKeyIssue(tx, input.agentId);
         const userId = input.principal.actor?.userId;
         if (userId) await lockedRole(tx, input.workspaceId, userId);
@@ -1089,9 +1103,56 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           )
           .orderBy(apiKeys.id)
           .for("update");
-        const locked = await lockAgentToChange(tx, input, input.agentId);
-        if ("outcome" in locked) return locked;
-        const { agent } = locked;
+        // Judged before anything is stopped, the agent's row not held yet: an
+        // input holds its session and then reads the agent.
+        const [there] = await tx
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, input.agentId),
+              eq(agents.workspaceId, input.workspaceId),
+              notDeleted(agents),
+            ),
+          );
+        if (!there) return { outcome: "not_found" };
+        const right = await callerHoldsRight(
+          tx,
+          input.principal,
+          input.workspaceId,
+          input.agentId,
+          "agent.manage",
+        );
+        if ("outcome" in right) return right;
+        const place = {
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+        };
+        const now = await dbNow(tx);
+        const cause = TURN_AGENT_DELETED_REASON;
+        const first = await stopAgentSessions(tx, place, {
+          now,
+          attempt,
+          cause,
+          skip: [],
+        });
+        const agent = await lockAgent(tx, input.workspaceId, input.agentId);
+        // Thrown, so what was stopped above is not.
+        if (!agent)
+          throw new Error(`agent ${input.agentId} vanished in its tx`);
+        // A session made as the first were stopped, before the agent's row.
+        const late = await stopAgentSessions(tx, place, {
+          now,
+          attempt,
+          cause,
+          skip: first.ids,
+        });
+        const cancelledRequests = await cancelWaitingRequests(tx, {
+          sessionIds: [...first.ids, ...late.ids],
+          now,
+          principal: input.principal,
+          reason: REQUEST_CANCELLED_BY_AGENT_DELETION,
+        });
         await tx
           .update(agents)
           .set({
@@ -1154,6 +1215,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             agent_identity_ids: identityIds,
             surface_binding_ids: bindings.map((row) => row.id),
             api_key_ids: keys.map((row) => row.id),
+            stopped: {
+              sessions: first.sessions + late.sessions,
+              turns: first.turns + late.turns,
+            },
+            cancelled_requests: cancelledRequests,
             ...(attachments.length === 0
               ? {}
               : { extension_attachment_ids: attachments.map((row) => row.id) }),

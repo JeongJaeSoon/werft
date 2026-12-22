@@ -189,6 +189,7 @@ import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
+  agentIsDeleted,
   lockedNotRunnable,
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
@@ -973,6 +974,9 @@ export function createPostgresSessionUnitOfWork(
             }
             return { outcome: "caller_limited", dimension };
           }
+        }
+        if (await agentIsDeleted(tx, session.agentReleaseId)) {
+          return { outcome: "agent_deleted" };
         }
         if (session.takeoverRequiredAt !== null) {
           return { outcome: "awaiting_takeover" };

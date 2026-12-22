@@ -80,6 +80,7 @@ import {
   RESUME,
   resumePauseFamily,
 } from "./resume-control.ts";
+import { agentIsDeleted } from "./runnable-gates.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
@@ -413,6 +414,9 @@ export function decideRecoveryAtomic(
       decision.decision === "start_fresh" ||
       decision.decision === "retry_restore"
     ) {
+      if (await agentIsDeleted(tx, session.agentReleaseId)) {
+        return { outcome: "agent_deleted" };
+      }
       const stopped = await workspaceStopRefusal(tx, scope, session);
       if (stopped !== null) return stopped;
       if (await hold.sessionHeld(tx, sessionId)) {
@@ -1224,6 +1228,9 @@ export function resumeAtomic(
         outcome: "revision_conflict",
         currentRevision: session.revision,
       };
+    }
+    if (await agentIsDeleted(tx, session.agentReleaseId)) {
+      return { outcome: "agent_deleted" };
     }
     // whatever state the revocation left, the owner cannot bring
     // the execution back; only the operator's restore lifts it.

@@ -7375,7 +7375,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Delete an agent",
     description:
-      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked. Its sessions stay readable, with the agent's name. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
+      "The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.",
     auth: "session",
     success: {
       status: 200,

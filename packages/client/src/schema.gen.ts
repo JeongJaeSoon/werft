@@ -3482,7 +3482,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an agent
-         * @description The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked. Its sessions stay readable, with the agent's name. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.
+         * @description The agent starts no new session from then on, on the web, the API or Slack. In the same transaction its Slack app identities, its channel bindings and the API keys made for it are revoked, and its sessions are stopped: a running turn ends `failed` and a queued one `cancelled`, both with `terminal_reason` `agent_deleted`, and open approvals and questions are cancelled with that `closed_reason`. Its sessions stay readable, with the agent's name, and take no message, continued turn, resume, `start_fresh`, `retry_restore` or fork: 403 with `details.reason_code` `agent_deleted`. From then on every `/v1/agents/{id}` route answers 404 for it, a second delete included, and lists and counts leave it out; its slug is free for a new agent. The row is kept. Admins and the agent's admins; API keys are refused. Writes a `delete_agent` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -10500,10 +10500,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "permission";
                 tool: string;
@@ -10562,10 +10562,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "question";
                 questions: {
@@ -10612,10 +10612,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "permission";
                 tool: string;
@@ -10674,10 +10674,10 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                  * @enum {string}
                  */
-                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                 /** @constant */
                 kind: "question";
                 questions: {
@@ -10730,10 +10730,10 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                      * @enum {string}
                      */
-                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                     /** @constant */
                     kind: "permission";
                     tool: string;
@@ -10792,10 +10792,10 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.
                      * @enum {string}
                      */
-                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped";
+                    closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted";
                     /** @constant */
                     kind: "question";
                     questions: {

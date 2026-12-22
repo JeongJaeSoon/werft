@@ -143,6 +143,22 @@ export function useAgentStopOnSession(id: string): {
   // takes, but they have no use during a stop, so they are drawn off too.
   // Terminate is never withheld, and no `control` reason may be set: it would
   // switch off every command that has no key of its own.
+  if (session?.agent?.archived && !ENDED.has(session.admission_state)) {
+    const deleted = t("session.agentDeleted");
+    return {
+      notice: (
+        <Alert data-status="agent-deleted">
+          <AlertDescription>{deleted}</AlertDescription>
+        </Alert>
+      ),
+      unavailable: {
+        send: deleted,
+        pause: deleted,
+        restart: deleted,
+        resume: deleted,
+      },
+    };
+  }
   const refused =
     session?.emergency_stopped === true || state === "held"
       ? { send: off, pause: why, restart: why, resume: why }

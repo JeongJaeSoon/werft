@@ -278,6 +278,16 @@ const EMERGENCY_STOPPED = error(
   "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
   403,
 );
+const agentDeleted = (method: Method): Row => [
+  method,
+  { outcome: "agent_deleted" },
+  error(
+    "FORBIDDEN",
+    "The agent of this session was deleted; the session takes no input and cannot go on",
+    403,
+    { reason_code: "agent_deleted" },
+  ),
+];
 const WORKSPACE_STOPPED_WORDS =
   "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
 const workspaceStopped = (method: Method): Row => [
@@ -479,6 +489,7 @@ const ROWS: Row[] = [
   ],
   ["append", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("append"),
+  agentDeleted("append"),
   ["append", { outcome: "actor_inactive" }, ACTOR_INACTIVE],
   [
     "append",
@@ -697,6 +708,7 @@ const ROWS: Row[] = [
   ["recover", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
   ["recover", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("recover"),
+  agentDeleted("recover"),
   ["recover", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
   [
     "recover",
@@ -777,6 +789,7 @@ const ROWS: Row[] = [
   ],
   ["resume", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("resume"),
+  agentDeleted("resume"),
   [
     "resume",
     { outcome: "budget_exceeded" },

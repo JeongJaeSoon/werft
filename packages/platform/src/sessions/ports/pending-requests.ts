@@ -1,17 +1,18 @@
-import type {
-  AuthorizationSubject,
-  BoundaryStopReason,
-  DeciderKey,
-  ParkDeclinedRequest,
-  ParkedDelivery,
-  PendingQuestion,
-  PendingRequest,
-  PendingSettlement,
-  PermissionClassifier,
-  PostSessionAnswerRequest,
-  PostSessionAnswerResponse,
-  RegisterPendingRequest,
-  SurfaceKind,
+import {
+  type AuthorizationSubject,
+  type BoundaryStopReason,
+  type DeciderKey,
+  type ParkDeclinedRequest,
+  type ParkedDelivery,
+  type PendingQuestion,
+  type PendingRequest,
+  type PendingSettlement,
+  type PermissionClassifier,
+  type PostSessionAnswerRequest,
+  type PostSessionAnswerResponse,
+  type RegisterPendingRequest,
+  type SurfaceKind,
+  TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
@@ -34,10 +35,13 @@ export const REQUEST_CANCELLED_BY_AGENT_STOP =
 /** The same for an emergency stop of the whole workspace. */
 export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
   "workspace_emergency_stopped" as const;
-/** Every reason an emergency stop cancels a request with. */
+/** The same for the deletion of its agent. */
+export const REQUEST_CANCELLED_BY_AGENT_DELETION = TURN_AGENT_DELETED_REASON;
+/** Every reason a stop of the agent or the workspace cancels a request with. */
 export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
+  REQUEST_CANCELLED_BY_AGENT_DELETION,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
 
@@ -72,8 +76,8 @@ export type AnswerRequestResult =
   // The attempt that asked no longer owns the session, so its callback is
   // gone even if the row is still open.
   | { outcome: "stale" }
-  // An emergency stop of its agent or its workspace cancelled it: no answer
-  // is ever taken, turned on again or not.
+  // An emergency stop of its agent or its workspace, or the agent's deletion,
+  // cancelled it: no answer is ever taken, turned on again or not.
   | { outcome: "emergency_stopped"; reason: RequestStopReason }
   // The answer names something the request never offered.
   | {

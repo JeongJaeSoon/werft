@@ -123,6 +123,8 @@ export type SessionForkRequested =
   | { outcome: "not_found" }
   /** The asker may not write to the session any more. */
   | { outcome: "actor_inactive" }
+  /** The session's agent was deleted: the session is only read. */
+  | { outcome: "agent_deleted" }
   /**
    * The session has no checkpoint a restore would resume, or one whose
    * versions nothing holds: there is nothing to copy from.

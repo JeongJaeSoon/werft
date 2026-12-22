@@ -205,6 +205,7 @@ export const sessionsKo = {
   "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
+  "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -470,6 +471,7 @@ export const sessionsKo = {
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
+  "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -681,6 +683,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the agent was emergency-stopped",
   "session.pending.closedWorkspaceEmergencyStop":
     "Cancelled because the workspace was emergency-stopped",
+  "session.pending.closedAgentDeleted":
+    "Cancelled because the agent was deleted",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -952,6 +956,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
+  "session.event.agentDeleted":
+    "This work stopped because the agent was deleted.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -1159,6 +1165,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントが緊急停止されたため取り消し",
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
+  "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1424,6 +1431,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
+  "session.event.agentDeleted":
+    "エージェントが削除されたため、この作業を停止しました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

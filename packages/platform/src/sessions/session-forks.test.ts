@@ -182,6 +182,20 @@ describe("asking for a fork of a session", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  test("a session of a deleted agent says the agent was deleted", async () => {
+    await expect(
+      scene({
+        requested: { outcome: "agent_deleted" },
+      }).forks.requestSessionFork(OWNER, SOURCE, {
+        message: "x",
+        requestKey: "k",
+      }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "agent_deleted" },
+    });
+  });
+
   test("asked again with the same key says it is the fork there was", async () => {
     const found = fork();
     const { forks } = scene({

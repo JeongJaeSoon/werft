@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type {
+  AgentDeletedRefusal,
   EmergencyStoppedRefusal,
   InputLimits,
 } from "./session-unit-of-work.ts";
@@ -106,8 +107,9 @@ export type RecoveryDecisionResult =
   // a close is the only decision left.
   | { outcome: "source_deleted" }
   // start_fresh or retry_restore on a session whose Slack channel, agent or
-  // workspace is emergency-stopped, as for resume.
+  // workspace is emergency-stopped, or its agent deleted, as for resume.
   | EmergencyStoppedRefusal
+  | AgentDeletedRefusal
   // start_fresh on a session an admin stopped, as for resume.
   | { outcome: "admin_terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
@@ -200,6 +202,7 @@ export type ResumeSessionResult =
   // Its Slack channel, agent or workspace is emergency-stopped until that is
   // turned on again.
   | EmergencyStoppedRefusal
+  | AgentDeletedRefusal
   // Paused for heavy token use with its spend past the session's limits:
   // it stays paused until an admin raises them.
   | { outcome: "budget_exceeded" }

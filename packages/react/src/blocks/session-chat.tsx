@@ -9,6 +9,7 @@ import {
   presentTurnEvent,
   type SessionDetail,
   stoppedBackgroundCommands,
+  TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
@@ -53,6 +54,11 @@ import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
+
+/** The words of a turn, started or not, that lost what it ran on. */
+const TAKEN_BACK: Partial<Record<string, "session.event.agentDeleted">> = {
+  [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+};
 
 /** Closed without failing: the person or a rule ended it after its work. */
 export function sessionFinished(session: SessionDetail): boolean {
@@ -489,6 +495,16 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
+    const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
+    if (taken) {
+      items.push({
+        kind: "notice",
+        id: `ended:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: formatMessage({ key: taken }),
+      });
+      continue;
+    }
     if (turn.status !== "failed") continue;
     if (turn.terminal_reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON) {
       items.push({

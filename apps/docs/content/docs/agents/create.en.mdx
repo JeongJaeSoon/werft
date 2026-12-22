@@ -176,7 +176,9 @@ Archive (delete) an agent when it is no longer needed to stop new sessions and d
 
 Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
 
-Archiving cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Past sessions remain readable with `agent.archived: true` (shown with an **Archived** badge in the console), and the `slug` becomes available for a new agent.
+Archiving cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`.
+
+Past sessions become read-only. They remain readable with `agent.archived: true` (shown with an **Archived** badge in the console). A new message, resume, recovery or fork returns `403` with `details.reason_code` set to `agent_deleted`. Work already done outside Werft is not undone. The `slug` becomes available for a new agent.
 
 ## Next steps
 

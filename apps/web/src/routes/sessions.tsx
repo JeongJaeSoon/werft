@@ -55,7 +55,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
-import { reasonCode } from "../components/refusal.ts";
+import { reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -569,6 +569,11 @@ export function useUnavailable(): SessionActionProps["unavailable"] {
   };
 }
 
+const SESSION_REFUSALS = {
+  admin_terminated: "session.adminStop.refused",
+  agent_deleted: "session.agentDeleted",
+} as const;
+
 export function SessionDetailScreen() {
   const { t } = useI18n();
   const { id } = useParams({ from: "/authed/sessions/$id" });
@@ -633,9 +638,7 @@ export function SessionDetailScreen() {
         }
         unavailable={{ ...agentStop.unavailable, ...unavailable }}
         refusal={(error) =>
-          reasonCode(error) === "admin_terminated"
-            ? t("session.adminStop.refused")
-            : t(errorKey(error.code))
+          t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
         }
       />
     </div>

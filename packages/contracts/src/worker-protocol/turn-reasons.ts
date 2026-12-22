@@ -45,6 +45,13 @@ export const TURN_WORKER_GONE_REASON = "worker_gone";
 export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 
 /**
+ * The terminal reason of a turn the deletion of its agent ended, running or
+ * still queued. The session is only read from then on, so it is no cut-off
+ * reason a person may go on from.
+ */
+export const TURN_AGENT_DELETED_REASON = "agent_deleted";
+
+/**
  * The reason a DM turn not started yet ends with when its agent's one-to-one
  * conversations are turned off: it is not tried again.
  */

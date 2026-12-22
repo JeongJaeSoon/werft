@@ -36,6 +36,7 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
+import { agentIsDeleted } from "./runnable-gates.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { readCheckpointPointer } from "./worker-unit-of-work.ts";
 
@@ -123,6 +124,9 @@ export function createPostgresSessionForks(
         if (source === undefined) return { outcome: "not_found" };
         const refused = await writer.refusal(source);
         if (refused !== null) return { outcome: refused };
+        if (await agentIsDeleted(tx, source.agentReleaseId)) {
+          return { outcome: "agent_deleted" };
+        }
         const pointer = hasRestorePoint(source)
           ? await readCheckpointPointer(tx, source)
           : null;

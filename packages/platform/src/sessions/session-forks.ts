@@ -21,6 +21,7 @@ import type {
   AcceptSessionTask,
   SessionInputOrigin,
 } from "./ports/session-unit-of-work.ts";
+import { agentDeletedError } from "./session-refusals.ts";
 import type { SessionService } from "./session-service.ts";
 
 /**
@@ -101,6 +102,7 @@ export function createSessionForks(deps: {
       });
       if (result.outcome === "not_found") throw NOT_FOUND();
       if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (result.outcome === "agent_deleted") throw agentDeletedError();
       if (result.outcome === "no_checkpoint") {
         throw new SessionServiceError(
           "CHECKPOINT_UNAVAILABLE",

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ControlAcceptedResponse,
-  TerminateReceiptResult,
+import {
+  type ControlAcceptedResponse,
+  KILL_RECEIPT_OPERATIONS,
+  type TerminateReceiptResult,
+  TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
-import { KILL_RECEIPT_OPERATIONS } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   CloseSessionInput,
@@ -157,7 +158,16 @@ type StopBy =
   | "terminate"
   | "execution revocation"
   | "source deletion"
-  | "emergency stop";
+  | "emergency stop"
+  | "agent deletion";
+
+/** The reason a queued turn is cancelled with, where it is not `terminated`. */
+const CANCELLED_REASONS: Partial<
+  Record<StopBy | "permission revocation", string>
+> = {
+  "agent deletion": TURN_AGENT_DELETED_REASON,
+  "permission revocation": "permission_revoked",
+};
 
 /**
  * Queued input will never run: its turns end as cancelled, its queue
@@ -179,8 +189,7 @@ export async function cancelQueuedInput(
       .set({
         status: "cancelled",
         endedAt: now,
-        terminalReason:
-          by === "permission revocation" ? "permission_revoked" : "terminated",
+        terminalReason: CANCELLED_REASONS[by] ?? "terminated",
       })
       .where(
         and(
