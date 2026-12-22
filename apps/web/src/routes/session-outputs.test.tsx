@@ -1596,9 +1596,10 @@ describe("the session's changed files", () => {
     });
   });
 
-  test("each changed file is a row with its lines or why there are none, a part-list says so, and the tab counts the rows", async () => {
+  /** Every list of the outputs tab answered empty, but the checkpoints. */
+  const withCheckpoints = (answer: () => Response) => {
     const none = () => json(200, { items: [] });
-    renderAt(`/sessions/${SESSION_ID}`, {
+    return {
       ...routes(() =>
         json(200, {
           session_id: SESSION_ID,
@@ -1611,7 +1612,107 @@ describe("the session's changed files", () => {
           ...detail,
           repository: { id: "demo", full_name: "acme/demo", branch: "main" },
         }),
-      [`GET /v1/sessions/${SESSION_ID}/checkpoints`]: () =>
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints`]: answer,
+      [`GET /v1/sessions/${SESSION_ID}/push-requests`]: () =>
+        json(200, { items: [], intents: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/outcomes`]: none,
+      [`GET /v1/sessions/${SESSION_ID}/github/refusals`]: none,
+      [`GET /v1/sessions/${SESSION_ID}/achievements`]: () =>
+        json(200, {
+          items: [],
+          judgment: null,
+          judgment_count: 0,
+          judge_cost_usd: 0,
+        }),
+    };
+  };
+
+  test("a changed-files list that cannot be read says so with a retry", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCheckpoints(() =>
+        apiError(500, "INTERNAL_ERROR", "checkpoints down", true),
+      ),
+    );
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    const area = await within(panel).findByRole("region", {
+      name: "바뀐 파일",
+    });
+    expect(
+      await within(area).findByRole("button", { name: "다시 시도" }),
+    ).toBeTruthy();
+  });
+
+  test("a changed-files list gone (404) is neither a failure nor a section", async () => {
+    let asked = 0;
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCheckpoints(() => {
+        asked += 1;
+        return apiError(404, "NOT_FOUND", "no such session", false);
+      }),
+    );
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    // The other lists answered: the tab's count is unknown, not a failure.
+    await waitFor(() =>
+      expect(
+        within(panel).queryByRole("button", { name: "다시 시도" }),
+      ).toBeNull(),
+    );
+    expect(
+      within(panel).queryByRole("region", { name: "바뀐 파일" }),
+    ).toBeNull();
+  });
+
+  test("a session whose checkpoints changed no file, all read, has no changed-files section", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCheckpoints(() =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: 2,
+          items: [checkpoint(2, 1, []), checkpoint(1, null, [])],
+          next_cursor: null,
+        }),
+      ),
+    );
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    // Every list answered empty: the tab says there is nothing yet.
+    expect(
+      await within(panel).findByText("아직 결과물이 없습니다."),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("region", { name: "바뀐 파일" }),
+    ).toBeNull();
+  });
+
+  test("a checkpoint that named none of its changed files still says the list is partial", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCheckpoints(() =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: 1,
+          items: [checkpoint(1, null, [], 3)],
+          next_cursor: null,
+        }),
+      ),
+    );
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    const area = await within(panel).findByRole("region", {
+      name: "바뀐 파일",
+    });
+    expect(
+      within(area).getByText(/^바뀐 파일이 많아 일부만 보입니다/),
+    ).toBeTruthy();
+    expect(area.querySelector("li")).toBeNull();
+  });
+
+  test("each changed file is a row with its lines or why there are none, a part-list says so, and the tab counts the rows", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCheckpoints(() =>
         json(200, {
           session_id: SESSION_ID,
           current_revision: 2,
@@ -1632,18 +1733,8 @@ describe("the session's changed files", () => {
           ],
           next_cursor: null,
         }),
-      [`GET /v1/sessions/${SESSION_ID}/push-requests`]: () =>
-        json(200, { items: [], intents: [] }),
-      [`GET /v1/sessions/${SESSION_ID}/outcomes`]: none,
-      [`GET /v1/sessions/${SESSION_ID}/github/refusals`]: none,
-      [`GET /v1/sessions/${SESSION_ID}/achievements`]: () =>
-        json(200, {
-          items: [],
-          judgment: null,
-          judgment_count: 0,
-          judge_cost_usd: 0,
-        }),
-    });
+      ),
+    );
     const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
     const area = await within(panel).findByRole("region", {
       name: "바뀐 파일",
