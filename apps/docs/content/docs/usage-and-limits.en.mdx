@@ -5,7 +5,7 @@ description: Manage agent monthly budgets and installation execution settings, r
 
 This page explains how workspace admins and members inspect model usage and execution queues, configure agent monthly budgets and installation execution settings, and handle budget-exceeded stops.
 
-Model cost and token usage are controlled at two layers: **Execution settings** limit a single session, and each agent's **Monthly budget** sets how much cost and how many tokens that agent may use in a month. All costs shown on this page are price-table estimates rather than bills.
+Model usage is controlled at two layers: **Execution settings** limit the cost and tokens of a single session, and each agent's **Monthly budget** sets how much that agent may spend in a month, in US dollars. All costs shown on this page are price-table estimates rather than bills.
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
@@ -19,15 +19,35 @@ On the settings pages the sidebar lists the pages in the groups **Workspace**, *
 
 ## Set an agent's monthly budget
 
-An agent's monthly budget counts that agent's model calls (work people ask for, calls by API keys and Slack bots, and work the agent starts itself), cut on calendar months in the **Budget month time zone** of **Execution settings** (UTC by default). Work the agent starts itself (routines, watched items, first introductions in a channel, and judging messages that do not mention it) does not start when the agent has no budget or has reached 80% of it. Work a person asks for is not blocked without a budget, and with one it stops at 100%.
+Every agent has a monthly budget. It is $0 until an admin sets one, and **an agent with a budget of $0 does not run for anyone.** New sessions, existing sessions, Slack mentions and direct messages, API key calls and routines all stop before the model is called. The agent runs as soon as you set a budget.
+
+All of the agent's model calls count against its budget. Months follow the **Budget month time zone** in **Execution settings** (UTC by default).
+
+| Budget used | What stops |
+| --- | --- |
+| 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
+| 100% | Everything, until the 1st of next month or until an admin raises the budget |
+
+### Set the budget
 
 1. As an admin, open **Agents**, select the agent, and go to **Monthly budget** on the **Settings** tab.
-2. Enter **Monthly cost budget (USD)** (0 to 99,999,999, up to six decimal places) and/or **Monthly token budget** (a blank one does not block anything).
+2. Enter an amount in **Monthly budget (USD)**.
 3. Click **Save** in that section.
 
-In the web console, the **Monthly budget** section on the agent's **Settings** tab shows this month's spend in money and tokens and the budget state, and an admin changes the values there. For anyone who can read the budget, the **Overview** tab's **Cost, last 7 days** figure adds "n% of this month's budget".
+The same field appears when you create an agent. An agent created by someone who is not an admin starts at $0 and shows as "Waiting for a budget". Use the **Budget** filter in the agent list to see only the agents with a budget of 0.
 
-An agent's monthly budget is changed only on the console screen. Admins and the agent's admins can read it; only admins can update it; API keys and scripts cannot call it. Saving replaces `cost_usd` and `tokens` together, and leaving both empty removes the budget; a budget someone else changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
+Only a signed-in admin can change a budget. Admins and the agent's own admins can view it, and API keys can do neither. A saved budget applies from the next model call and is not part of an agent release. Each change writes a `set_agent_budget_limit` receipt, and saving over a change someone else made in the meantime is refused with 409.
+
+### What counts against the budget
+
+In `GET /v1/agents/{id}/budget-limit`, `usage.cost_usd.spent` is the sum of two parts:
+
+- **Billed** (`billed`): calls on connections that charge per token, at the model's price.
+- **Converted** (`converted`): calls on connections nobody is billed for (`billing: none`), such as a subscription or an in-house gateway, at the same price. No extra money is spent, but these calls come out of the same budget.
+
+Calls to a model with no price count as $0, so they do not use up the budget. Once an admin [enters its rates](/run-server/self-hosting/model-connections), later calls do. An agent on such a model still does not run while its budget is $0.
+
+Token counts are shown for information and stop nothing.
 
 ## Configure execution settings
 

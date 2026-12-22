@@ -132,6 +132,66 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 <a id="mock-slack-env-이름" />
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 
+### `v0.6.16` 다음 판으로 올릴 때
+
+#### 예산을 정하지 않은 에이전트가 멈추는 릴리스
+
+이 릴리스부터 모든 에이전트에는 USD로 적는 월 예산이 있고, 정하지 않으면 $0이다. **월 비용 예산을 정하지 않은 에이전트는 올린 뒤 누가 불러도 움직이지 않는다.** 월 토큰 예산은 없어졌으므로 토큰 예산만 정한 에이전트도 멈춘다([에이전트 월 예산](/usage-and-limits)).
+
+1. 올리기 전에 멈출 에이전트를 확인한다. 아래 명령은 대상 릴리스의 control-host 이미지로 지금 데이터베이스를 읽기만 하며, 이전 릴리스가 도는 동안 실행할 수 있다. 에이전트마다 이름, 관리자, 최근 30일 비용을 비용이 큰 순서로 보여 준다.
+2. 계속 쓸 에이전트의 **설정** › **월 비용 예산 (USD)** 에 금액을 적는다. 이전 릴리스에서 적은 금액이 그대로 이어진다.
+3. 업그레이드한다. 빠뜨린 에이전트는 올린 뒤에도 에이전트 목록의 **예산** 필터에서 찾아 바로 정할 수 있다.
+
+Compose 설치:
+
+```bash
+export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
+docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
+  "$TARGET_CONTROL_HOST_IMAGE" \
+  bun run apps/control-host/src/cli/agents-without-budget.ts
+unset DATABASE_URL
+```
+
+Kubernetes 설치에서는 아래 Job을 적용한 뒤 `kubectl -n werft logs job/agents-without-budget`으로 결과를 읽고 Job을 지운다. `secretKeyRef.name`에는 chart values의 `secrets.name`(기본 `werft`)을 적는다.
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: agents-without-budget
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agents-without-budget
+          image: <target-control-host-image>
+          args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: werft
+                  key: APP_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+```
+
+`billing: none` 연결의 호출도 올린 뒤부터 모델 단가로 환산해 같은 예산에서 뺀다. 구독이나 사내 모델을 많이 쓰는 에이전트는 예산을 정할 때 함께 고려한다. 올리기 전의 호출은 환산하지 않는다.
+
+이전 릴리스로 되돌리면 예산 $0과 환산한 비용이 이전 규칙으로 읽힌다. 환산한 비용이 쌓인 달에는 이전 릴리스도 그 금액을 쓴 예산으로 센다.
+
 ### `v0.6.15` 다음 판으로 올릴 때
 
 #### 옛 egress env를 받기만 하던 줄을 지우는 릴리스

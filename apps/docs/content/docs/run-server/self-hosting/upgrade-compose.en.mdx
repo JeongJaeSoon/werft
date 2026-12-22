@@ -133,6 +133,68 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0616-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.16`
+
+<a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
+#### The release that stops agents with no budget
+
+From this release every agent has a monthly budget in US dollars, and it is $0 until someone sets it. **An agent with no monthly cost budget does not run for anyone after the upgrade.** Monthly token budgets are gone, so an agent that has only a token budget stops too ([Agent monthly budget](/usage-and-limits)).
+
+1. Before you upgrade, check which agents will stop. The command below uses the target release's control-host image, only reads the current database, and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
+2. For each agent you want to keep, enter an amount in **Settings** › **Monthly cost budget (USD)**. Amounts set in the previous release carry over.
+3. Upgrade. If you missed an agent, find it with the **Budget** filter in the agent list and set its budget. It runs right away.
+
+For a Compose installation:
+
+```bash
+export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
+docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
+  "$TARGET_CONTROL_HOST_IMAGE" \
+  bun run apps/control-host/src/cli/agents-without-budget.ts
+unset DATABASE_URL
+```
+
+For a Kubernetes installation, apply the Job below, read the result with `kubectl -n werft logs job/agents-without-budget`, then delete the Job. Set `secretKeyRef.name` to `secrets.name` from your chart values (`werft` by default).
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: agents-without-budget
+  namespace: werft
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agents-without-budget
+          image: <target-control-host-image>
+          args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: werft
+                  key: APP_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+```
+
+After the upgrade, calls on `billing: none` connections also come out of the budget, converted at the model's price. Allow for this when you set a budget for an agent that relies on a subscription or an in-house model. Earlier calls are not converted.
+
+If you roll back, the previous release reads a $0 budget and converted costs by its own rules. In a month that already has converted costs, it counts them as budget used.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 
