@@ -134,11 +134,7 @@ export async function checkWorkerDocker(
 ): Promise<string[]> {
   const errors: string[] = [];
   const fail = (message: string) => errors.push(`worker docker: ${message}`);
-  const helm = (
-    verb: "template" | "install",
-    args: string[],
-    from = chart,
-  ) => {
+  const helm = (verb: "template" | "install", args: string[], from = chart) => {
     const result = spawnSync(
       "helm",
       [
@@ -485,8 +481,7 @@ export async function checkWorkerDocker(
         m.immutable,
         m.data,
       ]),
-    ) !==
-      JSON.stringify([[start, DOCKER, true, { "docker-start.sh": script }]])
+    ) !== JSON.stringify([[start, DOCKER, true, { "docker-start.sh": script }]])
   ) {
     fail(
       `the start script is not one immutable ConfigMap in ${DOCKER} named for its hash, as the scheduler is told (${start})`,

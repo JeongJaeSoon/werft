@@ -768,6 +768,7 @@ describe("docker session Pod", () => {
     spec: Omit<PodShape["spec"], "containers" | "volumes"> & {
       containers: Array<
         PodShape["spec"]["containers"][number] & {
+          command?: string[];
           image: string;
           imagePullPolicy: string;
           name: string;

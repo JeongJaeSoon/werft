@@ -534,8 +534,9 @@ describe("images.yml supply-chain", () => {
       "needs.plan.outputs.images == 'build' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')",
     );
     expect(scan.strategy?.matrix?.arch).toEqual(["amd64", "arm64"]);
-    const command = scan.steps?.find((s) => s.name === "Vulnerability scan")
-      ?.run;
+    const command = scan.steps?.find(
+      (s) => s.name === "Vulnerability scan",
+    )?.run;
     if (!command) throw new Error("no docker-slot scan step");
     // The step as written, with image-scan.sh replaced by one that echoes.
     const dir = mkdtempSync(join(tmpdir(), "docker-slot-scan-"));
@@ -561,9 +562,7 @@ describe("images.yml supply-chain", () => {
       join(root, "deploy/helm/werft/templates/_helpers.tpl"),
       "utf8",
     );
-    const pinned = chartHelpers.match(
-      /docker:[^"]*-dind@sha256:[a-f0-9]{64}/g,
-    );
+    const pinned = chartHelpers.match(/docker:[^"]*-dind@sha256:[a-f0-9]{64}/g);
     expect(pinned).toHaveLength(1);
     expect(runIn(chartHelpers)).toEqual({
       code: 0,
