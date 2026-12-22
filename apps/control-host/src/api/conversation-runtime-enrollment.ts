@@ -33,6 +33,9 @@ import {
 } from "./kubernetes-enrollment.ts";
 import { registerConversationRuntimeSocketEnrollment } from "./routes/workers/conversation-runtime.ts";
 
+/** What the runtime routes enrol and leave through, named here so they need no import of the platform's. */
+export type RuntimeEnrollmentService = ConversationRuntimeEnrollmentService;
+
 /**
  * The enrolment socket's app: the internal app's envelope and errors around
  * one route, enrolment. No runtime route and no operator's door is mounted

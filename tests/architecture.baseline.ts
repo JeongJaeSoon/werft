@@ -85,9 +85,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
     "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-turns.ts",
     "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
-    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
-    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-turns.ts",
-    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
     "apps/worker/src/conversation/conversation-tools.ts -> packages/contracts/src/conversations/repository-reads.ts",
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
