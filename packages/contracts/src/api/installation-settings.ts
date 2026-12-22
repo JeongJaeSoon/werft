@@ -177,7 +177,7 @@ export const settingsModelBillingSchema = z
     not_carried: z.enum(["prompt_tiers"]).optional(),
     priced: z.boolean().optional().meta({
       description:
-        "Whether a price table or `rates` price the model. When false, its calls take nothing from an agent's monthly budget. An older API leaves it out.",
+        "Whether the model has a price. Without one its calls take nothing from the budget.",
     }),
     changed_by: z.string().uuid().nullable(),
     changed_at: z.string().nullable(),

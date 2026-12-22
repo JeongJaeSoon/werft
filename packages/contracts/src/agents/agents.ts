@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
@@ -23,7 +24,6 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
-import { agentBudgetLimitSchema } from "./agent-budget.ts";
 import {
   type AgentCard,
   agentCardRequestSchema,
@@ -147,20 +147,15 @@ export const agentSchema = z
       }),
     awaiting_budget: z
       .object({
-        admins: z.array(z.string()).meta({
-          description:
-            "The names of up to two workspace admins, who can set a budget.",
-        }),
-        more_admins: z.number().int().nonnegative().meta({
-          description: "How many workspace admins there are besides `admins`.",
-        }),
+        admins: z.array(z.string()),
+        more_admins: z.number().int().nonnegative(),
       })
       .strict()
       .nullable()
       .optional()
       .meta({
         description:
-          "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+          "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
       }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
@@ -578,8 +573,7 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
       "Keeps the agents no one live administers now (`ownerless` true).",
   }),
   awaiting_budget: z.literal("true").optional().meta({
-    description:
-      "Keeps the agents whose monthly budget is 0 (`awaiting_budget` set).",
+    description: "Keeps the agents whose monthly budget is 0.",
   }),
   managing_team_id: z.uuid().optional().meta({
     description:
@@ -620,7 +614,7 @@ export const countAgentsResponseSchema = z.object({
       }),
       awaiting_budget: agentCountSchema.optional().meta({
         description:
-          "How many of `all` have a monthly budget of 0 (`awaiting_budget` set). Absent from a server older than the field.",
+          "How many of `all` have a monthly budget of 0. Absent from a server older than the field.",
       }),
       slack_installed: agentCountSchema.optional().meta({
         description:
@@ -655,10 +649,15 @@ export const createAgentRequestSchema = z
      */
     connection_id: z.string().min(1).max(128).optional(),
     activate: saveActivateSchema,
-    monthly_budget_usd: agentBudgetLimitSchema.shape.cost_usd.optional().meta({
-      description:
-        "The agent's monthly budget in USD, to six decimals. Only a workspace admin may send it; from anyone else the request is refused. Left out, the budget is 0 and the agent does not run until an admin sets one.",
-    }),
+    monthly_budget_usd: z
+      .number()
+      .nonnegative()
+      .max(AGENT_BUDGET_COST_USD_MAX)
+      .optional()
+      .meta({
+        description:
+          "USD a month, to six decimals; only a workspace admin may send it. Left out, it is 0 and the agent does not run until an admin sets one.",
+      }),
   })
   .strict();
 /**

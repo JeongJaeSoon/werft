@@ -1291,7 +1291,7 @@
             "const": "true"
           },
           "awaiting_budget": {
-            "description": "Keeps the agents whose monthly budget is 0 (`awaiting_budget` set).",
+            "description": "Keeps the agents whose monthly budget is 0.",
             "type": "string",
             "const": "true"
           },
@@ -5405,7 +5405,7 @@
             "type": "boolean"
           },
           "monthly_budget_usd": {
-            "description": "The agent's monthly budget in USD, to six decimals. Only a workspace admin may send it; from anyone else the request is refused. Left out, the budget is 0 and the agent does not run until an admin sets one.",
+            "description": "USD a month, to six decimals; only a workspace admin may send it. Left out, it is 0 and the agent does not run until an admin sets one.",
             "type": "number",
             "minimum": 0,
             "maximum": 99999999
@@ -6435,7 +6435,7 @@
             "type": "number",
             "minimum": 0,
             "maximum": 99999999,
-            "description": "USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone."
+            "description": "USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one."
           },
           "expected_revision": {
             "anyOf": [
@@ -37850,7 +37850,7 @@
                   ]
                 },
                 "awaiting_budget": {
-                  "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                  "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                   "anyOf": [
                     {
                       "type": "object",
@@ -37859,14 +37859,12 @@
                           "type": "array",
                           "items": {
                             "type": "string"
-                          },
-                          "description": "The names of up to two workspace admins, who can set a budget."
+                          }
                         },
                         "more_admins": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 9007199254740991,
-                          "description": "How many workspace admins there are besides `admins`."
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -38347,7 +38345,7 @@
                 "description": "How many of `all` no one live administers now (`ownerless` true)."
               },
               "awaiting_budget": {
-                "description": "How many of `all` have a monthly budget of 0 (`awaiting_budget` set). Absent from a server older than the field.",
+                "description": "How many of `all` have a monthly budget of 0. Absent from a server older than the field.",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
@@ -39540,7 +39538,7 @@
                         ]
                       },
                       "priced": {
-                        "description": "Whether a price table or `rates` price the model. When false, its calls take nothing from an agent's monthly budget. An older API leaves it out.",
+                        "description": "Whether the model has a price. Without one its calls take nothing from the budget.",
                         "type": "boolean"
                       },
                       "changed_by": {
@@ -40128,7 +40126,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -40137,14 +40135,12 @@
                         "type": "array",
                         "items": {
                           "type": "string"
-                        },
-                        "description": "The names of up to two workspace admins, who can set a budget."
+                        }
                       },
                       "more_admins": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991,
-                        "description": "How many workspace admins there are besides `admins`."
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -41793,7 +41789,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -41802,14 +41798,12 @@
                         "type": "array",
                         "items": {
                           "type": "string"
-                        },
-                        "description": "The names of up to two workspace admins, who can set a budget."
+                        }
                       },
                       "more_admins": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991,
-                        "description": "How many workspace admins there are besides `admins`."
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -45967,7 +45961,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -45976,14 +45970,12 @@
                         "type": "array",
                         "items": {
                           "type": "string"
-                        },
-                        "description": "The names of up to two workspace admins, who can set a budget."
+                        }
                       },
                       "more_admins": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991,
-                        "description": "How many workspace admins there are besides `admins`."
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -46263,7 +46255,7 @@
                   ]
                 },
                 "awaiting_budget": {
-                  "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                  "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                   "anyOf": [
                     {
                       "type": "object",
@@ -46272,14 +46264,12 @@
                           "type": "array",
                           "items": {
                             "type": "string"
-                          },
-                          "description": "The names of up to two workspace admins, who can set a budget."
+                          }
                         },
                         "more_admins": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 9007199254740991,
-                          "description": "How many workspace admins there are besides `admins`."
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -46550,7 +46540,7 @@
                       ]
                     },
                     "awaiting_budget": {
-                      "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                      "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                       "anyOf": [
                         {
                           "type": "object",
@@ -46559,14 +46549,12 @@
                               "type": "array",
                               "items": {
                                 "type": "string"
-                              },
-                              "description": "The names of up to two workspace admins, who can set a budget."
+                              }
                             },
                             "more_admins": {
                               "type": "integer",
                               "minimum": 0,
-                              "maximum": 9007199254740991,
-                              "description": "How many workspace admins there are besides `admins`."
+                              "maximum": 9007199254740991
                             }
                           },
                           "required": [
@@ -46851,7 +46839,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -46860,14 +46848,12 @@
                         "type": "array",
                         "items": {
                           "type": "string"
-                        },
-                        "description": "The names of up to two workspace admins, who can set a budget."
+                        }
                       },
                       "more_admins": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991,
-                        "description": "How many workspace admins there are besides `admins`."
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -63746,7 +63732,7 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 99999999,
-                "description": "USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone."
+                "description": "USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one."
               }
             },
             "required": [
@@ -63784,7 +63770,7 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "description": "Where work the agent starts on its own stops, in percent of the budget."
+                "description": "Where the agent's own work stops, in percent of the budget."
               },
               "estimated_call_count": {
                 "type": "integer",
@@ -63798,15 +63784,15 @@
                   "spent": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "What counts against the budget this month, estimates included: `billed` and `converted` together."
+                    "description": "Charged this month, estimates included: `billed` and `converted` together."
                   },
                   "billed": {
-                    "description": "The part of `spent` that providers bill for.",
+                    "description": "What providers bill for.",
                     "type": "number",
                     "minimum": 0
                   },
                   "converted": {
-                    "description": "The part of `spent` that nobody bills for: calls on connections that charge nothing, counted at the model's price.",
+                    "description": "What nobody bills for, counted at the model's price.",
                     "type": "number",
                     "minimum": 0
                   },
@@ -63817,11 +63803,11 @@
                   },
                   "agent_stopped": {
                     "type": "boolean",
-                    "description": "`spent` and `reserved` together reached `agent_stop_percent` of the budget, so work the agent starts on its own is refused."
+                    "description": "Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused."
                   },
                   "stopped": {
                     "type": "boolean",
-                    "description": "`spent` and `reserved` together reached the budget, so every call is refused."
+                    "description": "Spent and reserved together reached the budget: every call is refused."
                   }
                 },
                 "required": [
@@ -63838,14 +63824,12 @@
                   "spent": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991,
-                    "description": "Used this month, estimates included."
+                    "maximum": 9007199254740991
                   },
                   "reserved": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991,
-                    "description": "Held by running calls."
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -63867,7 +63851,7 @@
             "additionalProperties": false
           },
           "unpriced_model": {
-            "description": "The model of the agent's active release when no price table or operator rate prices it, so its calls take nothing from the budget; otherwise null.",
+            "description": "The active release's model when it has no price: its calls take nothing from the budget.",
             "type": [
               "string",
               "null"
@@ -63897,7 +63881,7 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 99999999,
-                "description": "USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone."
+                "description": "USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one."
               }
             },
             "required": [
@@ -63958,7 +63942,7 @@
                       "type": "number",
                       "minimum": 0,
                       "maximum": 99999999,
-                      "description": "USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone."
+                      "description": "USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one."
                     }
                   },
                   "required": [
@@ -63996,7 +63980,7 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 100,
-                      "description": "Where work the agent starts on its own stops, in percent of the budget."
+                      "description": "Where the agent's own work stops, in percent of the budget."
                     },
                     "estimated_call_count": {
                       "type": "integer",
@@ -64010,15 +63994,15 @@
                         "spent": {
                           "type": "number",
                           "minimum": 0,
-                          "description": "What counts against the budget this month, estimates included: `billed` and `converted` together."
+                          "description": "Charged this month, estimates included: `billed` and `converted` together."
                         },
                         "billed": {
-                          "description": "The part of `spent` that providers bill for.",
+                          "description": "What providers bill for.",
                           "type": "number",
                           "minimum": 0
                         },
                         "converted": {
-                          "description": "The part of `spent` that nobody bills for: calls on connections that charge nothing, counted at the model's price.",
+                          "description": "What nobody bills for, counted at the model's price.",
                           "type": "number",
                           "minimum": 0
                         },
@@ -64029,11 +64013,11 @@
                         },
                         "agent_stopped": {
                           "type": "boolean",
-                          "description": "`spent` and `reserved` together reached `agent_stop_percent` of the budget, so work the agent starts on its own is refused."
+                          "description": "Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused."
                         },
                         "stopped": {
                           "type": "boolean",
-                          "description": "`spent` and `reserved` together reached the budget, so every call is refused."
+                          "description": "Spent and reserved together reached the budget: every call is refused."
                         }
                       },
                       "required": [
@@ -64050,14 +64034,12 @@
                         "spent": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 9007199254740991,
-                          "description": "Used this month, estimates included."
+                          "maximum": 9007199254740991
                         },
                         "reserved": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 9007199254740991,
-                          "description": "Held by running calls."
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -64079,7 +64061,7 @@
                   "additionalProperties": false
                 },
                 "unpriced_model": {
-                  "description": "The model of the agent's active release when no price table or operator rate prices it, so its calls take nothing from the budget; otherwise null.",
+                  "description": "The active release's model when it has no price: its calls take nothing from the budget.",
                   "type": [
                     "string",
                     "null"
@@ -64112,7 +64094,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The managing team, or null when it is archived."
+                  "description": "Null when archived."
                 },
                 "days": {
                   "type": "array",
@@ -64140,7 +64122,7 @@
                     ],
                     "additionalProperties": false
                   },
-                  "description": "What was charged each day this month, oldest first. The days add up to `spent` in `usage`."
+                  "description": "This month by day, oldest first."
                 }
               },
               "required": [
@@ -64195,19 +64177,18 @@
                     80,
                     100
                   ],
-                  "description": "The share of the monthly budget the agent reached. At 80 its own work has stopped. At 100 work that others ask for has stopped too."
+                  "description": "How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does."
                 },
                 "period_start": {
                   "type": "string",
                   "format": "date",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-                  "description": "The first day of the budget month."
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                 },
                 "reached_at": {
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                  "description": "When the agent first reached that share this month. Lowering the budget again does not change it."
+                  "description": "When it first reached that share this month."
                 }
               },
               "required": [
@@ -117072,7 +117053,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "Keeps the agents whose monthly budget is 0 (`awaiting_budget` set).",
+              "description": "Keeps the agents whose monthly budget is 0.",
               "type": "string",
               "const": "true"
             }

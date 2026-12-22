@@ -7912,7 +7912,7 @@ export interface components {
              */
             ownerless?: "true";
             /**
-             * @description Keeps the agents whose monthly budget is 0 (`awaiting_budget` set).
+             * @description Keeps the agents whose monthly budget is 0.
              * @constant
              */
             awaiting_budget?: "true";
@@ -8953,7 +8953,7 @@ export interface components {
             connection_id?: string;
             /** @description Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it. */
             activate?: boolean;
-            /** @description The agent's monthly budget in USD, to six decimals. Only a workspace admin may send it; from anyone else the request is refused. Left out, the budget is 0 and the agent does not run until an admin sets one. */
+            /** @description USD a month, to six decimals; only a workspace admin may send it. Left out, it is 0 and the agent does not run until an admin sets one. */
             monthly_budget_usd?: number;
         };
         UpdateAgentRequest: {
@@ -9170,7 +9170,7 @@ export interface components {
             reason: string;
         };
         PutAgentBudgetLimitRequest: {
-            /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+            /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
             cost_usd: number;
             expected_revision?: string | null;
         };
@@ -15388,11 +15388,9 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                 awaiting_budget?: {
-                    /** @description The names of up to two workspace admins, who can set a budget. */
                     admins: string[];
-                    /** @description How many workspace admins there are besides `admins`. */
                     more_admins: number;
                 } | null;
                 active_release_id: string | null;
@@ -15484,7 +15482,7 @@ export interface components {
                 inactive: number;
                 /** @description How many of `all` no one live administers now (`ownerless` true). */
                 ownerless: number;
-                /** @description How many of `all` have a monthly budget of 0 (`awaiting_budget` set). Absent from a server older than the field. */
+                /** @description How many of `all` have a monthly budget of 0. Absent from a server older than the field. */
                 awaiting_budget?: number;
                 /** @description How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field. */
                 slack_installed?: number;
@@ -15734,7 +15732,7 @@ export interface components {
                     basis: "table" | "litellm" | "private_unlisted" | "unpriced" | "admin" | "admin_carried";
                     /** @enum {string} */
                     not_carried?: "prompt_tiers";
-                    /** @description Whether a price table or `rates` price the model. When false, its calls take nothing from an agent's monthly budget. An older API leaves it out. */
+                    /** @description Whether the model has a price. Without one its calls take nothing from the budget. */
                     priced?: boolean;
                     changed_by: string | null;
                     changed_at: string | null;
@@ -15851,11 +15849,9 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                 awaiting_budget?: {
-                    /** @description The names of up to two workspace admins, who can set a budget. */
                     admins: string[];
-                    /** @description How many workspace admins there are besides `admins`. */
                     more_admins: number;
                 } | null;
                 active_release_id: string | null;
@@ -16166,11 +16162,9 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                 awaiting_budget?: {
-                    /** @description The names of up to two workspace admins, who can set a budget. */
                     admins: string[];
-                    /** @description How many workspace admins there are besides `admins`. */
                     more_admins: number;
                 } | null;
                 active_release_id: string | null;
@@ -16950,11 +16944,9 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                 awaiting_budget?: {
-                    /** @description The names of up to two workspace admins, who can set a budget. */
                     admins: string[];
-                    /** @description How many workspace admins there are besides `admins`. */
                     more_admins: number;
                 } | null;
                 active_release_id: string | null;
@@ -17011,11 +17003,9 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                 awaiting_budget?: {
-                    /** @description The names of up to two workspace admins, who can set a budget. */
                     admins: string[];
-                    /** @description How many workspace admins there are besides `admins`. */
                     more_admins: number;
                 } | null;
                 active_release_id: string | null;
@@ -17072,11 +17062,9 @@ export interface components {
                         } | null;
                         reason: string;
                     } | null;
-                    /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                    /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                     awaiting_budget?: {
-                        /** @description The names of up to two workspace admins, who can set a budget. */
                         admins: string[];
-                        /** @description How many workspace admins there are besides `admins`. */
                         more_admins: number;
                     } | null;
                     active_release_id: string | null;
@@ -17136,11 +17124,9 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
                 awaiting_budget?: {
-                    /** @description The names of up to two workspace admins, who can set a budget. */
                     admins: string[];
-                    /** @description How many workspace admins there are besides `admins`. */
                     more_admins: number;
                 } | null;
                 active_release_id: string | null;
@@ -20556,7 +20542,7 @@ export interface components {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+                /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
                 cost_usd: number;
             };
             revision: string | null;
@@ -20568,40 +20554,38 @@ export interface components {
                 period_start: string;
                 /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
                 time_zone: string;
-                /** @description Where work the agent starts on its own stops, in percent of the budget. */
+                /** @description Where the agent's own work stops, in percent of the budget. */
                 agent_stop_percent: number;
                 /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
                 cost_usd: {
-                    /** @description What counts against the budget this month, estimates included: `billed` and `converted` together. */
+                    /** @description Charged this month, estimates included: `billed` and `converted` together. */
                     spent: number;
-                    /** @description The part of `spent` that providers bill for. */
+                    /** @description What providers bill for. */
                     billed?: number;
-                    /** @description The part of `spent` that nobody bills for: calls on connections that charge nothing, counted at the model's price. */
+                    /** @description What nobody bills for, counted at the model's price. */
                     converted?: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description `spent` and `reserved` together reached `agent_stop_percent` of the budget, so work the agent starts on its own is refused. */
+                    /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
                     agent_stopped: boolean;
-                    /** @description `spent` and `reserved` together reached the budget, so every call is refused. */
+                    /** @description Spent and reserved together reached the budget: every call is refused. */
                     stopped: boolean;
                 };
                 /** @description For information: tokens stop nothing. */
                 tokens: {
-                    /** @description Used this month, estimates included. */
                     spent: number;
-                    /** @description Held by running calls. */
                     reserved: number;
                 };
             };
-            /** @description The model of the agent's active release when no price table or operator rate prices it, so its calls take nothing from the budget; otherwise null. */
+            /** @description The active release's model when it has no price: its calls take nothing from the budget. */
             unpriced_model?: string | null;
         };
         PutAgentBudgetLimitResponse: {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+                /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
                 cost_usd: number;
             };
             revision: string | null;
@@ -20612,7 +20596,7 @@ export interface components {
                 /** Format: uuid */
                 agent_id: string;
                 limit: {
-                    /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+                    /** @description USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one. */
                     cost_usd: number;
                 };
                 revision: string | null;
@@ -20624,42 +20608,40 @@ export interface components {
                     period_start: string;
                     /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
                     time_zone: string;
-                    /** @description Where work the agent starts on its own stops, in percent of the budget. */
+                    /** @description Where the agent's own work stops, in percent of the budget. */
                     agent_stop_percent: number;
                     /** @description Calls in `spent` charged from an estimate. */
                     estimated_call_count: number;
                     cost_usd: {
-                        /** @description What counts against the budget this month, estimates included: `billed` and `converted` together. */
+                        /** @description Charged this month, estimates included: `billed` and `converted` together. */
                         spent: number;
-                        /** @description The part of `spent` that providers bill for. */
+                        /** @description What providers bill for. */
                         billed?: number;
-                        /** @description The part of `spent` that nobody bills for: calls on connections that charge nothing, counted at the model's price. */
+                        /** @description What nobody bills for, counted at the model's price. */
                         converted?: number;
                         /** @description Held by running calls. */
                         reserved: number;
-                        /** @description `spent` and `reserved` together reached `agent_stop_percent` of the budget, so work the agent starts on its own is refused. */
+                        /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
                         agent_stopped: boolean;
-                        /** @description `spent` and `reserved` together reached the budget, so every call is refused. */
+                        /** @description Spent and reserved together reached the budget: every call is refused. */
                         stopped: boolean;
                     };
                     /** @description For information: tokens stop nothing. */
                     tokens: {
-                        /** @description Used this month, estimates included. */
                         spent: number;
-                        /** @description Held by running calls. */
                         reserved: number;
                     };
                 };
-                /** @description The model of the agent's active release when no price table or operator rate prices it, so its calls take nothing from the budget; otherwise null. */
+                /** @description The active release's model when it has no price: its calls take nothing from the budget. */
                 unpriced_model?: string | null;
                 name: string;
-                /** @description The managing team, or null when it is archived. */
+                /** @description Null when archived. */
                 team: {
                     /** Format: uuid */
                     id: string;
                     name: string;
                 } | null;
-                /** @description What was charged each day this month, oldest first. The days add up to `spent` in `usage`. */
+                /** @description This month by day, oldest first. */
                 days: {
                     /** Format: date */
                     date: string;
@@ -20675,18 +20657,15 @@ export interface components {
                 agent_id: string;
                 agent_name: string;
                 /**
-                 * @description The share of the monthly budget the agent reached. At 80 its own work has stopped. At 100 work that others ask for has stopped too.
+                 * @description How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does.
                  * @enum {number}
                  */
                 percent: 80 | 100;
-                /**
-                 * Format: date
-                 * @description The first day of the budget month.
-                 */
+                /** Format: date */
                 period_start: string;
                 /**
                  * Format: date-time
-                 * @description When the agent first reached that share this month. Lowering the budget again does not change it.
+                 * @description When it first reached that share this month.
                  */
                 reached_at: string;
             }[];

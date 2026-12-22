@@ -56,6 +56,9 @@ export function inBudgetTimeZone(
     .replaceAll("（UTC）", `（${timeZone}）`);
 }
 
+/** The most an agent's monthly budget may be: it fits the ledger's numeric(14, 6). */
+export const AGENT_BUDGET_COST_USD_MAX = 99_999_999;
+
 /** The first workspace admins by name, and how many more there are. */
 export type NamedAdmins = { admins: readonly string[]; more_admins: number };
 

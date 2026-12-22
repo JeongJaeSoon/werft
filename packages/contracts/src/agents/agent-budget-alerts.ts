@@ -8,14 +8,11 @@ export const agentBudgetAlertSchema = z
     agent_name: z.string(),
     percent: z.literal(AGENT_BUDGET_ALERT_LINE_VALUES).meta({
       description:
-        "The share of the monthly budget the agent reached. At 80 its own work has stopped. At 100 work that others ask for has stopped too.",
+        "How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does.",
     }),
-    period_start: z.iso.date().meta({
-      description: "The first day of the budget month.",
-    }),
+    period_start: z.iso.date(),
     reached_at: timestampSchema.meta({
-      description:
-        "When the agent first reached that share this month. Lowering the budget again does not change it.",
+      description: "When it first reached that share this month.",
     }),
   })
   .strict();
