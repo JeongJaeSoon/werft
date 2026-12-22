@@ -234,6 +234,16 @@ export async function checkWorkerDocker(
       "has(v.persistentVolumeClaim) || has(v.ephemeral) || has(v.emptyDir)",
     ],
     ["a device", "!has(c.volumeDevices)"],
+    ["a DRA claim", "!has(object.spec.resourceClaims)"],
+    ["a container's DRA claim", "!has(c.resources.claims)"],
+    [
+      "a requested resource other than cpu, memory and ephemeral-storage",
+      "c.resources.requests.all(r, r in ['cpu', 'memory', 'ephemeral-storage'])",
+    ],
+    [
+      "a resource limit other than cpu, memory and ephemeral-storage",
+      "c.resources.limits.all(r, r in ['cpu', 'memory', 'ephemeral-storage'])",
+    ],
     ["an ephemeral container", "size(object.spec.ephemeralContainers) == 0"],
     ["privileged outside the docker container", "c.name == 'docker' ||"],
     [
