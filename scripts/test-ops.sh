@@ -19,7 +19,7 @@
 #                                              stop, a compose down, or a host restart that left it down; on a
 #                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports),
 #                                              or turn the conversation runtime on or off
-#   scripts/test-ops.sh status                 containers, release, /readyz, scheduler and reconciler health, disk
+#   scripts/test-ops.sh status                  containers, release, /readyz, scheduler and reconciler health, disk
 #   scripts/test-ops.sh setup-link --email <address> --out <file>
 #                                              write a one-time link that creates the first owner (that
 #                                              address only) to <file>, new and 0600; only while no owner

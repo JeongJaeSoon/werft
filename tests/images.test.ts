@@ -3940,6 +3940,11 @@ describe("the conversation runtime in compose", () => {
     ).toBe(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN);
   });
 
+  test("runs one container unless CONVERSATION_RUNTIME_REPLICAS asks for more", () => {
+    const { deploy } = runtime as { deploy?: { replicas?: string } };
+    expect(deploy?.replicas).toBe("$" + "{CONVERSATION_RUNTIME_REPLICAS:-1}");
+  });
+
   test("the single-server env example names the settings the runtime reads, and no bearer line", () => {
     const example = readFileSync(
       join(root, "infra/test-ops.env.example"),
