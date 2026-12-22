@@ -244,6 +244,7 @@ describe("database schema", () => {
       "push_requests",
       "queue_messages",
       "receipts",
+      "repository_configs",
       "retired_catalog_mcp",
       "retired_catalog_mcp_notices",
       "routine_runs",

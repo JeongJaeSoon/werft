@@ -6,6 +6,7 @@ import {
   DOCKER_POLICY_VALUES,
   MEMORY_ACCESS_VALUES,
   SECURITY_LEVEL_VALUES,
+  WERFT_CONFIG_READ_OUTCOMES,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -17,13 +18,20 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { memberTeams, receipts, users, workspaces } from "../schema.ts";
+import {
+  catalogRepositories,
+  memberTeams,
+  receipts,
+  users,
+  workspaces,
+} from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
@@ -358,6 +366,46 @@ export const agentActivationEvents = pgTable(
     check(
       "agent_activation_events_revision_check",
       sql`(${table.kind} = 'activated') = (${table.activationRevision} IS NOT NULL)`,
+    ),
+  ],
+);
+
+// What the last read of a repository branch's `.werft/config.yaml` came to,
+// and the last config that passed. No row reads as "not read yet". Only api
+// roles reach GitHub, so the scheduler reads this table instead of the file.
+// A read that started earlier never overwrites the result of one that
+// started later (`checked_at` is the start of the read).
+export const repositoryConfigs = pgTable(
+  "repository_configs",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    repositoryId: text("repository_id")
+      .notNull()
+      .references(() => catalogRepositories.id, { onDelete: "cascade" }),
+    branch: text().notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+    outcome: text().notNull(),
+    // Names of fields and codes only, never a value from the file.
+    reason: text(),
+    line: integer(),
+    headCommit: text("head_commit"),
+    goodCommit: text("good_commit"),
+    goodConfig: jsonb("good_config").$type<unknown>(),
+    goodAt: timestamp("good_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.workspaceId, table.repositoryId, table.branch],
+    }),
+    check(
+      "repository_configs_outcome_check",
+      sql`${table.outcome} IN (${sqlLiterals(WERFT_CONFIG_READ_OUTCOMES)})`,
+    ),
+    check(
+      "repository_configs_good_check",
+      sql`(${table.goodCommit} IS NULL) = (${table.goodConfig} IS NULL) AND (${table.goodCommit} IS NULL) = (${table.goodAt} IS NULL)`,
     ),
   ],
 );
