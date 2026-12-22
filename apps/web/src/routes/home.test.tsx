@@ -3,6 +3,7 @@ import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
 import { useMinute } from "@werft-ai/react/components";
 import { formatElapsed } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import demo from "../demo/fixtures.json";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -700,24 +701,50 @@ describe("현황", () => {
     new Date(Date.now() - minutes * 60_000 - 1_000).toISOString();
   const forbidden = () => apiError(403, "FORBIDDEN", "not allowed");
 
-  const limits = (usage: object = {}) => ({
-    scope: "installation",
-    refreshed_at: "2026-10-23T09:00:00.000Z",
-    limits: { execution_slot_limit: 10 },
-    usage: {
-      execution_slots_used: 4,
-      sessions_in_line: 0,
-      sessions: {
-        queued: 0,
-        running: 1,
-        needs_input: 4,
-        idle: 14,
-        failed: 0,
-        stopped: 0,
+  // The client checks every answer against the contract, so the answers start
+  // from the demo build's recorded ones.
+  const recorded = (path: string) => {
+    const found = Object.entries(demo.responses).find(
+      ([key]) => key === path || key.startsWith(`${path}?`),
+    );
+    return JSON.parse(JSON.stringify((found?.[1] as { json: unknown }).json));
+  };
+  const limits = (usage: object = {}) => {
+    const answer = recorded("/v1/limits");
+    Object.assign(answer.usage, {
+      outputs: {
+        used_bytes: 314572800,
+        updated_at: "2026-10-24T12:35:00Z",
+        complete: true,
       },
-      outputs: { used_bytes: 314572800, complete: true },
       ...usage,
-    },
+    });
+    return answer;
+  };
+  const series = (buckets: readonly object[], unknownCalls = 0) => {
+    const answer = recorded("/v1/usage/series");
+    const bucket = answer.buckets[0];
+    return {
+      ...answer,
+      bucket: "day",
+      unknown_price: { call_count: unknownCalls, token_count: unknownCalls },
+      buckets: buckets.map((own) => ({ ...bucket, ...own })),
+    };
+  };
+  const breakdown = (rows: readonly object[]) => {
+    const answer = recorded("/v1/usage/breakdown");
+    const row = answer.rows[0];
+    return { ...answer, rows: rows.map((own) => ({ ...row, ...own })) };
+  };
+  const request = (created_at: string) => ({
+    kind: "permission",
+    request_id: `req-${created_at}`,
+    turn_id: "turn-1",
+    attempt_id: "attempt-1",
+    created_at,
+    expires_at: "2026-10-23T09:30:00.000Z",
+    tool: "Bash",
+    input: { command: "ls" },
   });
 
   const waiting = (n: number) => ({
@@ -737,7 +764,7 @@ describe("현황", () => {
         () =>
           json(200, {
             answerable: true,
-            items: [{ request_id: `req-${n}`, created_at: ago(age) }],
+            items: [request(ago(age))],
           }),
       ]),
     ),
@@ -755,9 +782,25 @@ describe("현황", () => {
           id: `5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8${n}`,
           name: `에이전트 ${n}`,
           summary: {
+            version: {
+              version_no: 1,
+              role: "reviewer",
+              instructions: "Review.",
+              mcp_servers: [],
+              credential_refs: [],
+            },
+            connection_id: null,
+            release_label: null,
+            release_model: null,
+            bound_credential_refs: [],
+            admins: ["Owner"],
+            needs_input_count: 0,
+            running_count: 0,
             slack_action: action,
             pending_channel_count: pendingChannels[n] ?? 0,
             parked_wait_count: 0,
+            engine: null,
+            channels: [],
           },
         })),
         next_cursor: null,
@@ -769,7 +812,11 @@ describe("현황", () => {
     json(200, {
       agent_id: budgetAgent,
       limit: { cost_usd: 100, tokens: null },
+      revision: "1",
       usage: {
+        time_zone: "Asia/Seoul",
+        agent_stop_percent: 80,
+        estimated_call_count: 0,
         period_start: new Date(Date.now() - 10 * 86_400_000)
           .toISOString()
           .slice(0, 10),
@@ -820,7 +867,7 @@ describe("현황", () => {
       .getAllByRole("listitem")
       .map((row) => [
         row.querySelector("p")?.textContent,
-        row.querySelector("a[href]:last-of-type")?.getAttribute("href") ?? null,
+        [...row.querySelectorAll("a")].at(-1)?.getAttribute("href") ?? null,
       ]);
 
   test("the overview opens with four now figures", async () => {
@@ -875,6 +922,7 @@ describe("현황", () => {
             failed: 0,
             stopped: 0,
           },
+          total: 1001,
         }),
     });
     const now = await region("지금");
@@ -902,7 +950,7 @@ describe("현황", () => {
           "답을 30분 넘게 기다리는 세션이 2개 있습니다",
           "/sessions?status=needs_input",
         ],
-        ["Slack 앱 설치 필요 · 3곳", "/agents"],
+        ["Slack 앱 설치 대기 · 3곳", "/agents"],
         ["Slack 채널 승인 대기", `/agents/${budgetAgent}?tab=slack`],
         ["곧 만료되는 API 키가 1개 있습니다", "/settings/api-keys"],
         ["성과물 보관 용량", null],
@@ -926,26 +974,17 @@ describe("현황", () => {
     [
       85,
       false,
-      "에이전트 0이 이번 달 예산의 85%를 써서 스스로 하는 일이 멈췄습니다",
+      "배포 지기가 이번 달 예산의 85%를 써서 스스로 하는 일이 멈췄습니다",
       /^이 속도면 .+에 다 씁니다\./,
     ],
-    [100, true, "에이전트 0이 이번 달 예산을 다 썼습니다", /^다음 달 1일까지/],
+    [100, true, "배포 지기가 이번 달 예산을 다 썼습니다", /^다음 달 1일까지/],
   ])(
     "an agent stopped by its budget at %d is a to-do",
     async (spent, stopped, title, note) => {
       renderAt("/", {
         ...routes(),
         "GET /v1/usage/breakdown": () =>
-          json(200, {
-            rows: [
-              {
-                key: budgetAgent,
-                label: "에이전트 0",
-                session_count: 3,
-                cost_usd: "85",
-              },
-            ],
-          }),
+          json(200, breakdown([{ key: budgetAgent, label: "배포 지기" }])),
         [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(spent, stopped),
       });
       const todo = await region("할 일");
@@ -963,9 +1002,7 @@ describe("현황", () => {
     const { api } = renderAt("/", {
       ...routes(),
       "GET /v1/usage/breakdown": () =>
-        json(200, {
-          rows: [{ key: budgetAgent, label: "에이전트 0", session_count: 3 }],
-        }),
+        json(200, breakdown([{ key: budgetAgent, label: "배포 지기" }])),
       [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(79, false),
     });
     const todo = await region("할 일");
@@ -1015,11 +1052,17 @@ describe("현황", () => {
       "GET /v1/limits": () =>
         json(
           200,
-          limits({ outputs: { used_bytes: 314572800, complete: false } }),
+          limits({
+            outputs: {
+              used_bytes: 314572800,
+              updated_at: null,
+              complete: false,
+            },
+          }),
         ),
     });
     const todo = await region("할 일");
-    expect(await within(todo).findByText("300 MB 이상")).toBeTruthy();
+    await waitFor(() => expect(todo.textContent).toContain("300 MB 이상"));
   });
 
   test.each([
@@ -1056,9 +1099,9 @@ describe("현황", () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/usage/series": () =>
-        json(200, {
-          bucket: "day",
-          buckets: [
+        json(
+          200,
+          series([
             {
               date: "2026-10-22",
               session_count: 200,
@@ -1071,23 +1114,23 @@ describe("현황", () => {
               cost_usd: "86.2",
               conversation_cost_usd: "9.98",
             },
-          ],
-          unknown_price: { call_count: 0, token_count: 0 },
-        }),
-      "GET /v1/usage/summary": () => json(200, { cost_usd: "132.75" }),
-      "GET /v1/usage/breakdown": () =>
-        json(200, {
-          rows: [
-            {
-              key: AGENT_ID,
-              label: "문의 분류",
-              session_count: 89,
-              cost_usd: "180",
-              conversation: { cost_usd: "5.75" },
-            },
-            { key: null, label: null, session_count: 1, cost_usd: "1" },
-          ],
-        }),
+          ]),
+        ),
+      "GET /v1/usage/summary": () =>
+        json(200, { ...recorded("/v1/usage/summary"), cost_usd: "132.75" }),
+      "GET /v1/usage/breakdown": () => {
+        const answer = breakdown([
+          {
+            key: AGENT_ID,
+            label: "문의 분류",
+            session_count: 89,
+            cost_usd: "180",
+          },
+          { key: null, label: null },
+        ]);
+        answer.rows[0].conversation.cost_usd = "5.75";
+        return json(200, answer);
+      },
     });
     const cost = await region("30일 비용");
     expect(await within(cost).findByText("$498.68")).toBeTruthy();
@@ -1118,12 +1161,7 @@ describe("현황", () => {
   test("a period of unpriced calls does not read as $0.00", async () => {
     renderAt("/", {
       ...routes(),
-      "GET /v1/usage/series": () =>
-        json(200, {
-          bucket: "day",
-          buckets: [],
-          unknown_price: { call_count: 3, token_count: 10 },
-        }),
+      "GET /v1/usage/series": () => json(200, series([], 3)),
     });
     const cost = await region("30일 비용");
     await waitFor(() => expect(cost.textContent).toContain("금액 미상"));
