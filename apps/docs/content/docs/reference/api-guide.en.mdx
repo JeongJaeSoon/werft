@@ -154,6 +154,7 @@ Common errors:
 
 - `400`: the body is wrong, or `Idempotency-Key` is missing.
 - `404`: the agent cannot be found.
+- `409 AGENT_NOT_RUNNABLE`: the agent cannot run right now. When `details.reason_code` is `agent_budget_zero`, its monthly budget is $0. You can create the session as soon as an admin [sets a budget](/usage-and-limits#set-an-agents-monthly-budget).
 - `409 IDEMPOTENCY_CONFLICT`: the same key was sent with a different body.
 - `422 UNSUPPORTED_CAPABILITY`: this server cannot serve the model or the repository.
 
@@ -259,6 +260,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 
 Common errors:
 
+- `409 AGENT_NOT_RUNNABLE`: the agent cannot run right now. This includes a monthly budget of $0 (`details.reason_code: agent_budget_zero`). The message is not queued, so send it again after the budget is set.
 - `409 SESSION_PAUSED`: the session is paused. `resume` it first.
 - `409 RECOVERY_REQUIRED`: make a recovery decision first ([section 7](#7-recovery-decisions-for-outcome_unknown-and-recovery_required)).
 - `409 SESSION_CLOSED`: the session is closed.

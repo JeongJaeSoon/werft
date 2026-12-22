@@ -21,6 +21,8 @@ On the settings pages the sidebar lists the pages in the groups **Workspace**, *
 
 Every agent has a monthly budget. It is $0 until an admin sets one, and **an agent with a budget of $0 does not run for anyone.** New sessions, existing sessions, Slack mentions and direct messages, API key calls and routines all stop before the model is called. The agent runs as soon as you set a budget.
 
+The person who called the agent is told why it does not run and who can set a budget. In a Slack channel, only that person sees the message. Guests, and anyone in a channel shared with another organization, see only "Not available right now." The API answers `409 AGENT_NOT_RUNNABLE` with `details.reason_code: agent_budget_zero`. A routine skips that run, and the skip does not count as a consecutive failure.
+
 All of the agent's model calls count against its budget. Months follow the **Budget month time zone** in **Execution settings** (UTC by default).
 
 | Budget used | What stops |
