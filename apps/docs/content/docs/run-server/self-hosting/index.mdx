@@ -65,7 +65,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 프로바이더](/run-server/self-hosting/model-connections)) | 에이전트가 쓰는 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
 | LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인됨(오너 실측) |
 | 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 접속 주소** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
-| WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값은 `true`) |
+| WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값) |
 | GitHub 개인 연결용 App(역할 `personal`)을 등록하지 않는다 | `/settings/workspace/integrations/github`의 App 목록 ([GitHub](/integrations/github)) | 개인 연결용 App이 없다. 지금 판의 App 역할은 `author`와 `reviewer`뿐이다 |
 | worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check` ([확인](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
 | worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/worker-nodes#node-check) | 모든 항목이 정상 |

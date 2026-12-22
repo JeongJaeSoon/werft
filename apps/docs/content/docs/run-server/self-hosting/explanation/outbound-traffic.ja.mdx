@@ -16,7 +16,7 @@ outcome: "Werft の外向き通信を区分ごとに説明し、ファイアウ�
 - メタデータ・loopback・link-local・multicast・予約・未指定のアドレスと、このインストール自身のアドレス
 - 公開アドレスとプライベートアドレスが混ざって解決される名前（`address_not_allowed`）と、プライベートアドレスに解決される名前（`resolves_to_private`）です。プライベートな接続先は IP アドレスで書いて確認すると `private` として開きます。
 - trace 収集先（`trace_collector_host`）と、実行設定のパッケージダウンロード先（`packages_redirect_host`）です。
-- Werft がキーを付けるアドレス、または専用の経路で開くアドレス: 登録したモデル接続のアドレス、リポジトリの Git ホスト、object store、ワークスペースの MCP サーバー、パッケージレジストリです。これらは許可するアドレスに追加できず、専用の経路でだけ到達します。
+- Werft がキーを付けるアドレス、または専用の経路で開くアドレス: 登録したモデル接続のアドレス、リポジトリの Git ホスト、object store、ワークスペースの MCP サーバー、パッケージレジストリです。これらには専用の経路でだけ到達します。モデル接続、リポジトリの Git ホスト、MCP サーバーは許可するアドレスに追加できません。公開パッケージレジストリ、GitHub Packages、object store は許可するアドレスに保存されますが「すでに開いている」案内が表示されるだけで、リクエストは引き続き専用の経路を通ります。
 
 worker が Werft 自身へ送るリクエスト（worker gateway と、設定した場合の trace 収集先）は、登録なしで開きます。Kubernetes の worker Pod には DNS がありません。NetworkPolicy（`networkPolicy.enabled`、既定は `true`）がオンで、クラスターの CNI がそれを適用するときだけ、worker は egress proxy の `3128` と `3129` のポートにしか届きません。単一サーバー構成の worker は外への経路がない専用ネットワークにあり、egress proxy にだけ接続します。詳しい境界は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)にあります。
 
@@ -72,7 +72,7 @@ API 接続は DB のテーブルがあるだけで、登録 route、画面、egr
 | キーは誰が付けるか | egress proxy が接続のキーを付けます。 | egress proxy が接続のキーを付けます。 | 付けません。 | egress proxy が接続のキーを付けます。 |
 | 何が記録されるか（どこで見るか） | セッション使用量（`GET /v1/sessions/{id}/usage`）と egress proxy ログです。 | モデル接続の呼び出しに含まれます。 | 接続記録と `Egress allowed`・`Egress denied` の行です。 | 成果の `judgment_count` と `judge_cost_usd` です。 |
 | 既定のオン・オフ | オフです。接続の登録が必要です。 | Claude モデルではオンです。 | 設定はオンです。接続先を許可したときに実際に通信します。 | オフです。判定用の接続を作って選びます。 |
-| 管理者が止める方法 | 接続を無効にするか削除します（[モデル接続の設定](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | **設定 > ワークスペース**の「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
+| 管理者が止める方法 | 接続を無効にするか削除します（[モデル接続の設定](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**設定 > ワークスペース**の「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
 
 エンジンは付随する通信（telemetry など）を切った状態で起動します。モデルリクエストと auto モードの判定リクエストには、会話と作業の内容が含まれます。成果判定の設定 `transcript` が `recent` の場合、判定リクエストにも直近の会話が含まれることがあります。
 
