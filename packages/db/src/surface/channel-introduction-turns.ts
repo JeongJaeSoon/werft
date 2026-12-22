@@ -34,6 +34,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { placeOfIntroduction } from "./channel-introductions.ts";
 import { beginShadowDay, lockForShadowDay } from "./conversation-rollout.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -310,6 +311,10 @@ export function createPostgresChannelIntroductionTurns(
 
     postAtomic: (intro) =>
       db.transaction(async (tx) => {
+        // The agent's row, then its app (the publish part it may carry), then
+        // the channel's binding: as the app's delete takes them.
+        await shareAgentRow(tx, intro.agentId);
+        const carried = await carriedPublishPart(tx, intro);
         const live = await stillIntroduced(tx, intro);
         const locked = await lockAsRead(tx, intro);
         if (
@@ -371,12 +376,20 @@ export function createPostgresChannelIntroductionTurns(
               goal: draft.goal,
             })),
             ...(owed ? { notice: options.noticeText } : {}),
+            ...(carried === null ? {} : { publish: carried.publish }),
             ...(turn.locale === null ? {} : { locale: turn.locale }),
           },
           dedupeKey: channelIntroductionDedupeKey(intro.turnId),
           sources: turn.sources,
           conversationTurnId: intro.turnId,
         });
+        if (carried !== null) {
+          await markNoticeCarried(
+            tx,
+            carried.appId,
+            channelIntroductionDedupeKey(intro.turnId),
+          );
+        }
         await tx.execute(sql`
           UPDATE channel_introductions SET state = 'posting', updated_at = now()
           WHERE ${asRead(intro)}`);
@@ -389,6 +402,7 @@ export function createPostgresChannelIntroductionTurns(
         // channel's binding, then its own row.
         const startsShadowDay = await lockForShadowDay(tx, intro.agentId);
         const agent = await shareAgentRow(tx, intro.agentId);
+        const carried = await carriedPublishPart(tx, intro);
         const live = await stillIntroduced(tx, intro);
         if (
           intro.state !== "queued" ||
@@ -436,10 +450,18 @@ export function createPostgresChannelIntroductionTurns(
               locale ?? DEFAULT_USER_LOCALE,
             ),
             ...(owed ? { notice: options.noticeText } : {}),
+            ...(carried === null ? {} : { publish: carried.publish }),
             ...(locale === undefined ? {} : { locale }),
           },
           dedupeKey: channelIntroductionGreetingKey(intro),
         });
+        if (carried !== null) {
+          await markNoticeCarried(
+            tx,
+            carried.appId,
+            channelIntroductionGreetingKey(intro),
+          );
+        }
         await tx.execute(sql`
           UPDATE channel_introductions
           SET state = 'greeted', updated_at = now()

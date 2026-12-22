@@ -1,9 +1,14 @@
-import type { WelcomeDueStore } from "@werft-ai/platform";
+import { publishNoticeKey, type WelcomeDueStore } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
+ * A home channel that is also its team's channel for the agent hears the
+ * publish notice in place of the welcome: while the notice is still to come
+ * or went there and did not fail. A notice that went to another channel, or
+ * failed, leaves the welcome owed.
+ *
  * The welcome's key is `deployment-welcome:<agent>:<home binding>`
  * (`deploymentWelcomeKey`); a home that heard under an older binding or key is
  * found when the welcome is enqueued, so it stays in this list until then.
@@ -24,11 +29,20 @@ export function createPostgresWelcomeDueStore(db: Database): WelcomeDueStore {
           JOIN agents a ON a.id = b.agent_id AND a.workspace_id = b.workspace_id
           JOIN slack_installations i ON i.id = b.installation_id
             AND i.status <> 'revoked' AND i.team_id IS NOT NULL
+          LEFT JOIN member_teams t ON t.id = a.managing_team_id
+            AND t.archived_at IS NULL
+          LEFT JOIN slack_outbox n
+            ON n.dedupe_key = ${publishNoticeKey("")} || lower(a.id::text)
           WHERE b.surface = 'slack' AND b.home AND b.status = 'ready'
             AND b.mode <> 'off' AND b.revoked_at IS NULL
             AND b.membership = 'joined' AND b.external_surface_id IS NOT NULL
             AND a.status = 'active' AND a.deleted_at IS NULL
             AND a.active_release_id IS NOT NULL
+            AND NOT COALESCE(
+              t.managing_slack_channel_id = b.external_surface_id
+              AND (n.id IS NULL
+                OR (n.channel_id = b.external_surface_id AND n.status <> 'failed')),
+              false)
             AND NOT EXISTS (
               SELECT 1 FROM slack_outbox o
               WHERE o.dedupe_key = 'deployment-welcome:' || lower(b.agent_id::text)

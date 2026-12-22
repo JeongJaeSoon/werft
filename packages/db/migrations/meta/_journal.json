@@ -3494,6 +3494,13 @@
       "when": 1797904221721,
       "tag": "0673_publish_dm",
       "breakpoints": true
+    },
+    {
+      "idx": 674,
+      "version": "7",
+      "when": 1797904788986,
+      "tag": "0674_publish_notice_carried",
+      "breakpoints": true
     }
   ]
 }

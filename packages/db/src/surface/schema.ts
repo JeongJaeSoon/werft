@@ -307,6 +307,12 @@ export const slackApps = pgTable(
      */
     noticeHold: text("notice_hold").$type<"invite_needed">(),
     noticeHoldChannelId: text("notice_hold_channel_id"),
+    /**
+     * The outbox row (its dedupe key) of a channel introduction that carried
+     * this agent's publish notice. Null when none did. The notice is owed
+     * again once that row is `failed` or `voided_by_delete`.
+     */
+    noticeOutboxKey: text("notice_outbox_key"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

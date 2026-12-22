@@ -303,6 +303,17 @@ export type SurfaceOutboxBody = {
   proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
   /** On a `channel_introduction`: the line the card ends with, if it owes one. */
   notice?: string;
+  /**
+   * On a `channel_introduction` that carries the agent's publish notice, in
+   * the channel its team named: what the card's publish part says, which the
+   * card draws above and below the agent's words and tasks.
+   */
+  publish?: {
+    agent_name: string;
+    agent_summary: string | null;
+    publisher_name: string | null;
+    team_name: string;
+  };
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
   /**
