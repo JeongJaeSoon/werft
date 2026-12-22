@@ -153,6 +153,12 @@ const workspaceSettingsFields = (
   web_search: z.boolean().default(false),
   web_search_domains: webSearchDomainsSchema.nullable().default(null),
   /**
+   * Whether every agent's sessions may read a public address that no allowed
+   * address lists: GET, HEAD and OPTIONS only, by name, never by IP address.
+   * One agent can be turned on while this is off.
+   */
+  public_web_read: z.boolean().default(false),
+  /**
    * Whether every result a personal MCP connection produced in a channel
    * waits for its owner's review before it is posted: [Allow] is no longer
    * offered.
@@ -245,6 +251,25 @@ export const agentWebSearchSchema = z
   .object({ web_search_off: z.boolean(), workspace_web_search: z.boolean() })
   .strict();
 export type AgentWebSearch = z.infer<typeof agentWebSearchSchema>;
+
+export const publicWebReadRequestSchema = z
+  .object({ public_web_read: z.boolean() })
+  .strict();
+export const publicWebReadResponseSchema = z
+  .object({ public_web_read: z.boolean(), receipt_id: receiptIdSchema })
+  .strict();
+
+/**
+ * Whether one agent's sessions may read unlisted public addresses: they may
+ * when the agent or its workspace has it on.
+ */
+export const agentPublicWebReadSchema = z
+  .object({
+    public_web_read: z.boolean(),
+    workspace_public_web_read: z.boolean(),
+  })
+  .strict();
+export type AgentPublicWebRead = z.infer<typeof agentPublicWebReadSchema>;
 
 /**
  * `details.reason_code` of every refusal an emergency stop of the whole

@@ -2,6 +2,7 @@ import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
   AuditSlackTextSettingStore,
   PersonalMcpReviewSettingStore,
+  PublicWebReadSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
@@ -186,6 +187,41 @@ export function createPostgresWebSearchSetting(
             web_search_after: enabled,
             web_search_domains_before: before.domains ?? null,
             web_search_domains_after: domains,
+          },
+        });
+      });
+    },
+  };
+}
+
+export function createPostgresPublicWebReadSetting(
+  db: Database,
+): PublicWebReadSettingStore {
+  return {
+    async setPublicWebRead({ workspaceId, actorUserId, principal, enabled }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [before] = await tx
+          .select({
+            enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'public_web_read' = 'true'::jsonb, false)`,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before === undefined) return null;
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{public_web_read}', to_jsonb(${enabled}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_public_web_read",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            public_web_read_before: before.enabled,
+            public_web_read_after: enabled,
           },
         });
       });

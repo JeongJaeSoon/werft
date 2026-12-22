@@ -5,6 +5,8 @@ import {
   auditSlackTextResponseSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
+  publicWebReadRequestSchema,
+  publicWebReadResponseSchema,
   slackGuestRequestSchema,
   slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
@@ -19,6 +21,7 @@ import {
   type AuthorizationPolicy,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
+  type PublicWebReadSettingStore,
   SessionServiceError,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
@@ -39,6 +42,7 @@ export interface WorkspaceRouteDeps {
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
+  publicWebRead: PublicWebReadSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
@@ -248,6 +252,48 @@ export function registerWorkspaceRoutes(
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, webSearchResponseSchema, {
+      ...body,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setPublicWebRead", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change public web read",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, publicWebReadRequestSchema);
+    const receiptId = await deps.publicWebRead.setPublicWebRead({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      enabled: body.public_web_read,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, publicWebReadResponseSchema, {
       ...body,
       receipt_id: receiptId,
     });
