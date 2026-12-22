@@ -2798,6 +2798,11 @@ describe("session detail", () => {
     expect(
       within(more).getByRole("button", { name: "세션 ID 복사", hidden: true }),
     ).toBeTruthy();
+    // The id gives way to a narrow panel, never its label.
+    const idLabel = more.querySelector("[data-slot=session-info-id] > span");
+    expect(idLabel?.textContent).toBe("세션 ID");
+    expect(idLabel?.className).toContain("shrink-0");
+    expect(idLabel?.className).toContain("whitespace-nowrap");
     expect(
       within(await sessionInfo()).queryByRole("button", {
         name: "세션 ID 복사",
@@ -6104,6 +6109,61 @@ describe("세션 상세 레이아웃", () => {
     expect(started.dataset.slot).toBe("table-time");
     expect(started.getAttribute("datetime")).toBe(detail.created_at);
   });
+
+  test.each([
+    [{ name: "결제-운영", is_private: false }, "Slack #결제-운영"],
+    [{ name: null, is_private: true }, "Slack"],
+    [null, "Slack"],
+  ] as const)(
+    "a Slack session names its channel %o in the head line, the instruction and the details",
+    async (slack_channel, words) => {
+      renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, { ...detail, channel: "slack", slack_channel }),
+        [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+          json(200, {
+            items: [
+              {
+                turn_id: "1",
+                session_id: SESSION_ID,
+                status: "completed",
+                message: "슬랙 지시",
+                channel: "slack",
+                slack_channel,
+                created_by: { user_id: OTHER_ID, display_name: "김도현" },
+                slack_permalink: null,
+                terminal_reason: null,
+                checkpoint_revision: null,
+                created_at: AT,
+                started_at: AT,
+                ended_at: AT,
+              },
+            ],
+            next_cursor: null,
+          }),
+      });
+      const info = await sessionInfo();
+      const from = await waitFor(() => {
+        const term = [...info.querySelectorAll("dt")].find(
+          (dt) => dt.textContent === "시작한 곳",
+        );
+        if (!term) throw new Error("no source row yet");
+        return term.nextElementSibling as HTMLElement;
+      });
+      expect(from.textContent).toBe(words);
+      const meta = document.querySelector(
+        "[data-slot='session-meta']",
+      ) as HTMLElement;
+      expect(meta.textContent).toContain(`${words}에서 시작`);
+      const asked = (
+        await within(screen.getByRole("list", { name: "이벤트" })).findByText(
+          "슬랙 지시",
+        )
+      ).closest("[data-slot='chat-message']") as HTMLElement;
+      expect(within(asked).getByText(words)).toBeTruthy();
+    },
+  );
 
   test.each([
     ["결과물", ""],

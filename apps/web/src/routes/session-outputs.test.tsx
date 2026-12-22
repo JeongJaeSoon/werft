@@ -1595,4 +1595,72 @@ describe("the session's changed files", () => {
       partial: false,
     });
   });
+
+  test("each changed file is a row with its lines or why there are none, a part-list says so, and the tab counts the rows", async () => {
+    const none = () => json(200, { items: [] });
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(() =>
+        json(200, {
+          session_id: SESSION_ID,
+          checkpoint_revision: 2,
+          items: [],
+        }),
+      ),
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          repository: { id: "demo", full_name: "acme/demo", branch: "main" },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: 2,
+          items: [
+            checkpoint(
+              2,
+              1,
+              [
+                change("retry.ts", 30, 12),
+                change("logo.png", null, null, { binary: true }),
+              ],
+              2,
+            ),
+            checkpoint(1, null, [
+              change("retry.ts", 18, 0),
+              change("notes.md", null, null, { untracked: true }),
+            ]),
+          ],
+          next_cursor: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/push-requests`]: () =>
+        json(200, { items: [], intents: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/outcomes`]: none,
+      [`GET /v1/sessions/${SESSION_ID}/github/refusals`]: none,
+      [`GET /v1/sessions/${SESSION_ID}/achievements`]: () =>
+        json(200, {
+          items: [],
+          judgment: null,
+          judgment_count: 0,
+          judge_cost_usd: 0,
+        }),
+    });
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    const area = await within(panel).findByRole("region", {
+      name: "바뀐 파일",
+    });
+    const row = (path: string) =>
+      within(area).getByText(path).closest("li") as HTMLElement;
+    expect(row("retry.ts").textContent).toContain("+48−12");
+    expect(within(row("logo.png")).getByText("바이너리")).toBeTruthy();
+    expect(
+      within(row("notes.md")).getByText("새 파일 · 줄 수 안 셈"),
+    ).toBeTruthy();
+    expect(
+      within(area).getByText(/^바뀐 파일이 많아 일부만 보입니다/),
+    ).toBeTruthy();
+    // Nothing else to count: the three files are the tab's rows.
+    expect(
+      await screen.findByRole("tab", { name: /^결과물.*3개/ }),
+    ).toBeTruthy();
+  });
 });
