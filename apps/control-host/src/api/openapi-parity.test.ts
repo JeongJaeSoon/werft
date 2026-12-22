@@ -15,6 +15,7 @@ import type {
   AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
+  AgentPublicWebReadService,
   AgentPullRequestService,
   AgentService,
   AgentUsageService,
@@ -123,6 +124,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -288,6 +290,7 @@ function apiApp() {
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
+      registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
