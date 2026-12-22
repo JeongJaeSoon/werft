@@ -130,11 +130,7 @@ import {
 } from "../cursors.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
-import {
-  budgetAccountRefused,
-  readWorkspaceLimitMode,
-  sessionLimitRefused,
-} from "../limits/index.ts";
+import { readWorkspaceLimitMode } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -197,6 +193,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -1863,8 +1860,7 @@ export function createPostgresSessionReader(
             ...summary,
             running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
-            budget_account_refused: await budgetAccountRefused(tx, sessionId),
-            session_limit_refused: await sessionLimitRefused(tx, sessionId),
+            ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined
               ? {}
               : { workspace_limit_mode: workspaceLimitMode }),
