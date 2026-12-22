@@ -5,6 +5,7 @@ import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionShareStore,
   createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerPendingStore,
@@ -87,7 +88,21 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
     releaseId = await releaseIn(db, owner);
+    // The person `asPerson` signs in as: an admin of the owner's workspace.
+    await db.insert(schema.users).values({
+      id: owner,
+      email: `${owner}@example.invalid`,
+      passwordHash: null,
+      displayName: "admin",
+    });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId: owner, userId: owner, role: "admin" });
     await allowRepositories(db, owner, ["sample-app"]);
+    // A person answers, and who may is read from where the request was asked.
+    const approving = createAuthorizationPolicy({
+      sessions: createPostgresSessionShareStore(db),
+    });
     const logger = createLogger({ sinks: [] });
     notifier = new PostgresSessionNotifier(database.url, logger);
     await notifier.start();
@@ -131,7 +146,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       pending: createPostgresWorkerPendingStore(db),
       // As the control host composes it: a parked allow is judged again on
       // its giver before the call it allows.
-      authorization: createAuthorizationPolicy(),
+      authorization: approving,
       options: {
         leaseTtlMs: 30_000,
         sessionBudget: { costUsd: 1_000, tokens: null },
@@ -148,7 +163,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
           registerPendingRoutes(
             router,
             createPendingRequestService({
-              authorization: createAuthorizationPolicy(),
+              authorization: approving,
               store: createPostgresPendingRequests(db),
             }),
           );
