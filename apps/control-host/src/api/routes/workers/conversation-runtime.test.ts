@@ -94,7 +94,7 @@ function harness(options: { followUps?: false } = {}) {
       registerConversationRuntimeRoutes(router, {
         turns,
         readTools,
-        ...(options.followUps === false ? {} : { followUps }),
+        ...(options.followUps === false ? {} : { followUpTool: followUps }),
         runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
       });
       registerWorkerRoutes(router, gateway);

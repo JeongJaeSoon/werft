@@ -2441,8 +2441,7 @@ const runtimeRoutes = await startupWait(
   () =>
     conversationRuntimeRoutes(db, conversationRuntime, logger, {
       turns: conversationTurns,
-      readTools: conversationReads.readTools,
-      followUps: conversationReads.followUpTool,
+      ...conversationReads,
     }),
   isStorageUnavailable,
 );

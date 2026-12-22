@@ -55,7 +55,7 @@ export function registerConversationRuntimeRoutes(
   deps: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
-    followUps?: FollowUpToolCall;
+    followUpTool?: FollowUpToolCall;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeToken | null>;
@@ -261,5 +261,5 @@ export function registerConversationRuntimeRoutes(
       }
     },
   );
-  registerFollowUpToolRoute(router, deps.followUps, caller);
+  registerFollowUpToolRoute(router, deps.followUpTool, caller);
 }

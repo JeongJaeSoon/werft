@@ -29,7 +29,7 @@ export function registerInternalApiRoutes(
     conversationRuntime?: {
       turns: ConversationRuntimeTurns;
       readTools: Pick<ConversationReadTools, "call" | "decide">;
-      followUps?: FollowUpToolCall;
+      followUpTool?: FollowUpToolCall;
       runtimeTokenOf: (
         token: string | null,
       ) => Promise<ConversationRuntimeToken | null>;

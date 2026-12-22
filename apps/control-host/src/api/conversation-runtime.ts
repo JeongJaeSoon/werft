@@ -208,7 +208,7 @@ export async function conversationRuntimeRoutes(
   served: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
-    followUps: Pick<FollowUpTool, "call">;
+    followUpTool: Pick<FollowUpTool, "call">;
   },
 ) {
   if (config === null) return {};
