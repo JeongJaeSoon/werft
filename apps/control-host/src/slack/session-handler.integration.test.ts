@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   BOT_TALK_HELD_MORE_LINE,
   createOutboxSlackNoticeSink,
@@ -147,14 +148,13 @@ import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { until } from "../../../../tests/until.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { envRuntimeTokenOf } from "../testing/runtime-tokens.ts";
 import {
   seedSettings,
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
-import { conversationResumeRuntime } from "./conversation-resume.testing.ts";
 import {
   slackCatalog,
   slackConversationTasks,
@@ -162,6 +162,7 @@ import {
   slackMentionTurnEndings,
   slackSessionHandler,
 } from "./main.ts";
+import { conversationResumeRuntime } from "./test-support/conversation-resume.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
@@ -7848,9 +7849,12 @@ describe.each(ENGINES)(
         let modelBlocked = Promise.withResolvers<void>();
         let unblockModel = Promise.withResolvers<Response>();
         const decisionScene = scene === "T-D2" || scene === "T-D3";
+        const token = randomUUID();
         const runtime = await conversationResumeRuntime({
           turns,
           readTools,
+          token,
+          runtimeTokenOf: envRuntimeTokenOf([token]),
           ...(decisionScene
             ? { stopAtDecision: scene === "T-D2" ? "after" : "before" }
             : {}),
@@ -7902,15 +7906,18 @@ describe.each(ENGINES)(
             ),
           );
         };
-        const crash = async (reached: Promise<void>) => {
+        const waitAt = async (reached: Promise<void>, stage: string) => {
           await Promise.race([
             reached,
-            Bun.sleep(20_000).then(() => {
+            delay(45_000, undefined, { ref: false }).then(() => {
               throw new Error(
-                `${scene} did not reach the crash barrier on attempt ${attempt}`,
+                `${scene} did not reach ${stage} on attempt ${attempt}`,
               );
             }),
           ]);
+        };
+        const crash = async (reached: Promise<void>) => {
+          await waitAt(reached, "the crash barrier");
           expect(await runtime.crash()).toBe("SIGKILL");
           unblockModel.resolve(new Response(null, { status: 503 }));
           runtime.releaseDecision();
@@ -7932,6 +7939,7 @@ describe.each(ENGINES)(
             decisionScene ? runtime.decisionReached : modelBlocked.promise,
           );
           const firstCalls = runtime.model.requests.length;
+          const requestsPerAttempt = [firstCalls];
           expect((await mentionTurnsOf(fixture))[0]?.state).toBe(
             scene === "T-D2" ? "decided" : "running",
           );
@@ -7958,29 +7966,28 @@ describe.each(ENGINES)(
             modelBlocked = Promise.withResolvers<void>();
             unblockModel = Promise.withResolvers<Response>();
             const requestIndex = runtime.model.requests.length;
-            runtime.start(scene === "T-G");
+            const reported = runtime.start(scene === "T-G");
             if (retry < retries) {
               await crash(modelBlocked.promise);
+              requestsPerAttempt.push(
+                runtime.model.requests.length - requestIndex,
+              );
               assertReread(requestIndex);
               await expire();
               continue;
             }
-            await until(
-              async () => {
-                const turn = lastTurn();
-                if (runtime.polls.length !== attempt || turn === undefined)
-                  return;
-                const outcome = await queue().outcome(turn.turn_id, new Date());
-                if (
-                  outcome &&
-                  outcome !== "pending" &&
-                  outcome.outcome === "completed"
-                )
-                  return outcome;
-              },
-              `${scene} final runtime result`,
-              60_000,
-            );
+            await waitAt(reported, "the final runtime result");
+            const finalCalls = runtime.model.requests.length - requestIndex;
+            requestsPerAttempt.push(finalCalls);
+            expect(runtime.polls).toHaveLength(attempt);
+            const turn = lastTurn();
+            if (turn === undefined)
+              throw new Error("No final conversation turn");
+            expect(
+              await queue().outcome(turn.turn_id, new Date()),
+            ).toMatchObject({
+              outcome: "completed",
+            });
             await endings();
             if (scene === "T-G") {
               expect(runtime.polls.at(-1)?.takes ?? []).not.toContain(
@@ -7999,10 +8006,7 @@ describe.each(ENGINES)(
               ).toContain(threadText);
             }
             if (scene === "T-C" || scene === "T-E") assertReread(requestIndex);
-            if (scene === "T-C")
-              expect(runtime.model.requests.length - requestIndex).toBeLessThan(
-                firstCalls,
-              );
+            if (scene === "T-C") expect(finalCalls).toBeLessThan(firstCalls);
           }
           await endings();
           const tries = await triesOf(fixture);
@@ -8013,12 +8017,18 @@ describe.each(ENGINES)(
           slack.messages.length = 0;
           await sendOutbox();
           await sendOutbox();
-          expect(postsIn(mentionTs).map(({ text }) => text)).toEqual([
-            ...(retries === 0
-              ? []
-              : [SLACK_NOTICE_MESSAGES.en.mentionRetrying]),
-            ...(scene === "T-F" ? [] : [`${answer}\n\nAI agent · Werft`]),
+          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
+          const reply = `${answer}\n\nAI agent · Werft`;
+          const posts = postsIn(mentionTs).map(({ text }) => text);
+          expect(posts).toEqual([
+            ...(retries === 0 ? [] : [notice]),
+            ...(scene === "T-F" ? [] : [reply]),
           ]);
+          console.info(scene, {
+            requestsPerAttempt,
+            notices: posts.filter((text) => text === notice).length,
+            answers: posts.filter((text) => text === reply).length,
+          });
         } finally {
           unblockModel.resolve(new Response(null, { status: 503 }));
           await runtime.close();

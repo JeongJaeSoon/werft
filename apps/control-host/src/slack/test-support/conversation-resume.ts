@@ -13,27 +13,30 @@ import {
   type ReplyResolver,
   startFakeAnthropicServer,
 } from "@werft-ai/testkit/fake-anthropic";
-import { createApiApp } from "../api/app.ts";
-import { registerConversationRuntimeRoutes } from "../api/routes/workers/conversation-runtime.ts";
-import { envRuntimeTokenOf } from "../testing/runtime-tokens.ts";
+import { createApiApp } from "../../api/app.ts";
+import { registerConversationRuntimeRoutes } from "../../api/routes/workers/conversation-runtime.ts";
 
 const ENTRY = "apps/worker/src/conversation/main.ts";
 // v0.6.13 release-manifest.json, before the runtime advertised reads_first.
 const OLD_RUNTIME =
   "ghcr.io/jeongjaesoon/werft-worker@sha256:2f672fe9c90dcec1ebd332dc21a7dc2d6f84d5f4efd99818e31c9945deabdc51";
-const REPO = join(import.meta.dir, "../../../..");
+const REPO = join(import.meta.dir, "../../../../..");
 
 export async function conversationResumeRuntime(input: {
   turns: ConversationRuntimeTurns;
   readTools: ConversationReadTools;
   model: ReplyResolver;
+  token: string;
+  runtimeTokenOf: Parameters<
+    typeof registerConversationRuntimeRoutes
+  >[1]["runtimeTokenOf"];
   stopAtDecision?: "before" | "after";
 }) {
-  const token = crypto.randomUUID();
   const directory = await mkdtemp(join(tmpdir(), "conversation-resume-"));
   const model = startFakeAnthropicServer(input.model);
   const decisionReached = Promise.withResolvers<void>();
   const releaseDecision = Promise.withResolvers<void>();
+  let resultReported = Promise.withResolvers<void>();
   let stopAtDecision = input.stopAtDecision;
   const polls: Array<{
     takes?: ConversationTurnTake[];
@@ -44,7 +47,7 @@ export async function conversationResumeRuntime(input: {
       registerConversationRuntimeRoutes(router, {
         turns: input.turns,
         readTools: input.readTools,
-        runtimeTokenOf: envRuntimeTokenOf([token]),
+        runtimeTokenOf: input.runtimeTokenOf,
       });
     },
   });
@@ -79,6 +82,8 @@ export async function conversationResumeRuntime(input: {
         if (turn !== null)
           polls.push({ takes: (await poll.json()).takes, turn });
       }
+      if (response.ok && path.endsWith("/turn-result"))
+        resultReported.resolve();
       if (response.ok && decision === "after") {
         decisionReached.resolve();
         await releaseDecision.promise;
@@ -114,8 +119,9 @@ export async function conversationResumeRuntime(input: {
     polls,
     decisionReached: decisionReached.promise,
     start(old = false) {
+      resultReported = Promise.withResolvers<void>();
       const environment = {
-        CONVERSATION_RUNTIME_TOKEN: token,
+        CONVERSATION_RUNTIME_TOKEN: input.token,
         CONVERSATION_TOPICS_DIR: old
           ? "/tmp/conversation-test-topics"
           : directory,
@@ -154,6 +160,7 @@ export async function conversationResumeRuntime(input: {
           stderr: "inherit",
         },
       );
+      return resultReported.promise;
     },
     async crash() {
       const running = child;
