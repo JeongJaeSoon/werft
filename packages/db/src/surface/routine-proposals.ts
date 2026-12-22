@@ -33,8 +33,8 @@ export const routineProposalDedupeKey = (turnId: ConversationTurnId) =>
  * words and draft the decision recorded, read again here, the topic's channel
  * and thread, the message the person asked in, and the turn's sources
  * (checked for deletes at send). Asked inside a thread, the routine's runs go
- * on in that thread; asked at the top of the channel, each run goes under a
- * new notice. `openForMs`: how long a proposal opened now stays open, as the
+ * on in that thread; asked at the top of the channel, or a look-around's,
+ * each run goes under a new notice. `openForMs`: how long a proposal opened now stays open, as the
  * installation says of a task proposal.
  */
 export function createPostgresConversationRoutineProposals(
@@ -136,9 +136,13 @@ export function createPostgresConversationRoutineProposals(
         });
         if (card === null) return settle("no_run_left");
         // The topic's thread is the mention's own when it was asked at the
-        // top of the channel.
+        // top of the channel. A look-around proposes in the channel wherever
+        // it was asked: it is never made for a thread.
+        const { sources } = turn.routine_draft;
         const runThreadTs =
-          turn.asked_ts === turn.thread_ts ? null : turn.thread_ts;
+          sources !== undefined || turn.asked_ts === turn.thread_ts
+            ? null
+            : turn.thread_ts;
         // The zone by the name it is known by here.
         const draft: ConversationRoutineDraft = {
           ...turn.routine_draft,
@@ -181,6 +185,11 @@ export function createPostgresConversationRoutineProposals(
               on_count: card.counts.on,
               runs_within_day: card.counts.runsWithinDay,
               run_token_max: draft.runTokenMax,
+              sources: sources?.map((source) =>
+                source.kind === "past_tasks"
+                  ? source
+                  : { kind: source.kind, name: source.name },
+              ),
             },
             ...(turn.locale === null ? {} : { locale: turn.locale }),
             ...(name ? { requested_by: name } : {}),
