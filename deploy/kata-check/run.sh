@@ -208,8 +208,10 @@ install_gvisor() {
   local work=$1 d=/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d
   curl -fsSLo "$work/gvisor.tar.bz2" "$GVISOR_URL"
   echo "${GVISOR_SHA512}  $work/gvisor.tar.bz2" | sha512sum -c -
-  tar -xjf "$work/gvisor.tar.bz2" -C "$work" runsc containerd-shim-runsc-v1
+  # runsc starts its sidecars from gvisor-bin beside it.
+  tar -xjf "$work/gvisor.tar.bz2" -C "$work" runsc containerd-shim-runsc-v1 gvisor-bin
   sudo install -m 0755 "$work/runsc" "$work/containerd-shim-runsc-v1" /usr/local/bin/
+  sudo install -m 0755 -D -t /usr/local/bin/gvisor-bin "$work"/gvisor-bin/*
   sudo mkdir -p "$d"
   printf '%s\n' "[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]" \
     "  runtime_type = 'io.containerd.runsc.v1'" | sudo tee "$d/gvisor.toml"
