@@ -37,8 +37,8 @@ export type DepartedTurnsSurface = ContinuationSources & {
 
 /**
  * Stops the turns `userId` asked for, in any session: queued ones are
- * cancelled, running ones interrupted and parked ones given up. Turns other
- * people asked for are left alone. `workspaceId` null means every workspace
+ * cancelled, running ones interrupted and parked ones given up. An attempt
+ * that ran one of their turns is retired. `workspaceId` null means every workspace
  * the account is in. Returns how many turns it stopped.
  */
 export async function stopRequesterTurns(

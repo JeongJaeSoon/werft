@@ -1,7 +1,7 @@
 import { eq, isNotNull, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
+import type { SessionHoldParticipation } from "./input-participation.ts";
 
 export const pushStopped = sql<boolean>`coalesce(${or(
   eq(sessions.admissionState, "closed"),
@@ -17,6 +17,7 @@ export async function sessionPushStopped(
   db: Database,
   sessionId: string,
   stopped: boolean,
+  sessionHeld?: SessionHoldParticipation["sessionHeld"],
 ): Promise<boolean> {
-  return stopped || (await emergencyStopHolds(db, sessionId));
+  return stopped || (await sessionHeld?.(db, sessionId)) === true;
 }

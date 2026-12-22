@@ -15,7 +15,7 @@ import {
   requirePermitted,
 } from "../../access-control/index.ts";
 import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
-import type { GitHubConnectionResolver } from "../../github/service/github-connection-resolver.ts";
+import type { GitHubConnectionResolver } from "../../github/index.ts";
 import { payloadHash } from "../../payload-hash.ts";
 import { additionalRepositoryAllowed } from "../../sessions/index.ts";
 import { repoRefOf } from "../ports/forge.ts";

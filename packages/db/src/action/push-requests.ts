@@ -68,10 +68,11 @@ import {
   insertPrincipalReceipt,
   insertSystemReceipt,
   principalReceipt,
+  pushStopped,
+  type SessionHoldParticipation,
   type SessionThreadNotices,
+  sessionPushStopped,
 } from "../sessions/index.ts";
-
-import { pushStopped, sessionPushStopped } from "../sessions/push-stop.ts";
 
 type Row = typeof pushRequests.$inferSelect;
 
@@ -483,6 +484,7 @@ async function replayCreate(
 export function createPostgresPushRequests(
   db: Database,
   notices: SessionThreadNotices,
+  sessionHeld?: SessionHoldParticipation["sessionHeld"],
 ): PushRequestStore & PushRequestDisplayReader {
   return {
     async findSession(ownerId, sessionId) {
@@ -524,6 +526,7 @@ export function createPostgresPushRequests(
           db,
           sessionId.toLowerCase(),
           row.stopped,
+          sessionHeld,
         ),
         checkpointRevision: row.checkpointRevision,
         attached: row.attached,
@@ -608,7 +611,9 @@ export function createPostgresPushRequests(
           .limit(1)
           .for("update");
         if (!session) return refuse(tx, "not_found", null);
-        if (await sessionPushStopped(tx, sessionId, session.stopped)) {
+        if (
+          await sessionPushStopped(tx, sessionId, session.stopped, sessionHeld)
+        ) {
           return refuse(tx, "session_stopped", null);
         }
         const replay = await replayCreate(tx, scope, input.payloadHash);

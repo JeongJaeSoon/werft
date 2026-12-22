@@ -82,17 +82,13 @@ export function requireEnginePtraceProtection(
   read = () => readFileSync("/proc/sys/kernel/yama/ptrace_scope", "utf8"),
 ): void {
   if (platform !== "linux") return;
+  const required =
+    "Engine startup requires Linux kernel.yama.ptrace_scope >= 1";
   let scope: string;
   try {
     scope = read().trim();
-  } catch {
-    throw new Error(
-      "Engine startup requires Linux kernel.yama.ptrace_scope >= 1",
-    );
+  } catch (cause) {
+    throw new Error(required, { cause });
   }
-  if (!/^[123]$/.test(scope)) {
-    throw new Error(
-      "Engine startup requires Linux kernel.yama.ptrace_scope >= 1",
-    );
-  }
+  if (!/^[123]$/.test(scope)) throw new Error(required);
 }

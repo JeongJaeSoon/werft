@@ -11,6 +11,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
@@ -349,11 +350,14 @@ export const createPostgresWorkerPendingStore = (db: Database) =>
 
 /** The push requests: an ended push tells the thread. */
 export const createPostgresPushRequests = (db: Database) =>
-  createPushRequestsWith(db, slackSessionThreadNotices);
+  createPushRequestsWith(db, slackSessionThreadNotices, emergencyStopHolds);
 
 /** The push intents: an ended intent tells the thread. */
 export const createPostgresPushIntents = (db: Database) =>
-  createPushIntentsWith(db, slackSessionThreadNotices);
+  createPushIntentsWith(db, slackSessionThreadNotices, emergencyStopHolds);
+
+export const createPostgresGitHubGateStore = (db: Database) =>
+  createGitHubGateStoreWith(db, emergencyStopHolds);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
