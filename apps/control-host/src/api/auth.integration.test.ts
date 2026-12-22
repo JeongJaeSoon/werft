@@ -17,6 +17,7 @@ import {
   setupLinks,
   users,
   webSessions,
+  workspaces,
 } from "@werft-ai/db";
 import { type LogRecord, MemoryLogSink } from "@werft-ai/observability";
 import {
@@ -188,6 +189,11 @@ integration("auth API on PostgreSQL", () => {
     await db
       .insert(memberships)
       .values({ workspaceId, userId: keeperId, role: "admin" });
+    // The primary owner cannot be demoted or disabled, so it is the keeper.
+    await db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: keeperId })
+      .where(eq(workspaces.id, workspaceId));
     const [signedIn] = await db
       .select({ id: users.id })
       .from(users)
