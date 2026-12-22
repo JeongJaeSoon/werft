@@ -43,11 +43,24 @@ const RELEASE = "release-1";
 const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
 describe("conversationRuntimeConfigFromEnv", () => {
-  test("off without the bearer", () => {
-    expect(conversationRuntimeConfigFromEnv({})).toBeNull();
+  test("off without the bearer and no way for a runtime to enrol", () => {
+    const noDoor = () => false;
+    expect(conversationRuntimeConfigFromEnv({}, noDoor)).toBeNull();
     expect(
-      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: "" }),
+      conversationRuntimeConfigFromEnv(
+        { CONVERSATION_RUNTIME_TOKEN: "" },
+        noDoor,
+      ),
     ).toBeNull();
+  });
+
+  test("on without a set bearer where a runtime can enrol, with no bearer of the environment's", () => {
+    for (const env of [{}, { CONVERSATION_RUNTIME_TOKEN: "" }]) {
+      expect(conversationRuntimeConfigFromEnv(env, () => true)).toEqual({
+        tokens: [],
+        socketPath: DEFAULT_CONVERSATION_TURN_SOCKET,
+      });
+    }
   });
 
   test("takes the current bearer, and the one being rotated out beside it", () => {

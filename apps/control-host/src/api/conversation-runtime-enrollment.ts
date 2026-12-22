@@ -1,5 +1,4 @@
-import { rmSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { rmSync } from "node:fs";
 import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   REQUEST_BODY_MAX_BYTES,
@@ -22,6 +21,7 @@ import { type ApiRouter, createInternalApiApp } from "./app.ts";
 import {
   type ConversationRuntimeConfig,
   conversationRuntimeRoutes,
+  enrollmentSocketMounted,
 } from "./conversation-runtime.ts";
 import {
   createConversationRuntimeTokensAdmin,
@@ -68,10 +68,7 @@ export function serveConversationRuntimeEnrollment(deps: {
   socketPath?: string;
 }): { stop(): Promise<void> } | undefined {
   const socketPath = deps.socketPath ?? CONVERSATION_RUNTIME_ENROLL_SOCKET;
-  const mounted = statSync(dirname(socketPath), {
-    throwIfNoEntry: false,
-  })?.isDirectory();
-  if (!mounted) return undefined;
+  if (!enrollmentSocketMounted(socketPath)) return undefined;
   rmSync(socketPath, { force: true });
   const server = Bun.serve({
     unix: socketPath,

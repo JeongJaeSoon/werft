@@ -1,8 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
+import { statSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
   agentIdSchema,
   CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -57,6 +60,7 @@ import {
 import type { Server } from "bun";
 import { z } from "zod";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
+import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
@@ -89,25 +93,41 @@ export type ConversationRuntimeConfig = {
   socketPath: string;
 };
 
+/** Whether the folder Compose mounts for the enrolment socket is there. */
+export function enrollmentSocketMounted(
+  socketPath: string = CONVERSATION_RUNTIME_ENROLL_SOCKET,
+): boolean {
+  return (
+    statSync(dirname(socketPath), { throwIfNoEntry: false })?.isDirectory() ??
+    false
+  );
+}
+
+// The chart and Compose mount these only while the runtime is on.
+const runtimeCanEnroll = () =>
+  enrollmentSocketMounted() ||
+  kubernetesEnrollmentFromServiceAccount() !== null;
+
 /**
- * Unset, the conversation runtime is off: its routes are not served and an
- * operator's turn is refused. `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` is the
- * bearer being rotated out, accepted beside the current one until the
- * runtime has restarted on the new value.
+ * The runtime is on when a bearer is set or a runtime can enrol for its own.
+ * Otherwise it is off: its routes are not served and an operator's turn is
+ * refused. Without a set bearer only enrolled ones open the routes.
+ * `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` is the bearer being rotated out,
+ * accepted beside the current one until the runtime has restarted on the new
+ * value.
  */
 export function conversationRuntimeConfigFromEnv(
   env: Record<string, string | undefined>,
+  canEnroll: () => boolean = runtimeCanEnroll,
 ): ConversationRuntimeConfig | null {
   const current = env.CONVERSATION_RUNTIME_TOKEN || undefined;
   const previous = env.CONVERSATION_RUNTIME_TOKEN_PREVIOUS || undefined;
-  if (current === undefined) {
-    if (previous !== undefined) {
-      throw new Error(
-        "CONVERSATION_RUNTIME_TOKEN_PREVIOUS is set without CONVERSATION_RUNTIME_TOKEN",
-      );
-    }
-    return null;
+  if (current === undefined && previous !== undefined) {
+    throw new Error(
+      "CONVERSATION_RUNTIME_TOKEN_PREVIOUS is set without CONVERSATION_RUNTIME_TOKEN",
+    );
   }
+  if (current === undefined && !canEnroll()) return null;
   for (const [name, value] of [
     ["CONVERSATION_RUNTIME_TOKEN", current],
     ["CONVERSATION_RUNTIME_TOKEN_PREVIOUS", previous],
@@ -125,7 +145,7 @@ export function conversationRuntimeConfigFromEnv(
     }
   }
   return {
-    tokens: previous === undefined ? [current] : [current, previous],
+    tokens: [current, previous].filter((token) => token !== undefined),
     socketPath:
       env.CONVERSATION_TURN_SOCKET || DEFAULT_CONVERSATION_TURN_SOCKET,
   };
