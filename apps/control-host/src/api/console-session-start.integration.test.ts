@@ -424,6 +424,31 @@ integration("starting an agent's session from the console", () => {
     expect(detail.status).toBe(200);
     expect(((await detail.json()) as { draft: unknown }).draft).toBeNull();
     expect((await startOn(asCookie(cookies.teammate))).status).toBe(201);
+
+    // From then on a save is what it runs: nothing is saved aside or previewed.
+    const aside = await send(
+      "PATCH",
+      `/v1/agents/${draftId}`,
+      asCookie(cookies.owner),
+      { name: "renamed", activate: false },
+    );
+    for (const refused of [
+      aside,
+      await startOn(asCookie(cookies.owner), true),
+    ]) {
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).error.details.reason_code).toBe(
+        "agent_published",
+      );
+    }
+    const kept = await send(
+      "GET",
+      `/v1/agents/${draftId}`,
+      asCookie(cookies.owner),
+    );
+    expect(
+      ((await kept.json()) as { agent: { name: string } }).agent.name,
+    ).toBe("draft reviewer");
   });
 
   // Last: it moves the agent's active release the tests above start on.

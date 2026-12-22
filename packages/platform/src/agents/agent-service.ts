@@ -829,6 +829,17 @@ export function createAgentService(deps: {
       const record = await store.get(caller.ownerId, agentId);
       if (!record) throw NOT_FOUND();
       // Before any write.
+      if (
+        fields.activate === false &&
+        record.agent.active_release_id !== null
+      ) {
+        throw new SessionServiceError(
+          "BAD_REQUEST",
+          "This agent is published, so saved settings apply at once; leave out `activate: false`",
+          undefined,
+          { reason_code: "agent_published" },
+        );
+      }
       if (fields.security_level !== undefined) {
         assertLevelAvailable(
           deps.installedIsolation?.(),

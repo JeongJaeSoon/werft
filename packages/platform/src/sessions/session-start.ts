@@ -202,6 +202,14 @@ export function sessionStart(
           kind: "agent",
           id: release.agent_id,
         });
+        if (await deps.releases?.activeReleaseOf(actor.ownerId, release.id)) {
+          throw new SessionServiceError(
+            "BAD_REQUEST",
+            "This agent is published, so saved settings apply at once; start a session without `preview`",
+            undefined,
+            { reason_code: "agent_published" },
+          );
+        }
       }
       // Judged here but refused by the acceptance, after it finds no earlier
       // acceptance of this key: a retry of a session made before the agent
