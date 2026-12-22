@@ -1,6 +1,6 @@
 {
-  "id": "3143324e-eb8d-4143-9bac-0998625e66e7",
-  "prevId": "9c5f63db-147c-476d-8960-137b4a8d22f2",
+  "id": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
+  "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5899,6 +5899,13 @@
           "notNull": true,
           "default": false
         },
+        "public_web_read": {
+          "name": "public_web_read",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "memory_access": {
           "name": "memory_access",
           "type": "text",
@@ -10727,6 +10734,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "target_state": {
+          "name": "target_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_checked_at": {
+          "name": "target_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "importance": {
+          "name": "importance",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "draft": {
           "name": "draft",
           "type": "jsonb",
@@ -10805,6 +10830,24 @@
         "start_reply_ts": {
           "name": "start_reply_ts",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_post_ts": {
+          "name": "start_post_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_post_claimed_at": {
+          "name": "start_post_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pressed_at": {
+          "name": "pressed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -10989,13 +11032,21 @@
           "name": "task_proposals_source_kind_check",
           "value": "CASE \"task_proposals\".\"source_kind\"\n        WHEN 'conversation' THEN \"task_proposals\".\"conversation_id\" IS NOT NULL AND \"task_proposals\".\"topic_id\" IS NOT NULL AND \"task_proposals\".\"turn_id\" IS NOT NULL AND \"task_proposals\".\"source_ts\" IS NOT NULL AND \"task_proposals\".\"routine_run_id\" IS NULL AND \"task_proposals\".\"target_key\" IS NULL\n        WHEN 'look_around' THEN \"task_proposals\".\"conversation_id\" IS NULL AND \"task_proposals\".\"topic_id\" IS NULL AND \"task_proposals\".\"turn_id\" IS NULL AND \"task_proposals\".\"source_ts\" IS NULL AND \"task_proposals\".\"routine_run_id\" IS NOT NULL AND \"task_proposals\".\"target_key\" IS NOT NULL AND char_length(\"task_proposals\".\"target_key\") BETWEEN 1 AND 1024\n        ELSE false\n      END"
         },
+        "task_proposals_target_state_check": {
+          "name": "task_proposals_target_state_check",
+          "value": "\"task_proposals\".\"target_state\" IS NULL OR (\"task_proposals\".\"source_kind\" = 'look_around' AND \"task_proposals\".\"target_state\" IN ('open','closed'))"
+        },
+        "task_proposals_importance_check": {
+          "name": "task_proposals_importance_check",
+          "value": "\"task_proposals\".\"importance\" IS NULL OR (\"task_proposals\".\"source_kind\" = 'look_around' AND \"task_proposals\".\"importance\" IN ('high','medium','low'))"
+        },
         "task_proposals_state_check": {
           "name": "task_proposals_state_check",
           "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
         },
         "task_proposals_withdrawn_check": {
           "name": "task_proposals_withdrawn_check",
-          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed'))"
         },
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
@@ -11004,6 +11055,10 @@
         "task_proposals_start_reply_check": {
           "name": "task_proposals_start_reply_check",
           "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+        },
+        "task_proposals_start_post_check": {
+          "name": "task_proposals_start_post_check",
+          "value": "\"task_proposals\".\"start_post_ts\" IS NULL OR (\"task_proposals\".\"source_kind\" = 'look_around' AND \"task_proposals\".\"start_post_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         },
         "task_proposals_shape_check": {
           "name": "task_proposals_shape_check",
@@ -18622,6 +18677,12 @@
           "notNull": true,
           "default": false
         },
+        "resumed_at": {
+          "name": "resumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -18738,7 +18799,7 @@
         },
         "routines_state_check": {
           "name": "routines_state_check",
-          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses','ignored')) AND (\"routines\".\"paused_reason\" IS DISTINCT FROM 'ignored' OR \"routines\".\"kind\" = 'look_around') AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -26655,6 +26716,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "credential_route": {
+          "name": "credential_route",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -32088,7 +32156,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
+          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -32373,7 +32441,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",

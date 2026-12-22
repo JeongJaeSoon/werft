@@ -27,6 +27,10 @@ import {
 import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  lookAroundStartable,
+  withdrawLookAroundForTarget,
+} from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 
 /**
@@ -82,12 +86,19 @@ export async function noteProposalReply(
       AND ${at} > opened_at AND ${at} < expires_at`);
 }
 
-const closed = (row: ProposalRow): ClosedTaskProposal => ({
+type ClosedRow = Pick<ProposalRow, "id" | "workspace_id" | "agent_id"> & {
+  topic_id: ConversationTopicId | null;
+  turn_id: ConversationTurnId | null;
+  routine_run_id?: string | null;
+};
+
+const closed = (row: ClosedRow): ClosedTaskProposal => ({
   proposalId: row.id,
   workspaceId: row.workspace_id,
   agentId: row.agent_id,
   topicId: row.topic_id,
   turnId: row.turn_id,
+  routineRunId: row.routine_run_id ?? null,
 });
 
 /**
@@ -327,7 +338,13 @@ export function createPostgresTaskProposalStore(
 
     startAtomic: (input) =>
       db.transaction(async (tx) => {
-        const [started] = rowsOf<ProposalRow>(
+        const [started] = rowsOf<
+          Omit<ProposalRow, "conversation_id" | "topic_id" | "turn_id"> & {
+            conversation_id: ConversationId | null;
+            topic_id: ConversationTopicId | null;
+            turn_id: ConversationTurnId | null;
+          }
+        >(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'started', started_by_user_id = ${input.starter}::uuid,
@@ -367,15 +384,12 @@ export function createPostgresTaskProposalStore(
       }),
 
     expireDue: async (input) => {
-      // A look-around proposal has no message of its own to close: past its
-      // expiry it reads as expired wherever it is judged.
       const due = sql`
         SELECT id FROM task_proposals
         WHERE state = 'open' AND expires_at <= now()
-          AND source_kind = 'conversation'
         ORDER BY expires_at, id
         LIMIT ${input.limit}`;
-      const rows = rowsOf<ProposalRow>(
+      const rows = rowsOf<ClosedRow & { expires_at: Date | string }>(
         await db.execute(
           input.dryRun
             ? sql`SELECT * FROM task_proposals WHERE id IN (${due})`
@@ -392,6 +406,8 @@ export function createPostgresTaskProposalStore(
       );
       return { expired: rows.map(closed) };
     },
+
+    withdrawForTarget: (input) => withdrawLookAroundForTarget(db, input),
 
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(
@@ -458,8 +474,8 @@ export function createPostgresTaskProposalStore(
           WHERE p.id = ${input.proposalId}::uuid
             AND p.agent_id = ${input.agentId}::uuid`),
       );
+      if (row === undefined) return lookAroundStartable(db, input);
       if (
-        row === undefined ||
         row.installation_id === null ||
         row.team_id === null ||
         row.channel_id === null ||
@@ -474,6 +490,7 @@ export function createPostgresTaskProposalStore(
         conversationId: row.conversation_id,
         topicId: row.topic_id,
         turnId: row.turn_id,
+        lookAround: null,
         draft: row.draft,
         state: row.state,
         startedByUserId: row.started_by_user_id,
@@ -497,6 +514,13 @@ export function createPostgresTaskProposalStore(
       };
     },
 
+    async notePress(input) {
+      await db.execute(sql`
+        UPDATE task_proposals SET pressed_at = now()
+        WHERE id = ${input.proposalId}::uuid
+          AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+    },
+
     async expireOnPress(input) {
       const rows = rowsOf(
         await db.execute(sql`
@@ -514,7 +538,8 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'open', started_by_user_id = NULL, started_at = NULL,
-              start_reply_ts = NULL
+              start_reply_ts = NULL, start_post_ts = NULL,
+              start_post_claimed_at = NULL
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid AND state = 'started'
               AND started_by_user_id = ${input.starter}::uuid
@@ -537,6 +562,38 @@ export function createPostgresTaskProposalStore(
           RETURNING id`),
       );
       return rows.length > 0;
+    },
+
+    async claimStartPost(input) {
+      // A claim a stopped process left ends by itself, well past the one
+      // Slack call it is held for.
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE task_proposals SET start_post_claimed_at = now()
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND started_by_user_id = ${input.starter}::uuid
+            AND start_post_ts IS NULL
+            AND (start_post_claimed_at IS NULL
+              OR start_post_claimed_at <= now() - interval '1 minute')
+          RETURNING id`),
+      );
+      return rows.length > 0;
+    },
+
+    async recordStartPost(input) {
+      const [row] = rowsOf<{ start_post_ts: string | null }>(
+        await db.execute(sql`
+          UPDATE task_proposals
+          SET start_post_ts = coalesce(start_post_ts, ${input.ts}),
+            start_post_claimed_at = NULL
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND source_kind = 'look_around' AND state = 'started'
+            AND started_by_user_id = ${input.starter}::uuid
+          RETURNING start_post_ts`),
+      );
+      return row?.start_post_ts ?? null;
     },
 
     async skip(input) {

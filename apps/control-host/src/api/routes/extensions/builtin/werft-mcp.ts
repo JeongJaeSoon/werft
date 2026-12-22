@@ -3,6 +3,7 @@ import {
   docsPart,
   guidePart,
   type LookAroundProposalStore,
+  type LookAroundTargetReader,
   lookAroundPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
@@ -21,6 +22,8 @@ export type WerftMcpPartDeps = {
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
   lookAroundProposals: LookAroundProposalStore;
+  lookAroundTargets: LookAroundTargetReader;
+  logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
 /**
@@ -48,6 +51,10 @@ export function werftMcpParts(
     repositoryCommandsPart(deps.repositoryCommands),
 
     // A look-around run's proposals: seen and called in such a run alone.
-    lookAroundPart({ store: deps.lookAroundProposals }),
+    lookAroundPart({
+      store: deps.lookAroundProposals,
+      readTarget: deps.lookAroundTargets,
+      logger: deps.logger,
+    }),
   ];
 }

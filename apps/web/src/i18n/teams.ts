@@ -119,6 +119,7 @@ export const teamsKo = {
   "teams.directory.agentsNone": "맡은 에이전트가 없습니다.",
   "teams.directory.adminNote":
     "팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다.",
+  "teams.directory.admins": "관리자: {names}",
   "teams.directory.adminNoteManages":
     "팀원 이메일과 팀의 이번 달 사용액은 {place}에서 봅니다.",
   "teams.directory.adminPlace": "관리 > 구성원 > 팀",
@@ -254,6 +255,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "The agents this team manages are visible only to its people and the admins.",
   "teams.directory.agentsNone": "This team manages no agents.",
   "teams.directory.adminNote": "Admins create teams and add or remove people.",
+  "teams.directory.admins": "Admins: {names}",
   "teams.directory.adminNoteManages":
     "Members' email addresses and what a team used this month are in {place}.",
   "teams.directory.adminPlace": "Admin > Members > Teams",
@@ -392,6 +394,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.agentsNone": "担当エージェントはありません。",
   "teams.directory.adminNote":
     "チームの作成や人の追加・削除は管理者が行います。",
+  "teams.directory.admins": "管理者: {names}",
   "teams.directory.adminNoteManages":
     "メンバーのメールアドレスとチームの今月の使用額は{place}で確認できます。",
   "teams.directory.adminPlace": "管理 > メンバー > チーム",

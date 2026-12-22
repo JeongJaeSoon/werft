@@ -7,6 +7,7 @@ import {
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
@@ -32,8 +33,10 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   BOUNDARY_STOP_CONTINUATION_MESSAGE,
+  DRAIN_CONTINUATION_MESSAGE,
   LONG_RUN_CONTINUATION_MESSAGE,
   requestBoundaryStop,
+  TURN_WORKER_DRAINED,
   TURN_YIELD_RESUMED,
   TURN_YIELDED,
 } from "./boundary-stop.ts";
@@ -176,7 +179,8 @@ async function yieldRecords(sessionId: string) {
     const { subtype } = payload as Record<string, unknown>;
     return subtype === TURN_YIELDED ||
       subtype === TURN_YIELD_RESUMED ||
-      subtype === "turn_ran_long"
+      subtype === "turn_ran_long" ||
+      subtype === TURN_WORKER_DRAINED
       ? [{ ...(payload as object), turn: sequence }]
       : [];
   });
@@ -731,6 +735,230 @@ describe("a turn its worker stopped because it ran long", () => {
 
     await finalizeStopped(worker, true, "ran_long");
 
+    const all = await turnsOf(worker.sessionId);
+    expect(all.map((turn) => turn.status)).toEqual(["interrupted"]);
+    expect(await yieldRecords(worker.sessionId)).toEqual([]);
+  });
+});
+
+describe("a turn its worker stopped because the worker was told to stop", () => {
+  test("each stop at a boundary moves the turn and its attempt as its row says", async () => {
+    // reason, checkpointed → the turn that carries on, the attempt's state,
+    // the stream record. Only a slot given up with a checkpoint sends the
+    // worker away; a worker told to stop is on its way out either way, and
+    // ends at a boundary only with one (the tests below).
+    // biome-ignore format: a transition table reads one row a line
+    const table = [
+      ["slot_yielded", true, BOUNDARY_STOP_CONTINUATION_MESSAGE, "draining", TURN_YIELDED],
+      ["slot_yielded", false, BOUNDARY_STOP_CONTINUATION_MESSAGE, "running", TURN_YIELDED],
+      ["ran_long", true, LONG_RUN_CONTINUATION_MESSAGE, "running", "turn_ran_long"],
+      ["ran_long", false, LONG_RUN_CONTINUATION_MESSAGE, "running", "turn_ran_long"],
+      ["worker_drained", true, DRAIN_CONTINUATION_MESSAGE, "draining", TURN_WORKER_DRAINED],
+    ] as const;
+    const seen: unknown[] = [];
+    for (const [reason, checkpointed, message, state, subtype] of table) {
+      const worker = await runningTurn();
+      const finalized = await finalizeStopped(worker, checkpointed, reason);
+      const [stopped, carried, ...rest] = await turnsOf(worker.sessionId);
+      const records = await yieldRecords(worker.sessionId);
+      seen.push([
+        reason,
+        checkpointed,
+        finalized.status,
+        stopped?.terminalReason,
+        carried?.status,
+        carried?.message,
+        rest.length,
+        await attemptState(worker),
+        records.map((record) => record.subtype),
+        (await inputReceipt(worker.sessionId))?.status,
+      ]);
+      expect(seen.at(-1)).toEqual([
+        reason,
+        checkpointed,
+        "interrupted",
+        reason,
+        "queued",
+        message,
+        0,
+        state,
+        [subtype],
+        "succeeded",
+      ]);
+    }
+    expect(seen).toHaveLength(table.length);
+  });
+
+  test("with its checkpoint the worker is handed nothing more, and the turn that carries on runs on the next worker, told why", async () => {
+    const worker = await runningTurn();
+
+    await finalizeStopped(worker, true, "worker_drained");
+
+    const after = await gateway.nextInput(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+    });
+    expect(after.input).toBeNull();
+    expect(after.draining).toBe(true);
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+    expect((await sessionOf(worker.sessionId))?.admission).toBe("active");
+
+    const next = await launchSession(db, { sessionId: worker.sessionId });
+    const claimed = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: next.executionId,
+        execution_generation: next.generation,
+        credential: { kind: "launch_nonce", nonce: next.nonce },
+      },
+    );
+    const second = workerOf(claimed, next.executionId);
+    const delivered = await gateway.nextInput(second.principal, second.scope);
+    expect(delivered.input?.turn_id).toBe("2");
+    expect(delivered.input?.message).toStartWith(
+      "This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. Nothing is wrong.",
+    );
+    expect(await yieldRecords(worker.sessionId)).toEqual([
+      {
+        type: "system",
+        subtype: TURN_WORKER_DRAINED,
+        continued_by: "2",
+        turn: 1,
+      },
+    ]);
+  });
+
+  test("an end with no checkpoint is refused: the turn goes down with its worker, whose own input is not replaced by a continuation", async () => {
+    const worker = await runningTurn();
+    const [asked] = await turnsOf(worker.sessionId);
+
+    await expect(
+      finalizeStopped(worker, false, "worker_drained"),
+    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+    expect(
+      (await turnsOf(worker.sessionId)).map((turn) => turn.status),
+    ).toEqual(["running"]);
+    // As the failing worker does on its way out, with the turn still open.
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+      reason: "received SIGTERM",
+      stop_kind: "drain",
+    });
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+
+    const all = await turnsOf(worker.sessionId);
+    expect(all[0]).toMatchObject({
+      status: "failed",
+      terminalReason: "worker_gone",
+    });
+    // Nothing waits on a recovery decision, and the request is still there to
+    // go on from, as after any worker that went away.
+    expect((await sessionOf(worker.sessionId))?.admission).toBe("active");
+    expect(all.map((turn) => turn.message)).toEqual([asked?.message ?? ""]);
+    expect(await yieldRecords(worker.sessionId)).toEqual([]);
+  });
+
+  test("whatever the leaving worker does late, and whenever it is replaced, one worker at a time holds the turn that carries on, and its checkpoint is not written over once it is replaced", async () => {
+    const late = fc.constantFrom(
+      "asks_for_input",
+      "finalizes_again",
+      "commits_late",
+      "is_gone",
+      "is_replaced",
+    );
+    await assertProperty(
+      fc.asyncProperty(fc.array(late, { maxLength: 6 }), async (actions) => {
+        const old = await runningTurn();
+        await finalizeStopped(old, true, "worker_drained");
+        const pointer = async () =>
+          (
+            await db
+              .select({ revision: sessions.checkpointRevision })
+              .from(sessions)
+              .where(eq(sessions.id, old.sessionId))
+          )[0]?.revision ?? null;
+        let gone = false;
+        let replaced = false;
+        // Every run ends on the case that matters: replaced, then a commit.
+        const ending = ["is_gone", "is_replaced", "commits_late"] as const;
+        for (const action of [...actions, ...ending]) {
+          const before = await pointer();
+          if (action === "asks_for_input") {
+            const handed = await gateway
+              .nextInput(old.principal, { ...old.scope, turn_id: null })
+              .then((next) => next.input)
+              .catch(() => null);
+            expect(handed).toBeNull();
+          } else if (action === "finalizes_again") {
+            await finalizeStopped(old, true, "worker_drained").catch(
+              () => undefined,
+            );
+            expect(await pointer()).toBe(before);
+          } else if (action === "commits_late") {
+            await gateway
+              .commitCheckpoint(old.principal, {
+                ...old.scope,
+                turn_id: old.scope.turn_id ?? "",
+                checkpoint: {
+                  revision: (before ?? 0) + 1,
+                  manifest_ref: `sessions/${old.sessionId}/checkpoints/000000000${(before ?? 0) + 1}/${old.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+                  manifest_sha256: "e".repeat(64),
+                },
+              })
+              .catch(() => undefined);
+            if (replaced) expect(await pointer()).toBe(before);
+          } else if (action === "is_gone") {
+            await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic(
+              {
+                executionId: old.executionId,
+                now: new Date(),
+              },
+            );
+            gone = true;
+          } else if (gone && !replaced) {
+            const next = await launchSession(db, {
+              sessionId: old.sessionId,
+            });
+            const claimed = await gateway.bootstrapClaim(
+              { kind: "bootstrap" },
+              {
+                execution_id: next.executionId,
+                execution_generation: next.generation,
+                credential: { kind: "launch_nonce", nonce: next.nonce },
+              },
+            );
+            const second = workerOf(claimed, next.executionId);
+            await gateway.nextInput(second.principal, second.scope);
+            replaced = true;
+          }
+          const all = await turnsOf(old.sessionId);
+          expect(all).toHaveLength(2);
+          const running = all.filter((turn) => turn.status === "running");
+          expect(running.length).toBeLessThanOrEqual(replaced ? 1 : 0);
+          expect(running[0]?.attemptId).not.toBe(old.scope.attempt_id);
+        }
+      }),
+      { runs: 25 },
+    );
+  }, 120_000);
+
+  test("a reason the control host does not know, as one from before it reads a drained turn, ends interrupted with its checkpoint and nothing carries it on", async () => {
+    const worker = await runningTurn();
+
+    const finalized = await finalizeStopped(
+      worker,
+      true,
+      `not_known_${crypto.randomUUID().slice(0, 8)}`,
+    );
+
+    expect(finalized.status).toBe("interrupted");
     const all = await turnsOf(worker.sessionId);
     expect(all.map((turn) => turn.status)).toEqual(["interrupted"]);
     expect(await yieldRecords(worker.sessionId)).toEqual([]);
