@@ -50,6 +50,37 @@ describe("setShare: a private session is not widened", () => {
   });
 });
 
+describe("getShare: who sees the session", () => {
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: crypto.randomUUID(),
+      workspace_id: crypto.randomUUID(),
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+
+  test("the store's audience goes into the answer, and none is added when it has none", async () => {
+    const read = (audience: { audience?: "agent_users" }) =>
+      createSessionShareService({
+        authorization: {
+          authorize: async () => ({ outcome: "allow" }),
+        } as unknown as AuthorizationPolicy,
+        store: {
+          get: async () => ({ updatedAt: null, ...audience }),
+        } as unknown as SessionShareStore,
+      }).getShare(caller, crypto.randomUUID());
+
+    expect((await read({ audience: "agent_users" })).audience).toBe(
+      "agent_users",
+    );
+    expect("audience" in (await read({}))).toBe(false);
+  });
+});
+
 describe("startShareOf: how a new session starts shared", () => {
   test("a person signed in to the console has the choice sent remembered, private or workspace", () => {
     expect(startShareOf({ body: { share_scope: "private" } }, true)).toEqual({
