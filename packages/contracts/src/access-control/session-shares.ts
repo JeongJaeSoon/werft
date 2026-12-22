@@ -49,7 +49,7 @@ export const SETTABLE_SESSION_SHARE_SCOPE_VALUES = [
 
 export const SESSION_SHARE_TARGET_LIMIT = 100;
 
-/** Who `workspace` or `private_channel` reaches for one session. */
+/** Who a session's `workspace` (or `private_channel`) scope reaches. */
 export const SESSION_AUDIENCE_VALUES = [
   "workspace",
   "managing_team",
@@ -73,7 +73,7 @@ export const sessionShareSchema = z
     }),
     audience: z.enum(SESSION_AUDIENCE_VALUES).optional().meta({
       description:
-        "Who the session's `scope` reaches beside its creator. `workspace`: every member. `managing_team`: those inside the agent. `agent_users`: whoever may use the agent (a public channel's session). `channel_members`: the private channel's current members who may use the agent. Absent for `private`, `people` and `team`, where `scope` says it, and for a channel no connection records as public whose session is still at `workspace`.",
+        "Who `workspace` reaches for this session beside its creator, whatever `scope` is now. `workspace`: every member. `managing_team`: those inside the agent. `agent_users`: whoever may use the agent (a public channel's session). `channel_members`: the private channel's current members who may use the agent. Absent for a session behind a private channel's door whose `scope` is not `private_channel`.",
     }),
   })
   .strict();

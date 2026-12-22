@@ -156,10 +156,16 @@ function ShareChange({
     scope === "people"
       ? ["workspace", "team", "people", "private"]
       : ["workspace", "team", "private"];
+  // A public channel's session goes back to following its channel.
+  const channel = share.audience === "agent_users";
   const hint =
-    choice === "workspace" && share.audience_limited
-      ? "session.shareChange.workspaceLimitedHint"
-      : HINTS[choice];
+    choice !== "workspace"
+      ? HINTS[choice]
+      : channel
+        ? "session.shareChange.channelHint"
+        : share.audience_limited
+          ? "session.shareChange.workspaceLimitedHint"
+          : HINTS[choice];
   const failure = save.error
     ? reasonCode(save.error) === "private_session"
       ? t("session.shareChange.privateRefused")
@@ -244,7 +250,11 @@ function ShareChange({
                             : "session.shareChange.people",
                           { count: share.user_ids.length },
                         )
-                      : t(LABELS[value])}
+                      : t(
+                          value === "workspace" && channel
+                            ? "session.shareChange.channel"
+                            : LABELS[value],
+                        )}
                   </FieldLabel>
                 </Field>
               ))}

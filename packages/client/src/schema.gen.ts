@@ -10923,7 +10923,7 @@ export interface components {
             /** @description True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside and see it; a public channel's session also reaches whoever may use the agent (see `audience`). `people` and `team` still reach whom they name. */
             audience_limited: boolean;
             /**
-             * @description Who the session's `scope` reaches beside its creator. `workspace`: every member. `managing_team`: those inside the agent. `agent_users`: whoever may use the agent (a public channel's session). `channel_members`: the private channel's current members who may use the agent. Absent for `private`, `people` and `team`, where `scope` says it, and for a channel no connection records as public whose session is still at `workspace`.
+             * @description Who `workspace` reaches for this session beside its creator, whatever `scope` is now. `workspace`: every member. `managing_team`: those inside the agent. `agent_users`: whoever may use the agent (a public channel's session). `channel_members`: the private channel's current members who may use the agent. Absent for a session behind a private channel's door whose `scope` is not `private_channel`.
              * @enum {string}
              */
             audience?: "workspace" | "managing_team" | "agent_users" | "channel_members";

@@ -7157,11 +7157,19 @@ describe("세션 공유 범위", () => {
   const FAILED = "공유 범위를 확인하지 못했습니다.";
 
   test.each([
-    [share(), "팀이 보기(워크스페이스 모두)"],
-    [share({ audience_limited: true }), "팀이 보기(이 에이전트의 팀 사람)"],
+    [share(), "담당 팀이 보기(워크스페이스 모두)"],
+    // A server before `audience` says no more than audience_limited.
+    [share({ audience_limited: true }), "담당 팀이 보기(담당 팀과 관리자)"],
+    [
+      share({ audience_limited: true, audience: "agent_users" }),
+      "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
+    ],
     // Someone else's session: its creator's alone, not the viewer's.
     [share({ scope: "private" }), "만든 사람만 보기"],
-    [share({ scope: "private_channel" }), "비공개 채널의 지금 멤버"],
+    [
+      share({ scope: "private_channel" }),
+      "채널을 따름(이 에이전트를 쓸 수 있는 채널 멤버)",
+    ],
     [
       share({ scope: "people", user_ids: [USER(1), USER(2), USER(3)] }),
       "지정한 사람 3명",

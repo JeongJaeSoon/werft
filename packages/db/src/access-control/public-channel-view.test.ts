@@ -243,6 +243,15 @@ describe("a public channel's session", () => {
     expect(await audienceOf(sessionIds.web)).toBe("managing_team");
     // A channel not public, still at `workspace`, gets no word of its own.
     expect(await audienceOf(sessionIds.private)).toBeUndefined();
+    // What `workspace` would reach, whatever the scope is now.
+    await db.insert(schema.sessionShares).values({
+      sessionId: sessionIds.public,
+      ownerId: ws,
+      workspaceId: ws,
+      scope: "private",
+      revision: 1,
+    });
+    expect(await audienceOf(sessionIds.public)).toBe("agent_users");
   });
 
   test("stops reaching a person the agent no longer lists", async () => {

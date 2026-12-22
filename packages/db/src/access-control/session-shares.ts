@@ -374,7 +374,7 @@ async function readShare(
   const audience =
     scope === "private_channel"
       ? "channel_members"
-      : scope !== "workspace" || row.behindDoor === true
+      : row.behindDoor === true
         ? undefined
         : row.audienceLimited !== true
           ? "workspace"
