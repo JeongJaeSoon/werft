@@ -19,10 +19,7 @@ import {
 } from "./slack-presentation.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
-import {
-  slackLookAroundPostMessage,
-  slackTaskProposalMessage,
-} from "./slack-task-proposal.ts";
+import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -348,19 +345,6 @@ export function slackOutboxPresentation(
       kind: "blocks",
       blocks: withSlackAiLabel(blocks, locale, label),
       fallback: false,
-    };
-  }
-  // A look-around run's list of the goals it proposed: the model's words,
-  // as plain text too, with no button to lose when Slack refuses the blocks.
-  if (claim.kind === "look_around_post") {
-    return {
-      kind: "blocks",
-      blocks: withSlackAiLabel(
-        slackLookAroundPostMessage(claim.body.text).blocks,
-        locale,
-        label,
-      ),
-      fallback: true,
     };
   }
   // A routine run's first line, as Werft's line with its [Pause].
