@@ -3578,6 +3578,13 @@
       "when": 1797958321140,
       "tag": "0685_requester_drain_deadline",
       "breakpoints": true
+    },
+    {
+      "idx": 686,
+      "version": "7",
+      "when": 1797961641078,
+      "tag": "0686_checkpoint_remote_base",
+      "breakpoints": true
     }
   ]
 }
