@@ -1,4 +1,4 @@
-import type { WerftConfigKey } from "../agents/werft-config/ports.ts";
+import type { WerftConfigKey } from "../agents/index.ts";
 import type { SessionCatalogView } from "../catalog/index.ts";
 import type { GitHubSessionContext } from "../github/ports/github-gate.ts";
 import {
