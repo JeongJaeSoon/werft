@@ -409,6 +409,26 @@ describe("a channel chosen in the console", () => {
     expect(await w.posts("welcome")).toBe(0);
   });
 
+  test("a home of an agent that does not speak first is greeted, not welcomed: one post, no welcome", async () => {
+    const w = await world();
+    await db
+      .update(agents)
+      .set({ proactiveEnabled: false })
+      .where(eq(agents.id, w.agentId));
+    await w.save({ channelId: "C0HOMEQUIET", home: true });
+    await w.botJoined("C0HOMEQUIET");
+    await turns().joined(10);
+    const intro = (await turns().due(100)).find(
+      (due) => due.installationId === w.installationId,
+    );
+    expect(intro?.quiet).toBe(true);
+    if (intro === undefined) throw new Error("not due");
+    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await w.posts("channel_introduction")).toBe(1);
+    expect(await w.posts("welcome")).toBe(0);
+    expect(await w.welcomeDue()).toBe(0);
+  });
+
   test("a home whose introduction was removed hears the welcome", async () => {
     const w = await world();
     await w.save({ channelId: "C0HOMESKIP", home: true });

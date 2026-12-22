@@ -37,6 +37,7 @@ import {
   placeOfIntroduction,
 } from "./channel-introductions.ts";
 import { beginShadowDay, lockForShadowDay } from "./conversation-rollout.ts";
+import { heardListen } from "./dm-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
@@ -61,6 +62,7 @@ type Row = {
   state: DueChannelIntroduction["state"];
   created_at: Date | string;
   inviter_slack_user_id: string | null;
+  quiet: boolean;
   queued_at: Date | string;
   updated_at: Date | string;
   attempt: number;
@@ -80,6 +82,7 @@ const dueOf = (row: Row): DueChannelIntroduction => ({
   state: row.state,
   invitedAt: ms(row.created_at),
   invited: row.inviter_slack_user_id !== null,
+  quiet: row.quiet,
   queuedAt: ms(row.queued_at),
   changedAt: ms(row.updated_at),
   attempt: Number(row.attempt),
@@ -107,17 +110,20 @@ const lockAsRead = async (tx: Database, intro: DueChannelIntroduction) =>
       FOR UPDATE`),
   )[0];
 
-// Whether its channel is still one to introduce, read as its invite was.
+// Whether its channel is still one to introduce, read as its invite was, and
+// whether it hears mentions alone now; null when it is no longer one.
 async function stillIntroduced(
   tx: Database,
   intro: DueChannelIntroduction,
-): Promise<boolean> {
+): Promise<{ quiet: boolean } | null> {
   const place = await placeOfIntroduction(
     tx,
     intro.installationId,
     intro.channelId,
   );
-  return place !== null && channelIntroductionStep(place) === "queued";
+  return place !== null && channelIntroductionStep(place) === "queued"
+    ? { quiet: place.quiet }
+    : null;
 }
 
 async function withdraw(tx: Database, intro: DueChannelIntroduction) {
@@ -168,9 +174,13 @@ export function createPostgresChannelIntroductionTurns(
             ci.agent_id, i.team_id, ci.state, ci.created_at,
             ci.inviter_slack_user_id, ci.queued_at,
             ci.updated_at, ci.attempt, ci.turn_id, ci.conversation_id,
-            ci.topic_id
+            ci.topic_id,
+            coalesce(${heardListen("b")} <> 'free', false) AS quiet
           FROM channel_introductions ci
           JOIN slack_installations i ON i.id = ci.installation_id
+          LEFT JOIN surface_bindings b
+            ON b.installation_id = ci.installation_id
+            AND b.external_surface_id = ci.channel_id AND b.revoked_at IS NULL
           WHERE ci.state IN ('queued', 'turn_queued', 'posting') ${from}
           ORDER BY ci.installation_id, ci.channel_id
           LIMIT ${limit}`),
@@ -262,7 +272,7 @@ export function createPostgresChannelIntroductionTurns(
         if ((await lockAsRead(tx, intro)) === undefined) {
           return { outcome: "moved" as const };
         }
-        if (agent.stopped || !live) {
+        if (agent.stopped || live === null) {
           await withdraw(tx, intro);
           return { outcome: "withdrawn" as const };
         }
@@ -342,10 +352,13 @@ export function createPostgresChannelIntroductionTurns(
         ) {
           return "moved";
         }
-        if (!live) {
+        if (live === null) {
           await withdraw(tx, intro);
           return "withdrawn";
         }
+        // Switched off while its turn ran: its words are not posted, nor its
+        // tasks offered; the pass greets the channel instead.
+        if (live.quiet) return "quiet";
         const [turn] = rowsOf<{
           answer_text: string | null;
           sources: StoredSourceSet | null;
@@ -423,7 +436,7 @@ export function createPostgresChannelIntroductionTurns(
         const carried = await carriedPublishPart(tx, intro);
         const live = await stillIntroduced(tx, intro);
         if (
-          intro.state !== "queued" ||
+          (intro.state !== "queued" && intro.state !== "turn_queued") ||
           (await lockAsRead(tx, intro)) === undefined
         ) {
           return "moved";
@@ -442,7 +455,7 @@ export function createPostgresChannelIntroductionTurns(
               ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS locale
             FROM agents a WHERE a.id = ${intro.agentId}::uuid`),
         );
-        if (agent.stopped || !live || !said?.slack_app_id) {
+        if (agent.stopped || live === null || !said?.slack_app_id) {
           await withdraw(tx, intro);
           return "withdrawn";
         }

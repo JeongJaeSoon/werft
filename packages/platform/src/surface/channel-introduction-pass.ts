@@ -164,8 +164,8 @@ export type ChannelIntroductionPassResult = {
  * organization in the channel closes it, as does its day passing; one whose
  * members are not known yet waits. Its turn, the agent's own, reads what the
  * channel is and its recent messages and either introduces the agent or says
- * nothing; a team with no budget at all is given the fixed greeting instead,
- * with no turn. Each step holds only while the row is as it was read, so
+ * nothing; a team with no budget at all, or a channel that hears mentions
+ * alone, is given the fixed greeting instead, with no turn. Each step holds only while the row is as it was read, so
  * passes side by side write one turn of a try.
  */
 export async function runChannelIntroductionPass(
@@ -197,11 +197,21 @@ export async function runChannelIntroductionPass(
   const open = (intro: DueChannelIntroduction) =>
     now() - intro.queuedAt < CHANNEL_INTRODUCTION_OPEN_MS;
 
+  const greet = async (intro: DueChannelIntroduction) => {
+    if (posting !== "on") return;
+    const greeted = await deps.store.greetAtomic(intro);
+    if (greeted === "greeted") result.greeted += 1;
+    if (greeted === "withdrawn") result.closed += 1;
+  };
+
   const queued = async (intro: DueChannelIntroduction) => {
     if (!open(intro)) return close(intro, "expired");
     const guests = await deps.guests(intro);
     if (guests === "present") return close(intro, "guests_present");
     if (guests === "unknown") return;
+    // A channel that hears mentions alone is not offered tasks, whatever the
+    // budget: no model is asked and the greeting costs nothing.
+    if (intro.quiet) return greet(intro);
     const channel = await deps.channel(intro);
     if (channel === null) return;
     const input = channelIntroductionTurnInput(
@@ -221,10 +231,8 @@ export async function runChannelIntroductionPass(
       });
     } else if (woke.outcome === "withdrawn") {
       result.closed += 1;
-    } else if (woke.outcome === "no_budget" && posting === "on") {
-      const greeted = await deps.store.greetAtomic(intro);
-      if (greeted === "greeted") result.greeted += 1;
-      if (greeted === "withdrawn") result.closed += 1;
+    } else if (woke.outcome === "no_budget") {
+      return greet(intro);
     }
   };
 
@@ -242,6 +250,7 @@ export async function runChannelIntroductionPass(
       if (posting === "record") return close(intro, "recorded");
       const posted = await deps.store.postAtomic(intro);
       if (posted === "withdrawn") result.closed += 1;
+      if (posted === "quiet") return greet(intro);
       return;
     }
     if (turn?.state === "decided") return close(intro, "silent");

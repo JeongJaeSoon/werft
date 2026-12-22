@@ -4,6 +4,7 @@ import {
   type ChannelIntroductionState,
   type ChannelIntroductionStore,
   channelIntroductionStep,
+  effectiveListen,
   type SurfaceBindingRecord,
   shadowDayOf,
 } from "@werft-ai/platform";
@@ -24,7 +25,12 @@ export async function placeOfIntroduction(
   installationId: string,
   channelId: string,
 ): Promise<
-  (ChannelIntroductionPlace & { workspaceId: string; agentId: string }) | null
+  | (ChannelIntroductionPlace & {
+      workspaceId: string;
+      agentId: string;
+      quiet: boolean;
+    })
+  | null
 > {
   const [row] = await tx
     .select({
@@ -34,6 +40,7 @@ export async function placeOfIntroduction(
       listen: surfaceBindings.listen,
       status: surfaceBindings.status,
       rollout: agents.conversationRollout,
+      proactiveEnabled: agents.proactiveEnabled,
       awaitsInvite: agents.conversationShadowAwaitsInvite,
       since: agents.conversationShadowSince,
     })
@@ -64,6 +71,7 @@ export async function placeOfIntroduction(
     status: row.status,
     rollout: row.rollout,
     shadowDay: shadowDayOf(row),
+    quiet: effectiveListen(row.listen, row.proactiveEnabled) !== "free",
   };
 }
 

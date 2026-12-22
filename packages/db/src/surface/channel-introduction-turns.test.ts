@@ -14,6 +14,7 @@ import {
   type FollowUpTurnWrite,
   hashConversationCallToken,
   publishNoticeKey,
+  runChannelIntroductionPass,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -719,11 +720,119 @@ describe("an introduction's turn and post", () => {
       expect(await outboxOf(w.installationId)).toEqual([]);
     });
 
-    test("an introduction past its turn is not greeted", async () => {
+    test("an introduction already posting is not greeted", async () => {
       const w = await world();
-      await woken(w);
+      await placedPost(w);
       expect(await store().greetAtomic(await w.due())).toBe("moved");
+      expect(await outboxOf(w.installationId)).toHaveLength(1);
+    });
+  });
+
+  describe("a channel that hears mentions alone", () => {
+    const speaksFirst = (w: World, proactiveEnabled: boolean) =>
+      db
+        .update(agents)
+        .set({ proactiveEnabled })
+        .where(eq(agents.id, w.agentId));
+
+    test("is due as quiet when its agent does not speak first or its channel listens for mentions, and as not quiet otherwise", async () => {
+      const w = await world();
+      expect((await w.due()).quiet).toBe(false);
+      await speaksFirst(w, false);
+      expect((await w.due()).quiet).toBe(true);
+      await speaksFirst(w, true);
+      expect((await w.due()).quiet).toBe(false);
+      await w.setBinding({ listen: "mention" });
+      expect((await w.due()).quiet).toBe(true);
+    });
+
+    test.each([
+      ["an agent that does not speak first", { proactiveEnabled: false }],
+      ["a channel set to mentions only", { listen: "mention" as const }],
+    ])(
+      "%s is greeted by a whole pass with no channel read and no turn asked",
+      async (_name, off) => {
+        const w = await world();
+        if ("proactiveEnabled" in off) await speaksFirst(w, false);
+        else await w.setBinding(off);
+        const notAsked = () => {
+          throw new Error("asked of a channel that hears mentions alone");
+        };
+        const result = await runChannelIntroductionPass(
+          {
+            store: {
+              ...store(),
+              // Only this world's: the others' rows stay as their tests left them.
+              due: async (limit, after) =>
+                (await store().due(limit, after)).filter(
+                  (intro) => intro.installationId === w.installationId,
+                ),
+            },
+            guests: async () => "absent",
+            channel: notAsked,
+            wake: notAsked,
+            queue: { outcome: notAsked },
+            endTurn: notAsked,
+            claimMs: 60_000,
+            logger: { info: () => {}, warn: () => {} },
+          },
+          { limit: 1_000, deadline: Number.POSITIVE_INFINITY },
+        );
+        expect(result).toMatchObject({ greeted: 1, queued: 0, failed: 0 });
+        expect(
+          (await outboxOf(w.installationId)).map((post) => post.text),
+        ).toEqual(["Hello, agent (en)"]);
+        expect((await w.row())?.state).toBe("greeted");
+      },
+    );
+
+    test("a turn that ran while the agent was switched off posts nothing and offers no task: the greeting takes its place", async () => {
+      const w = await world();
+      const { placed, turn } = await woken(w);
+      await decided(turn.turnId, placed.topicId, "introduce");
+      await speaksFirst(w, false);
+      expect(await store().postAtomic(await w.due())).toBe("quiet");
       expect(await outboxOf(w.installationId)).toEqual([]);
+      expect((await w.row())?.state).toBe("turn_queued");
+      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      const [post, ...others] = await outboxOf(w.installationId);
+      expect(others).toEqual([]);
+      expect([post?.kind, post?.text, post?.notice, post?.proposals]).toEqual([
+        "channel_introduction",
+        "Hello, agent (en)",
+        null,
+        null,
+      ]);
+      expect((await w.row())?.state).toBe("greeted");
+      expect(await proposalsOf(turn.turnId)).toEqual([]);
+    });
+
+    test("a post already written stays when the agent is switched off after, and its tasks are opened", async () => {
+      const w = await world();
+      const { turn } = await placedPost(w);
+      await speaksFirst(w, false);
+      expect(await store().placedAtomic(await w.due())).toBe("posted");
+      expect(await outboxOf(w.installationId)).toHaveLength(1);
+      expect((await proposalsOf(turn.turnId)).map((row) => row.state)).toEqual([
+        "open",
+        "open",
+      ]);
+    });
+
+    test("switched on again later, the channel is not introduced a second time", async () => {
+      const w = await world();
+      await speaksFirst(w, false);
+      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      await speaksFirst(w, true);
+      expect(
+        await createPostgresChannelIntroductionStore(db).claim({
+          installationId: w.installationId,
+          channelId: CHANNEL,
+          inviterSlackUserId: "U0AGAIN",
+        }),
+      ).toBe("introduced_before");
+      expect((await w.row())?.state).toBe("greeted");
+      expect(await outboxOf(w.installationId)).toHaveLength(1);
     });
   });
 

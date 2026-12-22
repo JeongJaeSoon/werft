@@ -413,6 +413,31 @@ describe("a new agent's shadow day", () => {
     expect((await w.agent())?.rollout).toBe("on");
   });
 
+  test("a new agent that does not speak first is greeted, not offered tasks, so its day begins and it is on a day later", async () => {
+    const w = await world();
+    await db
+      .update(agents)
+      .set({ proactiveEnabled: false })
+      .where(eq(agents.id, w.place.agentId));
+    expect(await w.invite("C0QUIET", INVITED_AT)).toBe("queued");
+    const intro = await w.due("C0QUIET");
+    expect(intro.quiet).toBe(true);
+    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
+      awaitsInvite: false,
+      since: INVITED_AT,
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    expect((await w.agent())?.rollout).toBe("on");
+    const [offered] = rowsOf<{ count: number }>(
+      await db.execute(sql`
+        SELECT count(*)::int AS count FROM task_proposals
+        WHERE agent_id = ${w.place.agentId}::uuid`),
+    );
+    expect(offered?.count).toBe(0);
+  });
+
   test("no conversation runtime has ever asked a turn: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt", async () => {
     const w = await world();
     await runtime(false);

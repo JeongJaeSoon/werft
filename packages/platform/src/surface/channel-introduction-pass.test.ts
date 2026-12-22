@@ -30,6 +30,7 @@ function introOf(
     state: "queued",
     invitedAt: QUEUED_AT,
     invited: true,
+    quiet: false,
     queuedAt: QUEUED_AT,
     changedAt: QUEUED_AT,
     attempt: 0,
@@ -52,6 +53,7 @@ function passOver(
     turn?: Awaited<ReturnType<ChannelIntroductionTurnStore["turnOf"]>>;
     posting?: "record" | "on";
     greeted?: "greeted" | "withdrawn" | "moved";
+    posted?: Awaited<ReturnType<ChannelIntroductionTurnStore["postAtomic"]>>;
   },
 ) {
   const steps: string[] = [];
@@ -88,7 +90,7 @@ function passOver(
     },
     async postAtomic() {
       steps.push("post");
-      return "posting";
+      return given.posted ?? "posting";
     },
     async placedAtomic() {
       steps.push("placed");
@@ -305,6 +307,59 @@ describe("an introduction whose turn was queued", () => {
       });
       await pass.run();
       expect(pass.steps).toEqual(["close:expired"]);
+    });
+  });
+
+  describe("a channel that hears mentions alone", () => {
+    test("is greeted with no channel read and no turn asked, budget or not", async () => {
+      const pass = passOver(introOf({ quiet: true }), {
+        at: QUEUED_AT + HOUR,
+      });
+      expect(await pass.run()).toEqual({
+        queued: 0,
+        closed: 0,
+        posted: 0,
+        greeted: 1,
+        failed: 0,
+      });
+      expect(pass.steps).toEqual(["guests", "greet"]);
+    });
+
+    test("a guest in the channel closes it before any greeting", async () => {
+      const pass = passOver(introOf({ quiet: true }), {
+        at: QUEUED_AT + HOUR,
+        guests: "present",
+      });
+      await pass.run();
+      expect(pass.steps).toEqual(["guests", "close:guests_present"]);
+    });
+
+    test("members not known yet: not greeted, read again on the next pass", async () => {
+      const pass = passOver(introOf({ quiet: true }), {
+        at: QUEUED_AT + HOUR,
+        guests: "unknown",
+      });
+      await pass.run();
+      expect(pass.steps).toEqual(["guests"]);
+    });
+
+    test("is not greeted while posting is off, and no turn is asked either", async () => {
+      const pass = passOver(introOf({ quiet: true }), {
+        at: QUEUED_AT + HOUR,
+        posting: "record",
+      });
+      expect(await pass.run()).toMatchObject({ greeted: 0, queued: 0 });
+      expect(pass.steps).toEqual(["guests"]);
+    });
+
+    test("a turn that decided to introduce is greeted for instead when the channel went quiet meanwhile", async () => {
+      const pass = passOver(queued(), {
+        at: QUEUED_AT + HOUR,
+        turn: { state: "decided", decision: "introduce" },
+        posted: "quiet",
+      });
+      expect(await pass.run()).toMatchObject({ greeted: 1, closed: 0 });
+      expect(pass.steps).toEqual(["end", "post", "greet"]);
     });
   });
 

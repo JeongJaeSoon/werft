@@ -120,6 +120,8 @@ export type DueChannelIntroduction = ChannelIntroductionKey & {
   invitedAt: number;
   /** False for a channel chosen in the console that no person invited the bot to. */
   invited: boolean;
+  /** True when the channel hears mentions alone, so no tasks are offered in it. */
+  quiet: boolean;
   /** When it was queued, epoch ms: the join, a private channel's approval, or the invite. */
   queuedAt: number;
   /** When its state last changed, epoch ms. */
@@ -205,10 +207,12 @@ export interface ChannelIntroductionTurnStore {
     turn: FollowUpTurnWrite;
   }): Promise<ChannelIntroductionWake>;
   /**
-   * For a team with no budget: the fixed greeting and how to call the agent,
-   * with the listening notice if the channel is owed it, into the outbox
-   * once, and `greeted`, with no turn written. `withdrawn` when the channel
-   * is no longer one to introduce; `moved` when it moved since.
+   * For a team with no budget, or a channel that hears mentions alone: the
+   * fixed greeting and how to call the agent, with the listening notice if the
+   * channel is owed it, into the outbox once, and `greeted`, with no turn
+   * asked (or, from `turn_queued`, the turn's words dropped). `withdrawn`
+   * when the channel is no longer one to introduce; `moved` when it moved
+   * since.
    */
   greetAtomic(
     intro: DueChannelIntroduction,
@@ -221,11 +225,13 @@ export interface ChannelIntroductionTurnStore {
   /**
    * Its words and offered tasks as the turn decided them, into the outbox
    * once, at the top of its channel: `posting`. `withdrawn` when the
-   * channel is no longer one to introduce; `moved` when it moved since.
+   * channel is no longer one to introduce; `moved` when it moved since;
+   * `quiet`, with nothing written, when the channel hears mentions alone now,
+   * so it is greeted instead.
    */
   postAtomic(
     intro: DueChannelIntroduction,
-  ): Promise<"posting" | "withdrawn" | "moved">;
+  ): Promise<"posting" | "quiet" | "withdrawn" | "moved">;
   /**
    * Once its post went out, its topic placed on the post and `posted`;
    * `waiting` while it has not; `expired` when the outbox gave it up.
