@@ -262,6 +262,7 @@ describe("obtainRuntimeBearer: the socket door", () => {
           body: { runtime_id: runtimeId, seat: "3f2a9c1d7b44" },
         },
       ]);
+      expect(log.written()).not.toContain(bearer.token);
     } finally {
       await server.stop(true);
     }
@@ -416,8 +417,9 @@ describe("leaveRuntimeBearer", () => {
 
   test("a leave that failed is logged and does not end the stop with an error", async () => {
     const log = logs();
+    const held = secret();
     await leaveRuntimeBearer(
-      { token: secret(), enrolled: true },
+      { token: held, enrolled: true },
       {
         leave: async () => {
           throw new Error("no route");
@@ -428,6 +430,7 @@ describe("leaveRuntimeBearer", () => {
     expect(log.events).toEqual([
       { level: "warn", event: "conversation_runtime.leave_failed" },
     ]);
+    expect(log.written()).not.toContain(held);
   });
 });
 

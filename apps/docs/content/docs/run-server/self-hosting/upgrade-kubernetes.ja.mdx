@@ -248,7 +248,7 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 
 - chart が新しく作るもの: ランタイム専用の ServiceAccount `<release>-conversation-runtime`、ランタイム Pod のトークンボリューム（audience `werft-conversation-runtime`、有効期限 `3600` 秒、kubelet が差し替える）、api Pod の自分のアカウントトークンとクラスタ CA のボリューム。どちらの Pod もデフォルトのトークン付与は切ったままにする。ランタイムが release ネームスペースで使っていた `<release>-worker` ServiceAccount は作らなくなる。
 - 新しい Role はない。api は自分のトークンでクラスタの署名鍵（`/openid/v1/jwks`）を読むので、サービスアカウントがそのアドレスを読める必要がある（既定の設定では読める）。Kubernetes `1.21` 以上が必要。
-- Secret の `CONVERSATION_RUNTIME_TOKEN` はこのリリースでもそのまま残す。api はこの値があるときだけランタイム用ルートを開く。ランタイムの Pod はこの値がなくても起動し、登録を知らない古い api に対してだけ使う。次のリリースで外す。
+- Secret の `CONVERSATION_RUNTIME_TOKEN` はこのリリースでもそのまま残す。api はこの値があるときだけランタイム用ルートを開く。ランタイムの Pod はこの値がなくても起動し、api の判断を示すコードがなく、一時的な障害でもない答えが返るとき（登録を知らない古い api、途中の装置の `403` を含む）にだけ使う。次のリリースで外す。
 - 戻すときに消すものはない。前の chart のランタイムは `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
