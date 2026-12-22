@@ -591,6 +591,43 @@ describe("what the role stored for itself", () => {
   });
 });
 
+describe("the book of Slack uninstall deletes and the role the apps connect as", () => {
+  /** A booking, its install and workspace not under test. */
+  const booking = async (db: PGlite) => {
+    await db.query("SET session_replication_role = replica");
+    await db.query(
+      "INSERT INTO slack_uninstall_purges (workspace_id, installation_id, revoked_at, purge_after, due_at) VALUES (gen_random_uuid(), gen_random_uuid(), now(), now(), now())",
+    );
+    await db.query("RESET session_replication_role");
+  };
+  const rows = (db: PGlite) =>
+    count(db, "SELECT count(*)::int AS n FROM slack_uninstall_purges");
+
+  test("a booking is its to read, write and settle, and none to delete", async () => {
+    const db = await prepared();
+    await booking(db);
+    expect(await refusal(db, "DELETE FROM slack_uninstall_purges")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(
+      await refusal(
+        db,
+        "UPDATE slack_uninstall_purges SET finished_at = now(), counts = '{\"outbox\": 1}'",
+      ),
+    ).toBeNull();
+    expect(await rows(db)).toBe(1);
+  });
+
+  test("a delete is refused whoever runs it", async () => {
+    const db = await database();
+    await booking(db);
+    await expect(
+      db.query("DELETE FROM slack_uninstall_purges"),
+    ).rejects.toThrow("slack_uninstall_purges keeps its rows");
+    expect(await rows(db)).toBe(1);
+  });
+});
+
 describe("launch plans and the role the apps connect as", () => {
   const OPEN = (outcome: "launch" | "hold" = "launch") =>
     outcome === "launch"

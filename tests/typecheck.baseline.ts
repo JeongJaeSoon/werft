@@ -7,18 +7,6 @@
  * carries the `baseline-grows` label.
  */
 export const testTypeErrors: Readonly<Record<string, number>> = {
-  "packages/react/src/components/index.ts": 46,
-  "packages/react/src/components/operations/messages.ts": 1,
-  "packages/react/src/components/session/timeline-focus.ts": 7,
-  "packages/react/src/console-stream.ts": 1,
-  "packages/react/src/forms/step-form.ts": 1,
-  "packages/react/src/funnel/use-stepper.ts": 1,
-  "packages/react/src/index.ts": 1,
-  "packages/react/src/me.ts": 1,
-  "packages/react/src/members.ts": 1,
-  "packages/react/src/sessions.ts": 4,
-  "packages/ui/src/patterns/index.ts": 38,
-  "packages/ui/src/primitives/index.ts": 36,
   "tests/architecture.test.ts": 1,
   "tests/catalog-mismatch.integration.test.ts": 2,
   "tests/checkpoint-flow.test.ts": 3,
