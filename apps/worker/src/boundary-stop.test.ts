@@ -12,6 +12,7 @@ import {
   boundaryVerdict,
   stoppedTurnReason,
 } from "./boundary-stop.ts";
+import { stopUncovered } from "./yield-preflight.ts";
 
 const READY: ParkReadiness = { ok: true, resume: "s-1" };
 
@@ -24,6 +25,41 @@ function stopOf(turnId: string): ControlIntent {
     reason: "yield",
   };
 }
+
+test("what held a worker's own ask back stands for a while; a platform's is judged each time", async () => {
+  let looks = 0;
+  const judge = (ask?: BoundaryStopAsk) =>
+    stopUncovered(
+      {
+        ready: async () =>
+          ({ effective: { checkpoint: true } }) as Awaited<
+            ReturnType<Parameters<typeof stopUncovered>[0]["ready"]>
+          >,
+      },
+      "s-1",
+      {
+        checkpoints: {
+          parkBlocked: async () => {
+            looks += 1;
+            return "held";
+          },
+        },
+        timeouts: {},
+        now: () => new Date(0),
+      },
+      ask,
+    );
+  for (const ask of [
+    { reason: "drain" },
+    { reason: "yield" },
+    undefined,
+  ] as const) {
+    const before = looks;
+    await judge(ask);
+    await judge(ask);
+    expect(looks - before).toBe(ask?.reason === "drain" ? 1 : 2);
+  }
+});
 
 describe("boundaryVerdict", () => {
   const verdict = (

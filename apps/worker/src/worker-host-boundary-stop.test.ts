@@ -13,6 +13,7 @@ import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
 import { waitFor } from "./testing/wait-for.ts";
 import { WorkerHost, type WorkerHostOptions } from "./worker-host.ts";
+import type { Stop } from "./worker-host-types.ts";
 
 const timeouts: WorkerTimeouts = {
   answerPollIntervalMs: 2,
@@ -739,6 +740,25 @@ describe("WorkerHost told to stop while a turn runs", () => {
     expect(summary.turns).toEqual([
       { turnId: "1", status: "interrupted", reason: "worker_drained" },
     ]);
+  });
+
+  test("a platform's ask does not cut the turn of a worker draining for a reason of its own", async () => {
+    const { run, state } = stoppableRun();
+    const { gateway, worker } = host(run);
+    const { loop } = await asked(run, gateway, worker);
+    // As the loop does for a turn that needs a recovery decision.
+    (worker as unknown as { stop(stop: Stop): void }).stop({
+      kind: "drain",
+      reason: "a drain of its own",
+    });
+
+    expect(await run.admit("c1")).toBe(true);
+    const [sent] = state.sent;
+    if (sent !== undefined) run.push(ended(sent, false));
+    gateway.control = null;
+    await loop;
+
+    expect(state.interrupts).toBe(0);
   });
 
   test("a worker told to stop between turns goes as before: nothing more is cut or finalized", async () => {

@@ -264,16 +264,14 @@ export function boundaryGateOf<T extends BoundaryTurn>(deps: {
     ask: () => asked()?.ask,
     verdict: () => {
       const now = asked();
-      const turn = now?.turn;
       return boundaryVerdict({
         ending:
           now === undefined ||
-          turn === undefined ||
-          turn.closed ||
-          turn.interrupting ||
-          turn.timedOut ||
-          turn.limit !== undefined ||
-          turn.askingForStop === true ||
+          now.turn.closed ||
+          now.turn.interrupting ||
+          now.turn.timedOut ||
+          now.turn.limit !== undefined ||
+          now.turn.askingForStop === true ||
           deps.stopping(now.ask.reason),
         waitingOnPerson: deps.waitingOnPerson(),
         readiness: deps.readiness(),
