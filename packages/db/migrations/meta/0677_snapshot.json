@@ -1,6 +1,6 @@
 {
-  "id": "fb8ba600-f268-4059-aead-db91d7bb515f",
-  "prevId": "63286447-b7b9-4cc6-bd30-d13070002a07",
+  "id": "dbce86e1-fa54-4d91-804a-606b5f11a894",
+  "prevId": "fb8ba600-f268-4059-aead-db91d7bb515f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -29435,7 +29435,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
@@ -29935,6 +29935,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "listen_changed_at": {
+          "name": "listen_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "listen_changed_by": {
+          "name": "listen_changed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "listen_changed_via": {
+          "name": "listen_changed_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -30050,6 +30068,15 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "surface_bindings_listen_changed_by_users_id_fk": {
+          "name": "surface_bindings_listen_changed_by_users_id_fk",
+          "tableFrom": "surface_bindings",
+          "tableTo": "users",
+          "columnsFrom": ["listen_changed_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "surface_bindings_created_by_users_id_fk": {
           "name": "surface_bindings_created_by_users_id_fk",
           "tableFrom": "surface_bindings",
@@ -30085,6 +30112,10 @@
         "surface_bindings_emergency_stop_check": {
           "name": "surface_bindings_emergency_stop_check",
           "value": "(\"surface_bindings\".\"emergency_stopped_at\" IS NULL) = (\"surface_bindings\".\"emergency_stop_reason\" IS NULL) AND (\"surface_bindings\".\"emergency_stopped_at\" IS NULL OR \"surface_bindings\".\"mode\" = 'off') AND (\"surface_bindings\".\"emergency_stop_prior_mode\" IS NULL OR \"surface_bindings\".\"emergency_stop_prior_mode\" IN ('off', 'on'))"
+        },
+        "surface_bindings_listen_changed_check": {
+          "name": "surface_bindings_listen_changed_check",
+          "value": "num_nulls(\"surface_bindings\".\"listen_changed_at\", \"surface_bindings\".\"listen_changed_by\", \"surface_bindings\".\"listen_changed_via\") IN (0, 3) AND \"surface_bindings\".\"listen_changed_via\" IN ('slack', 'web')"
         },
         "surface_bindings_surface_check": {
           "name": "surface_bindings_surface_check",
@@ -30288,145 +30319,6 @@
         "task_thread_mirrors_rev_check": {
           "name": "task_thread_mirrors_rev_check",
           "value": "\"task_thread_mirrors\".\"rev\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.thread_personal_sessions": {
-      "name": "thread_personal_sessions",
-      "schema": "",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "thread_ts": {
-          "name": "thread_ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requester_user_id": {
-          "name": "requester_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "post_mode": {
-          "name": "post_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "thread_personal_sessions_thread_requester_uniq": {
-          "name": "thread_personal_sessions_thread_requester_uniq",
-          "columns": [
-            {
-              "expression": "installation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "channel_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "thread_ts",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requester_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "thread_personal_sessions_session_id_sessions_id_fk": {
-          "name": "thread_personal_sessions_session_id_sessions_id_fk",
-          "tableFrom": "thread_personal_sessions",
-          "tableTo": "sessions",
-          "columnsFrom": ["session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "thread_personal_sessions_agent_fk": {
-          "name": "thread_personal_sessions_agent_fk",
-          "tableFrom": "thread_personal_sessions",
-          "tableTo": "agents",
-          "columnsFrom": ["workspace_id", "agent_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "thread_personal_sessions_installation_fk": {
-          "name": "thread_personal_sessions_installation_fk",
-          "tableFrom": "thread_personal_sessions",
-          "tableTo": "slack_installations",
-          "columnsFrom": ["workspace_id", "installation_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "thread_personal_sessions_post_mode_check": {
-          "name": "thread_personal_sessions_post_mode_check",
-          "value": "\"thread_personal_sessions\".\"post_mode\" IN ('allow', 'review')"
-        },
-        "thread_personal_sessions_slack_check": {
-          "name": "thread_personal_sessions_slack_check",
-          "value": "\"thread_personal_sessions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"thread_personal_sessions\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
         }
       },
       "isRLSEnabled": false
@@ -30681,6 +30573,145 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.thread_personal_sessions": {
+      "name": "thread_personal_sessions",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_ts": {
+          "name": "thread_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_user_id": {
+          "name": "requester_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "post_mode": {
+          "name": "post_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "thread_personal_sessions_thread_requester_uniq": {
+          "name": "thread_personal_sessions_thread_requester_uniq",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requester_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "thread_personal_sessions_session_id_sessions_id_fk": {
+          "name": "thread_personal_sessions_session_id_sessions_id_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thread_personal_sessions_agent_fk": {
+          "name": "thread_personal_sessions_agent_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thread_personal_sessions_installation_fk": {
+          "name": "thread_personal_sessions_installation_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "thread_personal_sessions_post_mode_check": {
+          "name": "thread_personal_sessions_post_mode_check",
+          "value": "\"thread_personal_sessions\".\"post_mode\" IN ('allow', 'review')"
+        },
+        "thread_personal_sessions_slack_check": {
+          "name": "thread_personal_sessions_slack_check",
+          "value": "\"thread_personal_sessions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"thread_personal_sessions\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.agent_usage_targets": {
