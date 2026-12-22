@@ -112,6 +112,8 @@ Before forwarding a model call from a session, the egress proxy reserves its est
 
 API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns. Whether the session limit or a budget account refused the call, the turn's `terminal_reason` is `budget_exceeded` and its input receipt's error code is `BUDGET_EXCEEDED`. The engine reads this `403` as an authentication failure, but the turn is not recorded as one.
 
+When a spent budget ends a worker that still has background commands running, it stops them, tries one save and exits. It exits even if the save fails: changes made after the last save are gone and the session waits for a [recovery decision](/sessions/lifecycle).
+
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
 | Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Execution settings** (applies on next worker assignment) |
