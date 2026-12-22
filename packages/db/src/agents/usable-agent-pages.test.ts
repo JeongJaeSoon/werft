@@ -5,11 +5,16 @@ import { InvalidCursorError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  lockAgentUse,
+  NO_REQUESTER,
+} from "../access-control/requester-locks.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
   agentUsage,
+  agentUsageTargets,
   memberTeamMembers,
   memberTeams,
   workspaces,
@@ -112,6 +117,60 @@ describe("usable agents read on in pages", () => {
         store.listUsable(w.ws, w.who, { after, size: 2 }),
       ).rejects.toBeInstanceOf(InvalidCursorError);
     }
+  });
+
+  test("a usage person lists an agent and passes its start lock, an outsider neither", async () => {
+    const ws = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
+    const user = idOf(await person(db, ws, "member"));
+    const outsider = idOf(await person(db, ws, "member"));
+    const releaseId = await makeFixtureRelease(db, { workspaceId: ws });
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.activeReleaseId, releaseId));
+    if (!agent) throw new Error("fixture agent missing");
+    // A usage team that does not manage the agent.
+    const team = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: team, workspaceId: ws, name: "users" });
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      teamId: team,
+      userId: user,
+    });
+    await db
+      .insert(agentUsage)
+      .values({ agentId: agent.id, workspaceId: ws, scope: "private" });
+    await db
+      .insert(agentUsageTargets)
+      .values({ agentId: agent.id, workspaceId: ws, teamId: team });
+    const locked = (userId: string) =>
+      db.transaction((tx) =>
+        lockAgentUse(
+          tx,
+          { ...NO_REQUESTER, userId, role: "member" },
+          ws,
+          releaseId,
+        ),
+      );
+    expect([await locked(user), await locked(outsider)]).toEqual([true, false]);
+    const listed = async (userId: string) =>
+      (
+        await createPostgresAgentStore(db).listUsable(
+          ws,
+          { userId, keyAgentId: null },
+          { after: null, size: 10 },
+        )
+      ).map((row) => row.agent.id);
+    expect([await listed(user), await listed(outsider)]).toEqual([
+      [agent.id],
+      [],
+    ]);
   });
 
   test("a member reading pages of two never gets an agent that lists only others, on any page", async () => {
