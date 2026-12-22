@@ -1880,7 +1880,8 @@ exec "${bun}" "$@"
         .replace('echo "$*" >> ', 'echo "API_IMAGE=$API_IMAGE $*" >> ')
         .replace(
           "esac\nexit 0",
-          `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; esac\nexit 0`,
+          // And a runtime container of another definition is running.
+          `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
         ),
       { mode: 0o755 },
     );
@@ -1895,6 +1896,8 @@ exec "${bun}" "$@"
       expect.stringMatching(/--no-recreate conversation-runtime$/),
     ]);
     expect(up[0]).toStartWith(`API_IMAGE=${manifest.images.control_host} `);
+    // Reopening replaces nothing: the runtime that was answering stays.
+    expect(await dockerCalls()).not.toMatch(/ (stop|rm -v) old1$/m);
     expect(
       await readFile(join(dir, "state", "pending.json"), "utf8").catch(
         () => null,
