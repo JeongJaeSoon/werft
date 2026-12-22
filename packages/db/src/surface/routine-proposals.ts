@@ -34,8 +34,8 @@ export const routineProposalDedupeKey = (turnId: ConversationTurnId) =>
  * and thread, the message the person asked in, and the turn's sources
  * (checked for deletes at send). Asked inside a thread, the routine's runs go
  * on in that thread; asked at the top of the channel, or a look-around's,
- * each run goes under a new notice. `openForMs`: how long a proposal opened now stays open, as the
- * installation says of a task proposal.
+ * each run goes under a new notice. `openForMs`: how long a proposal opened
+ * now stays open, as the installation says of a task proposal.
  */
 export function createPostgresConversationRoutineProposals(
   db: Database,
