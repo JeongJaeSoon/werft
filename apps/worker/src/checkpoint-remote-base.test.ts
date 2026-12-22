@@ -536,5 +536,16 @@ describe("a light checkpoint, opened where the remote's history is", () => {
 
     expect(second.bundle.incremental).toBe(false);
     expect(await gitState(root)).toEqual(await gitState(work));
+    // Verified as the server does, with no remote to fill in what it lacks.
+    expect(
+      await createGitWorkspaceBundleVerifier({ tempRoot: scratch }).verify({
+        bytes: second.bundle.bytes,
+        commit: second.gitCommit,
+        diffFrom: { upstream: true },
+        key: "standalone",
+        needs: second.remoteBase?.needs ?? [],
+        path: second.bundle.path,
+      }),
+    ).toMatchObject({ status: "restorable" });
   });
 });

@@ -5,6 +5,10 @@ import {
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import {
+  remoteBaseRefusedNoticeText,
+  workspaceReplacedNoticeText,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -441,6 +445,42 @@ describe("enqueueModelCutNotices", () => {
       text: expect.stringMatching(/claude-opus-5-5.* is gone/),
     });
   });
+});
+
+test("a restore's replaced base and its repository's refusal are each posted once, in the thread's language", async () => {
+  const w = await world();
+  const creator = await w.person("creator", { locale: "en" });
+  await w.startSession(creator);
+  await w.thread(creator);
+  const replacedBase = {
+    conflicts: 0,
+    kept: 0,
+    staged: 1,
+    commits: 0,
+    branches: 0,
+    stashes: 0,
+  };
+
+  for (let i = 0; i < 2; i += 1) {
+    await slackSessionThreadNotices.enqueueWorkspaceReplacedNotices(db, {
+      sessionId: w.sessionId,
+      restoredRevision: 1,
+      replacedBase,
+    });
+    await slackSessionThreadNotices.enqueueRemoteBaseRefusedNotices(db, {
+      sessionId: w.sessionId,
+      checkpointRevision: 1,
+    });
+  }
+
+  expect(
+    (await w.outbox()).map((row) => (row.body as { text: string }).text).sort(),
+  ).toEqual(
+    [
+      workspaceReplacedNoticeText("en", replacedBase),
+      remoteBaseRefusedNoticeText("en"),
+    ].sort(),
+  );
 });
 
 describe("a session held as runtime_retired", () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
@@ -6,13 +6,15 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.ts";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { checkpoints, events, sessions } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { noticeIfRefused } from "./restore-failures.ts";
+import { noticeIfRefused, RESTORE_FAILURE_LIMIT } from "./restore-failures.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -87,6 +89,7 @@ describe("a restore onto a replaced base", () => {
         revision: 0,
         conflicts: 1,
         kept: 2,
+        staged: 4,
         commits: 3,
         branches: 0,
         stashes: 0,
@@ -95,6 +98,13 @@ describe("a restore onto a replaced base", () => {
 
     await gateway.ready(worker.principal, report);
     await gateway.ready(worker.principal, report);
+
+    // A whole checkpoint cannot have been restored onto a replaced base.
+    expect((await basis(worker))?.replacedBase).toBeUndefined();
+    await db
+      .update(checkpoints)
+      .set({ remoteBaseCommit: "0".repeat(40) })
+      .where(eq(checkpoints.sessionId, worker.sessionId));
 
     const told = await db
       .select({ payload: events.payload })
@@ -108,6 +118,7 @@ describe("a restore onto a replaced base", () => {
         attempt_id: worker.scope.attempt_id,
         conflicts: 1,
         kept: 2,
+        staged: 4,
         commits: 3,
         branches: 0,
         stashes: 0,
@@ -125,9 +136,80 @@ describe("a restore onto a replaced base", () => {
     expect(row?.retired).toBeInstanceOf(Date);
     expect((await basis(worker))?.replacedBase).toBe(true);
   });
+
+  test("is told to the thread", async () => {
+    const worker = await checkpointed();
+    const told = spyOn(
+      slackSessionThreadNotices,
+      "enqueueWorkspaceReplacedNotices",
+    );
+    const replacedBase = {
+      conflicts: 1,
+      kept: 0,
+      staged: 0,
+      commits: 0,
+      branches: 0,
+      stashes: 0,
+    };
+
+    await gateway.ready(worker.principal, {
+      ...worker.scope,
+      restored_revision: 0,
+      replaced_base: { revision: 0, ...replacedBase },
+    });
+
+    expect(told.mock.calls.map(([, input]) => input)).toEqual([
+      { sessionId: worker.sessionId, restoredRevision: 0, replacedBase },
+    ]);
+    told.mockRestore();
+  });
 });
 
 describe("a session its repository refused", () => {
+  test("is told to the thread when the exit stops it", async () => {
+    const worker = await checkpointed();
+    const gone = (executionId: string) =>
+      createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+        executionId,
+        now: new Date(),
+      });
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      reason: "idle",
+    });
+    await gone(worker.executionId);
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    await sendInput(
+      db,
+      { ownerId: session?.ownerId ?? "" },
+      worker.sessionId,
+      "needs the restore",
+    );
+    // The last failure the session is allowed.
+    await db
+      .update(sessions)
+      .set({ restoreFailureCount: RESTORE_FAILURE_LIMIT - 1 })
+      .where(eq(sessions.id, worker.sessionId));
+    const told = spyOn(
+      slackSessionThreadNotices,
+      "enqueueRemoteBaseRefusedNotices",
+    );
+    const next = await claimLaunch(db, gateway, worker.sessionId);
+    await gateway.release(next.worker.principal, {
+      ...next.worker.scope,
+      reason: "remote_base_refused",
+    });
+    await gone(next.worker.executionId);
+
+    expect(told.mock.calls.map(([, input]) => input)).toEqual([
+      { sessionId: worker.sessionId, checkpointRevision: 0 },
+    ]);
+    told.mockRestore();
+  });
+
   test("tells its thread only when that is why it stopped", async () => {
     const worker = await checkpointed();
     const told: unknown[] = [];
