@@ -54,6 +54,8 @@ function harness(
     joinError?: string;
     /** Leave the wait of an agent that waited to the notice's own default. */
     defaultWait?: boolean;
+    /** A channel introduction took the notice before the send. */
+    carried?: boolean;
     /** The judgment itself, in place of a fixed answer. */
     guestsFn?: (question: SlackGuestQuestion) => Promise<ChannelGuests>;
     token?: string | null;
@@ -90,18 +92,17 @@ function harness(
     async hold(appId, channelId, hold) {
       holds.push([appId, channelId, hold]);
     },
+    async enqueueAtomic(entry) {
+      calls.push("enqueue");
+      if (options.carried === true) return "carried";
+      const taken = rows.some((row) => row.dedupeKey === entry.dedupeKey);
+      if (!taken) rows.push(entry);
+      return taken ? "duplicate" : "enqueued";
+    },
   };
   const retryAt = new Map<string, number>();
   const notice = createSlackPublishNotice({
     store,
-    outbox: {
-      async enqueue(entry) {
-        calls.push("enqueue");
-        const taken = rows.some((row) => row.dedupeKey === entry.dedupeKey);
-        if (!taken) rows.push(entry);
-        return taken ? "duplicate" : "enqueued";
-      },
-    },
     slack: {
       async channelMembership(_token, channelId) {
         calls.push(`info ${channelId}`);
@@ -194,6 +195,12 @@ describe("the publish notice goes to the team's channel", () => {
     // A second pass finds nothing owed and sends nothing more.
     expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 0 });
     expect(h.rows).toHaveLength(1);
+  });
+
+  test("a notice a channel introduction took first is not counted as sent", async () => {
+    const h = harness({ inChannel: true, carried: true });
+    expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 1 });
+    expect(h.rows).toEqual([]);
   });
 
   test("an app already in a public channel does not join it", async () => {
@@ -403,9 +410,7 @@ describe("the publish notice goes to the team's channel", () => {
           return [target("agent-1"), target("agent-2")];
         },
         async hold() {},
-      },
-      outbox: {
-        async enqueue(entry) {
+        async enqueueAtomic(entry) {
           h.rows.push(entry);
           return "enqueued";
         },

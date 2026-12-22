@@ -88,16 +88,20 @@ const say = (value: string, max: number) => escapeMrkdwn(clip(value, max));
 // Inside a code block the controls stay escaped, and a backtick cannot end it.
 const inCode = (value: string) => escapeMrkdwn(value.replaceAll("`", "'"));
 
-// The card of the team's channel and the publisher's DM share all but the
-// title and the publisher's field, which the publisher does not need told.
-function card(
+/**
+ * What the publish notice says, in blocks: `head` (the title and who
+ * published it for which team) and `tail` (how to reach it and the
+ * introduction to paste). A channel introduction that carries the notice puts
+ * the agent's words and tasks between the two.
+ */
+export function publishCardParts(
   target: Pick<
     PublishNoticeTarget,
     "agentName" | "agentSummary" | "teamName" | "locale"
   >,
   audience: "channel" | "publisher",
   publisherName: string | null,
-): { text: string; blocks: unknown[]; locale: UserLocale } {
+): { title: string; head: unknown[]; tail: unknown[] } {
   const copy = COPY[target.locale];
   const name = clip(target.agentName, 100);
   const title =
@@ -118,10 +122,12 @@ function card(
     { type: "mrkdwn", text: `*${copy.team}*\n${say(target.teamName, 100)}` },
   ];
   return {
-    text: escapeMrkdwn(title),
-    blocks: [
+    title,
+    head: [
       { type: "header", text: plain(title, 150) },
       { type: "section", fields },
+    ],
+    tail: [
       {
         type: "section",
         text: {
@@ -137,6 +143,27 @@ function card(
         },
       },
     ],
+  };
+}
+
+// The card of the team's channel and the publisher's DM share all but the
+// title and the publisher's field, which the publisher does not need told.
+function card(
+  target: Pick<
+    PublishNoticeTarget,
+    "agentName" | "agentSummary" | "teamName" | "locale"
+  >,
+  audience: "channel" | "publisher",
+  publisherName: string | null,
+): { text: string; blocks: unknown[]; locale: UserLocale } {
+  const { title, head, tail } = publishCardParts(
+    target,
+    audience,
+    publisherName,
+  );
+  return {
+    text: escapeMrkdwn(title),
+    blocks: [...head, ...tail],
     locale: target.locale,
   };
 }
@@ -209,7 +236,6 @@ export type PublishNoticeSweep = {
  */
 export function createSlackPublishNotice(deps: {
   store: PublishNoticeStore;
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   slack: Pick<SlackBotApi, "channelMembership" | "joinChannel">;
   bindings: Pick<SurfaceChannelLifecycle, "botRemovedFrom">;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
@@ -271,7 +297,13 @@ export function createSlackPublishNotice(deps: {
       teamId: target.slackTeamId,
     });
     if (guests !== "absent") return "waiting";
-    await deps.outbox.enqueue(publishNoticeEntry(target));
+    // A channel introduction may have taken the notice since the page was read.
+    if (
+      (await deps.store.enqueueAtomic(publishNoticeEntry(target))) !==
+      "enqueued"
+    ) {
+      return "waiting";
+    }
     deps.logger.info("Publish notice enqueued", {
       agent_id: target.agentId,
       channel_id: target.channelId,

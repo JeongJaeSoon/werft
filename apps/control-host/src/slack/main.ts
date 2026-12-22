@@ -1080,7 +1080,6 @@ export async function main(
         slackPublishNotices({
           db,
           secretKey,
-          outbox,
           members,
           apiUrl: slackApiUrlFrom(environment),
           ...send,

@@ -44,7 +44,6 @@ const sharedDms = { after: null as string | null };
 export function slackPublishNotices(deps: {
   db: Database;
   secretKey: SecretKey;
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   members: Pick<SlackChannelMembers, "fill">;
   apiUrl: string;
   fetch?: typeof fetch;
@@ -73,7 +72,6 @@ export function slackPublishNotices(deps: {
   });
   const notice = createSlackPublishNotice({
     store: createPostgresPublishNoticeStore(db),
-    outbox: deps.outbox,
     slack,
     bindings: createPostgresSurfaceBindingStore(db),
     botToken,

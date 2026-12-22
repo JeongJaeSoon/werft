@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxBody, SurfaceOutboxClaim } from "@werft-ai/platform";
 import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
+import { publishCardParts } from "./slack-publish-notice.ts";
 import {
   slackStartedLine,
   slackTaskProposalMessage,
@@ -41,9 +42,26 @@ export function slackChannelIntroductionMessage(input: {
   text: string;
   items: readonly SlackIntroductionItem[];
   notice?: string;
+  publish?: SurfaceOutboxBody["publish"];
 }): { text: string; blocks: unknown[] } {
   const said = plain(input.text);
-  const blocks: unknown[] = [{ type: "section", text: said }];
+  const published =
+    input.publish === undefined
+      ? undefined
+      : publishCardParts(
+          {
+            agentName: input.publish.agent_name,
+            agentSummary: input.publish.agent_summary,
+            teamName: input.publish.team_name,
+            locale: input.locale,
+          },
+          "channel",
+          input.publish.publisher_name,
+        );
+  const blocks: unknown[] = [
+    ...(published?.head ?? []),
+    { type: "section", text: said },
+  ];
   for (const item of input.items) {
     const value: SlackProposalValue = { p: item.proposalId };
     const title = escapeMrkdwn(plain(item.title, TITLE_MAX).text);
@@ -71,6 +89,7 @@ export function slackChannelIntroductionMessage(input: {
       });
     }
   }
+  blocks.push(...(published?.tail ?? []));
   if (input.notice !== undefined) {
     blocks.push({
       type: "context",
@@ -79,6 +98,7 @@ export function slackChannelIntroductionMessage(input: {
   }
   return {
     text: [
+      ...(published === undefined ? [] : [escapeMrkdwn(published.title)]),
       escapeMrkdwn(said.text),
       input.items
         .map(
@@ -94,12 +114,13 @@ export function slackChannelIntroductionMessage(input: {
 
 /** The post as first sent: every task offered is open. */
 export const slackPostedIntroductionBlocks = (
-  body: Pick<SurfaceOutboxBody, "text" | "proposals" | "notice">,
+  body: Pick<SurfaceOutboxBody, "text" | "proposals" | "notice" | "publish">,
   locale: UserLocale,
 ) =>
   slackChannelIntroductionMessage({
     locale,
     text: body.text,
+    publish: body.publish,
     items: (body.proposals ?? []).map((item) => ({
       proposalId: item.proposal_id,
       title: item.title,
@@ -126,7 +147,7 @@ export function slackStartCardBlocks(
     }).blocks;
   }
   return claim.kind === "channel_introduction" &&
-    claim.body.proposals !== undefined
+    (claim.body.proposals !== undefined || claim.body.publish !== undefined)
     ? slackPostedIntroductionBlocks(claim.body, locale)
     : undefined;
 }

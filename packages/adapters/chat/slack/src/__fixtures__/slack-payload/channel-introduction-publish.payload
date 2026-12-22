@@ -1,0 +1,427 @@
+{
+  "introduction": {
+    "en-greeting": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "A new agent is published: Deploy",
+            "type": "plain_text"
+          },
+          "type": "header"
+        },
+        {
+          "fields": [
+            {
+              "text": "*Published by*\nAda",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "*Responsible team*\nPlatform",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*How to reach it*\nMention it in a channel (@Deploy) and it answers in a thread. With direct messages on, open the app and message it there too. The first time you open the app, its Home tab shows an introduction.",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Introduction to paste into an announcement (use the code block's copy button)*\n```Deploy is published. Watches deploys and picks up the work around them.\nTo use it, mention @Deploy in a channel. In a channel it is invited to, it only listens for the first day, then offers help when it can.```",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        }
+      ],
+      "text": "A new agent is published: Deploy\n\nHi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer\n\n"
+    },
+    "en-tasks": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "A new agent is published: Deploy",
+            "type": "plain_text"
+          },
+          "type": "header"
+        },
+        {
+          "fields": [
+            {
+              "text": "*Published by*\nAda",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "*Responsible team*\nPlatform",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000c0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000c1\"}"
+          },
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*How to reach it*\nMention it in a channel (@Deploy) and it answers in a thread. With direct messages on, open the app and message it there too. The first time you open the app, its Home tab shows an introduction.",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Introduction to paste into an announcement (use the code block's copy button)*\n```Deploy is published. Watches deploys and picks up the work around them.\nTo use it, mention @Deploy in a channel. In a channel it is invited to, it only listens for the first day, then offers help when it can.```",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "A new agent is published: Deploy\n\nHi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n\nThe agent reads this channel."
+    },
+    "ja-greeting": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "新しいエージェントを公開しました: Deploy",
+            "type": "plain_text"
+          },
+          "type": "header"
+        },
+        {
+          "fields": [
+            {
+              "text": "*公開した人*\nAda",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "*担当チーム*\nPlatform",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*お知らせに貼る紹介文（コードブロックのコピーボタンでコピーできます）*\n```Deploy を公開しました。Watches deploys and picks up the work around them.\n使うにはチャンネルで @Deploy をメンションしてください。招待されたチャンネルでは、最初の1日は会話を聞くだけで、その後、手伝えそうなときに提案します。```",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        }
+      ],
+      "text": "新しいエージェントを公開しました: Deploy\n\nこんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます\n\n"
+    },
+    "ja-tasks": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "新しいエージェントを公開しました: Deploy",
+            "type": "plain_text"
+          },
+          "type": "header"
+        },
+        {
+          "fields": [
+            {
+              "text": "*公開した人*\nAda",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "*担当チーム*\nPlatform",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000c0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000c1\"}"
+          },
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*お知らせに貼る紹介文（コードブロックのコピーボタンでコピーできます）*\n```Deploy を公開しました。Watches deploys and picks up the work around them.\n使うにはチャンネルで @Deploy をメンションしてください。招待されたチャンネルでは、最初の1日は会話を聞くだけで、その後、手伝えそうなときに提案します。```",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "新しいエージェントを公開しました: Deploy\n\nHi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n\nThe agent reads this channel."
+    },
+    "ko-greeting": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "새 에이전트가 게시됐습니다: Deploy",
+            "type": "plain_text"
+          },
+          "type": "header"
+        },
+        {
+          "fields": [
+            {
+              "text": "*게시한 사람*\nAda",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "*담당 팀*\nPlatform",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        }
+      ],
+      "text": "새 에이전트가 게시됐습니다: Deploy\n\n안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요\n\n"
+    },
+    "ko-tasks": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "새 에이전트가 게시됐습니다: Deploy",
+            "type": "plain_text"
+          },
+          "type": "header"
+        },
+        {
+          "fields": [
+            {
+              "text": "*게시한 사람*\nAda",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "*담당 팀*\nPlatform",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000c0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000c1\"}"
+          },
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "새 에이전트가 게시됐습니다: Deploy\n\nHi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n\nThe agent reads this channel."
+    }
+  }
+}

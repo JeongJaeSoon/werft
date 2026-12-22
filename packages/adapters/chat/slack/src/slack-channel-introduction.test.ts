@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type SlackIntroductionItem,
   slackChannelIntroductionMessage,
+  slackStartCardBlocks,
 } from "./slack-channel-introduction.ts";
 import { slackGreetingText } from "./slack-welcome.ts";
 
@@ -171,6 +172,62 @@ describe("an introduction's post", () => {
       items: [open(0)],
     });
     expect((blocks as Block[])[1]?.accessory?.text.text).toBe(label);
+  });
+});
+
+describe("an introduction's post that carries the publish notice", () => {
+  const publish = {
+    agent_name: "Deploy",
+    agent_summary: "Watches deploys.",
+    publisher_name: "Ada",
+    team_name: "Platform",
+  };
+  const carrying = (items: SlackIntroductionItem[]) =>
+    slackChannelIntroductionMessage({
+      locale: "en",
+      text: "Hi, I watch this team's deploys.",
+      items,
+      notice: "The agent reads this channel.",
+      publish,
+    });
+
+  test("draws the title and who published it first, the agent's words and tasks, then how to reach it and the text to paste, and the notice last", () => {
+    const { blocks, text } = carrying([open(0)]);
+    const shown = blocks as Block[];
+    expect(shown.map((block) => block.type)).toEqual([
+      "header",
+      "section",
+      "section",
+      "section",
+      "section",
+      "section",
+      "context",
+    ]);
+    expect(shown[0]?.text?.text).toBe("A new agent is published: Deploy");
+    expect(shown[2]?.text?.text).toBe("Hi, I watch this team's deploys.");
+    expect(shown[3]?.accessory?.text.text).toBe("Start");
+    expect(shown[4]?.text?.text).toStartWith("*How to reach it*");
+    expect(shown[5]?.text?.text).toContain("```Deploy is published.");
+    expect(text.split("\n\n")[0]).toBe("A new agent is published: Deploy");
+  });
+
+  test("with no task, as a greeting does, is a card all the same, with no [Start]", () => {
+    const shown = carrying([]).blocks as Block[];
+    expect(shown.map((block) => block.type)).toEqual([
+      "header",
+      "section",
+      "section",
+      "section",
+      "section",
+      "context",
+    ]);
+    expect(JSON.stringify(shown)).not.toContain("accessory");
+    expect(
+      slackStartCardBlocks({
+        kind: "channel_introduction",
+        body: { text: "Hello", publish, locale: "en" },
+      }),
+    ).toHaveLength(5);
   });
 });
 

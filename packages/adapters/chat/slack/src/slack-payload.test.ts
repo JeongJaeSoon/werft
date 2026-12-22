@@ -458,6 +458,49 @@ describe("Slack payload fixtures: cards", () => {
     });
   });
 
+  test("a channel introduction that carries the publish notice: with its tasks, and as a greeting, in every language", () => {
+    const publish = {
+      agent_name: "Deploy",
+      agent_summary: "Watches deploys and picks up the work around them.",
+      publisher_name: "Ada",
+      team_name: "Platform",
+    };
+    const items = [0, 1].map((index) => ({
+      proposalId: `019a0000-0000-7000-8000-0000000000c${index}`,
+      title: ["Triage failing deploys", "Summarize the week"][index] as string,
+      goal: [
+        "Find why deploys fail and write up the cause",
+        "Sum up what the channel did this week",
+      ][index] as string,
+      state: "open" as const,
+    }));
+    expectFixture("channel-introduction-publish", {
+      introduction: Object.fromEntries(
+        LOCALES.flatMap((locale) => [
+          [
+            `${locale}-tasks`,
+            slackChannelIntroductionMessage({
+              locale,
+              text: "Hi, I watch this team's deploys and can pick up the work around them.",
+              notice: "The agent reads this channel.",
+              items,
+              publish,
+            }),
+          ],
+          [
+            `${locale}-greeting`,
+            slackChannelIntroductionMessage({
+              locale,
+              text: slackGreetingText("Deploy", locale),
+              items: [],
+              publish,
+            }),
+          ],
+        ]),
+      ),
+    });
+  });
+
   test("the publish DM to the person who first published an agent, in every language", () => {
     expectFixture("publish-dm", {
       dm: Object.fromEntries(

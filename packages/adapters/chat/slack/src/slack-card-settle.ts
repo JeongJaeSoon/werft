@@ -147,6 +147,7 @@ async function drawChoice(
         ...(claim.body.notice === undefined
           ? {}
           : { notice: claim.body.notice }),
+        publish: claim.body.publish,
       }),
     };
   }

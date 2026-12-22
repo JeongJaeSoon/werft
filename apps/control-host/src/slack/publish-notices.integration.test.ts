@@ -8,7 +8,6 @@ import {
   agentVersions,
   createPostgresChannelMemberStore,
   createPostgresSecretStore,
-  createPostgresSlackOutboxStore,
   createPostgresSlackPeopleKindStore,
   createPostgresSurfaceBindingStore,
   type Database,
@@ -180,7 +179,6 @@ describe("the publish notices' step", () => {
     slackPublishNotices({
       db,
       secretKey: key,
-      outbox: createPostgresSlackOutboxStore(db),
       members: { fill() {} },
       apiUrl: slack.url,
       logger,

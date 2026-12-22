@@ -108,6 +108,28 @@ const drawn = (calls: unknown[]) => {
 };
 
 describe("a channel introduction's post in the card settle pass", () => {
+  test("a post that carries the publish notice keeps it when a task started and when the rest expire", async () => {
+    const publish = {
+      agent_name: "Deploy",
+      agent_summary: null,
+      publisher_name: "Ada",
+      team_name: "Platform",
+    };
+    const calls = await settle(
+      [
+        item(0, { state: "started", sessionId: SESSION }),
+        item(1, { state: "expired" }),
+        item(2, { state: "expired" }),
+      ],
+      { body: { ...claim().body, publish } },
+    );
+    const { blocks, text } = drawn(calls);
+    expect(blocks[0]?.type).toBe("header");
+    expect(text.startsWith("A new agent is published: Deploy")).toBe(true);
+    expect(JSON.stringify(blocks)).toContain("Responsible team");
+    expect(JSON.stringify(blocks)).toContain("How to reach it");
+  });
+
   test("a post whose tasks are all open is left as it was posted", async () => {
     expect(await settle([item(0), item(1), item(2)])).toEqual([["skip"]]);
   });
