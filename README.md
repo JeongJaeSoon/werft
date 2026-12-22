@@ -43,4 +43,6 @@ PolyForm Small Business 1.0.0의 허용 범위는 `LICENSE`의 "Small Business" 
 - 이 기준에 해당하지 않는 사용은 허용된 목적인지 `LICENSE` 원문으로 확인하고, 해당하지 않으면 별도 라이선스를 문의한다.
 - 복사본을 다른 사람에게 넘길 때는 라이선스 전문(또는 URL)과 `LICENSE` 첫 줄의 `Required Notice:`를 함께 넘긴다.
 
+As an additional permission, freee K.K. and organizations it controls may use, copy and modify the software for their own internal business operations regardless of size or revenue; see [LICENSE-FREEE.md](LICENSE-FREEE.md).
+
 평가·상용 라이선스 문의: jaesoon@94soon.dev

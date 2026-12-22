@@ -92,7 +92,7 @@ bun scripts/ui-pack-smoke.ts              # 빈 Vite+React 앱에 설치해 렌�
   `--werft-font-sans`는 `werft-*` 요소에만 걸리고 버튼 같은 컨트롤은 앱 글꼴을 물려받으므로, 앱이 `body`(또는 `:root`)에
   글꼴을 주지 않으면 브라우저 기본 serif로 그려진다. 앱 CSS에 `body { font-family: var(--werft-font-sans); }` 한 줄을 둔다.
 - `package.json`: 저장소 것에서 만든다. exports는 `dist` 파일을 가리키고 `./test-support/*`는 뺀다. `react`·`react-dom`은 peer 그대로다.
-- `LICENSE`: 저장소 루트 것을 복사한다.
+- `LICENSE`·`LICENSE-FREEE.md`: 저장소 루트 것을 복사한다.
 
 키트 요소에 거는 preflight 대체 규칙은 `src/foundations/scoped-preflight.css` 한 곳에 있다. 빌드가 배포 `styles.css`에 넣는다.
 워크스페이스 `styles.css`는 import하지 않는다(콘솔은 Tailwind preflight를 쓴다).
