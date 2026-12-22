@@ -7,7 +7,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const TAG = "0677_surface_binding_listen_changed";
+const TAG = "0678_surface_binding_listen_changed";
 
 let client: PGlite;
 let before: string;

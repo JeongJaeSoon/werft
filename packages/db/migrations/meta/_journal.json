@@ -3522,6 +3522,13 @@
       "when": 1797923084030,
       "tag": "0677_agent_proactive_enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797923129760,
+      "tag": "0678_surface_binding_listen_changed",
+      "breakpoints": true
     }
   ]
 }
