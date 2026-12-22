@@ -18,6 +18,10 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import {
+  type FollowUpToolCall,
+  registerFollowUpToolRoute,
+} from "../../conversation-follow-up-route.ts";
 
 // The token the front check found, which every route below has.
 function caller(context: Context<ApiEnvironment>) {
@@ -51,6 +55,7 @@ export function registerConversationRuntimeRoutes(
   deps: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
+    followUps?: FollowUpToolCall;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeToken | null>;
@@ -256,4 +261,5 @@ export function registerConversationRuntimeRoutes(
       }
     },
   );
+  registerFollowUpToolRoute(router, deps.followUps, caller);
 }

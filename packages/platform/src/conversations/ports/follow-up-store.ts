@@ -4,6 +4,7 @@ import type {
   ConversationKind,
   ConversationTopicId,
   ConversationTurnId,
+  SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
 import type {
@@ -50,6 +51,19 @@ export type FollowUpArmInput = {
   sourceTs: string;
   afterMinutes: number;
   note: string;
+};
+
+/** What a turn that sets a follow-up is, as the server keeps it. */
+export type FollowUpArming = {
+  /** Who asked first along the chain of the follow-up that woke it; null for a turn none woke. */
+  wokenFor: FollowUpAskedBy | null;
+  /**
+   * The post the follow-up rests on: a person's mention the turn answers,
+   * or for a woken turn the post its follow-up rested on. Null for neither.
+   */
+  sourceTs: string | null;
+  /** Who the person who called it is to the workspace, as their call was judged; null when not kept. */
+  authorKind: SlackUserKind | null;
 };
 
 export type FollowUpArm =
@@ -204,6 +218,11 @@ export type FollowUpAudit = { principal: Principal; receiptId: string };
  * may set or cancel one is judged before these are called.
  */
 export interface FollowUpStore {
+  /** The turn of `workspaceId` that would set a follow-up; null for none. */
+  armingOf(input: {
+    workspaceId: string;
+    turnId: ConversationTurnId;
+  }): Promise<FollowUpArming | null>;
   /**
    * Sets a follow-up in the thread of `armedTurnId`, read in `workspaceId`,
    * due `afterMinutes` from the database's now (raised to the earliest).

@@ -17,6 +17,7 @@ import {
   type ConversationRuntimeTurns,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
+  type FollowUpTool,
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -34,7 +35,17 @@ const runtimeId = crypto.randomUUID();
 // The env token a call under CURRENT is, as the route hands it on.
 const ENV_TOKEN = { id: expect.any(String), seat: "default", origin: "env" };
 
-function harness() {
+function harness(options: { followUps?: false } = {}) {
+  const followUpCalls: unknown[] = [];
+  let followUpAnswer: Awaited<ReturnType<FollowUpTool["call"]>> = {
+    outcome: "none_set",
+  };
+  const followUps: Pick<FollowUpTool, "call"> = {
+    async call(input) {
+      followUpCalls.push(input);
+      return followUpAnswer;
+    },
+  };
   const readCalls: unknown[] = [];
   let readAnswer: Awaited<ReturnType<ConversationReadTools["call"]>> = {
     outcome: "read",
@@ -83,6 +94,7 @@ function harness() {
       registerConversationRuntimeRoutes(router, {
         turns,
         readTools,
+        ...(options.followUps === false ? {} : { followUps }),
         runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
       });
       registerWorkerRoutes(router, gateway);
@@ -156,6 +168,10 @@ function harness() {
     next,
     report,
     readCalls,
+    followUpCalls,
+    answerFollowUps(answer: typeof followUpAnswer) {
+      followUpAnswer = answer;
+    },
     answerReads(answer: typeof readAnswer) {
       readAnswer = answer;
     },
@@ -471,6 +487,7 @@ describe("the conversation runtime's routes", () => {
       "/conversation-runtime/heartbeat",
       "/conversation-runtime/read-tool",
       "/conversation-runtime/decision-tool",
+      "/conversation-runtime/follow-up-tool",
     ]) {
       expect(await errorOf(await h.post(path, null, {}))).toEqual({
         status: 401,
@@ -487,6 +504,99 @@ describe("the conversation runtime's routes", () => {
     expect((await h.next())?.turn_id).toBeDefined();
     expect(h.readCalls).toEqual([]);
     expect(h.decideCalls).toEqual([]);
+    expect(h.followUpCalls).toEqual([]);
+  });
+
+  test("a follow-up tool call carries its lease and arguments the follow-ups contract takes; the service's verdict on the turn is its status", async () => {
+    const h = harness();
+    const call = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+      args: { action: "set", after_minutes: 90, note: "Check the review." },
+    };
+    const setOne = (body: unknown) =>
+      h.post("/conversation-runtime/follow-up-tool", CURRENT, body);
+
+    const dueAt = new Date().toISOString();
+    h.answerFollowUps({ outcome: "set", due_at: dueAt, replaced_note: null });
+    const set = await setOne(call);
+    expect([set.status, await set.json()]).toEqual([
+      200,
+      { outcome: "set", due_at: dueAt, replaced_note: null },
+    ]);
+    expect(h.followUpCalls).toEqual([
+      {
+        runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
+        turnId: call.turn_id,
+        leaseId: call.lease_id,
+        args: call.args,
+      },
+    ]);
+    for (const answer of [
+      { outcome: "cancelled" },
+      { outcome: "none_set" },
+      { outcome: "refused", reason: "thread_quiet" },
+    ] as const) {
+      h.answerFollowUps(answer);
+      const answered = await setOne({ ...call, args: { action: "cancel" } });
+      expect([answered.status, await answered.json()]).toEqual([200, answer]);
+    }
+
+    // Arguments the follow-ups contract does not take are a bad request,
+    // and the service never sees them.
+    for (const args of [
+      { action: "set", after_minutes: 0, note: "x" },
+      { action: "set", after_minutes: 10, note: "" },
+      { action: "set", after_minutes: 10 },
+      { action: "cancel", note: "x" },
+      { action: "snooze" },
+    ]) {
+      expect((await errorOf(await setOne({ ...call, args }))).status).toBe(400);
+    }
+    expect((await errorOf(await setOne({ ...call, tool: "x" }))).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await errorOf(
+          await setOne({
+            runtime_id: call.runtime_id,
+            turn_id: call.turn_id,
+            args: call.args,
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(h.followUpCalls).toHaveLength(4);
+
+    for (const [outcome, status, code] of [
+      ["unknown_turn", 404, "NOT_FOUND"],
+      ["not_holder", 403, "FORBIDDEN"],
+      ["lease_expired", 409, "REQUEST_EXPIRED"],
+    ] as const) {
+      h.answerFollowUps({ outcome });
+      expect(await errorOf(await setOne(call))).toEqual({ status, code });
+    }
+  });
+
+  test("a control host built without the follow-up tool refuses it and sets nothing", async () => {
+    const h = harness({ followUps: false });
+    const answered = await h.post(
+      "/conversation-runtime/follow-up-tool",
+      CURRENT,
+      {
+        runtime_id: runtimeId,
+        turn_id: crypto.randomUUID(),
+        lease_id: crypto.randomUUID(),
+        args: { action: "cancel" },
+      },
+    );
+    expect([answered.status, await answered.json()]).toEqual([
+      200,
+      { outcome: "refused", reason: "tool_not_allowed" },
+    ]);
   });
 
   test("a decision tool call carries one decision of a listed tool, in its shape; the service's verdict on the turn is its status", async () => {

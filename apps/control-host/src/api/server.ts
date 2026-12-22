@@ -25,7 +25,6 @@ import {
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
-  createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresExtensionBundleStore,
@@ -1877,9 +1876,7 @@ const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
-  store: conversationReadToolStore,
   db,
   threads: slackThreads,
   door: slackChannelMembers,
@@ -1903,7 +1900,7 @@ const conversationTurns = createConversationRuntimeTurns({
       scope.workspace_id as WorkspaceId,
       scope.agent_id as AgentId,
     ),
-  earlierReads: conversationReadToolStore.earlierReads,
+  earlierReads: conversationReads.store.earlierReads,
   wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
@@ -2445,6 +2442,7 @@ const runtimeRoutes = await startupWait(
     conversationRuntimeRoutes(db, conversationRuntime, logger, {
       turns: conversationTurns,
       readTools: conversationReads.readTools,
+      followUps: conversationReads.followUpTool,
     }),
   isStorageUnavailable,
 );

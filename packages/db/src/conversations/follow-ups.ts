@@ -1,8 +1,10 @@
-import type {
-  ConversationId,
-  ConversationTopicId,
-  ConversationTurnId,
-  UserId,
+import {
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  SLACK_USER_KIND_VALUES,
+  type SlackUserKind,
+  type UserId,
 } from "@werft-ai/contracts";
 import {
   type FollowUpEndReason,
@@ -179,6 +181,49 @@ async function findListed(tx: Database, workspaceId: string, id: string) {
 export function createPostgresFollowUpStore(db: Database): FollowUpStore {
   return {
     ...followUpWakes(db, recordOf),
+    async armingOf(input) {
+      const [row] = rowsOf<{
+        mention_ts: string | null;
+        author_kind: string | null;
+        asked_by_kind: string | null;
+        asked_by_id: string | null;
+        woken_ts: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT
+            (SELECT e.ts FROM conversation_engagements e
+              WHERE e.conversation_turn_id = t.id AND e.kind = 'mention'
+              LIMIT 1) AS mention_ts,
+            t.slack_subject #>> '{subject,surface,slack_user_kind}'
+              AS author_kind,
+            woke.asked_by_kind, woke.asked_by_id, woke.source_ts AS woken_ts
+          FROM conversation_turns t
+          LEFT JOIN LATERAL (
+            SELECT f.asked_by_kind, f.asked_by_id, f.source_ts
+            FROM conversation_follow_ups f
+            WHERE f.woken_turn_id = t.id OR f.id IN (
+              SELECT q.input_id FROM conversation_turn_queue q
+              WHERE q.turn_id = t.id)
+            LIMIT 1) woke ON true
+          WHERE t.id = ${input.turnId}::uuid
+            AND t.workspace_id = ${input.workspaceId}::uuid`),
+      );
+      if (row === undefined) return null;
+      const askedKind = row.asked_by_kind;
+      return {
+        wokenFor:
+          (askedKind === "user" || askedKind === "slack_user") &&
+          row.asked_by_id !== null
+            ? { kind: askedKind, id: row.asked_by_id }
+            : null,
+        sourceTs: row.mention_ts ?? row.woken_ts,
+        authorKind: (SLACK_USER_KIND_VALUES as readonly string[]).includes(
+          row.author_kind ?? "",
+        )
+          ? (row.author_kind as SlackUserKind)
+          : null,
+      };
+    },
     armAtomic: (input) =>
       db.transaction(async (tx) => {
         const [turn] = rowsOf<{

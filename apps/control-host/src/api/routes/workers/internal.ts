@@ -6,6 +6,7 @@ import type {
   WorkerGateway,
 } from "@werft-ai/platform";
 import type { ApiRouter, StoragePressure } from "../../app.ts";
+import type { FollowUpToolCall } from "../../conversation-follow-up-route.ts";
 import { RequestTracing } from "../../request-tracing.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
@@ -28,6 +29,7 @@ export function registerInternalApiRoutes(
     conversationRuntime?: {
       turns: ConversationRuntimeTurns;
       readTools: Pick<ConversationReadTools, "call" | "decide">;
+      followUps?: FollowUpToolCall;
       runtimeTokenOf: (
         token: string | null,
       ) => Promise<ConversationRuntimeToken | null>;

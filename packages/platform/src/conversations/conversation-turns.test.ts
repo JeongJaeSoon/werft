@@ -412,6 +412,61 @@ describe("conversation turns over the memory queue", () => {
     expect(checked).toEqual([tools, tools, tools, tools, tools, undefined]);
   });
 
+  test("a turn queued with follow-up tools carries them only to a runtime that said it takes them, each field on its own", async () => {
+    const taken = async (
+      takes: readonly string[] | undefined,
+      followUps: readonly string[] | undefined,
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        now: () => START,
+      });
+      await turns.queue.enqueue(
+        {
+          ...queued(),
+          repository_read_tools: ["list_repositories"],
+          ...(followUps === undefined
+            ? {}
+            : { follow_up_tools: [...followUps] }),
+        },
+        entryAt(START),
+      );
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      if (out === null) throw new Error("not taken");
+      return out;
+    };
+    const tools = ["set_follow_up"];
+
+    // A runtime from before the field, and ones that take only the other
+    // fields, or one this control host does not know.
+    for (const takes of [
+      undefined,
+      [],
+      ["reads_first", "repository_read_tools"],
+      ["later_field"],
+    ]) {
+      expect(await taken(takes, tools)).not.toHaveProperty("follow_up_tools");
+    }
+    const both = await taken(
+      ["follow_up_tools", "repository_read_tools"],
+      tools,
+    );
+    expect(both.follow_up_tools).toEqual(["set_follow_up"]);
+    expect(both.repository_read_tools).toEqual(["list_repositories"]);
+    // Taking the follow-up tools hands no repository read tools with them.
+    const followUpsOnly = await taken(["follow_up_tools"], tools);
+    expect(followUpsOnly.follow_up_tools).toEqual(["set_follow_up"]);
+    expect(followUpsOnly).not.toHaveProperty("repository_read_tools");
+    // A turn queued with none has none, whatever its runtime takes.
+    expect(await taken(["follow_up_tools"], undefined)).not.toHaveProperty(
+      "follow_up_tools",
+    );
+  });
+
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {
     const ended: unknown[] = [];
     const h = harness({

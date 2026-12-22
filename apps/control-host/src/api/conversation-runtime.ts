@@ -19,6 +19,7 @@ import {
   conversationTurnIdSchema,
   workspaceIdSchema,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import { createPostgresConversationRuntimeTokenStore } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -32,6 +33,7 @@ import {
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
   connectionOf,
+  type FollowUpTool,
   hashToken,
   type MentionTurnRequest,
   type MentionTurnRetryRequests,
@@ -206,6 +208,7 @@ export async function conversationRuntimeRoutes(
   served: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
+    followUps: Pick<FollowUpTool, "call">;
   },
 ) {
   if (config === null) return {};
@@ -526,6 +529,11 @@ export function createMentionConversationTurns(deps: {
           },
           fresh_input: { id: crypto.randomUUID(), text: request.text },
           decision_tools: [...conversationDecisionTools("user", issued.place)],
+          // A person's call in a channel's thread may set its follow-up; a
+          // runtime that did not say it takes the tool is handed none.
+          ...(issued.place === "channel"
+            ? { follow_up_tools: [FOLLOW_UP_TOOL] }
+            : {}),
         },
         {
           inputId,
