@@ -36,6 +36,10 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
       "Kept as the branch has them, with your version beside each as .recovered where you had one",
       replaced.kept,
     ),
+    ...listed(
+      "Staged content that differed from the file, which is beside each as .staged",
+      replaced.staged,
+    ),
     ...listed("Commits of yours that are now uncommitted", replaced.commits),
     ...listed(
       "Local branches whose commits were not carried",

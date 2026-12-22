@@ -2,8 +2,47 @@ import { expect, test } from "bun:test";
 import {
   checkpointStashNoticeText,
   checkpointUnrestoredNoticeText,
+  remoteBaseRefusedNoticeText,
   unrestoredPathsList,
+  workspaceReplacedNoticeText,
 } from "./checkpoint-unrestored-notice.ts";
+
+test("says what a merge onto a replaced base left, only the counts there are, in each language", () => {
+  const none = {
+    conflicts: 0,
+    kept: 0,
+    staged: 0,
+    commits: 0,
+    branches: 0,
+    stashes: 0,
+  };
+  expect(workspaceReplacedNoticeText("en", none)).toBe(
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. The earlier checkpoint is kept.",
+  );
+  expect(
+    workspaceReplacedNoticeText(null, {
+      conflicts: 1,
+      kept: 2,
+      staged: 3,
+      commits: 4,
+      branches: 5,
+      stashes: 6,
+    }),
+  ).toBe(
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts are marked in the files (1). Files kept as the branch has them: 2. Where the session had its own version, it is beside them as `.recovered`. Files whose staged content is kept beside them as `.staged`: 3. Commits not pushed, now uncommitted changes: 4. Other branches whose commits were not carried: 5. Stash entries not carried: 6. The earlier checkpoint is kept.",
+  );
+  for (const locale of ["ko", "ja"] as const) {
+    expect(
+      workspaceReplacedNoticeText(locale, { ...none, staged: 7 }),
+    ).toContain("`.staged`");
+  }
+});
+
+test("says the repository refused and how to go on, in each language", () => {
+  expect(remoteBaseRefusedNoticeText("ko")).toContain("'복원 다시 시도'");
+  expect(remoteBaseRefusedNoticeText("ja")).toContain("「復元を再試行」");
+  expect(remoteBaseRefusedNoticeText(null)).toContain("Retry the restore");
+});
 
 test("names the paths and how many more were left out, in each language", () => {
   const unrestored = { paths: ["dist/", "node_modules/"], count: 5 };

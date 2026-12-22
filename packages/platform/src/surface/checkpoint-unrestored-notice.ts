@@ -139,6 +139,8 @@ const REPLACED_COPY: Record<
       conflicts: (n) => `겹친 ${n}곳은 파일에 충돌 표시를 해 두었어요.`,
       kept: (n) =>
         `파일 ${n}개는 브랜치의 것을 두었어요. 전에 바꾼 내용이 있으면 옆의 \`.recovered\` 파일에 있어요.`,
+      staged: (n) =>
+        `staged에만 있던 내용이 든 파일 ${n}개는 옆의 \`.staged\` 파일에 두었어요.`,
       commits: (n) =>
         `push하지 않았던 커밋 ${n}개는 커밋하지 않은 변경이 됐어요.`,
       branches: (n) => `다른 브랜치 ${n}개의 커밋은 옮기지 않았어요.`,
@@ -153,6 +155,8 @@ const REPLACED_COPY: Record<
       conflicts: (n) => `重なった ${n} か所はファイルに競合の印を残しました。`,
       kept: (n) =>
         `${n} 件のファイルはブランチの内容のままです。以前の変更があれば、隣の \`.recovered\` ファイルにあります。`,
+      staged: (n) =>
+        `ステージにだけあった内容は、${n} 件のファイルの隣の \`.staged\` ファイルに置きました。`,
       commits: (n) =>
         `push していなかったコミット ${n} 件は、未コミットの変更になりました。`,
       branches: (n) => `他のブランチ ${n} 件のコミットは移していません。`,
@@ -167,6 +171,8 @@ const REPLACED_COPY: Record<
       conflicts: (n) => `Conflicts are marked in the files (${n}).`,
       kept: (n) =>
         `Files kept as the branch has them: ${n}. Where the session had its own version, it is beside them as \`.recovered\`.`,
+      staged: (n) =>
+        `Files whose staged content is kept beside them as \`.staged\`: ${n}.`,
       commits: (n) => `Commits not pushed, now uncommitted changes: ${n}.`,
       branches: (n) => `Other branches whose commits were not carried: ${n}.`,
       stashes: (n) => `Stash entries not carried: ${n}.`,
@@ -183,7 +189,7 @@ export function workspaceReplacedNoticeText(
   return [
     copy.merged,
     ...(
-      ["conflicts", "kept", "commits", "branches", "stashes"] as const
+      ["conflicts", "kept", "staged", "commits", "branches", "stashes"] as const
     ).flatMap((key) =>
       replaced[key] > 0 ? [copy.left[key](replaced[key])] : [],
     ),

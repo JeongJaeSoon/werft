@@ -83,6 +83,8 @@ export type ReplacedBase = {
   conflicts: number;
   /** Files kept as the branch has them. */
   kept: number;
+  /** Files whose staged-only content is beside them. */
+  staged: number;
   /** Commits not pushed, which are uncommitted changes now. */
   commits: number;
   /** Other local branches whose commits stay in the old checkpoint only. */
@@ -108,6 +110,7 @@ export function replacedBaseOf(data: unknown): ReplacedBase | null {
   return {
     conflicts: count(record.conflicts),
     kept: count(record.kept),
+    staged: count(record.staged),
     commits: count(record.commits),
     branches: count(record.branches),
     stashes: count(record.stashes),

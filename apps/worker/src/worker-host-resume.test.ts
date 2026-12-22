@@ -356,6 +356,7 @@ describe("WorkerHost ready report", () => {
       revision: 4,
       conflicts: 1,
       kept: ["image.bin"],
+      staged: ["edited.txt"],
       commits: ["fix the thing"],
       branches: [],
       stashes: 0,
@@ -402,6 +403,7 @@ describe("WorkerHost ready report", () => {
         revision: 4,
         conflicts: 1,
         kept: 1,
+        staged: 1,
         commits: 1,
         branches: 0,
         stashes: 0,
@@ -412,6 +414,7 @@ describe("WorkerHost ready report", () => {
     expect(first).toContain("1 conflicts are marked in the files");
     expect(first).toContain("image.bin");
     expect(first).toContain("fix the thing");
+    expect(first).toContain("beside each as .staged: edited.txt.");
     expect(first).toEndWith("\n\ngo on");
   });
 

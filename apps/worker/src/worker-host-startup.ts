@@ -531,6 +531,7 @@ export class WorkerStartup {
       revision: replaced.revision,
       conflicts: replaced.conflicts,
       kept: replaced.kept.length,
+      staged: replaced.staged.length,
       commits: replaced.commits.length,
       branches: replaced.branches.length,
       stashes: replaced.stashes,

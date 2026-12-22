@@ -26,6 +26,7 @@ export const replacedBaseSchema = z
     revision: z.number().int().nonnegative(),
     conflicts: z.number().int().nonnegative(),
     kept: z.number().int().nonnegative(),
+    staged: z.number().int().nonnegative(),
     commits: z.number().int().nonnegative(),
     branches: z.number().int().nonnegative(),
     stashes: z.number().int().nonnegative(),

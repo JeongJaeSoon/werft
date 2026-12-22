@@ -20,6 +20,8 @@ export type ReplacedWorkspace = {
   conflicts: number;
   /** Files kept as the branch has them, the checkpoint's beside them. */
   kept: string[];
+  /** Files with content that was only staged, which is beside them. */
+  staged: string[];
   /** The subjects of the commits that are uncommitted changes now. */
   commits: string[];
   /** Other local branches whose commits stay in the old checkpoint only. */
@@ -172,6 +174,7 @@ export async function mergeOntoClone(input: {
   const result: ReplacedWorkspace = {
     conflicts: 0,
     kept: [],
+    staged: [],
     commits: await log(`${base}..${staged.head}`),
     branches: [],
     stashes: staged.stashes.length,
@@ -184,10 +187,10 @@ export async function mergeOntoClone(input: {
   }
 
   const written = new Map<string, Entry | null>();
-  const beside = (path: string) => {
-    let name = `${path}${SIDE}`;
+  const beside = (path: string, suffix = SIDE) => {
+    let name = `${path}${suffix}`;
     for (let n = 2; current.has(name) || written.has(name); n += 1) {
-      name = `${path}${SIDE}-${n}`;
+      name = `${path}${suffix}-${n}`;
     }
     return name;
   };
@@ -250,19 +253,22 @@ export async function mergeOntoClone(input: {
     written.set(path, { mode, oid: merged.stdout.trim() });
   };
 
-  const changes = await required(
-    opened.git([
-      "diff-tree",
-      "-r",
-      "-z",
-      "--no-renames",
-      "--no-abbrev",
-      base,
-      staged.worktree,
-    ]),
-    "diff-tree",
-  );
-  for (const change of changesOf(changes)) await merge(change);
+  const diff = async (from: string, to: string) =>
+    changesOf(
+      await required(
+        opened.git([
+          "diff-tree",
+          "-r",
+          "-z",
+          "--no-renames",
+          "--no-abbrev",
+          from,
+          to,
+        ]),
+        "diff-tree",
+      ),
+    );
+  for (const change of await diff(base, staged.worktree)) await merge(change);
 
   // Untracked files the branch now has a file at are merged like any other;
   // the rest are written back byte for byte, after the tracked ones.
@@ -283,6 +289,19 @@ export async function mergeOntoClone(input: {
       },
     });
     await rm(spooled);
+  }
+
+  // What was staged and then edited again is not in the tree merged above.
+  if (staged.index !== null) {
+    const edited = new Set(
+      (await diff(staged.index, staged.worktree)).map(({ path }) => path),
+    );
+    for (const { path, after } of await diff(staged.head, staged.index)) {
+      if (after === null || !edited.has(path)) continue;
+      if (current.get(path)?.oid === after.oid) continue;
+      written.set(beside(path, ".staged"), after);
+      result.staged.push(path);
+    }
   }
 
   const index = join(scratch, "merged.index");

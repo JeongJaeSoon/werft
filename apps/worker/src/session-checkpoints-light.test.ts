@@ -4,9 +4,11 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -77,11 +79,19 @@ let status: number | undefined;
 let server: GitHttpServer;
 const git = isolatedGit(() => scratch);
 
+/** Which request for the refs, counted from now, is answered 503. */
+let failingAsk = 0;
+/** The repository the claim names, when not the served one as it is. */
+let claimed: WorkspaceDescriptor | undefined;
+
 /** git's smart HTTP without protocol v2, so no commit is fetched unadvertised. */
 const served = () =>
   startGitHttpServer({
     intercept(request) {
       request.headers.delete("git-protocol");
+      if (request.url.includes("/info/refs") && --failingAsk === 0) {
+        return new Response("no", { status: 503 });
+      }
       return status === undefined ? undefined : new Response("no", { status });
     },
   });
@@ -105,6 +115,8 @@ beforeEach(async () => {
   origin = join(server.root, "origin.git");
   other = join(scratch, "other");
   status = undefined;
+  failingAsk = 0;
+  claimed = undefined;
   await git(
     scratch,
     "init",
@@ -145,7 +157,7 @@ class Gateway extends FakeWorkerGateway {
     restore?: CheckpointRef,
   ) {
     super({
-      workspace: descriptor(),
+      workspace: claimed ?? descriptor(),
       ...(restore === undefined ? {} : { restore }),
     });
   }
@@ -170,6 +182,7 @@ function worker(
   gateway: FakeWorkerGateway,
   objects: MemoryCheckpointObjectStore,
   sleep?: () => Promise<void>,
+  repositoryTransport: ((token: string) => string) | null = null,
 ) {
   const preparer = new GitWorkspace(workspace, ["CLAUDE.md"]);
   const port = new SessionCheckpoints({
@@ -186,10 +199,10 @@ function worker(
     instructionFiles: ["CLAUDE.md"],
     // Off until the turn-on; on here so a staged edit can be told apart.
     captureWorkspace: (input) =>
-      captureWorkspace({ ...input, writeIndex: true }),
+      captureWorkspace({ ...input, writeIndex: true, writeStash: true }),
     instructionsCommit: () => preparer.instructionsCommit(),
     remoteBase: {
-      repositoryTransport: null,
+      repositoryTransport,
       clone: (given, stop) =>
         preparer.prepare({ descriptor: given, restore: null, signal: stop }),
     },
@@ -283,13 +296,18 @@ async function replacement(
   {
     light = true,
     sleep,
-  }: { light?: boolean; sleep?: () => Promise<void> } = {},
+    repositoryTransport,
+  }: {
+    light?: boolean;
+    sleep?: () => Promise<void>;
+    repositoryTransport?: (token: string) => string;
+  } = {},
 ) {
   await rm(workspace, { force: true, recursive: true });
   await mkdir(workspace);
   await writeFile(join(workspace, "left-behind.txt"), "stale\n");
   const gateway = new Gateway(light, () => planOf(from), from.ref);
-  const { port } = worker(gateway, from.objects, sleep);
+  const { port } = worker(gateway, from.objects, sleep, repositoryTransport);
   const restore = async () =>
     port.restorePlan(await claimOf(gateway, 2), signal());
   return { gateway, port, restore };
@@ -408,6 +426,46 @@ describe("a light checkpoint", () => {
     expect(await read("edited.txt")).toBe("staged\n");
   });
 
+  test("does not count a commit as gone when the branches cannot be fetched", async () => {
+    const from = await session(everyKindOfChange);
+    await commit(other, { "later.txt": "pushed since\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    let waits = 0;
+    const next = await replacement(from, {
+      sleep: async () => {
+        waits += 1;
+      },
+    });
+    // By id first, which git refuses on its own; then every branch.
+    failingAsk = 2;
+
+    const plan = await next.restore();
+
+    expect(waits).toBe(1);
+    expect(plan.replacedBase).toBeUndefined();
+  });
+
+  test("fetches its base through the repository relay when the claim routes it", async () => {
+    const from = await session(everyKindOfChange);
+    await symlink(origin, join(server.root, "repository"));
+    // Nothing answers at the repository's own address.
+    claimed = {
+      repository: {
+        id: "sample-app",
+        url: "http://repository.invalid/origin.git",
+        branch: "main",
+        access: { kind: "egress_token", token: "fixture" },
+      },
+    };
+    const next = await replacement(from, {
+      repositoryTransport: () => server.origin,
+    });
+
+    await next.restore();
+
+    expect(await read("edited.txt")).toBe("staged\n");
+  });
+
   test("is asked for the branch before its commit counts as gone", async () => {
     const from = await session(everyKindOfChange);
     // The base is now under the tip, and this server gives no commit by id.
@@ -445,6 +503,7 @@ describe("a light checkpoint whose base commit is gone", () => {
       revision: from.ref.revision,
       conflicts: 1,
       kept: ["image.bin"],
+      staged: [],
       commits: ["write local.txt"],
       branches: [],
       stashes: 0,
@@ -470,6 +529,11 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await read("image.bin.recovered")).toBe("the remote's own\n");
     expect(await read("image.bin.recovered-2")).toBe("\0session");
     expect(existsSync(join(workspace, "gone.txt"))).toBe(false);
+    expect(
+      (await readdir(join(workspace, ".git"))).filter((name) =>
+        name.startsWith(".werft-"),
+      ),
+    ).toEqual([]);
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {
@@ -477,6 +541,8 @@ describe("a light checkpoint whose base commit is gone", () => {
       await git(workspace, "switch", "--quiet", "--create", "side");
       await commit(workspace, { "side.txt": "on another branch\n" });
       await git(workspace, "switch", "--quiet", "main");
+      await writeFile(join(workspace, "both.txt"), "put aside\n");
+      await git(workspace, "stash", "push", "--quiet");
       await writeFile(join(workspace, "edited.txt"), "the session's\n");
       await rm(join(workspace, "gone.txt"));
       await writeFile(join(workspace, "new.txt"), "the session's\n");
@@ -493,12 +559,41 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(plan.replacedBase?.kept.sort()).toEqual(["edited.txt", "gone.txt"]);
     expect(plan.replacedBase?.conflicts).toBe(1);
     expect(plan.replacedBase?.branches).toEqual(["side"]);
+    expect(plan.replacedBase?.stashes).toBe(1);
     expect(await read("edited.txt")).toBe("the session's\n");
     expect(await read("gone.txt")).toBe("changed instead\n");
     expect(await read("new.txt")).toContain("<<<<<<< current");
     expect(
       (await stat(join(workspace, "untouched.txt"))).mode & 0o111,
     ).not.toBe(0);
+  });
+
+  test("puts what was only staged beside the file it was edited in", async () => {
+    const from = await session(async () => {
+      const staged = async (path: string, content: string) => {
+        await writeFile(join(workspace, path), content);
+        await git(workspace, "add", path);
+      };
+      await staged("edited.txt", "only staged\n");
+      await writeFile(join(workspace, "edited.txt"), "edited since\n");
+      await staged("added.txt", "added, then removed\n");
+      await rm(join(workspace, "added.txt"));
+      // The branch already has this one, and the next was never staged.
+      await staged("clash.txt", "the remote's\n");
+      await writeFile(join(workspace, "clash.txt"), "edited since\n");
+      await writeFile(join(workspace, "gone.txt"), "not staged\n");
+      await staged("untouched.txt", "staged and left so\n");
+    });
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase?.staged).toEqual(["added.txt", "edited.txt"]);
+    expect(await read("edited.txt.staged")).toBe("only staged\n");
+    expect(await read("added.txt.staged")).toBe("added, then removed\n");
+    for (const path of ["clash.txt", "gone.txt", "untouched.txt"]) {
+      expect(existsSync(join(workspace, `${path}.staged`))).toBe(false);
+    }
   });
 
   test("starts a new light chain on the branch as it is now", async () => {
