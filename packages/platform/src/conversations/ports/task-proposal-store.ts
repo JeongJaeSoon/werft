@@ -87,6 +87,14 @@ export interface TaskProposalStore {
     agentId: string;
   }): Promise<StartableTaskProposal | null>;
   /**
+   * Notes a press of an open look-around proposal's [Start]: however the
+   * press ends, the proposal does not count as ignored.
+   */
+  notePress(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+  }): Promise<void>;
+  /**
    * Moves an open proposal to `expired` on a press of its [Start] where the
    * channel listens to nothing; true when this press moved it.
    */
@@ -185,13 +193,14 @@ export type StartableTaskProposal = Omit<
   conversationId: ConversationId;
   /**
    * A look-around run's proposal: its card's post, the post its task works
-   * under once a press on a card in a run's list put one up, and whether its
-   * time is up. Null for a conversation's.
+   * under once a press on a card in a run's list put one up, whether its
+   * time is up, and what it was withdrawn for. Null for a conversation's.
    */
   lookAround: {
     cardTs: string;
     startPostTs: string | null;
     pastExpiry: boolean;
+    withdrawnReason: LookAroundWithdrawnReason | null;
   } | null;
   agentId: string;
   state: TaskProposalState;

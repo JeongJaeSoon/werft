@@ -807,7 +807,8 @@ export function createPostgresLookAroundStops(
       const runs = rowsOf<RunRow & { standings: LookAroundProposalStanding[] }>(
         await db.execute(sql`
           SELECT r.*, coalesce(json_agg(
-              CASE p.state WHEN 'expired' THEN 'ignored' ELSE p.state END
+              CASE WHEN p.state = 'expired' AND p.pressed_at IS NULL
+                THEN 'ignored' ELSE p.state END
               ORDER BY p.id) FILTER (WHERE p.id IS NOT NULL), '[]'::json)
             AS standings
           FROM routine_runs r

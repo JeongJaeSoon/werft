@@ -11,7 +11,8 @@
 -- (`target_checked_at`). One found gone, or closed since, is withdrawn as
 -- `target_gone` or `target_closed`. A look-around routine whose people let
 -- three runs in a row go by pauses itself as `ignored`; a turn back on stamps
--- `resumed_at`, where the count starts again.
+-- `resumed_at`, where the count starts again. A proposal whose [Start] was
+-- pressed (`pressed_at`) was not let go by, whatever held the press.
 -- Every new column is nullable with no default, so no row is rewritten. Each
 -- CHECK is added NOT VALID, dropped first in the same statement so no write
 -- lands between, then validated in a statement of its own, so no scan holds a
@@ -27,6 +28,7 @@ ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "start_post_ts" text;--> s
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "start_post_claimed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "target_state" text;--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "target_checked_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "pressed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "task_proposals" DROP CONSTRAINT IF EXISTS "task_proposals_importance_check", ADD CONSTRAINT "task_proposals_importance_check" CHECK ("task_proposals"."importance" IS NULL OR ("task_proposals"."source_kind" = 'look_around' AND "task_proposals"."importance" IN ('high','medium','low'))) NOT VALID;--> statement-breakpoint
 ALTER TABLE "task_proposals" VALIDATE CONSTRAINT "task_proposals_importance_check";--> statement-breakpoint
 ALTER TABLE "task_proposals" DROP CONSTRAINT IF EXISTS "task_proposals_start_post_check", ADD CONSTRAINT "task_proposals_start_post_check" CHECK ("task_proposals"."start_post_ts" IS NULL OR ("task_proposals"."source_kind" = 'look_around' AND "task_proposals"."start_post_ts" ~ '^[0-9]{1,20}\.[0-9]{1,20}$')) NOT VALID;--> statement-breakpoint

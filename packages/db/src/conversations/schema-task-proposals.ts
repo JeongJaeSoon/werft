@@ -104,6 +104,9 @@ export const taskProposals = pgTable(
     startPostClaimedAt: timestamp("start_post_claimed_at", {
       withTimezone: true,
     }),
+    // When a look-around one's [Start] was last pressed while it was open,
+    // whatever the press came to: its people did not let it go by.
+    pressedAt: timestamp("pressed_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({

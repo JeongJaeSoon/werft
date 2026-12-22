@@ -16,6 +16,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   lookAroundCardStage,
   PROPOSAL_DRAFT,
+  type ProposalPressStage,
   proposalPost,
   proposalPressStage,
   proposalRow,
@@ -268,6 +269,93 @@ describe("a look-around run's card [Start] through the API role's interactions",
       stage.cardTs,
     ]);
   });
+
+  const switchTo = (agentId: string, rollout: string) =>
+    db.execute(
+      sql`UPDATE agents SET conversation_rollout = ${rollout} WHERE id = ${agentId}::uuid`,
+    );
+
+  test.each(["off", "shadow"])(
+    "with the agent's conversation switch at %s its press opens the task all the same, while a conversation's proposal stays as it was",
+    async (rollout) => {
+      const conversation = await proposalPressStage(db);
+      await switchTo(conversation.agentId, rollout);
+      const { slackUserId } = await conversation.member();
+      const before = wiredProposalPresses(db, conversation);
+      await before.press(slackUserId);
+      expect(await before.results(1)).toEqual(["proposal:unavailable"]);
+      expect(before.created).toEqual([]);
+
+      const card = await lookAroundCardStage(db, conversation, "alone");
+      const wired = wiredProposalPresses(db, card);
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:started"]);
+      expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
+        card.cardTs,
+      ]);
+    },
+  );
+
+  test.each([
+    [
+      "the workspace emergency-stopped",
+      "workspaceStopped",
+      (s: ProposalPressStage) =>
+        sql`UPDATE workspaces SET settings = '{"kill_switch":true}'::jsonb
+          WHERE id = ${s.workspaceId}::uuid`,
+    ],
+    [
+      "the agent paused, as its emergency stop leaves it,",
+      "agentInactive",
+      (s: ProposalPressStage) =>
+        sql`UPDATE agents SET status = 'paused' WHERE id = ${s.agentId}::uuid`,
+    ],
+    [
+      "the agent deleted",
+      "agentInactive",
+      (s: ProposalPressStage) =>
+        sql`UPDATE agents SET status = 'archived' WHERE id = ${s.agentId}::uuid`,
+    ],
+    [
+      "the channel emergency-stopped",
+      "emergencyStop",
+      (s: ProposalPressStage) =>
+        sql`UPDATE surface_bindings SET mode = 'off',
+          emergency_stopped_at = now(), emergency_stop_reason = 'stop'
+          WHERE agent_id = ${s.agentId}::uuid`,
+    ],
+    [
+      "the channel switched off",
+      "channelOff",
+      (s: ProposalPressStage) =>
+        sql`UPDATE surface_bindings SET mode = 'off'
+          WHERE agent_id = ${s.agentId}::uuid`,
+    ],
+  ] as const)(
+    "with the switch off, %s still holds it back: its presser is told %s, and the press is noted",
+    async (_name, line, stop) => {
+      const stage = await lookAroundCardStage(
+        db,
+        await proposalPressStage(db),
+        "alone",
+      );
+      await switchTo(stage.agentId, "off");
+      await db.execute(stop(stage));
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:refused"]);
+      expect(wired.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en[line] },
+      ]);
+      expect(wired.created).toEqual([]);
+      expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+        state: "open",
+        pressed_at: expect.any(Date),
+      });
+    },
+  );
 
   test("in its run's list, a press puts up one post of its own at the top of the channel in the presser's words, and its task opens there once", async () => {
     const stage = await lookAroundCardStage(

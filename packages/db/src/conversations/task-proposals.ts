@@ -438,6 +438,13 @@ export function createPostgresTaskProposalStore(
       };
     },
 
+    async notePress(input) {
+      await db.execute(sql`
+        UPDATE task_proposals SET pressed_at = now()
+        WHERE id = ${input.proposalId}::uuid
+          AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+    },
+
     async expireOnPress(input) {
       const rows = rowsOf(
         await db.execute(sql`

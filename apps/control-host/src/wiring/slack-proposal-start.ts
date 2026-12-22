@@ -191,6 +191,7 @@ export function slackTaskProposalStarter(
             mode: live.mode,
             listen: live.listen,
             lifecycleStop: lifecycleStopOf(place, live),
+            emergencyStopped: live.emergencyStop != null,
           };
         },
         async judgePresser(press, proposal) {

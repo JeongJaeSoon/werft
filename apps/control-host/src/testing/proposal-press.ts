@@ -762,6 +762,7 @@ export async function proposalRow(db: Database, proposalId: TaskProposalId) {
       started_session_id: taskProposals.startedSessionId,
       start_reply_ts: taskProposals.startReplyTs,
       start_post_ts: taskProposals.startPostTs,
+      pressed_at: taskProposals.pressedAt,
     })
     .from(taskProposals)
     .where(eq(taskProposals.id, proposalId));

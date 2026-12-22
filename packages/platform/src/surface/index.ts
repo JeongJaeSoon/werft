@@ -3,5 +3,6 @@
 export {
   type InboundContext,
   inboundHandling,
+  type LifecycleStop,
   lifecycleStopOf,
 } from "./inbound-handling.ts";

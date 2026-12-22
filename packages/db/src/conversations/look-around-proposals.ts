@@ -351,6 +351,7 @@ export async function lookAroundStartable(
     started_session_id: string | null;
     start_post_ts: string | null;
     past_expiry: boolean;
+    withdrawn_reason: LookAroundWithdrawnReason | null;
     release_id: string | null;
     installation_id: string;
     team_id: string;
@@ -364,7 +365,7 @@ export async function lookAroundStartable(
     await db.execute(sql`
       SELECT p.id, p.workspace_id, p.agent_id, p.draft, p.state,
         p.started_by_user_id, p.started_session_id, p.start_post_ts,
-        p.expires_at <= now() AS past_expiry,
+        p.expires_at <= now() AS past_expiry, p.withdrawn_reason,
         a.active_release_id AS release_id, r.installation_id, i.team_id,
         r.channel_id, card.slack_ts AS card_ts, card.thread_ts AS card_thread_ts,
         (SELECT c.id FROM conversations c
@@ -404,6 +405,7 @@ export async function lookAroundStartable(
       cardTs: row.card_ts,
       startPostTs: row.start_post_ts,
       pastExpiry: row.past_expiry,
+      withdrawnReason: row.withdrawn_reason,
     },
     draft: row.draft,
     state: row.state,

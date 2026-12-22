@@ -4,6 +4,7 @@ import type { TaskProposalId } from "@werft-ai/contracts";
 import type { ClaimedRoutine } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { taskProposals, users } from "../schema.ts";
@@ -119,6 +120,7 @@ async function propose(
       : {}),
     ...(ended ? { endedAt: new Date() } : {}),
   });
+  return id;
 }
 
 describe("look-around standings", () => {
@@ -162,6 +164,29 @@ describe("look-around standings", () => {
       [unseen, []],
       [partly, ["ignored"]],
       [waiting, ["open"]],
+    ]);
+  });
+
+  test("one pressed while it was open is not ignored once its time goes by; a press after that, or through another agent, changes nothing", async () => {
+    const routine = await lookAround();
+    const proposals = createPostgresTaskProposalStore(db);
+    const note = (proposalId: TaskProposalId, agentId = world.agentId) =>
+      proposals.notePress({ proposalId, agentId });
+    const pressed = await run(routine.id);
+    await note(await propose(pressed, "open"));
+    const elsewhere = await run(routine.id);
+    await note(await propose(elsewhere, "open"), crypto.randomUUID());
+    await client.query(
+      "UPDATE task_proposals SET state = 'expired', ended_at = now()",
+    );
+    const late = await run(routine.id);
+    await note(await propose(late, "expired"));
+    const standing =
+      await createPostgresLookAroundStops(db).standingsOfRun(late);
+    expect(standing?.runs.map((r) => [r.run.id, r.standings])).toEqual([
+      [pressed, ["expired"]],
+      [elsewhere, ["ignored"]],
+      [late, ["ignored"]],
     ]);
   });
 

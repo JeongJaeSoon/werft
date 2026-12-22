@@ -335,9 +335,21 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     await sent(lookAroundProposalKey(first), "100.000500");
     expect(await startable(first)).toMatchObject({
       sourceTs: "100.000500",
-      lookAround: { cardTs: "100.000500", startPostTs: null },
+      lookAround: {
+        cardTs: "100.000500",
+        startPostTs: null,
+        withdrawnReason: null,
+      },
       thread: { threadTs: "100.000400" },
     });
+    await createPostgresTaskProposalStore(db).withdrawForTarget({
+      proposalId: first as TaskProposalId,
+      agentId: world.agentId,
+      reason: "target_closed",
+    });
+    expect((await startable(first))?.lookAround?.withdrawnReason).toBe(
+      "target_closed",
+    );
   });
 
   test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {
