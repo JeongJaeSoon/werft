@@ -24,16 +24,19 @@ describe("password reset issue policy truth table", () => {
 // reset.
 describe("password reset link verdict truth table", () => {
   test.each([
-    ["admin", false, null],
-    ["admin", true, "target"],
+    ["admin", false, false, null],
+    ["admin", true, false, "target"],
+    ["admin", false, true, "primary_owner"],
     // The issuer demoted, or no longer a live member of the workspace.
-    ["member", false, "issuer"],
-    [null, false, "issuer"],
-    [null, true, "issuer"],
+    ["member", false, false, "issuer"],
+    [null, false, false, "issuer"],
+    [null, true, true, "issuer"],
   ] as const)(
-    "issuer %p, target administers elsewhere %p → %p",
-    (issuer, adminElsewhere, expected) => {
-      expect(passwordResetVerdict(issuer, { adminElsewhere })).toBe(expected);
+    "issuer %p, target administers elsewhere %p, primary owner %p → %p",
+    (issuer, adminElsewhere, primaryOwner, expected) => {
+      expect(
+        passwordResetVerdict(issuer, { adminElsewhere, primaryOwner }),
+      ).toBe(expected);
     },
   );
 });

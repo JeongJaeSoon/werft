@@ -69,7 +69,7 @@ import {
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
-import { namePrimaryOwner } from "./people-locks.ts";
+import { isPrimaryOwner, namePrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
@@ -414,7 +414,13 @@ export async function issuePasswordReset(
         ),
       );
     const issuer = locked.find((row) => row.id === input.issuedBy);
-    const verdict = resetVerdictOn(roles, input.issuedBy, input);
+    const verdict = resetVerdictOn(
+      roles,
+      input.issuedBy,
+      input,
+      // The target's user row is locked, so naming them waits.
+      await isPrimaryOwner(tx, input.userId, null),
+    );
     if (
       !issuer ||
       issuer.passwordHash !== input.issuerPasswordHash ||
@@ -436,6 +442,22 @@ export async function issuePasswordReset(
     }
     if (verdict === "target") {
       return { outcome: "admin_elsewhere" };
+    }
+    if (verdict === "primary_owner") {
+      await receiptWrites.insertRequestReceipt(tx, {
+        id: input.receiptId,
+        ownerId: input.workspaceId,
+        requestId: parseRequestId(input.requestId),
+        operation: "issue_password_reset",
+        targetRef: { user_id: input.userId, workspace_id: input.workspaceId },
+        status: "failed",
+        result: { reason_code: "primary_owner" },
+        error: {
+          code: "REVISION_CONFLICT",
+          message: "The primary owner's password is not reset by an admin",
+        },
+      });
+      return { outcome: "primary_owner" };
     }
     // A password nobody may sign in with is not handed out.
     if (!passwordOpenTo(settings, input.userId)) {
@@ -675,7 +697,12 @@ export async function consumePasswordReset(
     // back does not bring it back.
     if (
       reset.issuedBy !== null &&
-      resetVerdictOn(roles, reset.issuedBy, member) !== null
+      resetVerdictOn(
+        roles,
+        reset.issuedBy,
+        member,
+        await isPrimaryOwner(tx, reset.userId, null),
+      ) !== null
     ) {
       await tx
         .update(passwordResets)
@@ -758,12 +785,14 @@ function resetVerdictOn(
   roles: readonly { userId: string; workspaceId: string; role: string }[],
   issuerId: string,
   target: { userId: string; workspaceId: string },
+  primaryOwner: boolean,
 ) {
   const issuer = roles.find(
     (row) => row.userId === issuerId && row.workspaceId === target.workspaceId,
   );
   // The memberships CHECK holds role to the workspace roles.
   return passwordResetVerdict((issuer?.role as WorkspaceRole) ?? null, {
+    primaryOwner,
     adminElsewhere: roles.some(
       (row) =>
         row.userId === target.userId &&

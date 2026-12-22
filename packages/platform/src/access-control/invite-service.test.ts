@@ -242,8 +242,8 @@ describe("invite service", () => {
         admin,
       ),
     ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      message: "The primary owner stays an active admin",
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "primary_owner" },
     });
     await expect(
       EVERY_ENTRY.changeMemberRole(
@@ -301,7 +301,9 @@ describe("invite service", () => {
           user_id: MEMBER,
           disabled_at: null,
           primary_owner: true,
-          actions: expect.objectContaining({ disable: { allowed: true } }),
+          actions: expect.objectContaining({
+            disable: { allowed: false, reason: "primary_owner" },
+          }),
         }),
       ],
       next_cursor: "next",

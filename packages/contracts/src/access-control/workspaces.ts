@@ -303,12 +303,14 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, or `unchanged` when it would answer 200 and change
- * nothing. A list never says `last_admin`: only two admins demoting or
- * disabling each other at once reach it, and the write's row locks decide.
+ * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
+ * reason), or `unchanged` when it would answer 200 and change nothing. A list
+ * never says `last_admin`: only two admins demoting or disabling each other at
+ * once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
+  "primary_owner",
   "last_admin",
   "member_disabled",
   "account_disabled",

@@ -192,6 +192,9 @@ const TABLE: [
     "oxxxx",
   ],
   ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxx"],
+  ["로그인 방법 변경", "login_method.manage", onWorkspace, "oxxxx"],
+  ["세션 자동 정리 기간 변경", "session_cleanup.manage", onWorkspace, "oxxxx"],
+  ["프라이머리 오너 넘기기", "primary_owner.transfer", onWorkspace, "oxxxx"],
   // Figures summed over every admin, the personal keys included in the
   // refusal.
   [

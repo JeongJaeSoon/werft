@@ -39,6 +39,7 @@ import {
   writeOperatorReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { lockPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 export const LOGIN_CLIENT_SECRET_PURPOSE = "login_client_secret";
@@ -632,9 +633,14 @@ export function createPostgresLoginProviderAdminStore(
           : null;
         if (
           lands?.workspaceId !== input.audit.workspaceId ||
-          !(MANAGEMENT_ROLES["installation.settings.manage"] ?? []).includes(
+          !(MANAGEMENT_ROLES["login_method.manage"] ?? []).includes(
             lands.role,
-          )
+          ) ||
+          !(await lockPrimaryOwner(
+            tx,
+            input.audit.workspaceId,
+            input.audit.userId,
+          ))
         ) {
           return { outcome: "refused" as const };
         }

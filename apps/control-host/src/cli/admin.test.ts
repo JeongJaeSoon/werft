@@ -22,7 +22,9 @@ import {
   describeCloseSessionResult,
   parseBootstrapOwnerArgs,
   parseCloseSessionArgs,
+  parseSetPrimaryOwnerArgs,
   runAdmin,
+  setPrimaryOwner,
   setupLinkFile,
 } from "./admin.ts";
 
@@ -414,6 +416,50 @@ describe("closeSession", () => {
       expect(sink.records).toHaveLength(0);
     },
   );
+});
+
+describe("set-primary-owner", () => {
+  test("takes one email address and nothing else", () => {
+    expect(
+      parseSetPrimaryOwnerArgs([
+        "set-primary-owner",
+        "--email",
+        "A@Example.com",
+      ]),
+    ).toEqual({ email: "a@example.com" });
+    for (const argv of [
+      ["set-primary-owner"],
+      ["set-primary-owner", "--email", "not-an-address"],
+      ["set-primary-owner", "--email", "a@example.com", "x"],
+    ]) {
+      expect(() => parseSetPrimaryOwnerArgs(argv)).toThrow("usage:");
+    }
+  });
+
+  test("logs who was named, and only when the name moved", async () => {
+    const sink = new MemoryLogSink();
+    const audit = createLogger({ level: "info", sinks: [sink] });
+    const named = {
+      userId: "next",
+      workspaceId: "ws",
+      previousUserId: "previous",
+    };
+    for (const outcome of ["set", "unchanged"] as const) {
+      await setPrimaryOwner(
+        { email: "a@example.com" },
+        { set: async () => ({ outcome, ...named }), audit },
+      );
+    }
+    expect(sink.records).toHaveLength(1);
+    expect(sink.records[0]).toMatchObject({
+      event: "primary_owner_set",
+      fields: {
+        by: "operator_cli",
+        user_id: "next",
+        previous_user_id: "previous",
+      },
+    });
+  });
 });
 
 describe("runAdmin over a database that fails the query", () => {

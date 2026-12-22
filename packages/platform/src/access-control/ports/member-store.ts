@@ -50,7 +50,7 @@ export const accessRefusal = refusals<SetAccessResult["outcome"]>({
   self_protected: "self_protected",
   last_admin: "last_admin",
   emergency_admin: "emergency_admin",
-  primary_owner: "role",
+  primary_owner: "primary_owner",
 });
 
 export type TakeoverRecord = {
