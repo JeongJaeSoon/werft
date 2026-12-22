@@ -1080,11 +1080,12 @@ test("a repository's command events say which repository and what came of them",
       { key: `session.event.commandResult.${outcome}`, params },
     ]);
   }
-  expect(said("repository_commands_stopped")).toEqual([
+  // Another line about the repository is not read as a result.
+  expect(said("repository_commands_stopped", "succeeded")).toEqual([
     { key: "session.event.commandsStopped", params },
   ]);
   // An outcome this build does not know gets no line of its own.
   expect(
     JSON.stringify(said("repository_command_result", "exploded")),
-  ).not.toContain("commandResult");
+  ).not.toContain('"repository"');
 });

@@ -559,19 +559,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           summary: [message("session.event.commandsGiven", words)],
         };
       }
+      const results = {
+        succeeded: "session.event.commandResult.succeeded",
+        refused: "session.event.commandResult.refused",
+        command_failed: "session.event.commandResult.command_failed",
+        no_result: "session.event.commandResult.no_result",
+      } as const;
       if (
         data.subtype === "repository_command_result" &&
-        (data.outcome === "succeeded" ||
-          data.outcome === "refused" ||
-          data.outcome === "command_failed" ||
-          data.outcome === "no_result")
+        typeof data.outcome === "string" &&
+        Object.hasOwn(results, data.outcome)
       ) {
-        return {
-          label,
-          summary: [
-            message(`session.event.commandResult.${data.outcome}`, words),
-          ],
-        };
+        const key = results[data.outcome as keyof typeof results];
+        return { label, summary: [message(key, words)] };
       }
       if (data.subtype === "repository_commands_stopped") {
         return {

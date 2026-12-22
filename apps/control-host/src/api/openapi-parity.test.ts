@@ -125,6 +125,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -302,6 +303,7 @@ function apiApp() {
         service: {} as WorkspaceEmergencyStopService,
       });
       registerAgentBudgetRoutes(router, {} as AgentBudgetService);
+      registerRepositoryDockerNoticeRoutes(router, async () => []);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

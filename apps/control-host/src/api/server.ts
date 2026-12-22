@@ -202,7 +202,6 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
-import { registerConsoleAgentRoutes } from "../wiring/console-agent-routes.ts";
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
@@ -403,7 +402,10 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
-import { refuseDeletedAgents } from "./routes/agents/agents.ts";
+import {
+  refuseDeletedAgents,
+  registerAgentRoutes,
+} from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
@@ -1380,8 +1382,7 @@ const settingsConsole = createSettingsConsoleService({
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
     urlProblem: connectionEndpointProblem,
-    // A connection from before its network was written down is held as a
-    // public one.
+    // A connection saved before its network was recorded counts as public.
     http: publicConnectionOutbound(installationOwn),
     publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
@@ -2336,7 +2337,7 @@ const app = createApiApp({
     });
     registerMemberRoutes(router, members, invites);
     agentSettings(router);
-    registerConsoleAgentRoutes(router, agents, db);
+    registerAgentRoutes(router, agents);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
