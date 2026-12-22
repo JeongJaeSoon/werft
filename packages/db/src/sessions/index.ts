@@ -11,6 +11,10 @@ export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export {
+  type DepartedTurnsSurface,
+  stopRequesterTurns,
+} from "./departed-turns.ts";
+export {
   detachedReclaimable,
   detachedSince,
   keptWithoutClaim,
@@ -113,7 +117,7 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
-export { startFreshOffered } from "./recovery-control.ts";
+export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
 export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,

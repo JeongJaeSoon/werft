@@ -16,6 +16,27 @@ import {
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function routineScheduleText(schedule: RoutineSchedule): string {
+  switch (schedule.kind) {
+    case "once":
+      return `Once on ${schedule.date} at ${schedule.time}`;
+    case "daily":
+      return `Daily at ${schedule.time}`;
+    case "weekdays":
+      return `Weekdays at ${schedule.time}`;
+    case "weekly":
+      return `Weekly on ${[...schedule.days]
+        .sort((a, b) => a - b)
+        .map((day) => WEEKDAYS[day])
+        .join(", ")} at ${schedule.time}`;
+    case "monthly":
+      return `Monthly on day ${schedule.day} at ${schedule.time}`;
+    case "every_hours":
+      return `Repeats every ${schedule.hours} h starting ${schedule.date} at ${schedule.time}`;
+  }
+}
 
 export function parseRoutineTimeZone(value: string): RoutineTimeZone | null {
   return resolvedTimeZone(value) as RoutineTimeZone | null;

@@ -279,7 +279,7 @@ describe("허용 요청 탭", () => {
     ).toBe("true");
   });
 
-  test("허용 창의 고급에서 전체 메서드를 고르면 methods 없이 보내고, 경로 칸은 없다", async () => {
+  test("[보안] 허용 창의 고급에서 전체 메서드를 고르면 일곱 메서드를 모두 보내고, 경로 칸은 없다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([OPEN]),
       [`POST ${DECISION}`]: () => json(200, {}),
@@ -297,7 +297,11 @@ describe("허용 요청 탭", () => {
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     await waitFor(() =>
       expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-        { decision: "allow", scope: "workspace" },
+        {
+          decision: "allow",
+          scope: "workspace",
+          methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        },
       ]),
     );
   });

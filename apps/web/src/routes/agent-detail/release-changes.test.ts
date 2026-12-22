@@ -315,6 +315,23 @@ describe("releaseChanges", () => {
     ]);
   });
 
+  test("two releases that differ only in the agent's instructions show one instructions row with both texts", () => {
+    const next = release({ id: "sha256:c", version_id: "v3" });
+    const cardsOf = new Map([
+      ["v1", card()],
+      ["v3", card({ agents_md: "표로 답한다.\n출처를 단다." })],
+    ]);
+    expect(releaseChanges(before, next, (id) => cardsOf.get(id))).toEqual([
+      {
+        area: "instructions",
+        field: { key: "agentsMd" },
+        kind: "text",
+        before: "",
+        after: "표로 답한다.\n출처를 단다.",
+      },
+    ]);
+  });
+
   test("a card change no row reads is still reported", () => {
     expect(
       releaseChanges(

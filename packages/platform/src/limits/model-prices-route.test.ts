@@ -5,8 +5,8 @@ import {
   modelBillingRefusal,
   type ProviderUsage,
   priceProviderUsage,
-  snapshotCarryFor,
 } from "./model-prices.ts";
+import { BEDROCK_ROWS } from "./model-prices-bedrock.ts";
 import {
   ROUTE_ROWS,
   type RouteRow,
@@ -92,17 +92,19 @@ describe("the route table as read from the pages on 2026-12-18", () => {
   test("has every row at the rates of the confirmed csv, none at the snapshot's", () => {
     const part = (rate: number | undefined) =>
       rate === undefined ? "" : String(rate);
-    const actual = Object.entries(ROUTE_ROWS).map(([name, row]) =>
-      [
-        name,
-        row.input,
-        row.output,
-        part(row.cacheRead),
-        part(row.cacheWrite),
-        part(row.cacheWriteLong),
-        row.checked,
-      ].join(","),
-    );
+    const actual = Object.entries(ROUTE_ROWS)
+      .filter(([name]) => !Object.hasOwn(BEDROCK_ROWS, name))
+      .map(([name, row]) =>
+        [
+          name,
+          row.input,
+          row.output,
+          part(row.cacheRead),
+          part(row.cacheWrite),
+          part(row.cacheWriteLong),
+          row.checked,
+        ].join(","),
+      );
     const expected = readFileSync(
       join(import.meta.dir, "model-prices-route.expected.csv"),
       "utf8",
@@ -110,7 +112,7 @@ describe("the route table as read from the pages on 2026-12-18", () => {
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(65);
+    expect(expected.length).toBe(70);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
@@ -263,12 +265,12 @@ describe("a call on a route the route table names", () => {
     expect(call("azure/gpt-5.1", hour).costUsd).toBeCloseTo(1.25 * 2.5, 9);
   });
 
-  test("is found by its own name only: a gateway's prefix is stripped once, a bare name is no route's", () => {
+  test("is found by its own name only: a gateway's prefix makes another route, a bare name is no route's", () => {
     const own = call("kyma/claude-opus-5", { inputTokens: MILLION });
     expect(own).toEqual({ costUsd: 6.75, pricedBy: "table" });
     expect(
       call("litellm_proxy/kyma/claude-opus-5", { inputTokens: MILLION }),
-    ).toEqual(own);
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
     expect(routeRatesFor("claude-opus-5")).toBeUndefined();
     // The Claude card prices the bare name, with the platform's own multiples.
     expect(call("claude-opus-5", { inputTokens: MILLION }).costUsd).toBeCloseTo(
@@ -290,17 +292,5 @@ describe("a call on a route the route table names", () => {
     expect(modelBillingRefusal(model, "per_token", "public", true)).toBe(
       "rates are refused for a model the price tables price",
     );
-  });
-
-  test("is not carried into a connection's operator rates, the snapshot's price or not", () => {
-    expect(
-      snapshotCarryFor(
-        {
-          models: ["kyma/claude-opus-5", "azure/gpt-5.1"],
-          set: new Set(),
-        },
-        new Map(),
-      ),
-    ).toEqual({ rates: {}, notCarried: [] });
   });
 });

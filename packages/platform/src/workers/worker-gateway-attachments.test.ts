@@ -60,7 +60,11 @@ const catalog = testCatalog({
 
 /** Every unit-of-work call these tests do not expect throws. */
 function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
-  return new Proxy(overrides, {
+  const methods: Partial<WorkerUnitOfWork> = {
+    recordLaunch: async () => {},
+    ...overrides,
+  };
+  return new Proxy(methods, {
     get(target, key) {
       if (key in target) return target[key as keyof WorkerUnitOfWork];
       return () => {

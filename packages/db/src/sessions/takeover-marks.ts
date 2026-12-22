@@ -6,14 +6,17 @@ import {
   ne,
   type SQL,
   type SQLWrapper,
+  sql,
 } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { shareScopeOf } from "./session-projections.ts";
 
 /**
- * Marks the open sessions `userId` asked for as waiting for a manager to take
- * them over. `workspaceId` null means every workspace the account is in.
+ * Freezes the open private sessions `userId` asked for: nobody else can write
+ * in them, and they wait for a manager to take them over. Sessions others can
+ * reach go on. `workspaceId` null means every workspace the account is in.
  */
 export function markAwaitingTakeover(
   tx: Database,
@@ -31,6 +34,7 @@ export function markAwaitingTakeover(
           : eq(sessions.workspaceId, workspaceId),
         ne(sessions.admissionState, "closed"),
         isNull(sessions.takeoverRequiredAt),
+        sql`${shareScopeOf("sessions")} = 'private'`,
       ),
     )
     .returning({ id: sessions.id });

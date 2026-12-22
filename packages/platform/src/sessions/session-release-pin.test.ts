@@ -485,7 +485,7 @@ describe("a session pinned to an agent release", () => {
     ).toBe(false);
   });
 
-  test("a detail says whether its reader may read the refused destinations and the reached addresses, without a record", async () => {
+  test("a detail says whether its reader may read the refused destinations, the reached addresses and the launch records, without a record", async () => {
     const session = {
       ...sessionOn(),
       agent: {
@@ -505,13 +505,16 @@ describe("a session pinned to an agent release", () => {
     );
     expect(memberDetail.egress_denials_readable).toBe(false);
     expect(memberDetail.egress_accesses_readable).toBe(false);
+    expect(memberDetail.launch_records_readable).toBe(false);
     const admin = setup({ session, agentAdmin: true });
     const adminDetail = await admin.service.getSession(admin.caller, SESSION);
     expect(adminDetail.egress_denials_readable).toBe(true);
     expect(adminDetail.egress_accesses_readable).toBe(true);
+    expect(adminDetail.launch_records_readable).toBe(true);
     expect(admin.unrecorded).toEqual([
       "egress_denial.read",
       "egress_access.read",
+      "launch_record.read",
       "session.rename",
     ]);
   });

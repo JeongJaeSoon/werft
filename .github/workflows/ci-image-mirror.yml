@@ -115,6 +115,23 @@ jobs:
             source: docker.io/library/registry
             tag: "2.8.3"
             digest: sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          # k8s-istio.yml's Istio control plane (minimal profile) on kind,
+          # and the sidecar image its injector would name. The check asserts
+          # no worker or egress-proxy Pod gets that sidecar.
+          - name: istio-pilot
+            source: docker.io/istio/pilot
+            tag: "1.32.2"
+            digest: sha256:4e01f68ed6978eb34384c30799a748f6b27f69201cb66e949e1dfef4486bcd9d
+          - name: istio-proxyv2
+            source: docker.io/istio/proxyv2
+            tag: "1.32.2"
+            digest: sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
+          # ci.yml's otel-ingest job: the collector the stack exports
+          # spans to, writing them to a file the job reads.
+          - name: otel-collector
+            source: docker.io/otel/opentelemetry-collector-contrib
+            tag: "0.167.0"
+            digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
           # The login provider the Keycloak sign-in check drives
           # (infra/compose.keycloak.yml pins the same digest). From quay.io,
           # not Docker Hub, and mirrored the same way.

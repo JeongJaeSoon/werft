@@ -343,7 +343,7 @@ describe("claim lifecycle", () => {
     ).toBeNull();
   });
 
-  test("the binding skips the WebFetch host check only for a session whose workspace stored false", async () => {
+  test("the binding skips the WebFetch host check unless the session's workspace stored true", async () => {
     const skipped = async (settings: Record<string, unknown> | null) => {
       const backend = new NonceHoldingBackend();
       const sessionId = await queuedSession();
@@ -364,9 +364,9 @@ describe("claim lifecycle", () => {
       return bound.binding.skipWebFetchPreflight;
     };
     expect(await skipped(null)).toBe(false);
-    expect(await skipped({})).toBe(false);
+    expect(await skipped({})).toBe(true);
     expect(await skipped({ web_fetch_preflight: true })).toBe(false);
-    expect(await skipped({ web_fetch_preflight: "false" })).toBe(false);
+    expect(await skipped({ web_fetch_preflight: "true" })).toBe(true);
     expect(await skipped({ web_fetch_preflight: false })).toBe(true);
   });
 

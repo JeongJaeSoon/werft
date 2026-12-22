@@ -109,10 +109,10 @@ const workspaceSettingsFields = (
   slack_guest_enabled: z.boolean().default(false),
   /**
    * Whether the engine asks Anthropic (api.anthropic.com) about a host
-   * before WebFetch dials it. Off, sessions skip that check; the egress
-   * allowlist still decides what a session may reach.
+   * before WebFetch dials it. Off (the default), sessions skip that check;
+   * the egress allowlist still decides what a session may reach.
    */
-  web_fetch_preflight: z.boolean().default(true),
+  web_fetch_preflight: z.boolean().default(false),
   /**
    * Whether every result a personal MCP connection produced in a channel
    * waits for its owner's review before it is posted: [Allow] is no longer
@@ -294,6 +294,10 @@ export const administeredAgentSchema = z
 /** A row of the member list: the member and what the caller may do to them. */
 export const memberRowSchema = memberViewSchema
   .extend({
+    primary_owner: z.boolean().exactOptional().meta({
+      description:
+        "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
+    }),
     actions: memberActionsSchema,
     administered_agents: z.array(administeredAgentSchema).meta({
       description:

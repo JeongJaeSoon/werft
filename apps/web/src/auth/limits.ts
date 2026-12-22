@@ -9,6 +9,8 @@ export const API_KEY_APPLY_GRACE_DAYS = 30;
 export const AGENT_DESCRIPTION_MAX_LENGTH = 2_000;
 export const REPOSITORY_INSTRUCTIONS_MAX_BYTES = 256 * 1024;
 export const REPOSITORY_INSTRUCTIONS_WARN_LENGTH = 40_000;
+/** Every request body but a workspace admin's console agent save. */
+export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
 export const EMAIL_MAX = 254;
 export const SETUP_LINK_TTL_HOURS = 24;
 export const WORKSPACE_NAME_MAX = 120;

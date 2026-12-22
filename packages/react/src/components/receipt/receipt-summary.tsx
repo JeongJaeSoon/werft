@@ -34,6 +34,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   // Rows written before owner and admin became one role.
   recover_owner: "admin 복구",
   bootstrap_owner: "첫 admin 생성",
+  set_primary_owner: "Primary Owner 지정",
   lock_login: "로그인 잠금",
   takeover: "세션 인수",
   link_account: "Slack 계정 연결",
@@ -190,6 +191,9 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   create_workspace_mcp_server: "워크스페이스 MCP 서버 추가",
   delete_workspace_mcp_server: "워크스페이스 MCP 서버 삭제",
   set_workspace_mcp_credential: "워크스페이스 MCP 서버 인증 정보 변경",
+  create_api_connection: "API 연결 만들기",
+  set_api_connection_key: "API 연결 키 저장",
+  set_agent_api_connection: "에이전트 API 연결 켜기·끄기",
   connect_workspace_mcp_server: "워크스페이스 MCP 서버 연결",
   disconnect_workspace_mcp_server: "워크스페이스 MCP 서버 연결 끊기",
   set_workspace_mcp_tools: "워크스페이스 MCP 도구 허용·차단 변경",

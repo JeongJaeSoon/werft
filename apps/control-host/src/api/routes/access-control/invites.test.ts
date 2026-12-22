@@ -73,6 +73,7 @@ const WORKSPACE_ROW: IdentityWorkspace = {
   name: "Acme",
   settings: {},
   createdAt: new Date("2026-10-01T00:00:00.000Z"),
+  primaryOwnerUserId: null,
 };
 
 function inviteStore(overrides: Partial<InviteStore> = {}): InviteStore {

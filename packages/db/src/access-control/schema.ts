@@ -66,6 +66,9 @@ export const workspaces = pgTable("workspaces", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
+  // The one admin who may read others' conversations for audit. Constraint
+  // triggers hold them a live admin of this workspace.
+  primaryOwnerUserId: uuid("primary_owner_user_id").references(() => users.id),
 });
 
 export const users = pgTable(

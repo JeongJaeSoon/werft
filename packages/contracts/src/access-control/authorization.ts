@@ -371,6 +371,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "credential.bind",
   // User variables: a workspace's own, and one agent's.
   "variable.workspace.manage",
+  "api_connection.manage",
   "variable.agent.manage",
   "binding.manage",
   "binding.approve",
@@ -425,6 +426,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "egress_denial.read",
   // Addresses an agent's sessions reached outside, allowed: the same readers.
   "egress_access.read",
+  // How an agent's workers were launched, one record each: the same readers.
+  "launch_record.read",
   // The allowed addresses that apply to one agent, read only: the same
   // readers as egress_denial.read. Changing them stays workspace.manage.
   "egress_destination.read",
@@ -480,6 +483,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.budget.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),
+  "api_connection.manage": new Set(["workspace"]),
   "variable.agent.manage": new Set(["agent"]),
   "binding.manage": new Set(["workspace", "agent", "surface_binding"]),
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
@@ -506,6 +510,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "conversation_turn.read": new Set(["workspace", "agent"]),
   "egress_denial.read": new Set(["workspace", "agent"]),
   "egress_access.read": new Set(["workspace", "agent"]),
+  "launch_record.read": new Set(["workspace", "agent"]),
   "egress_destination.read": new Set(["agent"]),
   "egress_request.create": new Set(["agent"]),
   "installation.settings.manage": new Set(["workspace"]),

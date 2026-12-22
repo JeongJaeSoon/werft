@@ -195,6 +195,8 @@ export type ResumeSessionResult =
   | { outcome: "execution_revoked" }
   // A source of one of the session's turns was deleted; only a close is left.
   | { outcome: "source_deleted" }
+  // The session is frozen: its requester left and nobody took it over.
+  | { outcome: "awaiting_takeover" }
   // An admin stopped the session; its requester goes on in a new one.
   | { outcome: "admin_terminated" }
   // The parked turn still waits on requests nobody answered and that have

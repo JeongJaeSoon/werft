@@ -1,14 +1,17 @@
 // `bun scripts/changed.ts typecheck|test`: checks only the workspace packages
 // that differ from the merge base with origin/main (commits, staged, unstaged
-// and untracked files). CI runs everything, so this is the local shortcut.
+// and untracked files). Locally it is the shortcut for the whole run; a pull
+// request's `check (static)` runs `typecheck --base HEAD^1` (the merge's first
+// parent), and a main push still typechecks everything.
 //
 // typecheck also takes the packages that depend on a changed one, because a
 // broken type surfaces where it is used. The tests take only the changed
 // packages: a dependent's tests cannot fail on a type, and the rest is CI's.
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { discover } from "../.github/scripts/test-files.ts";
 import {
-  LOCAL_JOBS,
+  defaultJobs,
   runAll,
   type Target,
   typecheckTargets,
@@ -17,6 +20,11 @@ import {
 } from "./typecheck.ts";
 
 const ROOT_CONFIG = /^(tsconfig[^/]*\.json|package\.json|bun\.lock)$/;
+// What decides how the typecheck runs, or which targets it takes; a change to
+// one of them typechecks everything, but tests only what changed. A patch
+// rewrites a dependency's types; tests/tsconfig.json is no package's.
+const TYPECHECK_CONFIG =
+  /^(scripts\/typecheck\.ts|scripts\/changed\.ts|\.github\/workflows\/ci\.yml|biome\.json|bunfig\.toml|tests\/tsconfig\.json|patches\/[^/]+\.patch)$/;
 // Test directories outside the workspaces, run by `bun run test` as well.
 const TEST_ROOTS = ["tests", "examples"];
 
@@ -73,10 +81,20 @@ export function select(files: string[], packages: Workspace[]): Selection {
   };
 }
 
-// Committed, staged and unstaged changes since the merge base, plus new files.
-export function changedFiles(run: (...args: string[]) => string[]): string[] {
+// Committed, staged and unstaged changes since `base` (the merge base with
+// origin/main when none is given), plus new files. A moved file names its old
+// path too: the package it left changed as well.
+export function changedFiles(
+  run: (...args: string[]) => string[],
+  base?: string,
+): string[] {
   return [
-    ...run("diff", "--name-only", ...run("merge-base", "origin/main", "HEAD")),
+    ...run(
+      "diff",
+      "--name-only",
+      "--no-renames",
+      ...(base ? [base] : run("merge-base", "origin/main", "HEAD")),
+    ),
     ...run("ls-files", "--others", "--exclude-standard"),
   ];
 }
@@ -99,11 +117,13 @@ export function plan(
   const selection = select(files, packages);
 
   if (mode === "typecheck") {
+    const all =
+      selection.all || files.some((file) => TYPECHECK_CONFIG.test(file));
     // root and tests import the packages, so any change reaches them.
     const rest = selection.changed.size > 0 || selection.loose;
     const picked = targets.filter(
       ({ name }) =>
-        selection.all ||
+        all ||
         selection.affected.has(name) ||
         ((name === "root" || name === "tests") && rest),
     );
@@ -112,7 +132,7 @@ export function plan(
     return {
       run: "typecheck",
       targets: picked,
-      label: `${selection.all ? "a root config changed, " : ""}${picked.length} typecheck targets`,
+      label: `${all ? "a root config changed, " : ""}${picked.length} typecheck targets: ${picked.map(({ name }) => name).join(" ")}`,
     };
   }
 
@@ -147,17 +167,39 @@ export function testRun(
   };
 }
 
-async function main(mode: string | undefined) {
-  if (mode !== "typecheck" && mode !== "test") {
-    console.error("usage: bun scripts/changed.ts typecheck|test");
+async function main(args: string[]) {
+  const usage =
+    "usage: bun scripts/changed.ts typecheck|test [--base <commit>]";
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs({
+      args,
+      options: { base: { type: "string" } },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch {
+    console.error(usage);
+    return 2;
+  }
+  const [mode, ...extra] = parsed.positionals;
+  const base = parsed.values.base;
+  if ((mode !== "typecheck" && mode !== "test") || extra.length > 0) {
+    console.error(usage);
+    return 2;
+  }
+  if (base !== undefined && (typeof base !== "string" || base === "")) {
+    console.error("--base needs a commit");
     return 2;
   }
   let files: string[];
   try {
-    files = changedFiles(git);
+    files = changedFiles(git, base);
   } catch (error) {
     console.error(
-      `cannot compare with origin/main (run \`git fetch origin main\`): ${error}`,
+      base
+        ? `cannot compare with ${base}: ${error}`
+        : `cannot compare with origin/main (run \`git fetch origin main\`): ${error}`,
     );
     return 2;
   }
@@ -174,7 +216,7 @@ async function main(mode: string | undefined) {
   }
   if (picked.run === "typecheck") {
     console.log(picked.label);
-    return runAll(picked.targets, LOCAL_JOBS);
+    return runAll(picked.targets, defaultJobs());
   }
   const { argv, env } = testRun(picked.filters, process.env);
   const child = Bun.spawn(argv, {
@@ -185,4 +227,4 @@ async function main(mode: string | undefined) {
   return child.exited;
 }
 
-if (import.meta.main) process.exit(await main(process.argv[2]));
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
