@@ -4,4 +4,7 @@
 FROM docker:29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
 USER root
 RUN chmod 4755 /usr/bin/newuidmap /usr/bin/newgidmap
+# Under hostUsers: false the Pod owns ids 0-65535 only; the image's
+# rootless:100000:65536 would fall outside them.
+RUN echo "rootless:1001:64535" >/etc/subuid && cp /etc/subuid /etc/subgid
 USER rootless

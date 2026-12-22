@@ -37,7 +37,28 @@ HELM_SHA256="86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 HELLO_IMAGE="hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1"
 POD=kata-docker-check
-STEPS=(kvm k3s kata kata-pod image seccomp-on tun-plugin userns dockerd hello-world compose limits memory)
+PG_IMAGE="postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+DIND_IMAGE="docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c"
+# probe-mode picks one of the two remaining paths (94S-3296):
+#   rootless: tun + Localhost seccomp + guest seccomp on + setuid image, plus
+#             hostUsers: false and procMount: Unmasked (pod-userns.yaml)
+#   rootful:  dockerd as root in a privileged docker slot, with Kata's
+#             privileged_without_host_devices = true (pod-rootful.yaml)
+PROBE_MODE="$(cat "$HERE/probe-mode")"
+case "$PROBE_MODE" in
+rootless)
+  POD_FILE=pod-userns.yaml
+  STEPS=(kvm k3s features kata kata-pod image seccomp-on tun-plugin dockerd hello-world build compose limits memory)
+  ;;
+rootful)
+  POD_FILE=pod-rootful.yaml
+  STEPS=(kvm k3s features kata kata-pod no-host-devices dockerd-rootful hello-world build compose guest-devices limits memory)
+  ;;
+*)
+  echo "probe-mode must be rootless or rootful, not '${PROBE_MODE}'" >&2
+  exit 1
+  ;;
+esac
 SETUID_IMAGE="docker.io/kata-check/dind-rootless-setuid:local"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -260,7 +281,7 @@ step_userns() {
 start_docker_pod() { # start_docker_pod <seccompProfile json>: 0 when docker info answers
   kubectl delete pod "$POD" --ignore-not-found --wait=true
   sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" \
-    -e "s|__SECCOMP__|$1|" "$HERE/pod.yaml" | kubectl apply -f -
+    -e "s|__SECCOMP__|$1|" "$HERE/$POD_FILE" | kubectl apply -f -
   kubectl wait pod/"$POD" --for=condition=Ready --timeout=300s || return 1
   local i
   for ((i = 0; i < 24; i++)); do
@@ -316,6 +337,92 @@ step_dockerd() {
   mem_snapshot "idle, dockerd up"
 }
 
+step_features() { # whether this Kubernetes has the user namespace gates on (apiserver and kubelet)
+  local node
+  node="$(kubectl get node -o jsonpath='{.items[0].metadata.name}')"
+  {
+    kubectl version 2>&1
+    echo "## apiserver"
+    kubectl get --raw /metrics | grep -E '^kubernetes_feature_enabled\{name="(UserNamespacesSupport|UserNamespacesPodSecurityStandards|ProcMountType)"'
+    echo "## kubelet"
+    kubectl get --raw "/api/v1/nodes/${node}/proxy/metrics" | grep -E '^kubernetes_feature_enabled\{name="(UserNamespacesSupport|ProcMountType)"'
+    echo "## containerd"
+    sudo k3s ctr version
+  } 2>&1 | tee "$OUT_DIR/features.txt"
+}
+
+step_no_host_devices() { # Kata's containerd runtime gets privileged_without_host_devices = true
+  local f files
+  sudo grep -rIl "runtimes.*kata-${HYPERVISOR}" /var/lib/rancher/k3s/agent/etc/containerd/ | tee "$OUT_DIR/containerd-files.txt"
+  files="$(cat "$OUT_DIR/containerd-files.txt")"
+  [ -n "$files" ]
+  for f in $files; do
+    echo "===== $f (before)"
+    sudo grep -n -A8 "kata-${HYPERVISOR}" "$f"
+  done
+  if sudo k3s crictl info | jq -e --arg r "kata-${HYPERVISOR}" '[.. | objects | select(has($r)) | .[$r] | (.privileged_without_host_devices // .privilegedWithoutHostDevices)] | any(. == true)' >/dev/null; then
+    note "privileged_without_host_devices" "already true after kata-deploy"
+  else
+    for f in $files; do
+      case "$f" in */config.toml) [ -n "$(ls "$(dirname "$f")"/config*.toml.tmpl 2>/dev/null)" ] && continue ;; esac
+      sudo awk -v r="kata-${HYPERVISOR}" '
+        { print }
+        $0 ~ "^[[:space:]]*\\[.*runtimes\\.(\"|'"'"')?" r "(\"|'"'"')?\\][[:space:]]*$" { print "  privileged_without_host_devices = true" }
+      ' "$f" | sudo tee "$f.new" >/dev/null
+      sudo mv "$f.new" "$f"
+      echo "===== $f (after)"
+      sudo grep -n -A8 "kata-${HYPERVISOR}" "$f"
+    done
+    sudo systemctl restart k3s
+    local i
+    for ((i = 0; i < 60; i++)); do kubectl get node >/dev/null 2>&1 && break; sleep 5; done
+    kubectl wait node --all --for=condition=Ready --timeout=300s
+    note "privileged_without_host_devices" "written by the probe, k3s restarted"
+  fi
+  sudo k3s crictl info | jq --arg r "kata-${HYPERVISOR}" '[.. | objects | select(has($r)) | .[$r]] | .[0]' | tee "$OUT_DIR/kata-runtime-config.json"
+  jq -e '(.privileged_without_host_devices // .privilegedWithoutHostDevices) == true' "$OUT_DIR/kata-runtime-config.json" >/dev/null
+}
+
+step_dockerd_rootful() {
+  host_snapshot before-docker
+  start_docker_pod ""
+  cat "$OUT_DIR/docker-info.txt"
+  host_snapshot after-dockerd
+  note "docker security options" "$(in_worker docker info --format '{{.SecurityOptions}}')"
+  note "storage driver" "$(in_worker docker info --format '{{.Driver}}')"
+  mem_snapshot "idle, dockerd up"
+}
+
+step_guest_devices() { # what the privileged slot sees in the guest, against the node's own devices
+  {
+    echo "## node: ls /dev"
+    ls /dev | sort
+    echo "## node: /proc/partitions"
+    cat /proc/partitions
+    echo "## docker slot (guest): uname -r"
+    kubectl exec "$POD" -c docker -- uname -r
+    echo "## docker slot (guest): ls /dev"
+    kubectl exec "$POD" -c docker -- sh -c 'ls /dev | sort'
+    echo "## docker slot (guest): /proc/partitions"
+    kubectl exec "$POD" -c docker -- cat /proc/partitions
+    echo "## docker slot (guest): status"
+    kubectl exec "$POD" -c docker -- grep -E '^(Cap|Seccomp)' /proc/self/status
+    echo "## node devices that also appear in the guest (by name)"
+    comm -12 <(ls /dev | sort) <(kubectl exec "$POD" -c docker -- sh -c 'ls /dev | sort')
+    echo "## /dev/kvm in the guest"
+    kubectl exec "$POD" -c docker -- ls -l /dev/kvm 2>&1 || true
+  } 2>&1 | tee "$OUT_DIR/guest-devices.txt"
+}
+
+step_build() { # a build with a RUN line, so the daemon starts a container to build
+  printf 'FROM %s\nRUN echo built-inside-kata > /built\n' "$PG_IMAGE" |
+    kubectl exec -i "$POD" -c worker -- docker build --progress=plain -t kcheck-build:local - 2>&1 | tee "$OUT_DIR/build.txt"
+  local out
+  out="$(in_worker docker run --rm kcheck-build:local cat /built)"
+  echo "run of the built image -> ${out}" | tee -a "$OUT_DIR/build.txt"
+  [ "$out" = "built-inside-kata" ]
+}
+
 step_hello_world() {
   in_worker docker run --rm "$HELLO_IMAGE" 2>&1 | tee "$OUT_DIR/hello-world.txt"
   grep -q "Hello from Docker!" "$OUT_DIR/hello-world.txt"
@@ -340,7 +447,7 @@ step_compose() {
 
 step_limits() {
   kubectl get pod "$POD" -o json >"$OUT_DIR/pod-live.json"
-  if jq -e '[.. | objects | .privileged? // empty] | any(. == true)' "$OUT_DIR/pod-live.json" >/dev/null; then
+  if [ "$PROBE_MODE" = rootless ] && jq -e '[.. | objects | .privileged? // empty] | any(. == true)' "$OUT_DIR/pod-live.json" >/dev/null; then
     echo "privileged is set somewhere in the live Pod" >&2
     return 1
   fi
