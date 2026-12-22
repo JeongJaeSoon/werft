@@ -21,7 +21,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
@@ -33,12 +33,9 @@ import {
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import {
-  MemoryCeilingSetting,
-  MemoryCeilingValue,
-} from "./workspace-memory-ceiling.tsx";
-import { WebSearchSetting, WebSearchValue } from "./workspace-web-search.tsx";
+import { MemoryCeilingSetting } from "./workspace-memory-ceiling.tsx";
 
 // The server's bounds; the web takes contracts as types only, so a test
 // keeps these equal to the contract's values.
@@ -54,44 +51,29 @@ export const SETTINGS_CARD = "flex flex-col gap-4";
 
 export type OnOutcome = (outcome: Outcome | null) => void;
 
-export function WorkspacePage({ children }: { readonly children: ReactNode }) {
+/** Workspace-wide settings an admin opens from the menu. */
+export function WorkspaceSettingsScreen() {
   const { t } = useI18n();
-  const workspaceManage = useHasPermission("workspace.manage");
-  const retentionManage = useHasPermission("audit_retention.manage");
-  const editable = workspaceManage || retentionManage;
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  if (!useHasPermission("workspace.manage"))
+    return (
+      <Page title={t("workspace.general")}>
+        <StatusScreen kind="forbidden" />
+      </Page>
+    );
   return (
     <Page
       title={t("workspace.general")}
-      description={t(editable ? "workspace.description" : "workspace.readOnly")}
+      description={t("workspace.description")}
     >
-      <div className={SECTIONS}>{children}</div>
+      <div className={SECTIONS}>
+        <DiskQuotaNotice />
+        <OutcomeLine outcome={outcome} />
+        <Basics />
+        <WebFetchPreflight onOutcome={setOutcome} />
+        <MemoryCeilingSetting onOutcome={setOutcome} />
+      </div>
     </Page>
-  );
-}
-
-/** Workspace-wide settings an admin opens from the menu. */
-export function WorkspaceSettingsScreen() {
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const workspaceManage = useHasPermission("workspace.manage");
-  const retentionManage = useHasPermission("audit_retention.manage");
-  const editable = workspaceManage || retentionManage;
-  return (
-    <WorkspacePage>
-      <DiskQuotaNotice />
-      <OutcomeLine outcome={outcome} />
-      <Basics />
-      {editable ? (
-        <>
-          <AuditRetention onOutcome={setOutcome} />
-          <WebFetchPreflight onOutcome={setOutcome} />
-          <WebSearchSetting onOutcome={setOutcome} />
-          <PersonalMcpReview onOutcome={setOutcome} />
-          <MemoryCeilingSetting onOutcome={setOutcome} />
-        </>
-      ) : (
-        <ReadOnlySettings />
-      )}
-    </WorkspacePage>
   );
 }
 
@@ -148,76 +130,16 @@ function Basics() {
   );
 }
 
-/** The settings as they stand, for someone who may change none of them. */
-function ReadOnlySettings() {
-  const { t } = useI18n();
-  const settings = useMe()?.workspace?.settings;
-  return (
-    <>
-      <SettingsSection
-        title={t("workspace.retention")}
-        description={t("workspace.retentionHint")}
-        box
-      >
-        <div>
-          {settings
-            ? t("workspace.retentionValue", {
-                days: settings.audit_retention_days,
-              })
-            : "—"}
-        </div>
-      </SettingsSection>
-      <SettingsSection
-        title={t("workspace.guest")}
-        description={t("workspace.guestHint")}
-        box
-      >
-        <div>
-          {t(
-            settings?.slack_guest_enabled
-              ? "workspace.guestValueOn"
-              : "workspace.guestValueOff",
-          )}
-        </div>
-      </SettingsSection>
-      <SettingsSection
-        title={t("workspace.webFetch")}
-        description={t("workspace.webFetchHint")}
-        box
-      >
-        <div>
-          {t(
-            (settings?.web_fetch_preflight ?? false)
-              ? "workspace.webFetchValueOn"
-              : "workspace.webFetchValueOff",
-          )}
-        </div>
-      </SettingsSection>
-      <WebSearchValue />
-      <SettingsSection
-        title={t("workspace.personalReview")}
-        description={t("workspace.personalReviewHint")}
-        box
-      >
-        <div>
-          {t(
-            settings?.personal_mcp_review_all
-              ? "workspace.personalReviewValueOn"
-              : "workspace.personalReviewValueOff",
-          )}
-        </div>
-      </SettingsSection>
-      <MemoryCeilingValue />
-    </>
-  );
-}
-
 /**
- * How long refused and allowed decisions are kept. Only an admin changes it; a
- * value outside the server's bounds is refused here, before the request. This
- * card is the audit retention.
+ * How long refused and allowed decisions are kept, on the audit log's page.
+ * Only an admin changes it; a value outside the server's bounds is refused
+ * here, before the request.
  */
-function AuditRetention({ onOutcome }: { readonly onOutcome: OnOutcome }) {
+export function AuditRetention({
+  onOutcome,
+}: {
+  readonly onOutcome: OnOutcome;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -420,9 +342,14 @@ function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
 
 /**
  * Whether every result a personal MCP connection produced in a channel waits
- * for its owner's review. Off by default; flipped as the WebFetch switch is.
+ * for its owner's review, on the MCP servers' page. Off by default; flipped as
+ * the WebFetch switch is.
  */
-function PersonalMcpReview({ onOutcome }: { readonly onOutcome: OnOutcome }) {
+export function PersonalMcpReview({
+  onOutcome,
+}: {
+  readonly onOutcome: OnOutcome;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();

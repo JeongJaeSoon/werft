@@ -54,6 +54,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { AuditRetention } from "./workspace-settings.tsx";
 
 /** Rows on one page of the list. */
 export const AUDIT_PAGE_SIZE = 50;
@@ -272,6 +273,7 @@ function auditActorsQuery(client: ApiClient) {
 export function AuditLogScreen() {
   const { t } = useI18n();
   const search = auditLogSearch(useSearch({ strict: false }));
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   if (!useHasPermission("audit_log.read")) {
     return <StatusScreen kind="not-found" />;
   }
@@ -279,6 +281,8 @@ export function AuditLogScreen() {
     <Page title={t("auditLog.title")} description={t("auditLog.description")}>
       {/* Another link opens the list afresh with its own filters. */}
       <AuditLog key={JSON.stringify(search)} search={search} />
+      <OutcomeLine outcome={outcome} />
+      <AuditRetention onOutcome={setOutcome} />
     </Page>
   );
 }

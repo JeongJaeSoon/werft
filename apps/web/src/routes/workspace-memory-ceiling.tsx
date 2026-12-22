@@ -32,7 +32,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import {
   aboveCeiling,
   MemoryAccessChoice,
-  memoryAccessLabel,
 } from "../components/memory-access-choice.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
@@ -159,30 +158,6 @@ export function MemoryCeilingSetting({
           </FieldDescription>
         </>
       )}
-    </SettingsSection>
-  );
-}
-
-/** The ceiling as it stands, for someone who may not change it. */
-export function MemoryCeilingValue() {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const workspaceId = useMe()?.workspace?.id ?? "";
-  const read = useQuery(ceilingQuery(client, workspaceId));
-  if (absent(read.error)) return null;
-  return (
-    <SettingsSection
-      title={t("memoryAccess.ceiling.title")}
-      description={t("memoryAccess.ceiling.hint")}
-      box
-    >
-      <div>
-        {read.data
-          ? t("memoryAccess.ceiling.value", {
-              value: memoryAccessLabel(t, read.data.access_ceiling),
-            })
-          : "—"}
-      </div>
     </SettingsSection>
   );
 }
