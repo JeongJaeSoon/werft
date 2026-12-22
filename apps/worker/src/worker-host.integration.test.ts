@@ -670,6 +670,8 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
       "worker.workspace.prepared",
       "worker.turn.started",
       "worker.stopping",
+      // Asked to stop before the next tool; the command never gets there.
+      "worker.boundary_stop.asked",
       "worker.engine.exited",
       "worker.released",
       "worker.stopped",
