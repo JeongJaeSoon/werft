@@ -447,6 +447,16 @@ test("only the documentation UI routes are excluded from OpenAPI", () => {
   }
 });
 
+// This file mounts routes in its own order, so the server's is read from source.
+test("the server mounts the fixed /v1/agents routes before /v1/agents/{id}", async () => {
+  const source = await Bun.file(`${import.meta.dir}/server.ts`).text();
+  const fixed = source.indexOf("agentSettings(router);");
+  expect(fixed).toBeGreaterThan(-1);
+  expect(fixed).toBeLessThan(
+    source.indexOf("registerAgentRoutes(router, agents);"),
+  );
+});
+
 test("the production OpenAPIHono registry contains every declared route", () => {
   const document = apiApp().getOpenAPI31Document({
     openapi: "3.1.0",
