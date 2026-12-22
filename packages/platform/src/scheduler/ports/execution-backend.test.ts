@@ -156,7 +156,7 @@ describe("installedIsolation", () => {
     const none = {
       highest: false,
       standard: false,
-      lowest: "reduced",
+      lowest: "reduced" as const,
       runtimeClassNames: {},
     };
     expect(read()).toEqual(none);
