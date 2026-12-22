@@ -15,6 +15,7 @@ import {
   sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_WORKER_DRAINED_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
   type WorkerEvent,
@@ -163,7 +164,11 @@ import {
   contiguousThrough,
   turnWroteEvents,
 } from "./attempt-stream.ts";
-import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
+import {
+  carriedOnUnsaved,
+  carryStoppedTurnOn,
+  endedAtBoundary,
+} from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -2813,8 +2818,15 @@ export function createPostgresWorkerUnitOfWork(
           input.terminal.status === "interrupted" &&
           !input.checkpoint &&
           input.terminal.reason !== TURN_INTERRUPTED_BEFORE_INPUT_REASON &&
-          !endedAtBoundary(input.terminal.reason)
+          !carriedOnUnsaved(input.terminal.reason)
         ) {
+          // The worker goes after this answer: the turn is lost unsaved.
+          if (input.terminal.reason === TURN_WORKER_DRAINED_REASON) {
+            await notices.enqueueMutedUnsavedDrainNotice(tx, {
+              sessionId: fence.sessionId,
+              turnSequence: turn.sequence,
+            });
+          }
           return {
             outcome: "checkpoint_rejected",
             reason: "an interrupted turn must commit a checkpoint with it",

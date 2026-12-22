@@ -138,6 +138,7 @@ import {
   type StoredSourceSet,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
+  unsavedDrainNoticeText,
 } from "@werft-ai/platform";
 import { textReply, toolReply } from "@werft-ai/testkit/fake-anthropic";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
@@ -17651,6 +17652,121 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     }
     expect(await receiptCount()).toBe(receiptsBefore);
     return told(at.view);
+  }
+
+  test.each(
+    (["notify_only", "progress", "per_step"] as const).flatMap((reportMode) =>
+      [false, true].map((muted) => [reportMode, muted] as const),
+    ),
+  )(
+    "a turn a shutdown cut and could not save is told of once in a %s thread (muted: %p)",
+    async (reportMode, muted) => {
+      const at = await work();
+      const gateway = createWorkerGateway({
+        work: schema.createPostgresWorkerUnitOfWork(db),
+        catalog: await settingsCatalog(db),
+        checkpoints: { verify: async () => ({ status: "verified" }) },
+        pending: schema.createPostgresWorkerPendingStore(db),
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 60_000,
+          sleep: async () => {},
+        },
+      });
+      const launch = await launchSession(db, { sessionId: at.sessionId });
+      const claimed = await gateway.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: launch.executionId,
+          execution_generation: launch.generation,
+          credential: { kind: "launch_nonce", nonce: launch.nonce },
+        },
+      );
+      const principal = {
+        kind: "session" as const,
+        attemptId: claimed.attempt_id,
+        sessionId: claimed.session_id,
+        leaseEpoch: claimed.lease_epoch,
+        executionGeneration: claimed.execution_generation,
+        authRevision: claimed.auth_revision,
+      };
+      const scope = {
+        session_id: claimed.session_id,
+        turn_id: null,
+        attempt_id: claimed.attempt_id,
+        lease_epoch: claimed.lease_epoch,
+        execution_generation: claimed.execution_generation,
+        auth_revision: claimed.auth_revision,
+      };
+      const turnId = (await gateway.nextInput(principal, scope)).input?.turn_id;
+      if (turnId === undefined) throw new Error("no input delivered");
+      await db.update(schema.sessionLinks).set({ reportMode, muted });
+      await sendThreadLines();
+      slack.messages.length = 0;
+
+      // Asked twice, as a retried request would be: told once all the same.
+      for (let ask = 0; ask < 2; ask += 1) {
+        await expect(
+          gateway.finalize(principal, {
+            ...scope,
+            turn_id: turnId,
+            finalize_key: `${scope.attempt_id}:${turnId}`,
+            final_source_sequence: 0,
+            terminal: {
+              status: "interrupted",
+              reason: "worker_drained",
+              result: null,
+              usage: null,
+            },
+            checkpoint: null,
+          }),
+        ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+      }
+      await gateway.release(principal, {
+        ...scope,
+        reason: "received SIGTERM",
+        stop_kind: "drain",
+      });
+      await confirmExecutionGone(db, launch.executionId);
+      await sendThreadLines();
+      await sendThreadLines();
+
+      const told = slack.messages.filter(
+        (posted) =>
+          posted.method === "chat.postMessage" && posted.threadTs === ROOT,
+      );
+      expect(told).toHaveLength(1);
+      expect(told[0]?.text).toBe(
+        muted
+          ? unsavedDrainNoticeText("en")
+          : `${SLACK_NOTICE_MESSAGES.en.workerGone} ${SLACK_NOTICE_MESSAGES.en.workerGoneNote}`,
+      );
+    },
+  );
+
+  function sendThreadLines() {
+    const api = createSlackBotApi({ apiUrl: slack.url });
+    const botToken = (workspaceId: string, slackAppId: string) =>
+      slackBotToken(
+        createPostgresSecretStore(db, key),
+        workspaceId,
+        slackAppId,
+      );
+    return drainSlackOutbox({
+      outbox: schema.createPostgresSlackOutboxStore(db),
+      slack: api,
+      botToken,
+      delivery: createRowDelivery({
+        slack: api,
+        botToken,
+        consoleOrigin: null,
+      }),
+      logger,
+      consoleOrigin: null,
+      batchSize: 10,
+      leaseMs: 30_000,
+      deadline: Date.now() + 10_000,
+    });
   }
 
   test("work on a turn: how long the turn has run and the messages waiting behind it, once for the post's two events", async () => {

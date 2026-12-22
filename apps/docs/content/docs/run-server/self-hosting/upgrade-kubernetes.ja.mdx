@@ -281,7 +281,7 @@ worker は終了シグナル（SIGTERM）を受け取ると、実行中の turn 
 - **予告時間内に止まって保存する必要があります。** worker はシグナルを受け取るとすぐ停止を求めますが、ノードは worker の終了猶予（120 秒）にかかわらず予告時間が過ぎると消えます。予告時間はクラウドによって異なります（AWS は 2 分、Google Cloud は約 30 秒）。その間に次のツールが来ないか保存が終わらなければ、上のとおり途切れます。
 - **退避防止の値（`scheduler.workerDisruptionBudget.enabled`）は回収を防ぎません。** ツールが eviction でノードを空にするとき、値が `true` なら PDB が worker Pod の退避を止めるため、worker はノードが消えるまで SIGTERM を受け取れず途切れます。spot ノードに worker を置くときは、この値をオフ（既定）のままにします。Pod の縮小防止の印（`safe-to-evict: "false"`、`karpenter.sh/do-not-disrupt: "true"`）も縮小を止めるだけで、回収は止めません。
 - **止まらない turn があります。** ツールを呼ばない turn、background task がある turn、checkpoint を残せない turn は止まらず、猶予内に自ら終わらなければ `worker_gone` になります。
-- **止まった後の保存が失敗すると**、worker は終了前にもう一度保存を試みます。それも失敗すると、セッションは `recovery_required` となり `context_gap_detected` イベントが残ります。オペレーターが復旧を決めます。
+- **止まった後の保存が失敗すると**、worker は終了前にもう一度保存を試みます。それも失敗すると、そのターンは上の途切れたターン（`worker_gone`）となり、引き継ぐターンは作られません。最後に保存した後の変更は残らないことがあります。
 
 ## worker namespace の移動 [#worker-namespace-옮기기]
 

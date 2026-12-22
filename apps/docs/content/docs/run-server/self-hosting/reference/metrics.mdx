@@ -169,7 +169,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 | `budget_capture_owed_seconds` | worker | 예산이 다해 내려가며 저장에 쓴 초 | `result`(`captured`, `failed`) |
 | `context_gaps_total` | control-host | `1` | `detected_at`(`claim`, `execution_gone`) |
 | `session_reattach_seconds` | control-host | worker가 세션을 돌려준 뒤 다시 claim될 때까지의 초 | 없음 |
-| `storage_unavailable_total` | control-host | `1`, 객체 저장소 때문에 API 요청이 503일 때 | `path` |
+| `storage_unavailable_total` | control-host | `1`, 객체 저장소 때문에 API 요청이 503일 때 | `route_template` |
 
 ## compose 지표와의 대응
 

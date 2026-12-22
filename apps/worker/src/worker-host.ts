@@ -34,6 +34,7 @@ import {
 import { noteTurnCoAuthor } from "./attribution-repair.ts";
 import {
   askAfterPoll,
+  DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
   stoppedTurnReason,
 } from "./boundary-stop.ts";
@@ -1864,15 +1865,17 @@ export class WorkerHost {
           this.turn?.turnId === turnId ? this.turn.spans : NO_TURN_SPANS
         ).beginCheckpoint();
         checkpointSpan = span;
-        const rawCapturing = this.owedCapture
-          .capture(
-            run,
-            parked ? { pendingApprovals: parking.approvals } : undefined,
-          )
-          .catch((error: unknown) => {
-            span.fail(describe(error));
-            throw error;
-          });
+        const rawCapturing = (
+          ask?.reason === DRAIN_STOP_REASON && stopped
+            ? this.owedCapture.captureCut(run)
+            : this.owedCapture.capture(
+                run,
+                parked ? { pendingApprovals: parking.approvals } : undefined,
+              )
+        ).catch((error: unknown) => {
+          span.fail(describe(error));
+          throw error;
+        });
         const capturing =
           interruptTurn === undefined
             ? rawCapturing
