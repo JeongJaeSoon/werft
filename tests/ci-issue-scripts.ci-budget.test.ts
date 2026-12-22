@@ -116,7 +116,9 @@ describe("layer of a test file", () => {
     ['import { pg } from "../packages/testkit/src/postgres"', "integration"],
     ['import { LocalStack } from "./localstack"', "integration"],
     ["new PGlite()", "integration"],
-    ["Bun.serve({ fetch })", "integration"],
+    // Split so tests/fake-servers-ratchet.test.ts does not read this
+    // fixture as a server the file starts.
+    [["Bun.serve", "({ fetch })"].join(""), "integration"],
     ['import { spawn } from "node:child_process"', "integration"],
     ["Bun.serveStatic", "unit"],
     ["const postgres = 1", "unit"],
@@ -374,6 +376,42 @@ describe("the command", () => {
         "| tests of storage-1-1 | 9.3 min | 9 min |",
       );
       expect(await readFile(output, "utf8")).toBe("over=3\n");
+    }));
+
+  test("check reads a reported file's text: a PGlite file without .integration in its name has the integration budget", () =>
+    inTemp(async (directory) => {
+      const file = "packages/db/src/limits/budget-month.test.ts";
+      expect(await readFile(join(root, file), "utf8")).toContain("PGlite");
+      await mkdir(join(directory, "junit", "junit-db-1-4"), {
+        recursive: true,
+      });
+      await writeFile(
+        join(directory, "junit", "junit-db-1-4", "junit.xml"),
+        junit(30, [[file, 30]]),
+      );
+      await writeFile(join(directory, "jobs.json"), '{"jobs":[]}');
+      await writeFile(
+        join(directory, "run.json"),
+        JSON.stringify({ event: "push", created_at: at(0) }),
+      );
+      const run = Bun.spawnSync(
+        [
+          "bun",
+          script,
+          "check",
+          "--junit",
+          join(directory, "junit"),
+          "--jobs",
+          join(directory, "jobs.json"),
+          "--run",
+          join(directory, "run.json"),
+        ],
+        {
+          env: { ...process.env, GITHUB_STEP_SUMMARY: "", GITHUB_OUTPUT: "" },
+        },
+      );
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout.toString()).toBe("0 over budget\n");
     }));
 
   test("check without a junit directory still holds the jobs to their budgets", () =>

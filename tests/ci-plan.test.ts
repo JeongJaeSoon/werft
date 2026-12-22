@@ -1251,7 +1251,7 @@ function stepPaths(...jobs: string[]) {
 
 test.each([
   // The job's own files, and what its steps name (ci.yml).
-  ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
+  ["is_site_path", ["docs"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {

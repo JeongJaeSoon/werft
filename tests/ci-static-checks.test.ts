@@ -694,11 +694,7 @@ test("required check only accepts verified product or documentation results", ()
   );
 });
 
-const plannedConsumers = [
-  "helm-chart",
-  "docs",
-  "workspace-quota",
-] as const;
+const plannedConsumers = ["helm-chart", "docs", "workspace-quota"] as const;
 
 // The heavy jobs `integration` holds to the plan; `check` does not wait for them.
 const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
