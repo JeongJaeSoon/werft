@@ -9,7 +9,9 @@ outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 
 ## What you will do [#무엇을-하게-되나]
 
-Installation admins register a company OpenID Connect (OIDC) provider (such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak) in the console, verify it with a test sign-in, enable it, and configure sign-up and password sign-in rules.
+Only the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) can add, change, turn on, turn off or delete providers, close and reopen password sign-in, and change the emergency admin. Other admins can read these settings, and the buttons are locked for them.
+
+The primary owner registers a company OpenID Connect (OIDC) provider (such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak) in the console, verifies it with a test sign-in, enables it, and configures sign-up and password sign-in rules.
 
 werft supports two sign-in methods: **password** (always used to create the first admin; even when closed installation-wide, one emergency admin retains password access) and **OIDC providers** (multiple providers can be registered in the console, one per issuer).
 

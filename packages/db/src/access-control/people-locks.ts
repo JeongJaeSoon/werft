@@ -105,6 +105,23 @@ export async function isPrimaryOwner(
   return row !== undefined;
 }
 
+/**
+ * `isPrimaryOwner` of one workspace, held to the end of the transaction: a
+ * transfer waits, so a write only the primary owner may make commits as theirs.
+ */
+export async function lockPrimaryOwner(
+  tx: Database,
+  workspaceId: string,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ userId: workspaces.primaryOwnerUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .for("share");
+  return row?.userId === userId;
+}
+
 /** Names `userId` the workspace's primary owner; the receipt that made them admin is the record. */
 export async function namePrimaryOwner(
   tx: Database,

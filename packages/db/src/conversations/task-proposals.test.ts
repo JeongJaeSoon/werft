@@ -602,6 +602,7 @@ describe("task proposals", () => {
       agentId,
       topicId,
       turnId: expect.any(String),
+      routineRunId: null,
     });
     expect(await states()).toEqual({
       [a]: "expired",
@@ -874,6 +875,7 @@ describe("task proposals", () => {
           threadTs: THREAD,
         },
         shareScope: "private_channel",
+        lookAround: null,
       });
       const starter = await newUser();
       await store().startAtomic({ proposalId: id, agentId, starter });

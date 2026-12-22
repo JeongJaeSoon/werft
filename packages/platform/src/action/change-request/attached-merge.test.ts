@@ -138,6 +138,7 @@ function harness(
   const forgeFor = (repository: string): GitHubApi => ({
     maxBodyLength: 65_536,
     getRepository: unused,
+    itemState: unused,
     getBranchHead: unused,
     readTree: unused,
     readBlob: unused,

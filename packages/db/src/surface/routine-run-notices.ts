@@ -3,11 +3,12 @@ import {
   routineNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  RoutinePassDeps,
-  RoutineRecord,
-  SurfaceOutboxStatus,
-  SurfaceOutboxWriter,
+import {
+  ROUTINE_STOP_AFTER,
+  type RoutinePassDeps,
+  type RoutineRecord,
+  type SurfaceOutboxStatus,
+  type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -137,13 +138,18 @@ export function createPostgresRoutinePausedLines(
             cause === "maker_unseen" && routine.state === "ended"
               ? "once_maker_unseen"
               : (cause ?? "missed"),
-          count: routine.consecutiveMisses,
+          count:
+            cause === "ignored"
+              ? ROUTINE_STOP_AFTER
+              : routine.consecutiveMisses,
           mentionUserIds,
         }),
         locale,
         ...(mentionUserIds.length === 0
           ? {}
           : { mention_user_ids: mentionUserIds }),
+        // Its people may turn it back on from Slack: nothing failed.
+        ...(cause === "ignored" ? { resume_routine_id: routine.id } : {}),
       },
       dedupeKey: routinePausedKey(run.id),
     });

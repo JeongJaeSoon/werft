@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createDatabaseIdentityReader,
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   DatabaseIdentityStore,
@@ -189,6 +190,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
       flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
     });
     const authorization = createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
       agents: { agentOf: async () => null, isAdmin: async () => false },
       decisions: { record: async () => {} },
     });

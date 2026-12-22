@@ -280,7 +280,7 @@ describe("conversationRead: allowed", () => {
     ]);
   });
 
-  test("each kind gets its own row: tree contents, pull_request pull_requests, ci_status actions and checks, ci_log actions", async () => {
+  test("each kind gets its own row: tree contents, pull_request pull_requests, ci_status actions and checks, ci_log actions, issue issues", async () => {
     const { read, author } = harness();
     for (const kind of KINDS) await read("app", kind);
     expect(author.issued.map(({ permissions }) => permissions)).toEqual([
@@ -289,6 +289,7 @@ describe("conversationRead: allowed", () => {
       { pull_requests: "read" },
       { actions: "read", checks: "read" },
       { actions: "read" },
+      { issues: "read" },
     ]);
   });
 
@@ -665,8 +666,10 @@ describe("conversationRead: choosing among registered author Apps", () => {
 });
 
 describe("conversationRead: properties", () => {
-  test("every kind has a row, and every access in every row is read", () => {
-    expect([...KINDS].sort()).toEqual([...REPOSITORY_READ_KIND_VALUES].sort());
+  test("every kind has a row, a look-around target's issue one more, and every access in every row is read", () => {
+    expect([...KINDS].sort()).toEqual(
+      [...REPOSITORY_READ_KIND_VALUES, "issue" as const].sort(),
+    );
     for (const kind of KINDS) {
       const levels = Object.values(CONVERSATION_READ_PERMISSIONS[kind]);
       expect(levels.length).toBeGreaterThan(0);

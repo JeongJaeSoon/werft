@@ -519,6 +519,7 @@ import {
   terminateSessionResponseSchema,
   timelineQuerySchema,
   timelineResponseSchema,
+  transferPrimaryOwnerRequestSchema,
   turnIdParamsSchema,
   turnSummarySchema,
   unlinkMyLoginMethodResponseSchema,
@@ -872,6 +873,7 @@ const responseComponents = {
   TimelineResponse: timelineResponseSchema,
   RevokeOtherLoginSessionsResponse: revokeOtherLoginSessionsResponseSchema,
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
+  TransferPrimaryOwnerRequest: transferPrimaryOwnerRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
   AuditRetentionResponse: auditRetentionResponseSchema,
   ListAuditEventsResponse: listAuditEventsResponseSchema,
@@ -2030,9 +2032,9 @@ const INSTALLATION_CONFIG_EXAMPLE = {
   session_archive: { available: true, reason: null },
   budget_time_zone_change: null,
 };
-const LOGIN_PROVIDER_MANAGERS = SETTINGS_MANAGERS;
-const EMERGENCY_ADMIN_NOTE =
-  "The person is the emergency admin (`details.reason_code: emergency_admin`): name another admin with PATCH /v1/login-settings first.";
+const LOGIN_PROVIDER_MANAGERS = `${SETTINGS_MANAGERS} Changing sign-in methods takes the workspace's primary owner (\`login_method.manage\`).`;
+const KEPT_ADMIN_NOTE =
+  "The person is the emergency admin (`details.reason_code: emergency_admin`: name another admin with PATCH /v1/login-settings first) or the primary owner (`primary_owner`: transfer primary owner first).";
 const LOGIN_SETTINGS_EXAMPLE = {
   password_login: "on",
   emergency_admin: {
@@ -2095,7 +2097,7 @@ const SETTINGS_CONNECTION_EXAMPLE = {
   endpoint: "https://api.anthropic.com",
   billing: "per_token",
   auth_kind: "api_key",
-  models: ["claude-sonnet-5", "claude-haiku-5"],
+  models: ["claude-sonnet-5", "claude-haiku-5-5"],
   model_families: null,
   credential: { source: "stored", last4: "x9Qa" },
   created_at: "2026-11-04T03:00:00.000Z",
@@ -2109,7 +2111,7 @@ const SETTINGS_CONNECTION_EXAMPLE = {
       changed_at: null,
     },
     {
-      model: "claude-haiku-5",
+      model: "claude-haiku-5-5",
       billing: "per_token",
       basis: "table",
       changed_by: null,
@@ -2626,7 +2628,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Issue a one-time password reset link for a member (admin only)",
     description:
-      "Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an admin.",
+      "Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. A link for the primary owner of any workspace answers 409 REVISION_CONFLICT with `details.reason_code: primary_owner`, and a link issued before they became the primary owner no longer works. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an admin.",
     auth: "session",
     body: "IssuePasswordResetRequest",
     success: { status: 201, schema: "IssuePasswordResetResponse" },
@@ -2636,7 +2638,33 @@ export const API_ROUTE_DECLARATIONS = [
       NOT_FOUND:
         "The workspace is not the session's, or the user is not an active member of it, is turned off, or has no password (an account that signs in only with a provider).",
       REVISION_CONFLICT:
-        "Password sign-in is closed and the member is not the emergency admin (`details.reason_code: password_login_closed`).",
+        "The member is the primary owner (`details.reason_code: primary_owner`), or password sign-in is closed and they are not the emergency admin (`password_login_closed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/primary-owner",
+    operationId: "transferPrimaryOwner",
+    tag: "Members",
+    summary:
+      "Hand the primary owner role to another admin (primary owner only)",
+    description:
+      "Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: the operator moves the role with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.",
+    auth: "session",
+    body: "TransferPrimaryOwnerRequest",
+    requestExample: {
+      user_id: "7b0c3f1a-2d4e-4f8a-9c1b-5e6d7a8b9c0d",
+      current_password: "the password you sign in with",
+    },
+    success: { status: 204, description: "The role has moved." },
+    errors: [400, 401, 403, 404, 409, 413, 429, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      FORBIDDEN:
+        "You are not the workspace's primary owner, or the current password is wrong.",
+      REVISION_CONFLICT:
+        "The other person is not an active admin of this workspace (`details.reason_code: not_eligible`).",
     },
     idempotent: false,
   },
@@ -2645,7 +2673,8 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
     tag: "Workspace settings",
-    summary: "Set the audit log's retention window in days (admin only)",
+    summary:
+      "Set the audit log's retention window in days (primary owner only)",
     description:
       "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
     auth: "session",
@@ -4540,7 +4569,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateInstallationConfig",
     tag: "Installation settings",
     summary: "Save execution settings",
-    description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
+    description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves \`session_cleanup_after_days\` (\`session_cleanup.manage\`). All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
     auth: "session",
     body: "UpdateInstallationConfigRequest",
     requestExample: {
@@ -7033,7 +7062,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Change a member's role",
     description:
-      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the emergency admin (409 REVISION_CONFLICT). Writes a `change_member_role` receipt when the role changes.",
+      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the emergency admin (409 REVISION_CONFLICT), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `change_member_role` receipt when the role changes.",
     auth: "session",
     body: "UpdateMemberRequest",
     success: { status: 200, schema: "MemberView" },
@@ -7048,7 +7077,7 @@ export const API_ROUTE_DECLARATIONS = [
       ],
     },
     errorNotes: {
-      REVISION_CONFLICT: EMERGENCY_ADMIN_NOTE,
+      REVISION_CONFLICT: KEPT_ADMIN_NOTE,
     },
     idempotent: false,
   },
@@ -7059,7 +7088,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -7069,7 +7098,7 @@ export const API_ROUTE_DECLARATIONS = [
       409: ["LAST_ADMIN", "REVISION_CONFLICT"],
     },
     errorNotes: {
-      REVISION_CONFLICT: EMERGENCY_ADMIN_NOTE,
+      REVISION_CONFLICT: KEPT_ADMIN_NOTE,
     },
     idempotent: false,
   },
@@ -7098,7 +7127,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Suspend an account",
     description:
-      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.",
+      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin or the primary owner of any workspace answers 409 (`details.reason_code` names which). Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -7108,7 +7137,7 @@ export const API_ROUTE_DECLARATIONS = [
       409: ["REVISION_CONFLICT"],
     },
     errorNotes: {
-      REVISION_CONFLICT: EMERGENCY_ADMIN_NOTE,
+      REVISION_CONFLICT: KEPT_ADMIN_NOTE,
     },
     idempotent: false,
   },
@@ -8994,7 +9023,7 @@ export const API_ROUTE_DECLARATIONS = [
               user_id: "019a0000-0000-7000-8000-0000000000a1",
             },
             decision: "reply",
-            models: ["claude-sonnet-4-5"],
+            models: ["claude-sonnet-5-6"],
             input_tokens: 900,
             output_tokens: 40,
             cost_usd: "0.003300",
@@ -9045,7 +9074,7 @@ export const API_ROUTE_DECLARATIONS = [
             user_id: "019a0000-0000-7000-8000-0000000000a1",
           },
           decision: "reply",
-          models: ["claude-sonnet-4-5"],
+          models: ["claude-sonnet-5-6"],
           input_tokens: 900,
           output_tokens: 40,
           cost_usd: "0.003300",
@@ -11875,7 +11904,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "anthropic-main",
             kind: "anthropic",
             billing: "metered",
-            models: ["claude-sonnet-5", "claude-haiku-5"],
+            models: ["claude-sonnet-5", "claude-haiku-5-5"],
             model_successors: {},
           },
         ],
@@ -12417,7 +12446,7 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
-      models: ["claude-sonnet-5", "claude-haiku-5"],
+      models: ["claude-sonnet-5", "claude-haiku-5-5"],
     },
     success: {
       status: 200,
@@ -12474,12 +12503,12 @@ export const API_ROUTE_DECLARATIONS = [
             selected: true,
           },
           {
-            id: "claude-haiku-5",
-            display_name: "Claude Haiku 5",
+            id: "claude-haiku-5-5",
+            display_name: "Claude Haiku 5.5",
             selected: false,
           },
         ],
-        missing: ["claude-sonnet-4-5"],
+        missing: ["claude-sonnet-5-6"],
         skipped: 0,
         truncated: false,
       },

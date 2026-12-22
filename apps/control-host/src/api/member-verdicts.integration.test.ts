@@ -297,13 +297,17 @@ integration("the member list offers what the writes accept", () => {
         } else {
           const statuses = {
             self_protected: 403,
+            primary_owner: 409,
             member_disabled: 409,
             account_disabled: 409,
             last_admin: 409,
           } as const;
           expect(answer, label).toEqual({
             status: statuses[verdict.reason],
-            code: verdict.reason.toUpperCase(),
+            code:
+              verdict.reason === "primary_owner"
+                ? "REVISION_CONFLICT"
+                : verdict.reason.toUpperCase(),
           });
           expect(after, label).toEqual(before);
         }
