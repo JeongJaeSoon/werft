@@ -118,7 +118,7 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-Sending a key outside the workspace (such as `scripts/local.sh key quickstart …`) returns `404` because the settings are not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
+Sending another workspace's key returns `404` because the settings are not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 </Tab>
 </Tabs>
