@@ -193,7 +193,9 @@ export const proposalStateOfTurn = (turnId: SQL) =>
     (SELECT rp.state FROM routine_proposals rp WHERE rp.turn_id = ${turnId}))`;
 
 // Every proposal `p` of a live agent `a`, a look-around one's place as `l`.
-const placedProposals = sql`
+// A function: the module of `lookAroundPlace` imports this one too, and may
+// still be loading as this one is read.
+const placedProposals = () => sql`
   task_proposals p
   JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
   LEFT JOIN LATERAL ${lookAroundPlace} l ON true`;
@@ -610,7 +612,7 @@ export function createPostgresTaskProposalStore(
       const rows = rowsOf(
         await db.execute(sql`
           WITH listed AS (
-            SELECT p.id, p.workspace_id FROM ${placedProposals}
+            SELECT p.id, p.workspace_id FROM ${placedProposals()}
             WHERE p.id = ${input.proposalId}::uuid
               AND ${listable(db, input.workspaceId, userId)}
           ), skipped AS (
@@ -682,7 +684,7 @@ export function createPostgresTaskProposalStore(
                   r.commit_sha), '[]'::json)
                 FROM conversation_turn_repository_reads r
                 WHERE r.turn_id = p.turn_id) AS repository_reads
-            FROM ${placedProposals}
+            FROM ${placedProposals()}
             LEFT JOIN conversation_turns t ON t.id = p.turn_id
             LEFT JOIN conversation_topics tp ON tp.id = p.topic_id
             WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}

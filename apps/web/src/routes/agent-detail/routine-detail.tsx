@@ -729,11 +729,16 @@ function proposalsMade(
       dot,
       text: t("agent.routines.run.proposals.untouched", { count }),
     };
-  const each = (["open", "started", "expired", "withdrawn"] as const)
-    .filter((state) => made[state] > 0)
-    .map((state) =>
-      t(`agent.routines.run.proposals.${state}`, { count: made[state] }),
-    );
+  const each = (
+    [
+      ["agent.routines.run.proposals.open", open],
+      ["agent.routines.run.proposals.started", started],
+      ["agent.routines.run.proposals.expired", expired],
+      ["agent.routines.run.proposals.withdrawn", withdrawn],
+    ] as const
+  )
+    .filter(([, some]) => some > 0)
+    .map(([key, some]) => t(key, { count: some }));
   return {
     count,
     dot,
