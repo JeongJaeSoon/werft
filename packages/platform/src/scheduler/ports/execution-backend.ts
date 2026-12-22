@@ -543,6 +543,11 @@ export function assertRuntimeInstalled(
 export type InstalledIsolation = {
   readonly standard: boolean;
   readonly highest: boolean;
+  /** The RuntimeClass of each runtime prepared, for the launch record. */
+  readonly runtimeClassNames?: {
+    readonly standard?: string;
+    readonly highest?: string;
+  };
 };
 
 /**
@@ -555,11 +560,15 @@ export type InstalledIsolation = {
 export function installedIsolation(
   environment: Readonly<Record<string, string | undefined>>,
 ): InstalledIsolation {
-  const named = (value: string | undefined) =>
-    value !== undefined && value.trim() !== "";
+  const standard = environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS?.trim();
+  const highest = environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS?.trim();
   return {
-    standard: named(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
-    highest: named(environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS),
+    standard: Boolean(standard),
+    highest: Boolean(highest),
+    runtimeClassNames: {
+      ...(standard ? { standard } : {}),
+      ...(highest ? { highest } : {}),
+    },
   };
 }
 

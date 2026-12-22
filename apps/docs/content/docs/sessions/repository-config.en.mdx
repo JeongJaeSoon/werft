@@ -1,0 +1,147 @@
+---
+title: "Repository configuration file (.werft) (design)"
+description: "A design for declaring the tools, docker, environment variables and setup and start commands a session needs in .werft/config.yaml. It does not work yet."
+---
+
+<Callout type="warn" title="Design (planned): this does not work yet">
+This page describes a feature that is still to be built. Werft does not read `.werft/config.yaml` today, and not all of the settings and notifications described here exist yet. Details may change during implementation.
+</Callout>
+
+You declare what a repository's code needs to run in a single file, `.werft/config.yaml`, at the repository root. It is the only file Werft reads in `.werft/`. Werft reads the version committed on the branch the session uses. It does not read edits made on the agent's work branch or in its working directory.
+
+## Decisions
+
+| Topic | Decision |
+| --- | --- |
+| The configuration cannot be read | Werft starts with the last configuration it read successfully and tells you. If there is none, it uses the default environment. The session is never blocked. |
+| A command without `when` | It runs both at session start and on resume. |
+| File and console | What belongs to the repository (tools, values, commands, docker) lives only in the file. Permissions and secret keys live only in the console. They do not overlap. |
+| Scope of secret keys | Workspace and agent. There is no personal scope. Personal keys for MCP server connections are separate and unchanged. |
+| docker | Off by default. `docker: true` in the file turns it on. An administrator's block always wins. A session with docker starts in a microVM. |
+| Any number of repositories | No GitHub, one repository, several, and unrelated work are all handled by one rule. |
+| Which repositories are read | Only the files of repositories attached to the session. Repositories that are merely connected to the agent are not read. |
+| Adding a repository mid-session | Werft reads its file as soon as it is attached and hands over the commands and values. You do not have to do anything. |
+| Switching the environment mid-session | Werft saves the work before the next tool call, moves it to a new worker with the right environment, and the agent continues on its own. |
+
+## The configuration file
+
+```yaml
+version: 1
+
+# Required tools and versions
+tools:
+  node: "22"
+  postgres: "16"
+
+# true if you need docker (default false)
+docker: false
+
+# Non-secret values only
+env:
+  NODE_ENV: test
+  DATABASE_URL: postgres://localhost:5432/app_test
+
+# Setup commands that finish
+setup:
+  - npm ci
+  - run: npm run db:migrate
+    when: [session_start]
+
+# Start commands that keep things running
+start:
+  - run: npm run dev
+    when: on_request
+```
+
+| Field | What to write | If omitted |
+| --- | --- | --- |
+| `version` | Version of the file format. It is `1` for now and is required. | The file is treated as invalid. |
+| `tools` | Tool names and versions. The session starts on a matching tool image registered in the installation. If none matches, it starts on a close image or the default one and tells you. | The default worker image |
+| `docker` | `true` or `false` | `false` |
+| `env` | Non-secret environment variables read by programs inside the session | None |
+| `setup` | A list of commands that finish. They run in the order written. | None |
+| `start` | A list of commands that keep running. Same format as `setup`. | None |
+| `when` on a line | A list of `session_start` (new session) and `resume` (resumed after resting), or the single word `on_request`. `on_request` never runs by itself. The agent runs it when asked or when the work needs it. | `[session_start, resume]` |
+
+Werft does not run the commands itself. It hands them to the agent, which runs them with its own tools, so the [permission](/agents/permissions) and [network access](/agents/network-access) rules apply exactly as they do to commands you ask for.
+
+## What goes in the file and what goes in the console
+
+Each setting lives in one place only. There is rarely a question of which of two values wins.
+
+| Where | What | Who decides |
+| --- | --- | --- |
+| Repository file | Tools, whether docker is needed, non-secret values, setup and start commands and when they run | Whoever commits to the repository |
+| Console | Secret keys (API connections), allowed hosts, the package switch, the security level, blocking docker | Workspace administrators and agent administrators |
+
+- Never put a secret key in the file, neither its value nor its name. In an API connection in the console you enter the environment variable name, the key and the destination address. The session receives only a placeholder under that name, and the real key is attached only to requests sent to that address.
+- If a key with the same name exists for both the workspace and the agent, the agent key is used.
+- If a name in the file's `env` matches a secret key name, the secret key is used, the line in the file is left out, and you are told.
+- The file cannot lower the security level.
+
+### docker
+
+- It is off by default. The only place that turns it on is `docker: true` in the repository file. An installation whose operator has not enabled docker cannot provide it.
+- When a file turns docker on, the agent administrator receives a notification with a **Block** button.
+- A block by the administrator overrides the file. The session starts without docker and you are told.
+- A session with docker starts in a microVM (the "highest" security level).
+
+## When the configuration cannot be read
+
+The session is never blocked.
+
+| Case | How it starts | Notice |
+| --- | --- | --- |
+| There is no file | Default environment. Any remembered configuration is also discarded. | None |
+| The repository cannot be reached | Last successfully read configuration, or the default environment if there is none | Yes |
+| The file is invalid, or its `version` is unknown to this installation | Last successfully read configuration, or the default environment if there is none | Yes |
+
+- An error in any single known field makes the whole file invalid, so that a typo such as `docker: ture` does not silently become `false`.
+- An unknown field is ignored on its own, and you are told.
+- Administrator permissions (blocking docker, allowed hosts, secret keys) are not remembered. Werft checks the current settings every time it starts a worker.
+
+## Four repository cases
+
+A session reads only the files of the **repositories attached to it**.
+
+| Case | Files read | How it starts |
+| --- | --- | --- |
+| GitHub is not used | None | Default environment. No commands run and there is no docker. |
+| One repository is attached | That repository's file | The tools, values, commands and docker of that file |
+| Several repositories are attached | One per attached repository | They are merged. On a conflict the earlier repository wins. |
+| A repository is connected but the work is unrelated | None (the agent attaches no repository) | Default environment. No commands run. |
+
+The "earlier" repository is the one chosen when the session was created, followed by the others in the order they were attached.
+
+- If the same tool has different versions, or the same `env` name has different values, the earlier repository's one is used. The later repository's value is passed to the agent to use only with that repository's commands.
+- `docker` is on if any file says `true` (unless an administrator blocks it).
+- `setup` and `start` are not merged. They are handed over separately for each repository.
+
+## Attaching a repository during a session
+
+As soon as the agent attaches a repository, Werft reads its `.werft/config.yaml`.
+
+Say a session is fixing the web tests and the user adds, "Update the payment API responses too."
+
+1. The agent attaches the payment repository. Existing repository permissions apply.
+2. Werft reads the payment repository's configuration file.
+3. The reply to the attach call includes the payment repository's `setup` and `start` commands and `env` values. The agent switches the working tree to the payment repository, runs the commands and carries on. The web tools and values do not change.
+4. The user does nothing and the agent does not stop.
+
+This applies when the payment repository needs no tool or docker that the current environment lacks. If it does, the environment is switched as described below.
+
+## Switching the environment
+
+The image and security level of a running worker cannot be changed in place. If an attached repository needs a tool or docker that the current worker lacks, Werft moves the work as follows.
+
+1. It saves the work **before the agent's next tool call**.
+2. It starts a new worker with the right environment and restores the saved conversation and files.
+3. The agent **continues on its own.** The user does not need to say anything again. The console and Slack show one line saying the environment is being switched.
+
+For example, a session started without a repository at the standard security level attaches the web repository, which has `docker: true`. It moves to a new worker with a microVM and the web tool image, then carries on with `npm ci` and the tests.
+
+- The conversation, commits and files that git does not ignore are kept. Ignored files such as `node_modules` and running servers are lost, and the repository's commands recreate them.
+- If the turn cannot be cut before a tool call, for example while it waits for a person's answer or a background task is running, the switch happens after the turn ends. If saving fails, the current worker carries on.
+- If an administrator has blocked docker or the installation cannot provide it, Werft does not switch because of docker. It continues in the current environment and tells you. The worker before the switch never gets docker.
+- If an administrator presses **Block** during a session, Werft moves it to a worker without docker in the same way.
+- Tool images are pulled to the nodes in advance to shorten the time a new worker takes to start.

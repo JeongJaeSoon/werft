@@ -1,5 +1,5 @@
 {
-  "id": "02dec31e-4951-492d-ac4e-c17d2c3bfd8e",
+  "id": "6797647b-a474-4887-8766-4eb9c87dca54",
   "prevId": "88103453-3f6b-4654-81d6-700943b72d98",
   "version": "7",
   "dialect": "postgresql",
@@ -9674,22 +9674,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_runtime_tokens_live_seat_uniq": {
-          "name": "conversation_runtime_tokens_live_seat_uniq",
-          "columns": [
-            {
-              "expression": "seat",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"conversation_runtime_tokens\".\"origin\" = 'enrolled' AND \"conversation_runtime_tokens\".\"revoked_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26423,6 +26407,42 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runtime_class_name": {
+          "name": "runtime_class_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disk": {
+          "name": "disk",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extensions": {
+          "name": "extensions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launched_at": {
+          "name": "launched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -26479,6 +26499,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "launch_plans_session_launched_idx": {
+          "name": "launch_plans_session_launched_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "generation",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"launch_plans\".\"launched_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -26496,6 +26538,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "launch_plans_disk_check": {
+          "name": "launch_plans_disk_check",
+          "value": "\"launch_plans\".\"disk\" IS NULL OR \"launch_plans\".\"disk\" IN ('restored', 'fresh', 'none')"
+        },
         "launch_plans_outcome_check": {
           "name": "launch_plans_outcome_check",
           "value": "\"launch_plans\".\"outcome\" IN ('launch', 'hold')"

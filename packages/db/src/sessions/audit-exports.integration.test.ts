@@ -287,6 +287,7 @@ integration("audit export marks racing on PostgreSQL", () => {
       { table_name: "authz_decisions" },
       { table_name: "egress_accesses" },
       { table_name: "egress_denials" },
+      { table_name: "launch_plans" },
       { table_name: "receipts" },
       { table_name: "tool_call_audits" },
     ],

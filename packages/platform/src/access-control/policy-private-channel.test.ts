@@ -675,6 +675,7 @@ describe("taking over a private channel's session", () => {
           throw new Error("not a takeover");
         },
         listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+        listDepartedRequesterSessions: async () => null,
         takeOver: async (input) => {
           taken.push({
             sessionId: input.sessionId,

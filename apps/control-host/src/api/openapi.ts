@@ -208,6 +208,7 @@ import {
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listCredentialBindingsResponseSchema,
+  listDepartedRequesterSessionsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
   listEgressAccessesQuerySchema,
@@ -219,6 +220,8 @@ import {
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
+  listLaunchRecordsQuerySchema,
+  listLaunchRecordsResponseSchema,
   listLinkedAccountsResponseSchema,
   listLoginProvidersResponseSchema,
   listLoginSessionsResponseSchema,
@@ -595,6 +598,8 @@ const requestComponents = {
   ListFollowUpsQuery: listFollowUpsQuerySchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
+  ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
+  ListLaunchRecordsResponse: listLaunchRecordsResponseSchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
@@ -754,6 +759,8 @@ const responseComponents = {
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
   ListAnswerablePendingRequestsResponse:
     listAnswerablePendingRequestsResponseSchema,
+  ListDepartedRequesterSessionsResponse:
+    listDepartedRequesterSessionsResponseSchema,
   ListTakeoversResponse: listTakeoversResponseSchema,
   SessionShare: sessionShareSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
@@ -5844,6 +5851,7 @@ export const API_ROUTE_DECLARATIONS = [
         "REQUEST_STALE",
         "RECOVERY_REQUIRED",
         "CHECKPOINT_UNAVAILABLE",
+        "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
       ],
     },
@@ -6191,6 +6199,40 @@ export const API_ROUTE_DECLARATIONS = [
       description: "A page of the addresses the session reached.",
       example: {
         items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/launch-records",
+    operationId: "listSessionLaunchRecords",
+    tag: "Sessions",
+    summary: "Read how the session's workers were launched",
+    description:
+      "One record for each worker that took up the session, newest first. Each says which isolation level the worker ran at and why, which image it ran, what its working folder came from, and which skills and MCP servers it was given. A launch from a server older than this route has no record. A session the caller may not read is 404. One they may read is 403 unless they are an admin of the workspace or of the session's agent (`launch_record.read`). API keys are refused. Reading changes nothing.",
+    auth: "session",
+    query: "ListLaunchRecordsQuery",
+    success: {
+      status: 200,
+      schema: "ListLaunchRecordsResponse",
+      description: "A page of the session's launch records.",
+      example: {
+        items: [
+          {
+            execution_id: "exec-0b8f6c1e-7f0b-4a3e-9d58-2f3c1a9e4b10",
+            generation: 2,
+            launched_at: "2026-10-30T09:12:44.000Z",
+            level: "standard",
+            decided_by: "agent_setting",
+            deviation: null,
+            image_digest: `sha256:${"4f".repeat(32)}`,
+            disk: "restored",
+            skills: [{ name: "release-notes", digest: "9a".repeat(32) }],
+            mcp_servers: ["github"],
+          },
+        ],
         next_cursor: null,
       },
     },
@@ -6695,6 +6737,7 @@ export const API_ROUTE_DECLARATIONS = [
         "CHECKPOINT_UNAVAILABLE",
         "PAUSE_COMMITTING",
         "PENDING_REQUESTS_OPEN",
+        "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
       ],
     },
@@ -6899,7 +6942,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -6920,7 +6963,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions and personal keys stay revoked: the person signs in again. Sessions no admin took over go back to them. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions and personal keys stay revoked: the person signs in again. Frozen sessions no admin took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -6974,11 +7017,36 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Sessions waiting for an admin to take them over",
     description:
-      "Sessions whose requester was offboarded, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an admin takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.",
+      "Private sessions frozen because their requester was disabled, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an admin takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.",
     auth: "session",
     query: "ListTakeoversQuery",
     success: { status: 200, schema: "ListTakeoversResponse" },
     errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/departed-requester-sessions",
+    operationId: "listDepartedRequesterSessions",
+    tag: "Agents",
+    summary: "Sessions that go on without the person who asked for them",
+    description:
+      "The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`usage.people_read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListDepartedRequesterSessionsResponse",
+      example: {
+        items: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            created_at: "2026-10-11T00:00:00.000Z",
+            departed_user: { id: EXAMPLE_USER_ID, display_name: "Dana" },
+          },
+        ],
+        total: 1,
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "post",
