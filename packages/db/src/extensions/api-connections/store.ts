@@ -5,12 +5,7 @@ import {
   type UserId,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import {
-  type ApiConnectionStore,
-  type Caller,
-  MANAGEMENT_ROLES,
-  type SecretKey,
-} from "@werft-ai/platform";
+import type { ApiConnectionStore, Caller, SecretKey } from "@werft-ai/platform";
 import { and, eq, isNull } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../../access-control/index.ts";
 import { lockAgent } from "../../agents/index.ts";
@@ -45,10 +40,8 @@ export function createPostgresApiConnectionStore(
     if (role === null) return { refused: "actor_inactive" };
     const holds = await holdsRight(tx, caller.ownerId, userId, {
       role,
-      roles:
-        agentId === null
-          ? WORKSPACE_MANAGER_ROLES
-          : (MANAGEMENT_ROLES["agent.manage"] ?? []),
+      roles: WORKSPACE_MANAGER_ROLES,
+      // Null for a workspace connection, which only those roles hold.
       agentId,
     });
     if (!holds) return { refused: "outranked" };

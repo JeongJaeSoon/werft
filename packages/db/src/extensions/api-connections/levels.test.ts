@@ -16,6 +16,7 @@ import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
   agents,
+  apiConnectionKeys,
   egressBundleEntries,
   egressRequests,
   sessions,
@@ -223,6 +224,17 @@ describe("a workspace's and an agent's API connections", () => {
     const theirs = await connection(other, { env: "THEIRS_KEY", host });
     await connection(null, { env: "UNSET_KEY", host, keyed: false });
     await connection(agentId, { env: "UNSET_TOO_KEY", host, keyed: false });
+    // An agent's key an earlier release stored on a workspace connection.
+    const earlier = await connection(null, {
+      env: "EARLIER_KEY",
+      host,
+      keyed: false,
+    });
+    await db.insert(apiConnectionKeys).values({
+      connectionId: earlier,
+      workspaceId: world.workspaceId,
+      subject: `agent:${agentId}`,
+    });
     const ids = async (of: string) =>
       (await used(of, host)).map((field) => field.connectionId).sort();
     expect(await ids(agentId)).toEqual([shared, mine].sort());
