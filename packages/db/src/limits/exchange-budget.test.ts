@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { modelRatesSchema } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
   budgetRootOfTurn,
@@ -1128,8 +1129,8 @@ describe("the account a running turn's calls are held on", () => {
         billingOverrides: {
           [model]: {
             billing: "none",
-            rates: { input: "0.5", output: "2" },
-            changed_by: "u-1",
+            rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+            changed_by: null,
             changed_at: "2026-12-15T10:00:00.000Z",
           },
         },

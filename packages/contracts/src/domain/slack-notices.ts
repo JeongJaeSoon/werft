@@ -10,9 +10,6 @@ import {
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
 import {
-  type AgentBudgetAlertLine,
-  type BudgetOwnerKind,
-  type BudgetZeroReader,
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
@@ -1214,23 +1211,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
   },
 };
 
-/** Whose monthly limit a budget account's refusal names. */
-export const BUDGET_ACCOUNT_NOTICE: Readonly<
-  Record<BudgetOwnerKind, SlackNoticeMessage>
-> = {
-  user: "budgetAccountUser",
-  team: "budgetAccountTeam",
-  agent: "budgetAccountAgent",
-};
-
-/** The home channel's line for each line of an agent's budget. */
-export const AGENT_BUDGET_ALERT_NOTICE: Readonly<
-  Record<AgentBudgetAlertLine, SlackNoticeMessage>
-> = {
-  80: "budgetAlert80",
-  100: "budgetAlert100",
-};
-
 // Every refusal has a notice, so a new reason code cannot reach Slack as
 // silence. A missing right reads differently for whoever pressed approve.
 const NOTICE_FOR: Record<
@@ -1316,25 +1296,6 @@ export function slackCutOffWords(
     return { said: copy.storageUnavailable, note: "" };
   }
   return undefined;
-}
-
-const BUDGET_ZERO_NOTICE = {
-  admin: "agentBudgetZeroAdmin",
-  agent_admin: "agentBudgetZeroAgentAdmin",
-  member: "agentBudgetZeroMember",
-} as const satisfies Record<BudgetZeroReader["role"], SlackNoticeMessage>;
-
-/**
- * What the person who called an agent with a budget of 0 is told; `null` is
- * anyone outside the workspace, who learns neither why nor whom to ask.
- */
-export function budgetZeroNotice(reader: BudgetZeroReader | null): SlackNotice {
-  if (reader === null) return { message: "agentUnavailable" };
-  const { role, admins, more_admins } = reader;
-  return {
-    message: BUDGET_ZERO_NOTICE[role],
-    ...(role === "admin" ? {} : { admins: { admins, more_admins } }),
-  };
 }
 
 // A name is written by its owner: as Slack text it must not read as a mention
