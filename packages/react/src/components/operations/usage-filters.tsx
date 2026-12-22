@@ -1,12 +1,82 @@
 import type { UsageSummaryScope } from "@werft-ai/contracts";
-import { cn, SegmentedControl, SegmentedControlItem } from "@werft-ai/ui";
-import type { JSX, ReactNode } from "react";
+import {
+  Button,
+  cn,
+  NativeSelect,
+  NativeSelectOption,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@werft-ai/ui";
+import { type JSX, type ReactNode, useRef } from "react";
 
 import type { UsageFiltersMessages } from "./messages.ts";
 import { useOperationsMessages } from "./use-messages.ts";
 
 export const USAGE_PERIODS = [7, 30, 90] as const;
 export type UsagePeriod = (typeof USAGE_PERIODS)[number];
+
+/** What the usage cards divide their figures by. */
+export const USAGE_SPLITS = ["agent", "model", "user", "team"] as const;
+export type UsageSplit = (typeof USAGE_SPLITS)[number];
+
+export interface UsagePickOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface UsagePickProps {
+  readonly label: string;
+  /** The first option, which picks nothing. */
+  readonly all: string;
+  readonly value: string | undefined;
+  /** Undefined while loading. */
+  readonly options: readonly UsagePickOption[] | undefined;
+  readonly onChange: (id: string | undefined) => void;
+  /** Names a pick missing from `options`: an address's, or one still loading. */
+  readonly unlisted: string;
+  readonly className?: string | undefined;
+}
+
+/** One filter: everything, or one of `options`. */
+export function UsagePick({
+  label,
+  all,
+  value,
+  options,
+  onChange,
+  unlisted,
+  className,
+}: UsagePickProps): JSX.Element {
+  const listed = options ?? [];
+  const shown =
+    value === undefined || listed.some((option) => option.id === value)
+      ? listed
+      : [...listed, { id: value, label: unlisted }];
+  return (
+    <div
+      className={`min-w-0 [&>[data-slot=native-select-wrapper]]:w-full ${className ?? ""}`}
+    >
+      <NativeSelect
+        aria-label={label}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.currentTarget.value || undefined)}
+        className="truncate"
+      >
+        <NativeSelectOption value="">{all}</NativeSelectOption>
+        {shown.map((option) => (
+          <NativeSelectOption key={option.id} value={option.id}>
+            {option.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
+  );
+}
+
+export type UsageFilterPick = Pick<
+  UsagePickProps,
+  "value" | "options" | "onChange"
+>;
 
 export interface UsageFiltersProps {
   /**
@@ -17,6 +87,14 @@ export interface UsageFiltersProps {
   readonly onScopeChange?: ((scope: UsageSummaryScope) => void) | undefined;
   readonly days: UsagePeriod;
   readonly onDaysChange: (days: UsagePeriod) => void;
+  /** Absent for a viewer who may not list the workspace's teams. */
+  readonly team?: UsageFilterPick | undefined;
+  readonly agent?: UsageFilterPick | undefined;
+  /** Drops the team and agent picks; offered while one is picked. */
+  readonly onClear?: (() => void) | undefined;
+  readonly split?: UsageSplit | undefined;
+  /** Without it there is no split choice. */
+  readonly onSplitChange?: ((split: UsageSplit) => void) | undefined;
   /**
    * When the figures below were read, last in the row; the period then sits
    * beside the scope, as in the mockup's toolbar.
@@ -25,18 +103,28 @@ export interface UsageFiltersProps {
   readonly messages?: Partial<UsageFiltersMessages> | undefined;
 }
 
-/** Whose usage and how many UTC days back. */
+/** Whose usage, how many UTC days back, and which team or agent. */
 export function UsageFilters({
   scope,
   onScopeChange,
   days,
   onDaysChange,
+  team,
+  agent,
+  onClear,
+  split,
+  onSplitChange,
   basis,
   messages: override,
 }: UsageFiltersProps): JSX.Element {
   const { messages } = useOperationsMessages("usageFilters", override);
+  const picked = team?.value !== undefined || agent?.value !== undefined;
+  const picks = useRef<HTMLDivElement>(null);
+  // On a phone the picks share a line of their own, half each.
+  const pickClass = "flex-1 sm:w-48 sm:flex-none";
   return (
     <div
+      data-slot="usage-filters"
       className={cn(
         "flex flex-wrap items-center gap-2",
         // The usage grid sits 16px under the mockup's toolbar.
@@ -61,7 +149,6 @@ export function UsageFilters({
         size="sm"
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
-        className={basis === undefined ? "ml-auto" : undefined}
       >
         {USAGE_PERIODS.map((period) => (
           <SegmentedControlItem key={period} value={String(period)}>
@@ -69,6 +156,65 @@ export function UsageFilters({
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
+      {team === undefined && agent === undefined ? null : (
+        <div
+          ref={picks}
+          data-slot="usage-picks"
+          className="flex min-w-0 basis-full gap-2 sm:basis-auto"
+        >
+          {team === undefined ? null : (
+            <UsagePick
+              label={messages.team}
+              all={messages.allTeams}
+              unlisted={messages.unlistedTeam}
+              {...team}
+              className={pickClass}
+            />
+          )}
+          {agent === undefined ? null : (
+            <UsagePick
+              label={messages.agent}
+              all={messages.allAgents}
+              unlisted={messages.unlistedAgent}
+              {...agent}
+              className={pickClass}
+            />
+          )}
+        </div>
+      )}
+      {picked && onClear ? (
+        <Button
+          variant="link"
+          size="sm"
+          className="px-0 sm:px-2"
+          onClick={() => {
+            onClear();
+            // The button goes with the picks; focus stays in the filters.
+            picks.current?.querySelector("select")?.focus();
+          }}
+        >
+          {messages.clear}
+        </Button>
+      ) : null}
+      {onSplitChange === undefined ? null : (
+        <div className="flex items-center gap-2 sm:ml-4">
+          {/* The group's own label says it to a screen reader. */}
+          <span aria-hidden className="text-caption text-muted-foreground">
+            {messages.split}
+          </span>
+          <SegmentedControl
+            aria-label={messages.split}
+            value={split ?? "agent"}
+            onValueChange={(value) => onSplitChange(value as UsageSplit)}
+          >
+            {USAGE_SPLITS.map((id) => (
+              <SegmentedControlItem key={id} value={id}>
+                {messages.splits[id]}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
+      )}
       {basis === undefined ? null : (
         // Pushes the note to the row's end; once the row is too narrow the
         // note wraps to the next line's start, as in the mockup's toolbar.
