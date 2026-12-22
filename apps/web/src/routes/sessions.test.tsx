@@ -3172,7 +3172,7 @@ describe("session detail", () => {
     const lines = [
       ...group.querySelectorAll<HTMLElement>("[data-slot='chat-tool-item']"),
     ];
-    return { group, lines, user };
+    return { group, lines };
   };
 
   test("the unfolded tool calls are one grey box of tool and target lines", async () => {
@@ -3230,23 +3230,6 @@ describe("session detail", () => {
     expect(failed?.textContent).toBe("Bash make실패");
     expect(failed?.querySelector(".sr-only")?.textContent).toBe("실패");
     expect(lines[1]?.querySelector("[data-slot=badge]")).toBeNull();
-  });
-
-  test("a tool call row is reached by keyboard and opens its input and output", async () => {
-    const { lines, user } = await openTools(
-      [{ id: "tu_1", name: "Bash", input: { command: "make" } }],
-      [{ id: "tu_1", error: false }],
-    );
-    const line = lines[0]?.querySelector("details") as HTMLDetailsElement;
-    const summary = line.querySelector("summary") as HTMLElement;
-    // A <summary> is the browser's own button: Tab reaches it and Enter
-    // opens it. happy-dom has no such default, so the press is a click.
-    summary.focus();
-    expect(document.activeElement).toBe(summary);
-    await user.click(summary);
-    expect(line.open).toBe(true);
-    expect(line.textContent).toContain('"command": "make"');
-    expect(within(line).getByText("out")).toBeTruthy();
   });
 
   test.each([

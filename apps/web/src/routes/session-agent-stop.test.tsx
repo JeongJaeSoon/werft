@@ -180,6 +180,21 @@ describe("세션 화면의 긴급 정지 띠", () => {
       return found;
     });
     const resume = within(band).getByRole("button", { name: "다시 시작" });
+    // The design's band: a red border on no fill, no icon, and the way on
+    // in its own cell after the words, which wraps under them when narrow.
+    expect(band.dataset.slot).toBe("session-stop-band");
+    expect(band.className).toContain(
+      "border-(color:--werft-tone-danger-border)",
+    );
+    expect(band.className).not.toMatch(/(^| )bg-/);
+    expect(
+      [...band.querySelectorAll("svg")].every((svg) =>
+        svg.closest("button, a"),
+      ),
+    ).toBe(true);
+    expect(band.className).toContain("flex-wrap");
+    expect(band.lastElementChild?.contains(resume)).toBe(true);
+    expect(band.firstElementChild?.contains(resume)).toBe(false);
     expect(resume.hasAttribute("disabled")).toBe(true);
     const why = document.getElementById(
       resume.getAttribute("aria-describedby") ?? "",

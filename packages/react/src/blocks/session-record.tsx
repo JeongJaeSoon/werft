@@ -134,10 +134,7 @@ export function SessionRecord({
           id: item.id,
           at: first.at,
           icon: Wrench,
-          what:
-            item.calls.length === 1
-              ? t("session.chat.tools.one")
-              : t("session.chat.tools", { count: item.calls.length }),
+          what: t("session.chat.tools", { count: item.calls.length }),
           under: `${agent} · ${clock(first.at)}`,
         });
       } else {

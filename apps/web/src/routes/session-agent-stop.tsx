@@ -4,9 +4,7 @@ import { useSession, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
   Alert,
-  AlertActions,
   AlertDescription,
-  AlertTitle,
   Button,
   formatTableDateTime,
   Text,
@@ -14,6 +12,7 @@ import {
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { isolatedLine, useI18n } from "../i18n/i18n.tsx";
+import { SessionStopBand } from "./session-stop-band.tsx";
 
 const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
 
@@ -84,34 +83,37 @@ export function useAgentStopOnSession(id: string): {
     const whyId = `agent-stop-why-${id}`;
     return {
       notice: (
-        <Alert variant="red" data-status="agent-emergency-stopped">
-          <AlertTitle>{t("agent.estop.noticeText")}</AlertTitle>
-          <AlertDescription className="[overflow-wrap:anywhere]">
-            {stop.stopped_by
+        <SessionStopBand
+          data-status="agent-emergency-stopped"
+          title={t("agent.estop.noticeText")}
+          meta={
+            stop.stopped_by
               ? isolatedLine(t("agent.estop.sessionLine", { at }), {
                   who: stop.stopped_by.name,
                   reason: stop.reason,
                 })
               : isolatedLine(t("agent.estop.sessionLineUnknown", { at }), {
                   reason: stop.reason,
-                })}
-          </AlertDescription>
-          {/* The one way on, shown off until the agent is on again. */}
-          <AlertActions>
-            <Text as="span" variant="meta" id={whyId}>
-              {why}
-            </Text>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={true}
-              aria-describedby={whyId}
-            >
-              {t("session.control.resume")}
-            </Button>
-          </AlertActions>
-        </Alert>
+                })
+          }
+          // The one way on, shown off until the agent is on again.
+          action={
+            <>
+              <Text as="span" variant="meta" id={whyId}>
+                {why}
+              </Text>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={true}
+                aria-describedby={whyId}
+              >
+                {t("session.control.resume")}
+              </Button>
+            </>
+          }
+        />
       ),
       unavailable: refused,
     };
