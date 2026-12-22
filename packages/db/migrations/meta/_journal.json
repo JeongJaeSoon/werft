@@ -3515,6 +3515,13 @@
       "when": 1797919887961,
       "tag": "0676_workspace_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 677,
+      "version": "7",
+      "when": 1797943931553,
+      "tag": "0677_session_model_usage_cache_1h",
+      "breakpoints": true
     }
   ]
 }
