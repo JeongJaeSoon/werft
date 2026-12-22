@@ -1101,7 +1101,7 @@ describe("answering", () => {
     const [only] = lineup(1) as [AnswerablePendingRequest];
     const { api } = renderAt("/inbox", holding([only]).routes);
     const panel = await detail();
-    await user.click(within(panel).getByRole("button", { name: "까닭 쓰기" }));
+    await user.click(within(panel).getByRole("button", { name: "이유 쓰기" }));
     await user.type(
       within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "범위 밖입니다",

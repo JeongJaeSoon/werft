@@ -287,7 +287,7 @@ export const sessionsKo = {
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.denyReason": "거절하는 이유 (선택)",
-  "session.answer.denyReasonOpen": "까닭 쓰기",
+  "session.answer.denyReasonOpen": "이유 쓰기",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",

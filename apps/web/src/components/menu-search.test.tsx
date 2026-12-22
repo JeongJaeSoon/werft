@@ -237,12 +237,7 @@ describe("menu search: agents and sessions", () => {
       "문서 지기",
     ]);
     expect(sessions?.[1]).toEqual(["끝남 1", "끝남 2", "끝남 3", "끝남 4"]);
-    expect(grouped()[2]?.[1]).toEqual([
-      "수신함",
-      "내 세션",
-      "현황",
-      "에이전트 관리",
-    ]);
+    expect(grouped()[2]?.[1]).toEqual(["수신함", "내 세션", "팀", "현황"]);
   });
 
   test("a draft, paused or archived agent shows only when searched", async () => {
@@ -736,8 +731,8 @@ describe("menu search", () => {
     expect(found().map(([label]) => label)).toEqual([
       "수신함",
       "내 세션",
+      "팀",
       "현황",
-      "에이전트 관리",
     ]);
   });
 
@@ -748,7 +743,7 @@ describe("menu search", () => {
     expect(found().map(([label]) => label)).toEqual([
       "수신함",
       "내 세션",
-      "에이전트 관리",
+      "팀",
     ]);
     await user.type(input() as HTMLInputElement, "워크스페이스");
     expect(found()).toEqual([["성과 규칙", "워크스페이스"]]);
