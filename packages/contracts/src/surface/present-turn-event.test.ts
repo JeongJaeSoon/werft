@@ -1070,9 +1070,16 @@ test("a repository's command events say which repository and what came of them",
   expect(said("repository_commands")).toEqual([
     { key: "session.event.commandsGiven", params },
   ]);
-  expect(said("repository_command_result", "refused")).toEqual([
-    { key: "session.event.commandResult.refused", params },
-  ]);
+  for (const outcome of [
+    "succeeded",
+    "refused",
+    "command_failed",
+    "no_result",
+  ]) {
+    expect(said("repository_command_result", outcome)).toEqual([
+      { key: `session.event.commandResult.${outcome}`, params },
+    ]);
+  }
   expect(said("repository_commands_stopped")).toEqual([
     { key: "session.event.commandsStopped", params },
   ]);

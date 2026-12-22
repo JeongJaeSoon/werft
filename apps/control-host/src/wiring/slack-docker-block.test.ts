@@ -30,6 +30,7 @@ import {
   createAuthorizationPolicy,
   type LinkedAccountStore,
   type SessionCatalog,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -165,6 +166,37 @@ test("[Block] by an admin saves the policy once, under the presser's name", asyn
   expect(receipt?.result).toMatchObject({ docker_policy: "blocked" });
   expect(await press(admin)).toEqual({ result: "already" });
   expect(await updates()).toHaveLength(1);
+}, 60_000);
+
+test("[Block] answers a refusal only for a refusal: any other failure is thrown", async () => {
+  const failure = new SessionServiceError("UNSUPPORTED_CAPABILITY", "not a refusal");
+  const blocker = slackDockerBlocker({
+    db: db as unknown as Database,
+    links: {
+      resolveLinkedSubject: async () => ({
+        status: "linked",
+        workspaceId: "ws",
+        userId: "user",
+        role: "admin",
+      }),
+    } as Pick<LinkedAccountStore, "resolveLinkedSubject">,
+    agentSettings: {
+      getAgent: async () => {
+        throw failure;
+      },
+      updateAgent: async () => {
+        throw failure;
+      },
+    },
+  });
+  await expect(
+    blocker.block({
+      agentId: "agent",
+      workspaceId: "ws",
+      teamId: "T1",
+      slackUserId: "U1",
+    }),
+  ).rejects.toBe(failure);
 }, 60_000);
 
 test("[Block] judges the presser as they are now and changes nothing for anyone else", async () => {
