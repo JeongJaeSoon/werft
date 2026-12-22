@@ -9,6 +9,7 @@ import {
   forShard,
   type IntegrationJob,
   matrix,
+  narrow,
   readJobs,
   readJunit,
   shardFiles,
@@ -64,8 +65,9 @@ function workflow(entries: string): string {
 ${entries}`;
 }
 
-async function run(args: string[]) {
+async function run(args: string[], env: Record<string, string> = {}) {
   const child = Bun.spawn(["bun", script, ...args], {
+    env: { ...process.env, ...env },
     stderr: "pipe",
     stdout: "pipe",
   });
@@ -447,6 +449,56 @@ describe("integration-jobs.ts", () => {
     expect(unknown.exitCode).toBe(1);
     expect(unknown.lines).toEqual([]);
     expect(unknown.stderr).toContain("no integration domain named nope");
+  });
+
+  test("planned files narrow each domain to them, on the shards their share of its time needs", () => {
+    const owned = ["a", "b", "c", "d", "e"];
+    const jobs = [
+      { ...job("db", ["db/"], [], 4), weights: { a: 16 } },
+      job("api", ["api/"], [], 2),
+    ];
+    const assigned = new Map([
+      ["db", owned],
+      ["api", ["x", "y"]],
+    ]);
+    const shards = (files: string[]) =>
+      narrow(jobs, assigned, JSON.stringify(files)).jobs.map((j) => j.shards);
+    expect(shards(["a", "x", "y"])).toEqual([1, 2]);
+    // 16 of db's 20 seconds, but no more shards than files.
+    expect(shards(["a"])).toEqual([1, 0]);
+    expect(shards(["b", "c"])).toEqual([1, 0]);
+    expect(
+      narrow(jobs, assigned, JSON.stringify(["b", "x"])).assigned,
+    ).toEqual(
+      new Map([
+        ["db", ["b"]],
+        ["api", ["x"]],
+      ]),
+    );
+    for (const unset of [undefined, ""]) {
+      expect(narrow(jobs, assigned, unset)).toEqual({ jobs, assigned });
+    }
+    expect(() => narrow(jobs, assigned, "a,b")).toThrow();
+  });
+
+  test("the matrix, a job's files and its check all follow PLAN_FILES", async () => {
+    const file = "packages/db/src/migrate.integration.test.ts";
+    const env = { PLAN_FILES: JSON.stringify([file]) };
+    const planned = await run(["matrix", '["db"]'], env);
+    expect(JSON.parse(planned.lines[0]!)).toEqual([
+      entry("db", true, false, false),
+    ]);
+    const files = await run(["files", "db", "1"], env);
+    expect(files.lines).toEqual([`./${file}`]);
+    const dir = await mkdtemp(join(tmpdir(), "integration-jobs-narrow-"));
+    try {
+      const report = join(dir, "junit.xml");
+      await writeFile(report, `<testcase name="a" file="${file}" />`);
+      expect((await run(["verify", "db", "1", report], env)).exitCode).toBe(0);
+      expect((await run(["verify", "db", "1", report])).exitCode).not.toBe(0);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
   });
 
   test("prints a job's files as paths bun test takes literally, and refuses an unknown job", async () => {

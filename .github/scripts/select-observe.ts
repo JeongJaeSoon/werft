@@ -6,8 +6,10 @@
 // would run, and counts the failed files it would have left out.
 //
 // usage:
-//   select-observe.ts select <code paths, NUL-separated>      `domains=<JSON array>` and
-//                                                            `product=true|false`
+//   select-observe.ts select <code paths, NUL-separated>      `domains=<JSON array>`,
+//                                                            `product=true|false`, and
+//                                                            `files=<JSON array>` when
+//                                                            only those are to run
 //   select-observe.ts observe --paths <code paths, NUL-separated> --domains <JSON array>
 //                             --junit <dir> --e2e <dir> --out <json>
 //                             [--integration <the integration jobs' result>]
@@ -29,6 +31,7 @@ import {
   alwaysWithFiles,
   assign,
   type IntegrationJob,
+  narrow,
   readJobs,
   runAllReason,
   type Selection,
@@ -37,9 +40,11 @@ import {
   treeReaders,
 } from "./integration-jobs.ts";
 import { reach } from "./reach.ts";
-import { suiteFiles } from "./test-files.ts";
+import { suiteFiles, TEST_FILE } from "./test-files.ts";
 
 export type NewList = { files: string[]; reason: string; deleted: string[] };
+
+const REACHED = "what the changed paths reach";
 
 /**
  * The test files a change would run when each file is chosen by what it
@@ -111,7 +116,7 @@ export function newList(input: {
   }
   return {
     files: [...hit].sort(),
-    reason: "what the changed paths reach",
+    reason: REACHED,
     deleted,
   };
 }
@@ -163,24 +168,52 @@ export function domainsOf(
     .map(([domain]) => domain);
 }
 
+// A change to product code or to what the services start from keeps its
+// domains whole: that covers permissions, session isolation and secrets, which
+// an import does not always lead to.
+const PRODUCT_ROOT = /^(apps(?!\/docs\/)|packages|infra)\//;
+
+/**
+ * The files to run in place of the whole domains, for a change that holds no
+ * product code and reaches at most half the suite (the list travels in an
+ * environment variable). Undefined keeps the domains whole.
+ */
+export function narrowedFiles(
+  changed: string[],
+  list: NewList,
+  every: number,
+): string[] | undefined {
+  const product = changed.some(
+    (path) => PRODUCT_ROOT.test(path) && !TEST_FILE.test(path),
+  );
+  return !product &&
+    list.reason === REACHED &&
+    list.files.length <= every / 2
+    ? list.files
+    : undefined;
+}
+
 /**
  * What a pull request's changed code paths run: the domains that hold a file
- * of their new list. e2e and the guides still follow the declared rules
- * (selectDomains), which also throw on an empty list.
+ * of their new list, and the files where narrowedFiles gives them. e2e and the
+ * guides still follow the declared rules (selectDomains), which also throw on
+ * an empty list.
  */
 export function selectByReach(input: {
   cwd: string;
   declaration: string;
   domains: Map<string, string[]>;
   changed: string[];
-}): Selection {
+}): Selection & { files?: string[] } {
   const { product } = selectDomains(input.declaration, input.changed);
   const list = changedList(input);
   const every = [...input.domains.values()].flat().length;
+  const files = narrowedFiles(input.changed, list, every);
   return {
     domains: domainsOf(input.domains, list),
     product,
-    reason: `${list.reason} (${list.files.length} of ${every} files)`,
+    reason: `${list.reason} (${list.files.length} of ${every} files${files ? ", only those run" : ""})`,
+    files,
   };
 }
 
@@ -440,8 +473,9 @@ function observe(args: Record<string, string>) {
     join(cwd, ".github/integration-domains.yml"),
     "utf8",
   );
-  const jobs = readJobs(declaration);
-  const domains = assign(suiteFiles(cwd), jobs);
+  const whole = readJobs(declaration);
+  const domains = assign(suiteFiles(cwd), whole);
+  const ran = narrow(whole, domains, process.env.PLAN_FILES);
   const planned = JSON.parse(args.domains ?? "[]") as string[];
   const { paths = "", out = "" } = args;
   if (out === "") throw new Error("--out is required");
@@ -449,9 +483,11 @@ function observe(args: Record<string, string>) {
     ? readFileSync(paths, "utf8").split("\0").filter(Boolean)
     : [];
   const list = changedList({ cwd, declaration, domains, changed });
-  const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));
+  const old = new Set(
+    planned.flatMap((domain) => ran.assigned.get(domain) ?? []),
+  );
   const chosen = new Set(list.files);
-  const plan = plannedJobs(domains, jobs, planned);
+  const plan = plannedJobs(ran.assigned, ran.jobs, planned);
   const reports = artifactReports(
     args.junit ?? "",
     /^junit-(.+-\d+)-(\d+)$/,
@@ -626,6 +662,7 @@ function select(pathsFile: string) {
     domains: chosen,
     product,
     reason,
+    files,
   } = selectByReach({
     cwd,
     declaration,
@@ -633,7 +670,10 @@ function select(pathsFile: string) {
     changed,
   });
   console.error(`domains: ${reason}`);
-  console.log(`domains=${JSON.stringify(chosen)}\nproduct=${product}`);
+  console.log(
+    `domains=${JSON.stringify(chosen)}\nproduct=${product}`,
+  );
+  if (files) console.log(`files=${JSON.stringify(files)}`);
 }
 
 function main(argv: string[]) {

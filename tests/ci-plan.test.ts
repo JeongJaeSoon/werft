@@ -1487,6 +1487,18 @@ describe("a pull request runs the integration domains that hold a test file its 
     );
   });
 
+  test("the files the selection names to run reach the plan of a pull request only", () => {
+    const path = "scripts/local.sh";
+    const files = '["tests/a.test.ts"]';
+    const bun = fakeBun(
+      `printf 'domains=["policy"]\\nproduct=true\\nfiles=%s\\n' '${files}'; exit 0`,
+    );
+    expect(planWith(bun, [path]).output.files).toBe(files);
+    expect(planWith(bun, [path], "push").output.files).toBeUndefined();
+    const whole = selectFor(path, '["policy"]', "true");
+    expect(planWith(whole, [path]).output.files).toBeUndefined();
+  });
+
   describe("a pull request of CI files shows what the rest of its changes would select", () => {
     // The plan's own call holds the CI file and selects everything; the
     // observation's call holds the rest. `observe` answers the second.

@@ -22,6 +22,9 @@ helm=true
 k8s=true
 domains=$all_domains
 selected=
+# The test files a pull request runs in place of whole domains (select-observe.ts
+# narrowedFiles); empty runs each planned domain whole.
+files=
 # A pull request that runs everything for a CI file or a root config: the
 # domains select-observe.ts select gives the rest of its changes. Shown only
 # (the step summary and a step name); no plan value reads it.
@@ -385,6 +388,7 @@ if [ -n "$base" ]; then
         fi
         if [ "$event" = pull_request ]; then
           domains=$(sed -n 's/^domains=//p' <<<"$selection")
+          files=$(sed -n 's/^files=//p' <<<"$selection")
           product=$(sed -n 's/^product=//p' <<<"$selection")
           case "$product" in
             true) ;;
@@ -554,4 +558,5 @@ printf '%s\n' \
   "dropped=$dropped" \
   "selected=$selected" \
   "observed=$observed" >>"${GITHUB_OUTPUT:?}"
+[ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
 echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"

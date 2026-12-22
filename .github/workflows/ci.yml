@@ -79,6 +79,7 @@ jobs:
       helm: ${{ steps.reuse.outputs.helm == 'true' && 'false' || steps.plan.outputs.helm }}
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
       domains: ${{ steps.plan.outputs.domains }}
+      integration_files: ${{ steps.plan.outputs.files }}
       sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
       # The newest earlier main commit whose push run passed, when it is not
@@ -132,6 +133,10 @@ jobs:
       # push of the same tree reads a PR run's narrowed choice here
       # (ci-reuse.sh).
       - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
+      # ci-reuse.sh takes no domain from a run that ran only some of its files.
+      - if: steps.plan.outputs.files != ''
+        name: Domains narrowed to the files the changes reach
         run: "true"
       # A pull request that runs every domain for a CI file or a root config:
       # what the reach selection gives the rest of its changes (ci-plan.sh
@@ -230,6 +235,7 @@ jobs:
         if: steps.plan.outputs.tests == 'true' && steps.plan.outputs.domains != '[]'
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
+          PLAN_FILES: ${{ steps.plan.outputs.files }}
         run: |
           matrix=$(bun .github/scripts/integration-jobs.ts matrix "$DOMAINS")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
@@ -628,6 +634,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           SHARD: ${{ matrix.shard }}
+          PLAN_FILES: ${{ needs.changes.outputs.integration_files }}
         # An assignment, not process substitution, so a failed assignment
         # fails the step instead of handing `bun test` an empty list — which it
         # would read as the whole suite.
@@ -847,6 +854,7 @@ jobs:
         if: '!cancelled()'
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
+          PLAN_FILES: ${{ steps.plan.outputs.files }}
           INTEGRATION: ${{ needs.integration-domain.result }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
