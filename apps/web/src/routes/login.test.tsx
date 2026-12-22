@@ -358,13 +358,16 @@ describe("공급자 콜백", () => {
     }
   });
 
-  test("code 없이 돌아오면(동의 취소) 보내지 않고 다시 하라고 한다", async () => {
-    const { api } = renderAt(`${CALLBACK_PAGE}?error=access_denied`, {});
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "로그인을 마치지 못했습니다 — 다시 시도하세요.",
-    );
-    expect(api.calls).toEqual([]);
-  });
+  test.each(["?error=access_denied", "?code=c1", "?state=s1"])(
+    "code와 state가 다 없이 돌아오면(%s) 보내지 않고 다시 하라고 한다",
+    async (search) => {
+      const { api } = renderAt(`${CALLBACK_PAGE}${search}`, {});
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "로그인을 마치지 못했습니다 — 다시 시도하세요.",
+      );
+      expect(api.calls).toEqual([]);
+    },
+  );
 });
 
 describe("로그인 화면 안내", () => {
