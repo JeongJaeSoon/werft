@@ -6,11 +6,12 @@ import {
   type WorkerRuntime,
   workerRuntimeSchema,
 } from "@werft-ai/contracts";
-import type {
-  InstalledIsolation,
-  LaunchPlanRecord,
-  SchedulerStore,
-  SessionBudget,
+import {
+  type InstalledIsolation,
+  type LaunchPlanRecord,
+  lowestOf,
+  type SchedulerStore,
+  type SessionBudget,
 } from "@werft-ai/platform";
 import {
   and,
@@ -58,7 +59,7 @@ export const heldByPlan = (sessionId: SQLWrapper | string) =>
 /**
  * The plan joined to `agents` was made for what the session and the
  * installation are now: the agent row's level (or the default, for a session
- * with no agent) and the two runtimes the installation has.
+ * with no agent), the two runtimes the installation has, and its lowest level.
  */
 function madeForInputs(installed: InstalledIsolation): SQL {
   return sql`(
@@ -66,6 +67,7 @@ function madeForInputs(installed: InstalledIsolation): SQL {
     AND (${agents.id} IS NOT NULL OR ${launchPlans.level} = ${DEFAULT_SECURITY_LEVEL})
     AND ${launchPlans.installedStandard} = ${installed.standard}
     AND ${launchPlans.installedHighest} = ${installed.highest}
+    AND ${launchPlans.installedLowest} = ${lowestOf(installed)}
   )`;
 }
 
@@ -122,16 +124,28 @@ export async function takeOpenLaunchPlan(
   };
 }
 
-/** Closes a plan taken by `takeOpenLaunchPlan` for the launch it was used for. */
+/**
+ * Closes a plan taken by `takeOpenLaunchPlan` for the launch it was used for,
+ * and starts that launch's record.
+ */
 export async function useLaunchPlan(
   tx: Database,
-  planId: string,
-  executionId: string,
+  plan: Pick<OpenPlan, "id" | "runtime">,
+  launch: { executionId: string; generation: number; image: string },
+  installed: InstalledIsolation,
 ): Promise<void> {
   await tx
     .update(launchPlans)
-    .set({ workerLaunchId: executionId })
-    .where(eq(launchPlans.id, planId));
+    .set({
+      workerLaunchId: launch.executionId,
+      generation: launch.generation,
+      image: launch.image,
+      runtimeClassName:
+        plan.runtime === "default"
+          ? null
+          : (installed.runtimeClassNames?.[plan.runtime] ?? null),
+    })
+    .where(eq(launchPlans.id, plan.id));
 }
 
 const sameJudgment = (
@@ -145,7 +159,8 @@ const sameJudgment = (
   open.decidedBy === plan.decidedBy &&
   open.agentLevel === plan.agentLevel &&
   open.installedStandard === plan.installed.standard &&
-  open.installedHighest === plan.installed.highest;
+  open.installedHighest === plan.installed.highest &&
+  open.installedLowest === lowestOf(plan.installed);
 
 /** The scheduler store's part that reads and writes launch plans. */
 export function launchPlanStore(
@@ -175,9 +190,12 @@ export function launchPlanStore(
             or(
               isNull(launchPlans.id),
               sql`NOT ${madeForInputs(installed)}`,
-              // A hold an earlier rule wrote: with a standard runtime the
-              // rule no longer holds, though none of the inputs changed.
-              installed.standard ? eq(launchPlans.outcome, "hold") : undefined,
+              // A hold an earlier rule wrote: with a standard runtime and a
+              // lowest level below highest the rule no longer holds, though
+              // none of the inputs changed.
+              installed.standard && lowestOf(installed) !== "highest"
+                ? eq(launchPlans.outcome, "hold")
+                : undefined,
             ),
           ),
         )
@@ -239,6 +257,7 @@ export function launchPlanStore(
           agentLevel: plan.agentLevel,
           installedStandard: plan.installed.standard,
           installedHighest: plan.installed.highest,
+          installedLowest: lowestOf(plan.installed),
         });
         return "written";
       });

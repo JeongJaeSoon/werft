@@ -4,18 +4,16 @@
  * it: a Bedrock region (`us.anthropic.claude-haiku-5-5`), an Azure data zone
  * (`azure/eu/gpt-5.4`), a reseller (`perplexity/xai/grok-4.7`). Each card
  * was read from the route's own price page (`source`) on the day it names
- * (`checked`), none from the LiteLLM snapshot. A route the pages did not
- * confirm, every tier and the length each starts at, is not here: the
- * snapshot prices it while it ships, and an operator sets its rates.
+ * (`checked`). A route the pages did not confirm, every tier and the length
+ * each starts at, is not here: an operator sets its rates.
  *
- * A name is looked up as it is; the caller tries it once more without what
- * is before its first `/`, as for the other tables. A name the Claude or
- * OpenAI table names is priced there first, so it is not repeated here.
+ * A name is looked up as it is. A name the Claude or OpenAI table names is
+ * priced there first, so it is not repeated here.
  *
  * A tier starts past its boundary (`gt`), or at it (`ge`) where the page
  * says a prompt of exactly that length pays the tier's rate. A part the page
- * gives no rate for is left out and charged from the input rate, as the
- * snapshot's empty parts are. `boundarySource`: where the page gives both
+ * gives no rate for is left out and charged from the input rate.
+ * `boundarySource`: where the page gives both
  * tiers' rates but not the length between them, the model maker's own page
  * that gives it, with the route's own page that says it uses the maker's
  * length where there is one. `until`: the last day a promotional price is
@@ -80,6 +78,20 @@ const VERTEX = "https://cloud.google.com/vertex-ai/generative-ai/pricing";
  */
 export const TIERED_CARDS: Readonly<Record<string, TieredCard>> =
   tieredCardsSchema.parse({
+    ...cards(
+      {
+        source: [AWS_PRICE_LIST],
+        boundarySource: ANTHROPIC,
+        checked: "2026-12-22",
+        note: "the price list gives every Asia Pacific region one In-Region rate for the model, whichever regions the APAC route spans",
+      },
+      {
+        "apac.anthropic.claude-haiku-5-5": [
+          base(0.11, 0.55, 0.011, 0.1375, 0.22),
+          gt(100_000, 0.55, 2.75, 0.055, 0.6875, 1.1),
+        ],
+      },
+    ),
     ...cards(
       { source: [BEDROCK], boundarySource: ANTHROPIC },
       {

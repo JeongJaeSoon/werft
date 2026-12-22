@@ -1,5 +1,5 @@
 import { Input } from "@werft-ai/ui";
-import type { JSX, ReactNode } from "react";
+import { type JSX, type ReactNode, useCallback } from "react";
 
 /**
  * The text button beside a deny button that unfolds the reason field. The
@@ -21,7 +21,10 @@ export function ReasonToggle({
       type="button"
       aria-expanded={open}
       aria-controls={open ? controls : undefined}
-      onClick={onToggle}
+      onClick={(event) => {
+        if (open) event.currentTarget.focus();
+        onToggle();
+      }}
       className="rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
     >
       {children}
@@ -47,8 +50,13 @@ export function DenyReason({
   /** What is typed while the denial is sent would go nowhere. */
   readonly readOnly: boolean;
 }): JSX.Element {
+  const focusOnMount = useCallback((input: HTMLInputElement | null) => {
+    input?.focus();
+  }, []);
+
   return (
     <Input
+      ref={focusOnMount}
       id={id}
       aria-label={label}
       placeholder={label}

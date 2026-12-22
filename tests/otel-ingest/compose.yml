@@ -1,0 +1,19 @@
+# Overlay for tests/e2e/run.sh --otel-ingest: an OpenTelemetry Collector the
+# api exports to, writing what it receives to $OTEL_INGEST_OUT/spans.jsonl on
+# the host. The image is the CI mirror's copy, by digest. Paths are relative
+# to infra/, the project directory of the base file.
+services:
+  otel-collector:
+    image: ghcr.io/jeongjaesoon/werft-ci/otel-collector@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    profiles: [apps]
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    # The host user, so the scene can read the file the collector writes.
+    user: ${OTEL_INGEST_USER:?run.sh sets OTEL_INGEST_USER}
+    restart: "no"
+    volumes:
+      - ../tests/otel-ingest/collector.yaml:/etc/otelcol/collector.yaml:ro
+      - ${OTEL_INGEST_OUT:?run.sh sets OTEL_INGEST_OUT}:/otel
+  api:
+    depends_on:
+      otel-collector:
+        condition: service_started
