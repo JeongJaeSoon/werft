@@ -995,6 +995,11 @@ describe("web-e2e", () => {
     ["apps/web/src/routes/members.tsx", "true"],
     ["packages/ui/src/a.tsx", "true"],
     ["packages/react/src/components/a.tsx", "true"],
+    // The console's client, contracts and core decide the 401, 500, dropped
+    // connection and 409 the scenes hold.
+    ["packages/client/src/a.ts", "true"],
+    ["packages/contracts/src/a.ts", "true"],
+    ["packages/core/src/a.ts", "true"],
     ["tests/web-e2e/console.web.ts", "true"],
     [".github/workflows/ci.yml", "true"],
     ["apps/worker/src/a.ts", "false"],
@@ -1004,16 +1009,23 @@ describe("web-e2e", () => {
     expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
   });
 
-  test("a manual run plans it, an ordinary main push does not", () => {
+  test("a main push plans it only where a release needs the commit", () => {
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+      const base = commit(f.repo);
+      put(f.repo, "apps/web/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).webE2e;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
     expect(
       plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
     ).toBe("true");
-    const f = fixture();
-    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
-    const base = commit(f.repo);
-    put(f.repo, "apps/web/src/a.ts", "after\n");
-    commit(f.repo);
-    expect(plan(f, "push", base, "main", "tagged").webE2e).toBe("false");
   });
 });
 
@@ -1483,6 +1495,11 @@ test.each([
   ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
+  [
+    "is_web_path",
+    ["web-e2e"],
+    () => [...source("apps/web"), ...source("tests/web-e2e")],
+  ],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
