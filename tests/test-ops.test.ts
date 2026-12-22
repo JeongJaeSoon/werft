@@ -1995,6 +1995,36 @@ exec "${bun}" "$@"
     expect(up).toEndWith("maintenance conversation-runtime");
   });
 
+  test("a deploy or start --conversation-runtime that fails to start the apps still records the runtime", async () => {
+    const mark = join(dir, "state", "conversation-runtime");
+    const failUp = async () => {
+      const path = join(dir, "bin", "docker");
+      await writeFile(
+        path,
+        (await readFile(path, "utf8")).replace(
+          "esac\nexit 0",
+          'esac\ncase "$*" in *" up -d"*" api scheduler "*) exit 1 ;; esac\nexit 0',
+        ),
+      );
+    };
+    await freshHost();
+    await failUp();
+    const deployed = await run(
+      ["deploy", join(dir, "release.json"), "--conversation-runtime"],
+      env,
+    );
+    expect(deployed.exitCode).toBe(1);
+    expect(deployed.stderr).toContain("start failed");
+    expect(await Bun.file(mark).exists()).toBe(true);
+
+    await rm(join(dir, "state"), { recursive: true });
+    await deployedSameWorker();
+    await failUp();
+    const restarted = await run(["start", "--conversation-runtime"], env);
+    expect(restarted.stderr).toContain("start failed");
+    expect(await Bun.file(mark).exists()).toBe(true);
+  });
+
   // The console keeps the settings after deploy: what the document says
   // no longer has to be in the database, and a changed one is not imported.
   test("upgrade neither compares the database with the document nor imports a changed one", async () => {

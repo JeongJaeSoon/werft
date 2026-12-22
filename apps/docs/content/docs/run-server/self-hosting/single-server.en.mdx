@@ -237,7 +237,7 @@ Open `accept_url` from the file (or console origin plus `accept_path`) to create
 scripts/test-ops.sh start --conversation-runtime
 ```
 
-The runtime uses another `2560m` of memory. You do not set anything in the env file: the runtime enrolls with the API and receives its own secret. Check that `conversation-runtime` is healthy in `scripts/test-ops.sh status`. To turn it off, run `stop`, delete `/var/lib/werft/test-ops/conversation-runtime` (under `TEST_OPS_STATE_DIR` if you changed it), and run `start`.
+The runtime uses another `2560m` of memory. You do not set anything in the env file: the runtime enrolls with the API and receives its own secret. Check that `conversation-runtime` is healthy in `scripts/test-ops.sh status`. To turn it off, first set agents that are `on` or `shadow` to **Off** as described under [Conversation mode (operator)](/integrations/slack-use#turn-it-on-and-off). Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`. Then run `stop`, delete `/var/lib/werft/test-ops/conversation-runtime` (under `TEST_OPS_STATE_DIR` if you changed it), and run `start`.
 
 ## Verify [#확인]
 

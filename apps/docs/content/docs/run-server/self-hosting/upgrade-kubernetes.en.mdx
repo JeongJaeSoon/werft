@@ -249,15 +249,17 @@ In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `
 
 `conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new conversation runtime Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). The step order above already upgrades the api (the control plane) before the runtime.
 
-- The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending.
+- The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
 - There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working.
-- To turn it off, set `conversationRuntime.enabled=false` in your installation values.
+- To turn it off, first set agents that are `on` or `shadow` to **Off** (see the end of this section). Then set `conversationRuntime.enabled=false` in your installation values.
 - The first time the runtime asks the api for a turn, the first stage of the conversation rollout starts. Plan your upgrade with that in mind.
 - With no Claude worker image (every listed one is retracted) only the runtime is left out, and the `helm` NOTES say why.
 - The chart newly creates a ServiceAccount of the runtime's own, `<release>-conversation-runtime`; a token volume on the runtime Pod (audience `werft-conversation-runtime`, expiry `3600` seconds, replaced by the kubelet); and a volume of the api's own account token and the cluster CA on the api Pod. Both Pods keep the default token mount off. The `<release>-worker` ServiceAccount that the runtime used in the release namespace is no longer created.
 - There is no new Role. The api reads the cluster's signing keys (`/openid/v1/jwks`) with its own token, so service accounts must be able to read that address, which the default setup allows. Kubernetes `1.21` or later is required.
 - A runtime without `CONVERSATION_RUNTIME_TOKEN` that meets an older api, which does not know enrolment, keeps asking and joins when the new api is up. One with the value runs on it meanwhile.
-- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, with nothing to delete. One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
+- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so set agents that are `on` or `shadow` to **Off** before you roll back. One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
+
+With no runtime, an agent that is `on` cannot answer a mention or a direct message, and one that is `shadow` can still move to `on` after a day. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and pick **Off** as described under [Conversation mode (operator)](/integrations/slack-use#turn-it-on-and-off). An agent created after you turn the runtime off can also move up by itself after its first invite, so check again.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 

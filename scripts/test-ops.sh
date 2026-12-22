@@ -892,9 +892,10 @@ deploy() {
   in_use_by_others
   identity > "$IDENTITY"
   release_runtime
+  # Before the apps: a start that fails leaves containers `stop` has to know.
+  [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
   start_apps
   settings_applied
-  [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
   record_release "$MANIFEST" deploy
   log "deploy: done — the link that creates the first owner: scripts/test-ops.sh setup-link --email <address> --out <file>"
   log "deploy: then sign in to the web console and make a personal API key there"
@@ -1103,8 +1104,8 @@ start() {
   if [ "$STORE" = localstack ] && [ -z "$(ops_compose ps -q localstack)" ]; then
     log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   fi
-  start_apps
   [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
+  start_apps
   printf '%s start by %s: source %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$SOURCE_COMMIT" \
     >> "${STATE_DIR}/history.log"
   log "start: done"

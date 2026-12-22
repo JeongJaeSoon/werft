@@ -237,7 +237,7 @@ scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admi
 scripts/test-ops.sh start --conversation-runtime
 ```
 
-ランタイムはメモリを `2560m` 追加で使います。env ファイルに入れる値はありません。ランタイムが API に登録して自分用のシークレットを受け取ります。`scripts/test-ops.sh status` で `conversation-runtime` が healthy であることを確認してください。止めるには `stop` したあと `/var/lib/werft/test-ops/conversation-runtime`（`TEST_OPS_STATE_DIR` を変えた場合はその配下）を削除して `start` します。
+ランタイムはメモリを `2560m` 追加で使います。env ファイルに入れる値はありません。ランタイムが API に登録して自分用のシークレットを受け取ります。`scripts/test-ops.sh status` で `conversation-runtime` が healthy であることを確認してください。止めるには、先に `on` か `shadow` のエージェントを [会話方式の変更（運用者）](/integrations/slack-use#オンとオフ) の方法で **オフ** に下げます。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探します。そのあと `stop` したら `/var/lib/werft/test-ops/conversation-runtime`（`TEST_OPS_STATE_DIR` を変えた場合はその配下）を削除して `start` します。
 
 ## 確認 [#확인]
 
