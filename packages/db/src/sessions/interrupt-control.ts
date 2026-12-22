@@ -11,6 +11,7 @@ import type {
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, eq, isNull } from "drizzle-orm";
+import { lockSessionWriter } from "../access-control/index.ts";
 import {
   controlReplay,
   findIdempotent,
@@ -186,6 +187,10 @@ export function createPostgresTurnInterrupts(
         const existing = await findIdempotent(tx, scope);
         const replay = controlReplay(existing, input.payloadHash);
         if (replay) return replay;
+        const writer = await lockSessionWriter(tx, {
+          principal: input.principal,
+          action: "session.control",
+        });
 
         // The session row lock is what finalize and the execution-gone path
         // take before they give a turn its terminal, so the turn read below
@@ -204,6 +209,8 @@ export function createPostgresTurnInterrupts(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
+        const refused = await writer.refusal(session);
+        if (refused !== null) return { outcome: refused };
         const sequence = parseTurnSequence(input.targetTurnId);
         const [turn] =
           sequence === null

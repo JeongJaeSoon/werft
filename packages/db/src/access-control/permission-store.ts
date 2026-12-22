@@ -1,4 +1,5 @@
 import {
+  type AuthorizationAction,
   type PermissionPolicySnapshot,
   workspaceRoleSchema,
 } from "@werft-ai/contracts";
@@ -51,7 +52,7 @@ export async function lockWritePermission(
   tx: Database,
   workspaceId: string | null | undefined,
   userId: string | null,
-  action: "agent.create" | "session.submit",
+  action: AuthorizationAction,
 ) {
   if (!workspaceId || !userId) return true;
   await lockPermissionRevision(tx, workspaceId, "share");

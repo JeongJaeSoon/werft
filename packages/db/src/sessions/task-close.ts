@@ -291,6 +291,8 @@ async function closeTask(
           : "refused";
       case "not_found":
         return "not_found";
+      case "actor_inactive":
+        return "not_permitted";
       case "replayed":
       case "conflict":
         // A fresh key each time: nothing to replay or conflict with.

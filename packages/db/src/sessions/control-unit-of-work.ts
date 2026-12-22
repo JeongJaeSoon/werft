@@ -581,7 +581,12 @@ export function createPostgresSessionControl(
         tx: Database,
         attempt: number,
       ): Promise<TerminateSessionResult> {
-        const opened = await openControl(tx, attempt, scope, {
+        const write = {
+          principal: input.principal,
+          action: "session.control",
+          justified: input.adminReason !== undefined,
+        } as const;
+        const opened = await openControl(tx, attempt, scope, write, {
           payloadHash: input.payloadHash,
           expectedRevision: input.expectedRevision,
           now: input.now,

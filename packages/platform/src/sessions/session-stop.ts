@@ -1,4 +1,5 @@
 import {
+  ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
@@ -93,8 +94,9 @@ export function createSessionStop(deps: {
       idempotencyKey: input.idempotencyKey,
       ...(input.restart ? { restart: true as const } : {}),
     });
-    if (queued.outcome === "not_found") {
-      throw NOT_FOUND();
+    if (queued.outcome === "not_found" || queued.outcome === "actor_inactive") {
+      if (input.refusals !== "thrown") return { outcome: "not_permitted" };
+      throw queued.outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();
     }
     if (queued.outcome === "conflict") idempotencyConflict();
     if (queued.outcome !== "cancelled") return queued;

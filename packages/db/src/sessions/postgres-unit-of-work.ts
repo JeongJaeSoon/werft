@@ -208,7 +208,12 @@ import {
   sessionFilter,
   statusCounts,
 } from "./session-fleet.ts";
-import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
+import {
+  forkLinksOf,
+  lockCopiedFork,
+  lockForkSource,
+  openFork,
+} from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -428,6 +433,14 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
+        const forkAsker = {
+          ownerId: scope.principal,
+          userId: input.principal.actor?.userId ?? null,
+        };
+        const forkSource =
+          input.fork === undefined
+            ? undefined
+            : await lockForkSource(tx, input.fork.id, forkAsker);
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         if (
@@ -493,6 +506,13 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        // As a fork that never was, to someone who no longer sees its source.
+        if (
+          forkSource !== undefined &&
+          (await lockSessionReach(tx, requester, forkSource)) !== "ok"
+        ) {
+          return { outcome: "fork_not_copied", status: null };
         }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
@@ -596,10 +616,7 @@ export function createPostgresSessionUnitOfWork(
         const fork =
           input.fork === undefined
             ? null
-            : await lockCopiedFork(tx, input.fork.id, {
-                ownerId: scope.principal,
-                userId: input.principal.actor?.userId ?? null,
-              });
+            : await lockCopiedFork(tx, input.fork.id, forkAsker);
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;

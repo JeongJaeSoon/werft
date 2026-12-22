@@ -129,6 +129,7 @@ describe("asking for a fork of a session", () => {
     expect(requests).toEqual([
       {
         asker: ASKER,
+        principal: OWNER,
         firstInput: "do it on v2 too",
         requestKey: "slack-cmd:T1:C1:100.1",
         sourceSessionId: SOURCE,

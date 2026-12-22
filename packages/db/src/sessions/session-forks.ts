@@ -19,7 +19,10 @@ import {
   type SessionViewer,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  lockSessionWriter,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -102,6 +105,10 @@ export function createPostgresSessionForks(
         if (before !== undefined) {
           return { outcome: "existing", fork: await recordOf(tx, before) };
         }
+        const writer = await lockSessionWriter(tx, {
+          principal: input.principal,
+          action: "session.submit",
+        });
         const [source] = await tx
           .select()
           .from(sessions)
@@ -111,8 +118,11 @@ export function createPostgresSessionForks(
               eq(sessions.ownerId, asker.ownerId),
             ),
           )
-          .limit(1);
+          .limit(1)
+          .for("share");
         if (source === undefined) return { outcome: "not_found" };
+        const refused = await writer.refusal(source);
+        if (refused !== null) return { outcome: refused };
         const pointer = hasRestorePoint(source)
           ? await readCheckpointPointer(tx, source)
           : null;
@@ -278,6 +288,34 @@ export type CopiedFork = {
 
 /** Why an acceptance that names a fork opens nothing. */
 type ForkUnopened = Extract<AcceptSessionResult, { outcome: `fork_${string}` }>;
+
+/**
+ * The session the asker's fork was copied from, held so its share does not
+ * change before the acceptance judges whether they still see it. Undefined
+ * when they have no such fork, which lockCopiedFork answers.
+ */
+export async function lockForkSource(
+  tx: Database,
+  forkId: string,
+  asker: { ownerId: string; userId: string | null },
+) {
+  const { ownerId, userId } = asker;
+  if (userId === null) return undefined;
+  const [source] = await tx
+    .select({
+      id: sessions.id,
+      workspaceId: sessions.workspaceId,
+      createdByUserId: sessions.createdByUserId,
+      createdByApiKeyId: sessions.createdByApiKeyId,
+      agentReleaseId: sessions.agentReleaseId,
+    })
+    .from(sessionForks)
+    .innerJoin(sessions, eq(sessions.id, sessionForks.sourceSessionId))
+    .where(forkOf({ ownerId, userId }, forkId))
+    .limit(1)
+    .for("share", { of: sessions });
+  return source;
+}
 
 /**
  * The asker's fork, locked for the acceptance that opens it, or what keeps it

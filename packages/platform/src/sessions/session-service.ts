@@ -232,6 +232,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           reason: "Continued in a new context from the Slack notice",
         },
         byTurn: true,
+        asWriter: true,
         now: now(),
       });
       return recoveryDecided(result);
@@ -458,6 +459,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         idempotencyKey: input.idempotencyKey,
         payloadHash: payloadHash(input.body),
         decision: input.body,
+        asWriter: writerMay,
+        justified: input.justification !== undefined,
         now: now(),
       });
       return recoveryDecided(result);

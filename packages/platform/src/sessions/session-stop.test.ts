@@ -79,8 +79,11 @@ function stopWith(
   });
   const caller = options.caller ?? testCaller("owner-a");
   const result = stop.stop(caller, SESSION, { idempotencyKey: "stop-1" });
-  const restarted = () =>
-    stop.restart(caller, SESSION, { idempotencyKey: "stop-1" });
+  const restarted = (refusals?: "thrown") =>
+    stop.restart(caller, SESSION, {
+      idempotencyKey: "stop-1",
+      ...(refusals ? { refusals } : {}),
+    });
   return { result, restarted, calls, cancels, interrupts };
 }
 
@@ -321,6 +324,20 @@ describe("restart", () => {
     expect(await held.restarted()).toEqual({ outcome: "recovery_required" });
     expect(held.calls).not.toContain("interrupt");
   });
+
+  test.each([
+    ["not_found", "NOT_FOUND"],
+    ["actor_inactive", "FORBIDDEN"],
+  ] as const)(
+    "the store's %s is not_permitted to a thread, and %s to a caller that answers errors",
+    async (outcome, code) => {
+      const run = stopWith({ outcome });
+      expect(await run.result).toEqual({ outcome: "not_permitted" });
+      expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
+      await expect(run.restarted("thrown")).rejects.toMatchObject({ code });
+      expect(run.calls).not.toContain("interrupt");
+    },
+  );
 
   test("under a key the other of a stop and a restart used is IDEMPOTENCY_CONFLICT, with nothing interrupted", async () => {
     const run = stopWith({ outcome: "conflict" });
