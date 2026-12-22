@@ -1,8 +1,20 @@
 import { expect, test } from "bun:test";
 import {
   checkpointUnrestoredNoticeText,
+  seatStopNoticeText,
   unrestoredPathsList,
 } from "./checkpoint-unrestored-notice.ts";
+
+test("says in each language how many programs stopped, and no number for none named", () => {
+  expect(seatStopNoticeText("ko", 2)).toContain("(프로그램 2종)");
+  expect(seatStopNoticeText("ja", 2)).toContain("（プログラム 2 種類）");
+  expect(seatStopNoticeText("en", 2)).toContain("(2 programs)");
+  expect(seatStopNoticeText("en", 1)).toContain("(1 program)");
+  expect(seatStopNoticeText(null, 1)).toBe(seatStopNoticeText("en", 1));
+  for (const locale of ["ko", "ja", "en"] as const) {
+    expect(seatStopNoticeText(locale, 0)).not.toMatch(/[0-9()（）]/);
+  }
+});
 
 test("names the paths and how many more were left out, in each language", () => {
   const unrestored = { paths: ["dist/", "node_modules/"], count: 5 };

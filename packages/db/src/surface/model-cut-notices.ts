@@ -25,6 +25,8 @@ import {
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
+  seatStopDedupeKey,
+  seatStopNoticeText,
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -300,6 +302,18 @@ export function enqueueCheckpointUnrestoredNotices(
   });
 }
 
+/** The thread hears that background work was stopped to hand the slot on. */
+export function enqueueSeatStopNotices(
+  tx: Database,
+  input: { sessionId: string; attemptId: string; programs: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => seatStopNoticeText(locale, input.programs),
+    dedupeKey: (workspaceId, linkId) =>
+      seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
+  });
+}
+
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRepositoryStop(tx, { sessionId, repository, reason }) {
@@ -322,6 +336,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointRefusalNotices,
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueSeatStopNotices,
 };
 
 async function enqueueThreadNotice(

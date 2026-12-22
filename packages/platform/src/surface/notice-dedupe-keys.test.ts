@@ -9,7 +9,10 @@ import {
   checkpointTranscriptFullDedupeKey,
   checkpointTranscriptNearFullDedupeKey,
 } from "./checkpoint-storage-limit-notice.ts";
-import { checkpointUnrestoredDedupeKey } from "./checkpoint-unrestored-notice.ts";
+import {
+  checkpointUnrestoredDedupeKey,
+  seatStopDedupeKey,
+} from "./checkpoint-unrestored-notice.ts";
 import { modelCutDedupeKey } from "./model-cut-notice.ts";
 import { releaseUnappliedDedupeKey } from "./release-unapplied-notice.ts";
 import { runtimeRetiredDedupeKey } from "./runtime-retired-notice.ts";
@@ -32,6 +35,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     checkpointTranscriptNearFullDedupeKey("w-1", "s-1", "l-1"),
     checkpointUnrestoredDedupeKey("w-1", "s-1", 3, "l-1"),
     releaseUnappliedDedupeKey("w-1", "s-1", "r-1", "l-1"),
+    seatStopDedupeKey("w-1", "s-1", "a-1", "l-1"),
   ]).toEqual([
     "action:p-1:opened",
     "action:p-1:pushed",
@@ -46,5 +50,6 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "checkpoint-transcript-near-full:w-1:s-1:l-1",
     "checkpoint-unrestored:w-1:s-1:3:l-1",
     "release-unapplied:w-1:s-1:r-1:l-1",
+    "seat-stop:w-1:s-1:a-1:l-1",
   ]);
 });

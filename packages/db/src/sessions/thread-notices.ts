@@ -1,8 +1,10 @@
-import type {
-  ModelCutCause,
-  ReleaseUnappliedReason,
-  UserLocale,
-  WerftConfigFailureReason,
+import {
+  type ModelCutCause,
+  type ReleaseUnappliedReason,
+  stoppedBackgroundCommands,
+  stoppedForSeatHandover,
+  type UserLocale,
+  type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
 import type {
   ActionNotice,
@@ -144,4 +146,30 @@ export type SessionThreadNotices = {
       unrestored: { paths: readonly string[]; count: number };
     },
   ): Promise<number>;
+  /** `programs` counts command names; the names are not for the thread. */
+  enqueueSeatStopNotices(
+    tx: Database,
+    input: { sessionId: string; attemptId: string; programs: number },
+  ): Promise<number>;
 };
+
+/**
+ * Has the thread told when a worker's new events say it stopped background
+ * work to hand its slot to someone waiting.
+ */
+export async function tellSeatStop(
+  tx: Database,
+  notices: SessionThreadNotices,
+  at: { sessionId: string; attemptId: string },
+  events: readonly { data: unknown }[],
+): Promise<void> {
+  for (const { data } of events) {
+    const commands = stoppedBackgroundCommands(data);
+    if (commands === null || !stoppedForSeatHandover(data)) continue;
+    await notices.enqueueSeatStopNotices(tx, {
+      sessionId: at.sessionId,
+      attemptId: at.attemptId,
+      programs: commands.length,
+    });
+  }
+}
