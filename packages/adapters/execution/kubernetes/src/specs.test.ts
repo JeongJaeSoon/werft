@@ -906,6 +906,11 @@ describe("docker session Pod", () => {
     expect(() => make({ ...dockerConfig, namespace: "agents" })).toThrow(
       "not the docker namespace agents-docker",
     );
+    const left = { ...dockerConfig, previousDockerNamespace: "old-docker" };
+    expect(() => make({ ...left, namespace: "old-docker" })).not.toThrow();
+    expect(() => make({ ...left, namespace: "agents" })).toThrow(
+      DockerPodError,
+    );
     expect(() => make({ ...dockerConfig, vmRuntimeClassName: null })).toThrow(
       HighestRuntimeUnavailableError,
     );

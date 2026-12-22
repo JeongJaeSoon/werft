@@ -109,7 +109,11 @@ function dockerOf(
   if (docker === null) {
     throw new DockerPodError("this installation runs no docker sessions");
   }
-  if (config.namespace !== docker.namespace) {
+  // The previous one too: a session whose claim is still there runs there.
+  if (
+    config.namespace !== docker.namespace &&
+    config.namespace !== config.previousDockerNamespace
+  ) {
     throw new DockerPodError(
       `the backend for ${config.namespace} is not the docker namespace ${docker.namespace}`,
     );

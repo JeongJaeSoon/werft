@@ -11,7 +11,6 @@ import {
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
   LOG_TAIL_READ_BYTES,
-  launchRuntimeOf,
   type ManagedExecution,
   type ManagedWorkspace,
   outcomeUnknownOnTimeout,
@@ -44,8 +43,10 @@ import {
   nonceSecretNameFor,
   nonceSecretNameOf,
   PART_OF,
+  podDockerOf,
   podFor,
   podNameFor,
+  podRuntimeFor,
   podRuntimeOf,
   proxyHostOf,
   selectorFor,
@@ -176,13 +177,14 @@ export class KubernetesBackend implements ExecutionBackend {
 
   async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
     const { client } = this;
-    const config = this.configIn(await this.namespaceFor(intent.sessionId));
+    const config = this.configIn(await this.namespaceFor(intent));
     const name = podNameFor(intent, config.installationId);
     await this.resolveImage(intent.image);
     const proxyAddress = await this.refreshProxyAddress();
     // Refuses limits this host would refuse before a nonce is spent on them.
     podFor(config, intent, "", "", proxyAddress);
     await this.ensureWorkspace(intent.sessionId, config);
+    await this.removeOtherWorkspaces(intent);
     const pvcCapacityBytes = await workspaceCapacity(
       client,
       config.namespace,
@@ -197,7 +199,8 @@ export class KubernetesBackend implements ExecutionBackend {
           const verdict = this.contractVerdictOf(
             existing,
             proxyAddress,
-            launchRuntimeOf(intent),
+            podRuntimeFor(intent),
+            intent.docker === true,
           );
           if (verdict === "newer") {
             throw new IsolationContractError(
@@ -367,11 +370,9 @@ export class KubernetesBackend implements ExecutionBackend {
    */
   async assertReplaceable(intent: LaunchIntent): Promise<void> {
     await this.resolveImage(intent.image);
-    podFor(this.config, intent, "", "", await this.refreshProxyAddress());
-    const claim = await this.existingWorkspace(
-      intent.sessionId,
-      this.configIn(await this.namespaceFor(intent.sessionId)),
-    );
+    const config = this.configIn(await this.namespaceFor(intent));
+    podFor(config, intent, "", "", await this.refreshProxyAddress());
+    const claim = await this.existingWorkspace(intent.sessionId, config);
     if (claim !== null) {
       this.replacementWorkspaces.set(intent.sessionId, claim);
     }
@@ -537,7 +538,8 @@ export class KubernetesBackend implements ExecutionBackend {
     const id = workspaceId.slice(slash + 1);
     if (
       namespace !== config.namespace &&
-      namespace !== config.previousNamespace
+      namespace !== config.previousNamespace &&
+      !this.dockerNamespaces().includes(namespace)
     ) {
       return { outcome: "not_ours" };
     }
@@ -652,21 +654,34 @@ export class KubernetesBackend implements ExecutionBackend {
     return uidOf(claim);
   }
 
-  /** The namespaces read: this one, then the previous one until it empties. */
+  /** The namespaces read: the worker ones, then the docker ones. */
   private namespaces(): string[] {
+    return [...this.workerNamespaces(), ...this.dockerNamespaces()];
+  }
+
+  /** This one, then the previous one until it empties. */
+  private workerNamespaces(): string[] {
     const previous = this.config.previousNamespace ?? null;
     return previous === null || this.previousDrained
       ? [this.config.namespace]
       : [this.config.namespace, previous];
   }
 
+  /** The docker namespace, then the one docker sessions left. */
+  private dockerNamespaces(): string[] {
+    return [
+      this.config.docker?.namespace,
+      this.config.previousDockerNamespace,
+    ].filter((namespace) => typeof namespace === "string");
+  }
+
   /**
-   * `namespaces()`, once the previous one is seen to hold none of this
-   * installation's workers or workspaces; from then on it is not read. No
-   * worker is ever launched there without a workspace there.
+   * `namespaces()`, once the previous worker namespace is seen to hold none
+   * of this installation's workers or workspaces; from then on it is not
+   * read. No worker is ever launched there without a workspace there.
    */
   private async liveNamespaces(): Promise<string[]> {
-    const [, previous] = this.namespaces();
+    const [, previous] = this.workerNamespaces();
     if (previous === undefined) return this.namespaces();
     const { installationId } = this.config;
     const [pods, claims] = await Promise.all([
@@ -688,14 +703,22 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   /**
-   * Where the session's next worker goes: the previous namespace while its
-   * workspace claim is there and not here, as a claim cannot be mounted
-   * from another namespace.
+   * Where the session's next worker goes: a docker namespace for a docker
+   * launch, a worker one for any other; of the two, the previous while the
+   * workspace claim is there and not here, as a claim cannot be mounted from
+   * another namespace.
    */
-  private async namespaceFor(sessionId: string): Promise<string> {
-    const [current = this.config.namespace, previous] = this.namespaces();
+  private async namespaceFor(
+    intent: Pick<LaunchIntent, "docker" | "sessionId">,
+  ): Promise<string> {
+    // Without docker settings this is the worker namespace, where podFor
+    // refuses a docker Pod.
+    const [current = this.config.namespace, previous] =
+      intent.docker === true
+        ? this.dockerNamespaces()
+        : this.workerNamespaces();
     if (previous === undefined) return current;
-    const name = workspaceClaimNameFor(sessionId, this.config);
+    const name = workspaceClaimNameFor(intent.sessionId, this.config);
     const here = await this.client.get(current, "persistentvolumeclaims", name);
     if (here !== null) return current;
     const there = await this.client.get(
@@ -704,6 +727,27 @@ export class KubernetesBackend implements ExecutionBackend {
       name,
     );
     return there === null ? current : previous;
+  }
+
+  /**
+   * A session that moved between docker and not leaves its claim on the
+   * other side; the new one starts from the last checkpoint, so the old one
+   * goes. One still mounted stays until a later launch.
+   */
+  private async removeOtherWorkspaces(
+    intent: Pick<LaunchIntent, "docker" | "sessionId">,
+  ): Promise<void> {
+    const name = workspaceClaimNameFor(intent.sessionId, this.config);
+    const others =
+      intent.docker === true
+        ? this.workerNamespaces()
+        : this.dockerNamespaces();
+    for (const namespace of others) {
+      await this.removeWorkspace(
+        namespace === this.config.namespace ? name : `${namespace}/${name}`,
+        { sessionId: intent.sessionId },
+      );
+    }
   }
 
   /** The Pod under `name`, this namespace first. */
@@ -930,11 +974,12 @@ export class KubernetesBackend implements ExecutionBackend {
     pod: Pod,
     proxyAddress: string,
     runtime: WorkerRuntime = podRuntimeOf(pod),
+    docker: boolean = podDockerOf(pod),
   ): ReturnType<typeof isolationVerdictOf> {
     const verdict = isolationVerdictOf(
       pod.metadata.annotations?.[ANNOTATIONS.isolation],
       ISOLATION_CONTRACT,
-      isolationStampFor(this.config, proxyAddress, runtime),
+      isolationStampFor(this.config, proxyAddress, runtime, docker),
       [
         pod.metadata.annotations?.[ANNOTATIONS.isolationNetwork],
         isolationNetworkOf(this.config, proxyAddress),
