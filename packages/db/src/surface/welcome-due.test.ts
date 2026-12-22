@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { publishNoticeKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -10,6 +11,7 @@ import {
   agentReleases,
   agents,
   agentVersions,
+  channelIntroductions,
   memberTeams,
   slackApps,
   slackInstallations,
@@ -43,6 +45,8 @@ type Options = {
   home?: boolean;
   status?: "active" | "paused";
   installStatus?: "pending" | "revoked";
+  /** The channel the agent's team named, if any. */
+  channel?: string | null;
 };
 
 // One agent with a Slack install and a binding, as the options say.
@@ -64,6 +68,7 @@ async function world(options: Options = {}) {
     id: teamId,
     workspaceId,
     name: `team-${teamId.slice(0, 8)}`,
+    managingSlackChannelId: options.channel ?? null,
   });
   const agentId = randomUUID();
   await fixtureAgent(
@@ -193,6 +198,97 @@ test("a home that heard its welcome under its key is no longer due", async () =>
   expect(welcomed).toBe("enqueued");
   expect(await dueIds()).toEqual([]);
 });
+
+// The agent's publish notice, put in `channel` and left in `status`.
+async function noticed(
+  w: Awaited<ReturnType<typeof world>>,
+  channel: string,
+  status: "pending" | "failed",
+) {
+  await createPostgresSlackOutboxStore(db).enqueue({
+    workspaceId: w.workspaceId,
+    agentId: w.agentId,
+    appId: w.appRowId,
+    installationId: w.installationId,
+    kind: "publish_notice",
+    channelId: channel,
+    threadTs: "",
+    surfaceUserId: null,
+    sessionId: null,
+    sessionLinkId: null,
+    body: { text: "published" },
+    dedupeKey: publishNoticeKey(w.agentId),
+  });
+  await client.query("UPDATE slack_outbox SET status = $1", [status]);
+}
+
+test("a home that is also its team's channel hears the publish notice in place of the welcome", async () => {
+  const w = await world({ channel: "C0HOME000" });
+  // The notice is still to come.
+  expect(await dueIds()).toEqual([]);
+  // It went there.
+  await noticed(w, "C0HOME000", "pending");
+  expect(await dueIds()).toEqual([]);
+});
+
+test("a home that is not its team's channel is welcomed as it always was", async () => {
+  await world({ channel: "C0TEAM000" });
+  expect(await dueIds()).toHaveLength(1);
+});
+
+test("a notice that went to another channel, or failed, leaves the welcome owed", async () => {
+  // The team named the home channel only after the notice went elsewhere.
+  const elsewhere = await world({ channel: "C0HOME000" });
+  await noticed(elsewhere, "C0OLDTEAM", "pending");
+  expect(await dueIds()).toEqual([elsewhere.agentId]);
+  await client.query("DELETE FROM slack_outbox");
+  await noticed(elsewhere, "C0HOME000", "failed");
+  expect(await dueIds()).toEqual([elsewhere.agentId]);
+});
+
+// The home's introduction, written in `state` as its pass leaves it there.
+async function introduced(
+  w: Awaited<ReturnType<typeof world>>,
+  state: (typeof channelIntroductions.$inferInsert)["state"],
+) {
+  const awaits = state === "awaiting_join" || state === "awaiting_approval";
+  await db.insert(channelIntroductions).values({
+    installationId: w.installationId,
+    channelId: "C0HOME000",
+    workspaceId: w.workspaceId,
+    agentId: w.agentId,
+    inviterSlackUserId: state === "awaiting_join" ? null : "U0PERSON",
+    state,
+    queuedAt: awaits ? null : new Date(),
+    turnId: ["turn_queued", "recorded", "posting", "posted", "silent"].includes(
+      state,
+    )
+      ? randomUUID()
+      : null,
+  });
+}
+
+test.each<[string, boolean]>([
+  ["awaiting_join", false],
+  ["awaiting_approval", false],
+  ["queued", false],
+  ["turn_queued", false],
+  ["posting", false],
+  ["posted", false],
+  ["greeted", false],
+  ["silent", true],
+  ["expired", true],
+  ["withdrawn", true],
+  ["recorded", true],
+  ["guests_present", true],
+])(
+  "a home whose introduction is %s: welcome owed is %p",
+  async (state, owed) => {
+    const w = await world();
+    await introduced(w, state as never);
+    expect(await dueIds()).toEqual(owed ? [w.agentId] : []);
+  },
+);
 
 test("pages come in agent id order after the cursor", async () => {
   const ids = (await Promise.all([world(), world(), world()]))

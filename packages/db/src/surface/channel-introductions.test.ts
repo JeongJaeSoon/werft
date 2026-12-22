@@ -80,6 +80,15 @@ describe("a channel's one introduction", () => {
         installationId,
         "C0INTRO",
       );
+    // As the console's save of the channel leaves it, with no inviter yet.
+    const awaitJoin = () =>
+      db.insert(channelIntroductions).values({
+        installationId,
+        channelId: "C0INTRO",
+        workspaceId,
+        agentId,
+        state: "awaiting_join",
+      });
     const stored = () =>
       db
         .select({
@@ -105,6 +114,7 @@ describe("a channel's one introduction", () => {
       agentId,
       claim,
       approved,
+      awaitJoin,
       stored,
       setBinding,
       setRollout,
@@ -215,7 +225,6 @@ describe("a channel's one introduction", () => {
   });
 
   test.each<[string, Partial<typeof surfaceBindings.$inferInsert>, string]>([
-    ["the home channel", { home: true }, "home"],
     ["a channel turned off", { mode: "off" }, "binding_off"],
     ["a channel that listens to nothing", { listen: "off" }, "not_listening"],
     [
@@ -227,6 +236,54 @@ describe("a channel's one introduction", () => {
     const w = await world(binding);
     expect(await w.claim()).toBe(skip as never);
     expect(await w.stored()).toEqual([]);
+  });
+
+  test("the home channel is introduced like any other", async () => {
+    const w = await world({ home: true });
+    expect(await w.claim()).toBe("queued");
+    expect((await w.stored()).map((row) => row.state)).toEqual(["queued"]);
+  });
+
+  test("a channel chosen in the console takes the first invite's person and its step, and a second invite finds it", async () => {
+    const w = await world();
+    await w.awaitJoin();
+    expect(await w.claim()).toBe("queued");
+    expect(await w.claim("U0OTHER")).toBe("introduced_before");
+    expect(await w.stored()).toEqual([
+      {
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        inviter: "U0PERSON",
+        state: "queued",
+      },
+    ]);
+  });
+
+  test("a private channel chosen in the console is one row: awaiting its join, held for its approval once invited, then queued", async () => {
+    const w = await world({
+      surfaceKind: "private_channel",
+      status: "pending_approval",
+    });
+    await w.awaitJoin();
+    expect((await w.stored()).map((row) => row.state)).toEqual([
+      "awaiting_join",
+    ]);
+    expect(await w.claim()).toBe("awaiting_approval");
+    expect((await w.stored()).map((row) => [row.state, row.inviter])).toEqual([
+      ["awaiting_approval", "U0PERSON"],
+    ]);
+    await w.setBinding({ status: "ready", approvedAt: new Date() });
+    expect(await w.approved()).toBe("queued");
+    expect((await w.stored()).map((row) => row.state)).toEqual(["queued"]);
+  });
+
+  test("an invite of a channel chosen in the console that listens to nothing now leaves it awaiting its join", async () => {
+    const w = await world({ listen: "off" });
+    await w.awaitJoin();
+    expect(await w.claim()).toBe("not_listening");
+    expect((await w.stored()).map((row) => [row.state, row.inviter])).toEqual([
+      ["awaiting_join", null],
+    ]);
   });
 
   test("an agent whose rollout is not on writes nothing, and a claim once it is on is queued", async () => {

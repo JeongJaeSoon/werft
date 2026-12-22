@@ -158,15 +158,15 @@ export function channelNoticeCurrent(
 /**
  * Whether the channel's introduction tells it instead, while introductions
  * are posted: one waiting for its turn holds the notice back, and one posted
- * or going out carries the notice's line at its end. One closed with nothing
- * posted leaves the notice to go on its own.
+ * or going out, or a greeting given, carries the notice's line at its end.
+ * One closed with nothing posted leaves the notice to go on its own.
  */
 const toldByIntroduction = (posting: "record" | "on") =>
   posting === "on"
     ? sql`EXISTS (SELECT 1 FROM channel_introductions ci
         WHERE ci.installation_id = b.installation_id
           AND ci.channel_id = b.external_surface_id
-          AND ci.state IN ('queued', 'turn_queued', 'posting', 'posted'))`
+          AND ci.state IN ('queued', 'turn_queued', 'posting', 'posted', 'greeted'))`
     : sql`false`;
 
 /**

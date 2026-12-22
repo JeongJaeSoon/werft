@@ -97,6 +97,10 @@ import type {
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
  * person and run of lowered launches (`isolationLoweredDmKey`).
+ * `publish_dm`: the card telling the person who first published an agent that
+ * it is published, in their direct message with the agent (`channelId` is
+ * their Slack user id, `threadTs` ""), with no session. Keyed once per agent
+ * (`publishDmKey`). Ends with the AI line.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -121,6 +125,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "channel_scope_notice",
   "agent_admin_dm",
   "listen_change",
+  "publish_dm",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -158,6 +163,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
   agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
   listen_change: { send: "direct", aiLabelled: false, look: "notice" },
+  publish_dm: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -295,6 +301,25 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `task_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
+  /**
+   * On a `channel_introduction`: the tasks it offers, each with the proposal
+   * its [Start] names, in the order they were offered. The proposals are
+   * written once the post has its ts; `text` is the agent's words above them.
+   */
+  proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
+  /** On a `channel_introduction`: the line the card ends with, if it owes one. */
+  notice?: string;
+  /**
+   * On a `channel_introduction` that carries the agent's publish notice, in
+   * the channel its team named: what the card's publish part says, which the
+   * card draws above and below the agent's words and tasks.
+   */
+  publish?: {
+    agent_name: string;
+    agent_summary: string | null;
+    publisher_name: string | null;
+    team_name: string;
+  };
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
   /** On a `listen_change`: the binding its [Undo] names. */
@@ -868,7 +893,10 @@ export type SurfaceCardRendered =
   | "stopped"
   | "workspaceStopped"
   | "done"
-  | "started";
+  | "started"
+  // A channel introduction's card: each task's state in its order, so the
+  // card drawn when the second task started is not the one the first drew.
+  | `items:${string}`;
 
 /** A task proposal's post as its redraw reads it. */
 export type SurfaceCardProposal = {
@@ -877,6 +905,11 @@ export type SurfaceCardProposal = {
   sessionId: string | null;
   /** Its starter's linked Slack account in the post's team, if any. */
   starterSlackUserId: string | null;
+};
+
+/** One task a channel introduction's card offers, as its redraw reads it. */
+export type SurfaceCardIntroductionItem = SurfaceCardProposal & {
+  proposalId: string;
 };
 
 export type SurfaceCardFence = { id: string; claimToken: string };
@@ -957,6 +990,8 @@ export interface SurfaceCardSettleStore {
    * a proposal that is gone.
    */
   proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
+  /** The tasks a `channel_introduction` card offers, in its order; none for any other card. */
+  introduction(claim: SurfaceCardClaim): Promise<SurfaceCardIntroductionItem[]>;
   /** The edit's start, or null when the lease is lost or nearly over. */
   beginSend(
     fence: SurfaceCardFence,

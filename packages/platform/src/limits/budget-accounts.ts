@@ -151,16 +151,28 @@ export const ROOT_NONE_LIMIT_PERCENT = 80;
  * the one a reserve of nothing gets, read from the same account.
  */
 export function budgetTakesAgentWork(
+  read: Parameters<typeof agentWorkBudget>[0],
+): boolean {
+  return agentWorkBudget(read) === "takes";
+}
+
+/**
+ * How a team's budget, as read, stands for the agent's own work: `takes` it,
+ * `short` (a limit a part of which has stopped that work, which may pass),
+ * or `none` (no account or no limit, which only a person sets).
+ */
+export function agentWorkBudget(
   read: {
     usage: Record<"costUsd" | "tokens", { agentStopped: boolean | null }>;
   } | null,
-): boolean {
-  if (read === null) return false;
+): "takes" | "short" | "none" {
+  if (read === null) return "none";
   const stopped = [
     read.usage.costUsd.agentStopped,
     read.usage.tokens.agentStopped,
   ];
-  return stopped.some((part) => part !== null) && !stopped.includes(true);
+  if (stopped.every((part) => part === null)) return "none";
+  return stopped.includes(true) ? "short" : "takes";
 }
 
 /**

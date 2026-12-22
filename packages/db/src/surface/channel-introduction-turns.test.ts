@@ -13,6 +13,7 @@ import {
   type DueChannelIntroduction,
   type FollowUpTurnWrite,
   hashConversationCallToken,
+  publishNoticeKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -22,24 +23,38 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentIdentities,
+  agentReleases,
   agents,
+  agentVersions,
   conversationTopics,
   conversationTurns,
+  memberTeams,
   slackApps,
   slackInstallations,
   surfaceBindings,
+  users,
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { createPostgresChannelIntroductionTurns } from "./channel-introduction-turns.ts";
+import {
+  releaseSpecColumns,
+  TEST_CONNECTION_ID,
+} from "../testing/spec-pins.ts";
+import {
+  channelIntroductionDedupeKey,
+  createPostgresChannelIntroductionTurns,
+} from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
+import { createPostgresPublishNoticeStore } from "./publish-notices.ts";
 import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 const NOTICE = "The agent reads this channel.";
 const CHANNEL = "C0INTRO";
+const OPEN_FOR_MS = 6 * 60 * 60 * 1000;
+const POSTED_TS = "1765000500.000100";
 
 describe("an introduction's turn and post", () => {
   let client: PGlite;
@@ -55,7 +70,11 @@ describe("an introduction's turn and post", () => {
   });
 
   const store = () =>
-    createPostgresChannelIntroductionTurns(db, { noticeText: NOTICE });
+    createPostgresChannelIntroductionTurns(db, {
+      noticeText: NOTICE,
+      openForMs: async () => OPEN_FOR_MS,
+      greetingText: (name, locale) => `Hello, ${name} (${locale})`,
+    });
 
   const turnWrite = (): FollowUpTurnWrite => {
     const turnId = randomUUID() as ConversationTurnId;
@@ -200,11 +219,18 @@ describe("an introduction's turn and post", () => {
     return { leaseId, runtimeId };
   }
 
+  const THIRD = {
+    title: "Tidy the runbook",
+    goal: "bring the runbook up to date",
+    done_when: "the runbook matches the deploy",
+  };
+
   /** The turn leased to a runtime, and its decision called as the tool. */
   async function decided(
     turnId: ConversationTurnId,
     topicId: string,
     tool: "introduce" | "no_reply",
+    options: { third?: boolean } = {},
   ) {
     const { leaseId, runtimeId } = await leased(turnId, topicId);
     return createPostgresConversationReadToolStore(db).recordDecision({
@@ -228,6 +254,7 @@ describe("an introduction's turn and post", () => {
                   done_when: "a summary is posted",
                   repository: "repo-main",
                 },
+                ...(options.third === true ? [THIRD] : []),
               ],
               reason: "a deploys channel",
             }
@@ -236,12 +263,49 @@ describe("an introduction's turn and post", () => {
   }
 
   const outboxOf = async (installationId: string) =>
-    rowsOf<{ kind: string; text: string; thread_ts: string; id: string }>(
+    rowsOf<{
+      kind: string;
+      text: string;
+      notice: string | null;
+      proposals: { proposal_id: string; title: string; goal: string }[] | null;
+      thread_ts: string;
+      id: string;
+    }>(
       await db.execute(sql`
-        SELECT id, kind, body->>'text' AS text, thread_ts FROM slack_outbox
+        SELECT id, kind, body->>'text' AS text, body->>'notice' AS notice,
+          body->'proposals' AS proposals, thread_ts FROM slack_outbox
         WHERE installation_id = ${installationId}::uuid
         ORDER BY created_at`),
     );
+
+  const proposalsOf = async (turnId: string) =>
+    rowsOf<{
+      id: string;
+      seq: number;
+      source_ts: string;
+      topic_id: string;
+      state: string;
+      draft: unknown;
+      expires_in_ms: number;
+      sources_overflow: boolean;
+    }>(
+      await db.execute(sql`
+        SELECT id, seq, source_ts, topic_id, state, draft, sources_overflow,
+          (extract(epoch FROM expires_at - opened_at) * 1000)::bigint
+            AS expires_in_ms
+        FROM task_proposals WHERE turn_id = ${turnId}::uuid ORDER BY seq`),
+    ).map((row) => ({ ...row, expires_in_ms: Number(row.expires_in_ms) }));
+
+  /** An introduction decided with its post enqueued, and the post sent. */
+  async function placedPost(w: World, options: { third?: boolean } = {}) {
+    const { placed, turn } = await woken(w);
+    await decided(turn.turnId, placed.topicId, "introduce", options);
+    expect(await store().postAtomic(await w.due())).toBe("posting");
+    await db.execute(sql`
+      UPDATE slack_outbox SET status = 'sent', slack_ts = ${POSTED_TS}
+      WHERE installation_id = ${w.installationId}::uuid`);
+    return { placed, turn };
+  }
 
   const noticeKey = (w: World) => {
     const window = slackNoticeWindow(SLACK_NOTICE_VERSIONS);
@@ -390,18 +454,27 @@ describe("an introduction's turn and post", () => {
     expect(await store().postAtomic(read)).toBe("moved");
     expect(await store().postAtomic(await w.due())).toBe("moved");
     const posts = await outboxOf(w.installationId);
-    expect(posts.map(({ id: _, ...post }) => post)).toEqual([
+    expect(
+      posts.map((post) => ({
+        kind: post.kind,
+        thread_ts: post.thread_ts,
+        text: post.text,
+        notice: post.notice,
+        offered: post.proposals?.map(({ title, goal }) => ({ title, goal })),
+      })),
+    ).toEqual([
       {
         kind: "channel_introduction",
         thread_ts: "",
-        text: [
-          "Hi, I watch this team's deploys.",
-          "",
-          "1. Triage failing deploys",
-          "2. Summarize the week",
-          "",
-          NOTICE,
-        ].join("\n"),
+        text: "Hi, I watch this team's deploys.",
+        notice: NOTICE,
+        offered: [
+          { title: "Triage failing deploys", goal: "find why deploys fail" },
+          {
+            title: "Summarize the week",
+            goal: "sum up the channel's week",
+          },
+        ],
       },
     ]);
     expect(await unnoticed(w, "on")).toBe(false);
@@ -450,18 +523,413 @@ describe("an introduction's turn and post", () => {
     await decided(turn.turnId, placed.topicId, "introduce");
     expect(await store().postAtomic(await w.due())).toBe("posting");
     const posts = await outboxOf(w.installationId);
-    expect(posts.map((post) => [post.kind, post.text])).toEqual([
-      ["channel_notice", NOTICE],
-      [
-        "channel_introduction",
-        [
-          "Hi, I watch this team's deploys.",
-          "",
-          "1. Triage failing deploys",
-          "2. Summarize the week",
-        ].join("\n"),
-      ],
+    expect(posts.map((post) => [post.kind, post.text, post.notice])).toEqual([
+      ["channel_notice", NOTICE, null],
+      ["channel_introduction", "Hi, I watch this team's deploys.", null],
     ]);
+  });
+
+  test("no task is written before its post is placed, and a post of three tasks writes three, each its own place of the turn", async () => {
+    const w = await world();
+    const { placed, turn } = await woken(w);
+    await decided(turn.turnId, placed.topicId, "introduce", { third: true });
+    await store().postAtomic(await w.due());
+    expect(await proposalsOf(turn.turnId)).toEqual([]);
+    // Posted but with no ts yet: still none.
+    expect(await store().placedAtomic(await w.due())).toBe("waiting");
+    expect(await proposalsOf(turn.turnId)).toEqual([]);
+
+    const [post] = await outboxOf(w.installationId);
+    await db.execute(sql`
+      UPDATE slack_outbox SET status = 'sent', slack_ts = ${POSTED_TS}
+      WHERE id = ${post?.id}::uuid`);
+    expect(await store().placedAtomic(await w.due())).toBe("posted");
+
+    const rows = await proposalsOf(turn.turnId);
+    expect(
+      rows.map((row) => [row.seq, row.state, row.source_ts, row.topic_id]),
+    ).toEqual([
+      [0, "open", POSTED_TS, placed.topicId],
+      [1, "open", POSTED_TS, placed.topicId],
+      [2, "open", POSTED_TS, placed.topicId],
+    ]);
+    // The ids the post's buttons name, in the order it offered them.
+    expect(rows.map((row) => row.id)).toEqual(
+      (post?.proposals ?? []).map((offered) => offered.proposal_id),
+    );
+    expect(rows.map((row) => row.draft)).toEqual([
+      {
+        goal: "find why deploys fail",
+        doneWhen: "the cause is written up",
+        repository: null,
+      },
+      {
+        goal: "sum up the channel's week",
+        doneWhen: "a summary is posted",
+        repository: "repo-main",
+      },
+      {
+        goal: THIRD.goal,
+        doneWhen: THIRD.done_when,
+        repository: null,
+      },
+    ]);
+    // Open as long as the installation says a proposal stays open.
+    expect(rows.map((row) => row.expires_in_ms)).toEqual([
+      OPEN_FOR_MS,
+      OPEN_FOR_MS,
+      OPEN_FOR_MS,
+    ]);
+  });
+
+  test("the same post placed twice writes its tasks once", async () => {
+    const w = await world();
+    const { turn } = await placedPost(w, { third: true });
+    const read = await w.due();
+    expect(await store().placedAtomic(read)).toBe("posted");
+    const first = await proposalsOf(turn.turnId);
+    expect(first).toHaveLength(3);
+    // A pass that read the row before the first one placed it.
+    expect(await store().placedAtomic(read)).toBe("moved");
+    expect(await proposalsOf(turn.turnId)).toEqual(first);
+  });
+
+  test("a task's sources are the post and the messages its turn read", async () => {
+    const w = await world();
+    const { turn } = await placedPost(w);
+    await store().placedAtomic(await w.due());
+    const refs = rowsOf<{
+      proposal_id: string;
+      channel_id: string;
+      ts: string;
+    }>(
+      await db.execute(sql`
+        SELECT s.proposal_id, s.channel_id, s.ts FROM task_proposal_sources s
+        JOIN task_proposals p ON p.id = s.proposal_id
+        WHERE p.turn_id = ${turn.turnId}::uuid
+        ORDER BY p.seq, s.ts`),
+    );
+    expect(refs.map((ref) => [ref.channel_id, ref.ts])).toEqual([
+      [CHANNEL, "1765000000.000100"],
+      [CHANNEL, POSTED_TS],
+      [CHANNEL, "1765000000.000100"],
+      [CHANNEL, POSTED_TS],
+    ]);
+  });
+
+  test("a turn's tasks do not clash with another turn's first, nor with a thread proposal with no seq", async () => {
+    const w = await world();
+    const { turn } = await placedPost(w);
+    await store().placedAtomic(await w.due());
+    // A proposal of the shape from before this column: its turn's only one.
+    const older = randomUUID();
+    await db.execute(sql`SET session_replication_role = replica`);
+    await db.execute(sql`
+      INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+        topic_id, turn_id, source_ts, draft, state, expires_at)
+      VALUES (${randomUUID()}::uuid, ${w.workspaceId}::uuid,
+        ${w.agentId}::uuid, ${randomUUID()}::uuid, ${randomUUID()}::uuid,
+        ${older}::uuid, '1765000001.000100', '{}'::jsonb, 'open',
+        now() + interval '1 day')`);
+    await db.execute(sql`SET session_replication_role = origin`);
+    expect((await proposalsOf(older)).map((row) => row.seq)).toEqual([0]);
+    expect((await proposalsOf(turn.turnId)).map((row) => row.seq)).toEqual([
+      0, 1,
+    ]);
+  });
+
+  describe("the greeting of a team with no budget", () => {
+    test("is one post with the notice line the channel is owed, no turn and no task, and the introduction is greeted", async () => {
+      const w = await world();
+      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      const [post, ...others] = await outboxOf(w.installationId);
+      expect(others).toEqual([]);
+      expect([post?.kind, post?.text, post?.notice, post?.thread_ts]).toEqual([
+        "channel_introduction",
+        "Hello, agent (en)",
+        NOTICE,
+        "",
+      ]);
+      expect(post?.proposals).toBeNull();
+      expect((await w.row())?.state).toBe("greeted");
+      const [turns] = rowsOf<{ count: number }>(
+        await db.execute(sql`
+          SELECT count(*)::int AS count FROM conversation_turns
+          WHERE slack_installation_id = ${w.installationId}::uuid`),
+      );
+      expect(turns?.count).toBe(0);
+      // Told once, by the greeting, and not again on its own.
+      expect(await unnoticed(w, "on")).toBe(false);
+    });
+
+    test("a channel already told under the notice gets the greeting alone", async () => {
+      const w = await world();
+      await createPostgresSlackOutboxStore(db).enqueue({
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        appId: (
+          await db
+            .select({ id: slackApps.id })
+            .from(slackApps)
+            .where(eq(slackApps.agentId, w.agentId))
+        )[0]?.id as string,
+        installationId: w.installationId,
+        kind: "channel_notice",
+        channelId: CHANNEL,
+        threadTs: "",
+        surfaceUserId: null,
+        sessionLinkId: null,
+        sessionId: null,
+        body: { text: NOTICE },
+        dedupeKey: noticeKey(w),
+      });
+      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      const posts = await outboxOf(w.installationId);
+      expect(posts.map((post) => [post.kind, post.text, post.notice])).toEqual([
+        ["channel_notice", NOTICE, null],
+        ["channel_introduction", "Hello, agent (en)", null],
+      ]);
+    });
+
+    test("is given once: a second pass that read the row alike finds it moved, and writes nothing", async () => {
+      const w = await world();
+      const intro = await w.due();
+      expect(await store().greetAtomic(intro)).toBe("greeted");
+      expect(await store().greetAtomic(intro)).toBe("moved");
+      expect(await outboxOf(w.installationId)).toHaveLength(1);
+    });
+
+    test("a channel that stopped listening is withdrawn, with no greeting", async () => {
+      const w = await world();
+      const intro = await w.due();
+      await w.setBinding({ listen: "off" });
+      expect(await store().greetAtomic(intro)).toBe("withdrawn");
+      expect(await outboxOf(w.installationId)).toEqual([]);
+      expect((await w.row())?.state).toBe("withdrawn");
+    });
+
+    test("an agent stopped since its invite gets no greeting", async () => {
+      const w = await world();
+      const intro = await w.due();
+      await db
+        .update(workspaces)
+        .set({ settings: { kill_switch: true } })
+        .where(eq(workspaces.id, w.workspaceId));
+      expect(await store().greetAtomic(intro)).toBe("withdrawn");
+      expect(await outboxOf(w.installationId)).toEqual([]);
+    });
+
+    test("an introduction past its turn is not greeted", async () => {
+      const w = await world();
+      await woken(w);
+      expect(await store().greetAtomic(await w.due())).toBe("moved");
+      expect(await outboxOf(w.installationId)).toEqual([]);
+    });
+  });
+
+  describe("the publish notice an introduction carries", () => {
+    const PUBLISHER = "Ada";
+    const notices = () => createPostgresPublishNoticeStore(db);
+    const isOwed = async (w: World) =>
+      (await notices().due(1_000, null)).some(
+        (target) => target.agentId === w.agentId,
+      );
+
+    /**
+     * The agent published by a person, its team naming `channel` for it, its
+     * app holding a bot token: the publish notice is owed there.
+     */
+    async function published(w: World, channel: string | null = CHANNEL) {
+      const publisherId = randomUUID();
+      await db.insert(users).values({
+        id: publisherId,
+        email: `${publisherId}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: PUBLISHER,
+      });
+      const versionId = randomUUID();
+      await db.insert(agentVersions).values({
+        id: versionId,
+        agentId: w.agentId,
+        versionNo: 1,
+        card: { capabilities: { mcp: null } },
+        contentSha256: "a".repeat(64),
+      });
+      const releaseId = `rel-${randomUUID()}`;
+      await db.insert(agentReleases).values({
+        id: releaseId,
+        agentId: w.agentId,
+        versionId,
+        cardSha256: "a".repeat(64),
+        connectionId: TEST_CONNECTION_ID,
+        ...releaseSpecColumns(),
+        runtimeConfigSnapshot: {},
+        effectiveTools: [],
+        createdBy: publisherId,
+      });
+      await db
+        .update(agents)
+        .set({ activeReleaseId: releaseId, activationRevision: 0 })
+        .where(eq(agents.id, w.agentId));
+      await db
+        .update(slackApps)
+        .set({ botTokenRef: `slack_app:${w.agentId}/slack_bot_token` })
+        .where(eq(slackApps.agentId, w.agentId));
+      await db
+        .update(memberTeams)
+        .set({ managingSlackChannelId: channel })
+        .where(
+          eq(
+            memberTeams.id,
+            sql`(SELECT managing_team_id FROM agents WHERE id = ${w.agentId}::uuid)`,
+          ),
+        );
+    }
+
+    const carrier = async (w: World) =>
+      (
+        await db
+          .select({ key: slackApps.noticeOutboxKey })
+          .from(slackApps)
+          .where(eq(slackApps.agentId, w.agentId))
+      )[0]?.key;
+
+    const publishOf = async (installationId: string) =>
+      rowsOf<{ publish: unknown; dedupe_key: string }>(
+        await db.execute(sql`
+          SELECT body->'publish' AS publish, dedupe_key FROM slack_outbox
+          WHERE installation_id = ${installationId}::uuid
+            AND kind = 'channel_introduction'`),
+      )[0];
+
+    /** The introduction decided and posted, and the notice owed all along. */
+    async function posted(w: World) {
+      const { placed, turn } = await woken(w);
+      await decided(turn.turnId, placed.topicId, "introduce");
+      expect(await store().postAtomic(await w.due())).toBe("posting");
+      return turn;
+    }
+
+    test("the post to the team's channel carries the notice, which is then owed no more", async () => {
+      const w = await world();
+      await published(w);
+      expect(await isOwed(w)).toBe(true);
+      const turn = await posted(w);
+      const post = await publishOf(w.installationId);
+      expect(post?.publish).toEqual({
+        agent_name: "agent",
+        agent_summary: null,
+        publisher_name: PUBLISHER,
+        team_name: "fixture team",
+      });
+      expect(post?.dedupe_key).toBe(channelIntroductionDedupeKey(turn.turnId));
+      expect(await carrier(w)).toBe(post?.dedupe_key);
+      expect(await isOwed(w)).toBe(false);
+    });
+
+    test("the greeting of a team with no budget carries it too", async () => {
+      const w = await world();
+      await published(w);
+      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      const post = await publishOf(w.installationId);
+      expect(post?.publish).toMatchObject({ agent_name: "agent" });
+      expect(await carrier(w)).toBe(post?.dedupe_key);
+      expect(await isOwed(w)).toBe(false);
+    });
+
+    test.each([
+      ["pending", false],
+      ["sending", false],
+      ["sent", false],
+      ["uncertain", false],
+      ["failed", true],
+      ["voided_by_delete", true],
+    ])(
+      "a carrying post that is %s leaves the notice owed again: %p",
+      async (status, owed) => {
+        const w = await world();
+        await published(w);
+        await posted(w);
+        // A send under way holds a claim.
+        await db.execute(sql`
+        UPDATE slack_outbox SET status = ${status},
+          claim_token = CASE WHEN ${status} = 'sending' THEN gen_random_uuid() END,
+          lease_expires_at = CASE WHEN ${status} = 'sending'
+            THEN now() + interval '1 minute' END
+        WHERE installation_id = ${w.installationId}::uuid`);
+        expect(await isOwed(w)).toBe(owed);
+      },
+    );
+
+    test("a notice that went first leaves the post as it was", async () => {
+      const w = await world();
+      await published(w);
+      const [target] = await notices().due(10, null);
+      if (target === undefined) throw new Error("not owed");
+      expect(
+        await notices().enqueueAtomic({
+          workspaceId: w.workspaceId,
+          agentId: w.agentId,
+          appId: target.appId,
+          installationId: w.installationId,
+          kind: "publish_notice",
+          channelId: CHANNEL,
+          threadTs: "",
+          surfaceUserId: null,
+          sessionId: null,
+          sessionLinkId: null,
+          body: { text: "published" },
+          dedupeKey: publishNoticeKey(w.agentId),
+        }),
+      ).toBe("enqueued");
+      await posted(w);
+      expect((await publishOf(w.installationId))?.publish).toBeNull();
+      expect(await carrier(w)).toBeNull();
+    });
+
+    test("a post to a channel that is not the team's carries nothing, and the notice stays owed", async () => {
+      const w = await world();
+      await published(w, "C0ELSEWHERE");
+      await posted(w);
+      expect((await publishOf(w.installationId))?.publish).toBeNull();
+      expect(await isOwed(w)).toBe(true);
+    });
+
+    test("an agent that was never published has nothing to carry", async () => {
+      const w = await world();
+      await posted(w);
+      expect((await publishOf(w.installationId))?.publish).toBeNull();
+    });
+
+    test("the notice's own enqueue yields to a post that carries it, until that post fails", async () => {
+      const w = await world();
+      await published(w);
+      await posted(w);
+      const [app] = await db
+        .select({ id: slackApps.id })
+        .from(slackApps)
+        .where(eq(slackApps.agentId, w.agentId));
+      const entry = {
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        appId: app?.id ?? "",
+        installationId: w.installationId,
+        kind: "publish_notice" as const,
+        channelId: CHANNEL,
+        threadTs: "",
+        surfaceUserId: null,
+        sessionId: null,
+        sessionLinkId: null,
+        body: { text: "published" },
+        dedupeKey: publishNoticeKey(w.agentId),
+      };
+      expect(await notices().enqueueAtomic(entry)).toBe("carried");
+      await db.execute(sql`
+        UPDATE slack_outbox SET status = 'failed'
+        WHERE installation_id = ${w.installationId}::uuid`);
+      expect(await notices().enqueueAtomic(entry)).toBe("enqueued");
+      expect(await notices().enqueueAtomic(entry)).toBe("duplicate");
+    });
   });
 
   test("an introduction closed with nothing to say leaves the notice to go on its own", async () => {

@@ -305,6 +305,8 @@ export const slackApps = pgTable(
      */
     noticeHold: text("notice_hold").$type<"invite_needed">(),
     noticeHoldChannelId: text("notice_hold_channel_id"),
+    /** Dedupe key of the introduction post that carries the publish notice. */
+    noticeOutboxKey: text("notice_outbox_key"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1260,7 +1262,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`${table.kind} IN ('input_notice', 'task_proposal') AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`${table.kind} IN ('input_notice', 'task_proposal', 'channel_introduction') AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1305,12 +1307,13 @@ export const slackOutbox = pgTable(
       "slack_outbox_kind_check",
       sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
-    // A conversation's answer, a task the agent proposes in one, and its
-    // introduction to a channel have a turn; the first two have no session
-    // and go in a thread, the introduction at the top of its channel.
+    // A conversation's answer and a task the agent proposes in one have a
+    // turn, no session, and go in a thread; an introduction to a channel goes
+    // at the top of it, with the turn that wrote it, or none for the fixed
+    // greeting of a team with no budget.
     check(
       "slack_outbox_conversation_reply_check",
-      sql`(${table.kind} IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> '')) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
+      sql`((${table.kind} IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) OR ${table.kind} = 'channel_introduction') AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> '')) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
     ),
     check(
       "slack_outbox_progress_check",
@@ -1325,11 +1328,11 @@ export const slackOutbox = pgTable(
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
     ),
     // slackOutboxChannelRefused: no row names a Slack user as its channel
-    // but an approval wait's and an agent admin's direct message (and a model
-    // notice's, which fails at send).
+    // but an approval wait's, an agent admin's and a publisher's direct
+    // message (and a model notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')`,
     ),
     check(
       "slack_outbox_user_check",

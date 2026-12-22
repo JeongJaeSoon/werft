@@ -15,17 +15,22 @@ import type { ShadowDay } from "../shadow-day.ts";
 
 /**
  * Where a channel's one introduction stands. Its row is written before any
- * model is asked, so a channel a person invited the agent to is introduced
- * once, whatever is sent again: `awaiting_approval` while its private channel
- * waits for one of the agent's admins, then `queued` for its turn. Its turn
+ * model is asked, so a channel a person invited the agent to, or chose in the
+ * console, is introduced once, whatever is sent again. A channel chosen in the
+ * console is `awaiting_join` until the agent's app is in it and the agent is
+ * published; an invite of it names the inviter then. Then `awaiting_approval`
+ * while its private channel waits for one of the agent's admins, and `queued`
+ * for its turn. Its turn
  * written, `turn_queued`; then, by what the turn decided, `recorded` (an
  * introduction kept and not posted while posting is off), `posting` and
  * `posted`, or `silent` (nothing to say). Closed with no turn: a guest or a
  * person of another organization is in the channel (`guests_present`), the
  * channel is no longer one to introduce (`withdrawn`), or its day passed or
- * its tries were used up (`expired`).
+ * its tries were used up (`expired`). A team with no budget at all gets the
+ * fixed greeting and no turn (`greeted`).
  */
 export const CHANNEL_INTRODUCTION_STATES = [
+  "awaiting_join",
   "awaiting_approval",
   "queued",
   "turn_queued",
@@ -33,6 +38,7 @@ export const CHANNEL_INTRODUCTION_STATES = [
   "posting",
   "posted",
   "silent",
+  "greeted",
   "guests_present",
   "withdrawn",
   "expired",
@@ -42,7 +48,6 @@ export type ChannelIntroductionState =
 
 /** Why a channel is not introduced now; nothing is written for it. */
 export type ChannelIntroductionSkip =
-  | "home"
   | "binding_off"
   | "not_listening"
   | "rollout_not_on"
@@ -50,7 +55,6 @@ export type ChannelIntroductionSkip =
 
 /** What is read of the channel's live binding and its agent for the step. */
 export type ChannelIntroductionPlace = {
-  home: boolean;
   mode: BindingMode;
   listen: BindingListen;
   status: SurfaceBindingStatus;
@@ -61,8 +65,9 @@ export type ChannelIntroductionPlace = {
 export type ChannelIntroductionStore = {
   /**
    * After a person invited the agent's bot to the channel: writes the
-   * channel's introduction at the step its binding and agent allow now.
-   * `introduced_before` when the channel has one, whatever its state;
+   * channel's introduction at the step its binding and agent allow now, or
+   * names the inviter on one awaiting its join and moves it to that step.
+   * `introduced_before` when the channel has one in any other state;
    * `no_binding` when the channel has no live binding.
    */
   claim(input: {
@@ -111,9 +116,11 @@ export type DueChannelIntroduction = ChannelIntroductionKey & {
     ChannelIntroductionState,
     "queued" | "turn_queued" | "posting"
   >;
-  /** When the person invited the agent, epoch ms. */
+  /** When the person invited the agent or chose the channel, epoch ms. */
   invitedAt: number;
-  /** When it was queued, epoch ms: a private channel's approval, or the invite. */
+  /** False for a channel chosen in the console that no person invited the bot to. */
+  invited: boolean;
+  /** When it was queued, epoch ms: the join, a private channel's approval, or the invite. */
   queuedAt: number;
   /** When its state last changed, epoch ms. */
   changedAt: number;
@@ -152,6 +159,14 @@ export type ChannelIntroductionWake =
  */
 export interface ChannelIntroductionTurnStore {
   /**
+   * Up to `limit` introductions awaiting their join, whose app is in the
+   * channel and whose agent is published, or whose binding is gone: each is
+   * queued, held for its private channel's approval, or removed, as the
+   * channel allows now, so a later choice writes it again. One whose channel
+   * is not ready is left as it is.
+   */
+  joined(limit: number): Promise<void>;
+  /**
    * Up to `limit` introductions to move on, `queued`, `turn_queued` or
    * `posting`, in key order after `after`.
    */
@@ -189,6 +204,15 @@ export interface ChannelIntroductionTurnStore {
     sources: readonly string[];
     turn: FollowUpTurnWrite;
   }): Promise<ChannelIntroductionWake>;
+  /**
+   * For a team with no budget: the fixed greeting and how to call the agent,
+   * with the listening notice if the channel is owed it, into the outbox
+   * once, and `greeted`, with no turn written. `withdrawn` when the channel
+   * is no longer one to introduce; `moved` when it moved since.
+   */
+  greetAtomic(
+    intro: DueChannelIntroduction,
+  ): Promise<"greeted" | "withdrawn" | "moved">;
   /** How its turn stands; null for a turn not found. */
   turnOf(turnId: ConversationTurnId): Promise<{
     state: ConversationTurnState;

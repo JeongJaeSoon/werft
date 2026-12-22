@@ -4,7 +4,9 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
+  SurfaceCardIntroductionItem,
   SurfaceCardProposal,
+  SurfaceOutboxKind,
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
@@ -104,13 +106,36 @@ export async function proposalCardOf(
   db: Database,
   outboxId: string,
 ): Promise<SurfaceCardProposal | null> {
-  const [row] = rowsOf<{
+  const [item] = await proposalsOfCard(db, outboxId, "task_proposal");
+  return item === undefined
+    ? null
+    : {
+        state: item.state,
+        sessionId: item.sessionId,
+        starterSlackUserId: item.starterSlackUserId,
+      };
+}
+
+/**
+ * The tasks a channel introduction's post offers as its redraw reads them,
+ * in the order they were offered; none for any other row.
+ */
+export const introductionCardOf = (db: Database, outboxId: string) =>
+  proposalsOfCard(db, outboxId, "channel_introduction");
+
+async function proposalsOfCard(
+  db: Database,
+  outboxId: string,
+  kind: SurfaceOutboxKind,
+): Promise<SurfaceCardIntroductionItem[]> {
+  const rows = rowsOf<{
+    id: string;
     state: TaskProposalState;
     session_id: string | null;
     starter_slack_user_id: string | null;
   }>(
     await db.execute(sql`
-      SELECT p.state, p.started_session_id::text AS session_id,
+      SELECT p.id, p.state, p.started_session_id::text AS session_id,
         (SELECT la.external_user_id FROM linked_accounts la
           JOIN slack_installations si ON si.id = o.installation_id
           WHERE la.workspace_id = o.workspace_id
@@ -120,12 +145,13 @@ export async function proposalCardOf(
           LIMIT 1) AS starter_slack_user_id
       FROM slack_outbox o
       JOIN task_proposals p ON p.turn_id = o.conversation_turn_id
-      WHERE o.id = ${outboxId} AND o.kind = 'task_proposal'`),
+      WHERE o.id = ${outboxId} AND o.kind = ${kind}
+      ORDER BY p.seq`),
   );
-  if (row === undefined) return null;
-  return {
+  return rows.map((row) => ({
+    proposalId: row.id,
     state: row.state,
     sessionId: row.session_id ?? null,
     starterSlackUserId: row.starter_slack_user_id ?? null,
-  };
+  }));
 }

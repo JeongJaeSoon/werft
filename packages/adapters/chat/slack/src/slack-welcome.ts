@@ -1,6 +1,7 @@
 import {
   SLACK_BINDING_LIST_LIMIT,
   type SlackFinalizeWarning,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   AgentStore,
@@ -20,6 +21,26 @@ import type { SlackInstallFinalize } from "./slack-install-service.ts";
 /** The welcome's words; the outbox escapes them, so a name mentions no one. */
 export function slackWelcomeText(agentName: string): string {
   return `안녕하세요, ${agentName}입니다. 이 채널에 연결됐어요. 멘션하면 답할게요`;
+}
+
+const GREETING: Record<UserLocale, (agentName: string) => string> = {
+  ko: slackWelcomeText,
+  en: (name) =>
+    `Hi, I'm ${name}. I'm connected to this channel. Mention me and I'll answer`,
+  ja: (name) =>
+    `こんにちは、${name}です。このチャンネルに接続されました。メンションしてくれれば答えます`,
+};
+
+/**
+ * What a channel is told when the team that manages its agent has no budget:
+ * who the agent is and how to call it, in the agent's language, with no model
+ * asked. The outbox escapes it, so a name mentions no one.
+ */
+export function slackGreetingText(
+  agentName: string,
+  locale: UserLocale,
+): string {
+  return GREETING[locale](agentName);
 }
 
 /**

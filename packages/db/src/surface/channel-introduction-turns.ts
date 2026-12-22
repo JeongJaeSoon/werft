@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationId,
-  ConversationTopicId,
-  ConversationTurnDecision,
-  ConversationTurnId,
-  ConversationTurnState,
-  UserLocale,
+import {
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnDecision,
+  type ConversationTurnId,
+  type ConversationTurnState,
+  DEFAULT_USER_LOCALE,
+  type TaskProposalId,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type ChannelIntroductionDraft,
@@ -14,6 +16,7 @@ import {
   type DueChannelIntroduction,
   placeSource,
   type StoredSourceSet,
+  type SurfaceOutboxBody,
   storedSourceSet,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -22,14 +25,20 @@ import {
   createPostgresConversationStore,
   insertTurnPermitIn,
   lockedDeletedSource,
+  openIntroductionProposals,
   shareAgentRow,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { placeOfIntroduction } from "./channel-introductions.ts";
+import {
+  joinedIntroductions,
+  moveWaiting,
+  placeOfIntroduction,
+} from "./channel-introductions.ts";
 import { beginShadowDay, lockForShadowDay } from "./conversation-rollout.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -37,16 +46,11 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 export const channelIntroductionDedupeKey = (turnId: ConversationTurnId) =>
   `channel_introduction:${turnId}`;
 
-/** The introduction's post: its words, then each task offered on a line. */
-export function channelIntroductionText(
-  body: string,
-  drafts: readonly ChannelIntroductionDraft[],
-): string {
-  return [
-    body,
-    drafts.map((draft, index) => `${index + 1}. ${draft.title}`).join("\n"),
-  ].join("\n\n");
-}
+/** The one greeting a channel is given when its team has no budget. */
+export const channelIntroductionGreetingKey = (intro: {
+  installationId: string;
+  channelId: string;
+}) => `introduction_greeting:${intro.installationId}:${intro.channelId}`;
 
 type Row = {
   installation_id: string;
@@ -56,6 +60,7 @@ type Row = {
   team_id: string;
   state: DueChannelIntroduction["state"];
   created_at: Date | string;
+  inviter_slack_user_id: string | null;
   queued_at: Date | string;
   updated_at: Date | string;
   attempt: number;
@@ -74,6 +79,7 @@ const dueOf = (row: Row): DueChannelIntroduction => ({
   teamId: row.team_id,
   state: row.state,
   invitedAt: ms(row.created_at),
+  invited: row.inviter_slack_user_id !== null,
   queuedAt: ms(row.queued_at),
   changedAt: ms(row.updated_at),
   attempt: Number(row.attempt),
@@ -126,13 +132,31 @@ async function withdraw(tx: Database, intro: DueChannelIntroduction) {
  * own, root none, in a topic of the channel's conversation that has no Slack
  * thread until its post goes out. `noticeText`: the line a channel hears when
  * the agent starts reading every message of it; a post to a channel still
- * owed it ends with it, and the channel is not told it apart.
+ * owed it ends with it, and the channel is not told it apart. `openForMs`:
+ * how long the tasks it offers stay open once posted, as the installation
+ * says for a thread's proposals. `greetingText`: what a team with no budget
+ * has its channel told in the agent's language, with no turn behind it.
  */
 export function createPostgresChannelIntroductionTurns(
   db: Database,
-  options: { noticeText: string },
+  options: {
+    noticeText: string;
+    openForMs: () => Promise<number>;
+    greetingText: (agentName: string, locale: UserLocale) => string;
+  },
 ): ChannelIntroductionTurnStore {
   return {
+    async joined(limit) {
+      for (const { installationId, channelId } of await joinedIntroductions(
+        db,
+        limit,
+      )) {
+        await db.transaction((tx) =>
+          moveWaiting(tx, installationId, channelId, "awaiting_join"),
+        );
+      }
+    },
+
     async due(limit, after) {
       const from =
         after === undefined
@@ -141,7 +165,8 @@ export function createPostgresChannelIntroductionTurns(
       const rows = rowsOf<Row>(
         await db.execute(sql`
           SELECT ci.installation_id, ci.channel_id, ci.workspace_id,
-            ci.agent_id, i.team_id, ci.state, ci.created_at, ci.queued_at,
+            ci.agent_id, i.team_id, ci.state, ci.created_at,
+            ci.inviter_slack_user_id, ci.queued_at,
             ci.updated_at, ci.attempt, ci.turn_id, ci.conversation_id,
             ci.topic_id
           FROM channel_introductions ci
@@ -304,6 +329,10 @@ export function createPostgresChannelIntroductionTurns(
 
     postAtomic: (intro) =>
       db.transaction(async (tx) => {
+        // The agent's row, then its app (the publish part it may carry), then
+        // the channel's binding: as the app's delete takes them.
+        await shareAgentRow(tx, intro.agentId);
+        const carried = await carriedPublishPart(tx, intro);
         const live = await stillIntroduced(tx, intro);
         const locked = await lockAsRead(tx, intro);
         if (
@@ -345,7 +374,6 @@ export function createPostgresChannelIntroductionTurns(
           await withdraw(tx, intro);
           return "withdrawn";
         }
-        const said = channelIntroductionText(turn.answer_text, locked.drafts);
         const owed = await slackChannelNoticeOwed(tx, intro);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: intro.workspaceId,
@@ -359,32 +387,125 @@ export function createPostgresChannelIntroductionTurns(
           sessionLinkId: null,
           sessionId: null,
           body: {
-            text: owed ? `${said}\n\n${options.noticeText}` : said,
+            text: turn.answer_text,
+            proposals: locked.drafts.map((draft) => ({
+              proposal_id: randomUUID() as TaskProposalId,
+              title: draft.title,
+              goal: draft.goal,
+            })),
+            ...(owed ? { notice: options.noticeText } : {}),
+            ...(carried === null ? {} : { publish: carried.publish }),
             ...(turn.locale === null ? {} : { locale: turn.locale }),
           },
           dedupeKey: channelIntroductionDedupeKey(intro.turnId),
           sources: turn.sources,
           conversationTurnId: intro.turnId,
         });
+        if (carried !== null) {
+          await markNoticeCarried(
+            tx,
+            carried.appId,
+            channelIntroductionDedupeKey(intro.turnId),
+          );
+        }
         await tx.execute(sql`
           UPDATE channel_introductions SET state = 'posting', updated_at = now()
           WHERE ${asRead(intro)}`);
         return "posting";
       }),
 
-    placedAtomic: (intro) =>
+    greetAtomic: (intro) =>
       db.transaction(async (tx) => {
+        // As the wake takes them: the agent's day of listening, its row, the
+        // channel's binding, then its own row.
+        const startsShadowDay = await lockForShadowDay(tx, intro.agentId);
+        const agent = await shareAgentRow(tx, intro.agentId);
+        const carried = await carriedPublishPart(tx, intro);
+        const live = await stillIntroduced(tx, intro);
         if (
-          (await lockAsRead(tx, intro)) === undefined ||
+          intro.state !== "queued" ||
+          (await lockAsRead(tx, intro)) === undefined
+        ) {
+          return "moved";
+        }
+        const [said] = rowsOf<{
+          name: string;
+          slack_app_id: string | null;
+          locale: UserLocale | null;
+        }>(
+          await tx.execute(sql`
+            SELECT a.name,
+              (SELECT sa.id FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = ${intro.installationId}::uuid
+                  AND sa.agent_id = a.id) AS slack_app_id,
+              ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS locale
+            FROM agents a WHERE a.id = ${intro.agentId}::uuid`),
+        );
+        if (agent.stopped || !live || !said?.slack_app_id) {
+          await withdraw(tx, intro);
+          return "withdrawn";
+        }
+        if (startsShadowDay) {
+          await beginShadowDay(tx, intro, new Date(intro.queuedAt));
+        }
+        const owed = await slackChannelNoticeOwed(tx, intro);
+        const locale = said.locale ?? undefined;
+        await createPostgresSlackOutboxStore(tx).enqueue({
+          workspaceId: intro.workspaceId,
+          agentId: intro.agentId,
+          appId: said.slack_app_id,
+          installationId: intro.installationId,
+          kind: "channel_introduction",
+          channelId: intro.channelId,
+          threadTs: "",
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: {
+            text: options.greetingText(
+              said.name,
+              locale ?? DEFAULT_USER_LOCALE,
+            ),
+            ...(owed ? { notice: options.noticeText } : {}),
+            ...(carried === null ? {} : { publish: carried.publish }),
+            ...(locale === undefined ? {} : { locale }),
+          },
+          dedupeKey: channelIntroductionGreetingKey(intro),
+        });
+        if (carried !== null) {
+          await markNoticeCarried(
+            tx,
+            carried.appId,
+            channelIntroductionGreetingKey(intro),
+          );
+        }
+        await tx.execute(sql`
+          UPDATE channel_introductions
+          SET state = 'greeted', updated_at = now()
+          WHERE ${asRead(intro)}`);
+        return "greeted";
+      }),
+
+    placedAtomic: async (intro) => {
+      const openForMs = await options.openForMs();
+      return db.transaction(async (tx) => {
+        const locked = await lockAsRead(tx, intro);
+        if (
+          locked?.conversation_id == null ||
           intro.state !== "posting" ||
           intro.turnId === null ||
           intro.topicId === null
         ) {
           return "moved";
         }
-        const [post] = rowsOf<{ status: string; slack_ts: string | null }>(
+        const [post] = rowsOf<{
+          status: string;
+          slack_ts: string | null;
+          body: SurfaceOutboxBody;
+        }>(
           await tx.execute(sql`
-            SELECT status, slack_ts FROM slack_outbox
+            SELECT status, slack_ts, body FROM slack_outbox
             WHERE dedupe_key = ${channelIntroductionDedupeKey(intro.turnId)}
               AND installation_id = ${intro.installationId}::uuid`),
         );
@@ -414,11 +535,53 @@ export function createPostgresChannelIntroductionTurns(
         } catch (error) {
           if (!findPgError(error, "23505")) throw error;
         }
+        // Its tasks are started in the thread the post is, under whichever
+        // topic holds it.
+        const [thread] = rowsOf<{ id: ConversationTopicId }>(
+          await tx.execute(sql`
+            SELECT id FROM conversation_topics
+            WHERE slack_team_id = ${intro.teamId}
+              AND slack_channel_id = ${intro.channelId}
+              AND slack_thread_ts = ${post.slack_ts}`),
+        );
+        const [turn] = rowsOf<{ sources: StoredSourceSet | null }>(
+          await tx.execute(sql`
+            SELECT sources FROM conversation_turns
+            WHERE id = ${intro.turnId}::uuid`),
+        );
+        const offered = post.body.proposals ?? [];
+        await openIntroductionProposals(tx, {
+          workspaceId: intro.workspaceId,
+          agentId: intro.agentId,
+          conversationId: locked.conversation_id,
+          topicId: thread?.id ?? intro.topicId,
+          turnId: intro.turnId,
+          team: { teamId: intro.teamId, channelId: intro.channelId },
+          postTs: post.slack_ts,
+          proposals: offered.flatMap(({ proposal_id }, index) => {
+            const draft = locked.drafts?.[index];
+            return draft === undefined
+              ? []
+              : [
+                  {
+                    id: proposal_id,
+                    draft: {
+                      goal: draft.goal,
+                      doneWhen: draft.doneWhen,
+                      repository: draft.repository,
+                    },
+                  },
+                ];
+          }),
+          sources: turn?.sources ?? null,
+          openForMs,
+        });
         await tx.execute(sql`
           UPDATE channel_introductions
           SET state = 'posted', posted_ts = ${post.slack_ts}, updated_at = now()
           WHERE ${asRead(intro)}`);
         return "posted";
-      }),
+      });
+    },
   };
 }

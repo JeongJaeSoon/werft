@@ -3501,6 +3501,34 @@
       "when": 1797906688883,
       "tag": "0674_surface_binding_listen_changed",
       "breakpoints": true
+    },
+    {
+      "idx": 675,
+      "version": "7",
+      "when": 1797906781000,
+      "tag": "0675_channel_introduction_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 676,
+      "version": "7",
+      "when": 1797906881000,
+      "tag": "0676_publish_dm",
+      "breakpoints": true
+    },
+    {
+      "idx": 677,
+      "version": "7",
+      "when": 1797906981000,
+      "tag": "0677_publish_notice_carried",
+      "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797907081000,
+      "tag": "0678_introduction_awaits_join",
+      "breakpoints": true
     }
   ]
 }

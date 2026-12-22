@@ -1,7 +1,10 @@
 import {
   type ChannelIntroductionPlace,
+  type ChannelIntroductionSkip,
+  type ChannelIntroductionState,
   type ChannelIntroductionStore,
   channelIntroductionStep,
+  type SurfaceBindingRecord,
   shadowDayOf,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -12,6 +15,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 // The channel's live binding and its agent's switch, held shared until the
 // write, so a change of either waits for it or is seen by it.
@@ -26,7 +30,6 @@ export async function placeOfIntroduction(
     .select({
       workspaceId: surfaceBindings.workspaceId,
       agentId: surfaceBindings.agentId,
-      home: surfaceBindings.home,
       mode: surfaceBindings.mode,
       listen: surfaceBindings.listen,
       status: surfaceBindings.status,
@@ -56,7 +59,6 @@ export async function placeOfIntroduction(
   return {
     workspaceId: row.workspaceId,
     agentId: row.agentId,
-    home: row.home,
     mode: row.mode,
     listen: row.listen,
     status: row.status,
@@ -93,37 +95,153 @@ export function createPostgresChannelIntroductionStore(
           })
           .onConflictDoNothing()
           .returning({ state: rows.state });
-        return written.length === 0 ? "introduced_before" : step;
+        if (written.length > 0) return step;
+        // A channel chosen in the console takes its first invite's person.
+        const taken = await tx
+          .update(rows)
+          .set({
+            inviterSlackUserId: input.inviterSlackUserId,
+            state: step,
+            queuedAt: step === "queued" ? sql`now()` : null,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(rows.installationId, input.installationId),
+              eq(rows.channelId, input.channelId),
+              eq(rows.state, "awaiting_join"),
+            ),
+          )
+          .returning({ state: rows.state });
+        return taken.length === 0 ? "introduced_before" : step;
       }),
 
     approved: (installationId, channelId) =>
-      db.transaction(async (tx) => {
-        const at = and(
-          eq(rows.installationId, installationId),
-          eq(rows.channelId, channelId),
-        );
-        const [row] = await tx
-          .select({ state: rows.state })
-          .from(rows)
-          .where(at)
-          .for("update");
-        if (row?.state !== "awaiting_approval") return "none";
-        const place = await placeOfIntroduction(tx, installationId, channelId);
-        const step =
-          place === null ? "not_ready" : channelIntroductionStep(place);
-        if (step === "queued") {
-          await tx
-            .update(rows)
-            .set({
-              state: "queued",
-              queuedAt: sql`now()`,
-              updatedAt: new Date(),
-            })
-            .where(at);
-        } else if (step !== "awaiting_approval") {
-          await tx.delete(rows).where(at);
-        }
-        return step;
-      }),
+      db.transaction((tx) =>
+        moveWaiting(tx, installationId, channelId, "awaiting_approval"),
+      ),
   };
+}
+
+/**
+ * The introduction waiting in `from` for its channel: moved to where the
+ * channel stands now (queued from this moment, or held for its private
+ * channel's approval), or removed when it is no longer one to introduce, so a
+ * later choice or invite writes it again. A channel not ready is removed when
+ * it waited for an approval, and left as it is when it waited for its join.
+ * The row's lock comes first, then the channel's binding, shared.
+ */
+export async function moveWaiting(
+  tx: Database,
+  installationId: string,
+  channelId: string,
+  from: "awaiting_join" | "awaiting_approval",
+): Promise<ChannelIntroductionState | ChannelIntroductionSkip | "none"> {
+  const at = and(
+    eq(rows.installationId, installationId),
+    eq(rows.channelId, channelId),
+  );
+  const [row] = await tx
+    .select({ state: rows.state })
+    .from(rows)
+    .where(at)
+    .for("update");
+  if (row?.state !== from) return "none";
+  const place = await placeOfIntroduction(tx, installationId, channelId);
+  const step = place === null ? "not_ready" : channelIntroductionStep(place);
+  if (step === "queued" || step === "awaiting_approval") {
+    if (step !== from) {
+      await tx
+        .update(rows)
+        .set({
+          state: step,
+          queuedAt: step === "queued" ? sql`now()` : null,
+          updatedAt: new Date(),
+        })
+        .where(at);
+    }
+  } else if (
+    place === null ||
+    step !== "not_ready" ||
+    from !== "awaiting_join"
+  ) {
+    await tx.delete(rows).where(at);
+  }
+  return step;
+}
+
+/**
+ * Up to `limit` channels whose introduction awaits its join and can be moved:
+ * the app is in the channel and the agent has a release, or its binding is
+ * gone. A channel the bot left or Slack deleted is not one of them.
+ */
+export async function joinedIntroductions(
+  db: Database,
+  limit: number,
+): Promise<{ installationId: string; channelId: string }[]> {
+  const found = rowsOf<{ installation_id: string; channel_id: string }>(
+    await db.execute(sql`
+      SELECT ci.installation_id, ci.channel_id
+      FROM channel_introductions ci
+      LEFT JOIN surface_bindings b
+        ON b.installation_id = ci.installation_id
+        AND b.external_surface_id = ci.channel_id AND b.revoked_at IS NULL
+      LEFT JOIN agents a ON a.id = b.agent_id
+      WHERE ci.state = 'awaiting_join'
+        AND (b.id IS NULL
+          OR (b.membership = 'joined'
+            AND b.status IN ('ready', 'pending_approval')
+            AND a.active_release_id IS NOT NULL))
+      ORDER BY ci.installation_id, ci.channel_id
+      LIMIT ${limit}`),
+  );
+  return found.map((row) => ({
+    installationId: row.installation_id,
+    channelId: row.channel_id,
+  }));
+}
+
+/**
+ * A channel the console saved, in the transaction of its save: a binding made
+ * now, or a channel chosen as the home now, is written as an introduction
+ * awaiting its join, unless it listens to nothing or is off, or the channel
+ * already heard the agent's welcome. A channel that has one keeps it.
+ */
+export async function noteChosenChannel(
+  tx: Database,
+  chosen: Pick<
+    SurfaceBindingRecord,
+    | "workspaceId"
+    | "agentId"
+    | "installationId"
+    | "channelId"
+    | "mode"
+    | "listen"
+    | "home"
+  >,
+  before: { home: boolean } | undefined,
+): Promise<void> {
+  const { workspaceId, agentId, installationId, channelId } = chosen;
+  if (
+    channelId === null ||
+    installationId === null ||
+    chosen.mode === "off" ||
+    chosen.listen === "off" ||
+    (before !== undefined && !(chosen.home && !before.home))
+  ) {
+    return;
+  }
+  await tx.execute(sql`
+    INSERT INTO channel_introductions
+      (installation_id, channel_id, workspace_id, agent_id, state)
+    SELECT ${installationId}::uuid, ${channelId}, ${workspaceId}::uuid,
+      ${agentId}::uuid, 'awaiting_join'
+    WHERE NOT EXISTS (
+      SELECT 1 FROM slack_outbox o
+      JOIN slack_installations oi ON oi.id = o.installation_id
+      JOIN slack_installations i ON i.id = ${installationId}::uuid
+        AND i.team_id = oi.team_id
+      WHERE o.kind = 'welcome' AND o.agent_id = ${agentId}::uuid
+        AND o.channel_id = ${channelId})
+    ON CONFLICT DO NOTHING`);
 }

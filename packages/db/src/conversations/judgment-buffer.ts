@@ -636,9 +636,11 @@ export function createPostgresJudgmentBufferStore(
         status: string;
         channel_state: JudgmentBufferPlace["channelState"] | null;
         workspace_stopped: boolean;
+        shadow_since: unknown;
       }>(
         await db.execute(sql`
           SELECT a.conversation_rollout AS rollout, a.status,
+            a.conversation_shadow_since AS shadow_since,
             ${workspaceStoppedOf(sql`a.workspace_id`)} AS workspace_stopped,
             (SELECT c.channel_state FROM conversations c
               WHERE c.agent_id = a.id AND c.kind = 'channel'
@@ -660,6 +662,10 @@ export function createPostgresJudgmentBufferStore(
         agentActive: row.status === "active",
         channelState: row.channel_state ?? "active",
         ...(row.workspace_stopped ? { workspaceStopped: true } : {}),
+        // A person's choice of the switch leaves no `since`.
+        ...(row.rollout === "shadow" && row.shadow_since !== null
+          ? { shadowListening: true }
+          : {}),
       };
     },
 

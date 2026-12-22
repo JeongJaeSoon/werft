@@ -29,6 +29,7 @@ function introOf(
     teamId: "T1",
     state: "queued",
     invitedAt: QUEUED_AT,
+    invited: true,
     queuedAt: QUEUED_AT,
     changedAt: QUEUED_AT,
     attempt: 0,
@@ -50,12 +51,17 @@ function passOver(
     outcome?: ConversationTurnOutcome | "pending" | null;
     turn?: Awaited<ReturnType<ChannelIntroductionTurnStore["turnOf"]>>;
     posting?: "record" | "on";
+    greeted?: "greeted" | "withdrawn" | "moved";
   },
 ) {
   const steps: string[] = [];
+  const joinedLimits: number[] = [];
   const woken: { attempt: number; text: string; sources: readonly string[] }[] =
     [];
   const store: ChannelIntroductionTurnStore = {
+    async joined(limit) {
+      joinedLimits.push(limit);
+    },
     async due(_limit, after) {
       return after === undefined ? [intro] : [];
     },
@@ -75,6 +81,10 @@ function passOver(
     },
     async turnOf() {
       return given.turn ?? null;
+    },
+    async greetAtomic() {
+      steps.push("greet");
+      return given.greeted ?? "greeted";
     },
     async postAtomic() {
       steps.push("post");
@@ -124,6 +134,7 @@ function passOver(
   };
   return {
     steps,
+    joinedLimits,
     woken,
     run: () =>
       runChannelIntroductionPass(deps, {
@@ -140,6 +151,7 @@ describe("an introduction waiting for its turn", () => {
       queued: 1,
       closed: 0,
       posted: 0,
+      greeted: 0,
       failed: 0,
     });
     expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
@@ -167,6 +179,7 @@ describe("an introduction waiting for its turn", () => {
       queued: 0,
       closed: 0,
       posted: 0,
+      greeted: 0,
       failed: 0,
     });
     expect(pass.steps).toEqual(["guests"]);
@@ -195,6 +208,12 @@ describe("an introduction waiting for its turn", () => {
     expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
   });
 
+  test("a pass moves the introductions awaiting their join before it reads the due ones", async () => {
+    const pass = passOver(introOf(), { at: QUEUED_AT + HOUR });
+    await pass.run();
+    expect(pass.joinedLimits).toEqual([10]);
+  });
+
   test("a later try is written under the next attempt", async () => {
     const pass = passOver(introOf({ attempt: 2 }), { at: QUEUED_AT + HOUR });
     await pass.run();
@@ -210,6 +229,7 @@ describe("an introduction whose turn was queued", () => {
     const pass = passOver(queued(), {
       at: QUEUED_AT + HOUR,
       turn: { state: "decided", decision: "introduce" },
+      posting: "record",
     });
     await pass.run();
     expect(pass.steps).toEqual(["end", "close:recorded"]);
@@ -220,6 +240,78 @@ describe("an introduction whose turn was queued", () => {
       at: QUEUED_AT + HOUR,
       turn: { state: "decided", decision: "introduce" },
       posting: "on",
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "post"]);
+  });
+
+  describe("a team with no budget", () => {
+    // Its wake is judged before any turn is written: the row is still queued.
+    const queued = () => introOf();
+
+    test("is greeted once, with no turn asked, however often its pass comes", async () => {
+      const pass = passOver(queued(), {
+        at: QUEUED_AT + HOUR,
+        woke: { outcome: "no_budget" },
+        posting: "on",
+      });
+      expect(await pass.run()).toMatchObject({ greeted: 1, queued: 0 });
+      expect(pass.steps).toEqual(["guests", "channel", "wake:1", "greet"]);
+    });
+
+    test("is not greeted while posting is off: it is as if its budget made it wait", async () => {
+      const pass = passOver(queued(), {
+        at: QUEUED_AT + HOUR,
+        woke: { outcome: "no_budget" },
+        posting: "record",
+      });
+      expect(await pass.run()).toMatchObject({ greeted: 0, closed: 0 });
+      expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
+    });
+
+    test("a channel no longer to introduce is closed, not greeted, and one another pass moved is left to it", async () => {
+      const withdrawn = passOver(queued(), {
+        at: QUEUED_AT + HOUR,
+        woke: { outcome: "no_budget" },
+        posting: "on",
+        greeted: "withdrawn",
+      });
+      expect(await withdrawn.run()).toMatchObject({ greeted: 0, closed: 1 });
+      const moved = passOver(queued(), {
+        at: QUEUED_AT + HOUR,
+        woke: { outcome: "no_budget" },
+        posting: "on",
+        greeted: "moved",
+      });
+      expect(await moved.run()).toMatchObject({ greeted: 0, closed: 0 });
+    });
+
+    test("a guest in the channel closes it before any greeting", async () => {
+      const pass = passOver(queued(), {
+        at: QUEUED_AT + HOUR,
+        guests: "present",
+        woke: { outcome: "no_budget" },
+        posting: "on",
+      });
+      await pass.run();
+      expect(pass.steps).toEqual(["guests", "close:guests_present"]);
+    });
+
+    test("a day after it was queued it expires, with no greeting", async () => {
+      const pass = passOver(queued(), {
+        at: QUEUED_AT + 25 * HOUR,
+        woke: { outcome: "no_budget" },
+        posting: "on",
+      });
+      await pass.run();
+      expect(pass.steps).toEqual(["close:expired"]);
+    });
+  });
+
+  test("posting is on unless a pass is told otherwise", async () => {
+    const pass = passOver(queued(), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "decided", decision: "introduce" },
     });
     await pass.run();
     expect(pass.steps).toEqual(["end", "post"]);
@@ -309,10 +401,14 @@ describe("an introduction's turn input", () => {
   const about = { name: "payments", topic: "Card payments", purpose: "Ops" };
 
   test("holds the channel and its messages in data blocks, their ts its sources", () => {
-    const input = channelIntroductionTurnInput(about, [
-      { ts: "1.000001", text: "first" },
-      { ts: "2.000002", text: "second" },
-    ]);
+    const input = channelIntroductionTurnInput(
+      about,
+      [
+        { ts: "1.000001", text: "first" },
+        { ts: "2.000002", text: "second" },
+      ],
+      true,
+    );
     expect(input.sources).toEqual(["1.000001", "2.000002"]);
     expect(input.text).toContain("name: #payments");
     expect(input.text).toContain("[message] first\n");
@@ -324,10 +420,11 @@ describe("an introduction's turn input", () => {
       { ts: "1.000001", text: "a".repeat(400) },
       { ts: "2.000002", text: "newest" },
     ];
-    const whole = channelIntroductionTurnInput(about, messages);
+    const whole = channelIntroductionTurnInput(about, messages, true);
     const fitted = channelIntroductionTurnInput(
       about,
       messages,
+      true,
       whole.text.length - 1,
     );
     expect(fitted.sources).toEqual(["2.000002"]);
@@ -335,10 +432,19 @@ describe("an introduction's turn input", () => {
   });
 
   test("with no messages says so, and has no sources", () => {
-    const input = channelIntroductionTurnInput(about, []);
+    const input = channelIntroductionTurnInput(about, [], true);
     expect(input.sources).toEqual([]);
     expect(input.text).toContain(
       "Its people wrote nothing in the week before you were invited.",
+    );
+  });
+
+  test("starts with who connected the agent: a person who invited it, or one who chose the channel in the console", () => {
+    const first = (invited: boolean) =>
+      channelIntroductionTurnInput(about, [], invited).text.split(",")[0];
+    expect(first(true)).toBe("A person just invited you to this Slack channel");
+    expect(first(false)).toBe(
+      "A person just connected you to this Slack channel in the console",
     );
   });
 });

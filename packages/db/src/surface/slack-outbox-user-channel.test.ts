@@ -97,6 +97,14 @@ describe("enqueueing an outbox row whose channel is a Slack user id", () => {
     expect(await channels()).toEqual([]);
   });
 
+  test("stores a publisher's direct message to a Slack user id", async () => {
+    const outbox = createPostgresSlackOutboxStore(db);
+    expect(await outbox.enqueue(entryOf("publish_dm", "U0PERSON"))).toBe(
+      "enqueued",
+    );
+    expect(await channels()).toEqual(["U0PERSON"]);
+  });
+
   test("refuses a model notice too", async () => {
     const outbox = createPostgresSlackOutboxStore(db);
     await expect(

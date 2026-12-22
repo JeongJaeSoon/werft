@@ -90,23 +90,29 @@ export function slackStartedTaskProposalMessage(input: {
   linkUrl: string | null;
 }): { text: string; blocks: unknown[] } {
   const section = plain(input.text);
+  return {
+    text: escapeMrkdwn(section.text),
+    blocks: [{ type: "section", text: section }, slackStartedLine(input)],
+  };
+}
+
+/** The line a started task's post ends with: who started it, and its session. */
+export function slackStartedLine(input: {
+  locale: UserLocale;
+  starterSlackUserId: string | null;
+  linkUrl: string | null;
+}) {
   const who =
     input.starterSlackUserId === null ? "" : mention(input.starterSlackUserId);
   const label = escapeMrkdwn(PROPOSAL_STARTED[input.locale]);
   return {
-    text: escapeMrkdwn(section.text),
-    blocks: [
-      { type: "section", text: section },
+    type: "context",
+    elements: [
       {
-        type: "context",
-        elements: [
-          {
-            type: "mrkdwn",
-            text: `:white_check_mark: *${label}*${who === "" ? "" : ` · ${who}`}`,
-          },
-          ...linkElements(linkOf(input.linkUrl), input.locale),
-        ],
+        type: "mrkdwn",
+        text: `:white_check_mark: *${label}*${who === "" ? "" : ` · ${who}`}`,
       },
+      ...linkElements(linkOf(input.linkUrl), input.locale),
     ],
   };
 }

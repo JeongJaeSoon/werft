@@ -1120,6 +1120,9 @@ export const taskProposals = pgTable(
     conversationId: uuid("conversation_id").$type<ConversationId>().notNull(),
     topicId: uuid("topic_id").$type<ConversationTopicId>().notNull(),
     turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    // Which of its turn's proposals this is: a thread proposal's turn makes
+    // one (0), a channel introduction's makes up to three.
+    seq: integer().notNull().default(0),
     sourceTs: text("source_ts").notNull(),
     // The model's reading of what to do, never the thread's text.
     draft: jsonb().$type<ConversationTaskDraft>().notNull(),
@@ -1177,7 +1180,8 @@ export const taskProposals = pgTable(
       columns: [table.startedSessionId],
       foreignColumns: [sessions.id],
     }),
-    unique("task_proposals_turn_uniq").on(table.turnId),
+    unique("task_proposals_turn_seq_uniq").on(table.turnId, table.seq),
+    check("task_proposals_seq_check", sql`${table.seq} BETWEEN 0 AND 2`),
     index("task_proposals_topic_idx").on(table.topicId),
     index("task_proposals_open_expiry_idx")
       .on(table.expiresAt)

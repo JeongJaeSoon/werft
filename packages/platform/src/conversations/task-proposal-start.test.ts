@@ -60,6 +60,8 @@ let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
 let held: SessionLinkRecord | null;
 let openError: Error | null;
+let appendError: Error | null;
+let appended: ({ sessionId: string } & Record<string, unknown>)[];
 /** What happens to the proposal while its task is opening. */
 let whileOpening: () => void;
 let told: SlackNotice[];
@@ -193,6 +195,11 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           link.sessionId = sessionId;
           return sessionId;
         },
+        async append(_caller, sessionId, input) {
+          appended.push({ sessionId, ...input });
+          if (appendError !== null) throw appendError;
+          return {} as never;
+        },
       },
       tasks: {
         async dropUnopenedLink(link) {
@@ -256,6 +263,7 @@ beforeEach(() => {
     startedByUserId: null,
     startedSessionId: null,
     startReplyTs: null,
+    siblingSessionId: null,
     sourceTs: SOURCE,
     sources: {
       direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: SOURCE }],
@@ -283,6 +291,8 @@ beforeEach(() => {
   spawn = allow;
   held = null;
   openError = null;
+  appendError = null;
+  appended = [];
   whileOpening = () => {};
   told = [];
   authorized = [];
@@ -451,6 +461,7 @@ describe("a press of a proposal's [Start]", () => {
   test.each([
     ["the channel's binding gone", null],
     ["the rollout not on", { ...on, rollout: "shadow" }],
+    ["the switch a person turned off", { ...on, rollout: "off" }],
     ["the bot out of the channel", { ...on, lifecycleStop: "bot_removed" }],
     ["the channel switched off", { ...on, mode: "off" }],
   ] as [string, ProposalPressPlace | null][])(
@@ -462,6 +473,28 @@ describe("a press of a proposal's [Start]", () => {
       expect(proposal.state).toBe("open");
     },
   );
+
+  const shadowDay: ProposalPressPlace = {
+    ...on,
+    rollout: "shadow",
+    shadowListening: true,
+  };
+
+  test("on the agent's own shadow day a press opens the task, as with the switch on", async () => {
+    place = shadowDay;
+    expect(await run()).toBe("started");
+    expect(opened).toHaveLength(1);
+    expect(recorded).toHaveLength(1);
+  });
+
+  test("on the shadow day a reply read as going ahead starts nothing", async () => {
+    place = shadowDay;
+    expect(
+      await run(press(), { text: "go ahead", ts: "1761300000.000800" }),
+    ).toBe("unavailable");
+    expect(starts).toEqual([]);
+    expect(proposal.state).toBe("open");
+  });
 
   test.each([
     ["another channel", { channelId: "C0ELSE" }],
@@ -646,6 +679,98 @@ describe("a press of a proposal's [Start]", () => {
     expect(await run()).toBe("started");
     expect(opened).toEqual([]);
     expect(recorded).toEqual([made]);
+  });
+
+  describe("a task of an introduction's post, started after another's", () => {
+    const heldWithSession = () => {
+      held = linkOf({
+        workspaceId: WORKSPACE,
+        installationId: INSTALL,
+        surfaceBindingId: BINDING,
+        surfaceRef: `${CHANNEL}:${THREAD}`,
+        channelId: CHANNEL,
+        threadId: THREAD,
+        openedByTs: SOURCE,
+        agentId: AGENT,
+        releaseId: RELEASE,
+        createdBy: crypto.randomUUID(),
+      });
+      const made = crypto.randomUUID();
+      held.sessionId = made;
+      return made;
+    };
+
+    test("goes into the session the first one opened, as a message with its done-when, and is recorded on that session", async () => {
+      const made = heldWithSession();
+      proposal.siblingSessionId = made;
+      expect(await run()).toBe("started");
+      expect(opened).toEqual([]);
+      expect(appended).toHaveLength(1);
+      expect(appended[0]).toMatchObject({
+        sessionId: made,
+        idempotencyKey: `proposal_start:${proposal.proposalId}`,
+        body: {
+          message:
+            "find why the nightly build fails\n\nDone when: the cause is written up in the thread",
+          mode: "enqueue",
+        },
+      });
+      // The first task's turn holds the post; taking it again is refused.
+      expect(appended[0]).toHaveProperty("origin.intake.sources");
+      expect(appended[0]).not.toHaveProperty("origin.intake.topic");
+      expect(recorded).toEqual([made]);
+      expect(closed).toEqual([proposal.turnId]);
+    });
+
+    test("a session no other task of the post started is the thread's own: it is recorded as it is, with nothing added to it", async () => {
+      const made = heldWithSession();
+      expect(await run()).toBe("started");
+      expect(appended).toEqual([]);
+      expect(recorded).toEqual([made]);
+
+      proposal.state = "open";
+      proposal.startedSessionId = null;
+      proposal.siblingSessionId = crypto.randomUUID();
+      held = null;
+      heldWithSession();
+      expect(await run()).toBe("started");
+      expect(appended).toEqual([]);
+    });
+
+    test("a session that cannot take it yet tells its starter alone to press again, and their next press adds it, keyed as before", async () => {
+      const made = heldWithSession();
+      proposal.siblingSessionId = made;
+      appendError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+      expect(await run()).toBe("started");
+      expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
+      expect(recorded).toEqual([]);
+      expect(closed).toEqual([]);
+
+      appendError = null;
+      expect(await run()).toBe("started");
+      expect(appended.map((input) => input.idempotencyKey)).toEqual([
+        `proposal_start:${proposal.proposalId}`,
+        `proposal_start:${proposal.proposalId}`,
+      ]);
+      expect(recorded).toEqual([made]);
+    });
+
+    test("a session that refuses it for good tells the presser, the task started but not recorded", async () => {
+      const made = heldWithSession();
+      proposal.siblingSessionId = made;
+      appendError = new SessionServiceError("SESSION_CLOSED", "closed");
+      expect(await run()).toBe("started");
+      expect(told).toEqual([{ message: "taskFailed" }]);
+      expect(recorded).toEqual([]);
+    });
+
+    test("an error that is no session refusal is thrown", async () => {
+      const made = heldWithSession();
+      proposal.siblingSessionId = made;
+      appendError = new Error("store down");
+      await expect(run()).rejects.toThrow("store down");
+      expect(told).toEqual([]);
+    });
   });
 
   test("a start whose session opened closes the proposal's post once; a second press, at once or later, closes nothing more", async () => {

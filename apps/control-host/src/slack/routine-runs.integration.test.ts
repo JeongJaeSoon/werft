@@ -1017,6 +1017,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       teamId: TEAM,
       state: "queued" as const,
       invitedAt: Date.now(),
+      invited: true,
       queuedAt: Date.now(),
       changedAt: Date.now(),
       attempt: 0,

@@ -6,7 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -27,6 +27,29 @@ export function channelOf(installationId: string, channelId: string | null) {
       : eq(surfaceBindings.externalSurfaceId, channelId),
     isNull(surfaceBindings.revokedAt),
   );
+}
+
+/** The agent's other live bindings stop being its home. */
+export async function clearOtherHomes(
+  tx: Database,
+  agentId: string,
+  keptId: string | undefined,
+) {
+  await tx
+    .update(surfaceBindings)
+    .set({
+      home: false,
+      revision: sql`${surfaceBindings.revision} + 1`,
+      updatedAt: DB_NOW,
+    })
+    .where(
+      and(
+        eq(surfaceBindings.agentId, agentId),
+        eq(surfaceBindings.home, true),
+        isNull(surfaceBindings.revokedAt),
+        ...(keptId === undefined ? [] : [ne(surfaceBindings.id, keptId)]),
+      ),
+    );
 }
 
 const LIVE_UNIQUE_INDEXES = new Set([

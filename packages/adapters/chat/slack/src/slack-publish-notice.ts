@@ -1,7 +1,10 @@
 import type { UserLocale } from "@werft-ai/contracts";
 import {
+  type PublishDmStore,
+  type PublishDmTarget,
   type PublishNoticeStore,
   type PublishNoticeTarget,
+  publishDmKey,
   publishNoticeKey,
   type SurfaceChannelLifecycle,
   type SurfaceOutboxEntry,
@@ -23,6 +26,7 @@ import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 // the first day, then offers help (kept in step with the shadow day).
 type Copy = {
   title: (name: string) => string;
+  dmTitle: (name: string) => string;
   publisher: string;
   team: string;
   howTitle: string;
@@ -34,6 +38,7 @@ type Copy = {
 const COPY: Readonly<Record<UserLocale, Copy>> = {
   ko: {
     title: (name) => `새 에이전트가 게시됐습니다: ${name}`,
+    dmTitle: (name) => `게시를 마쳤습니다: ${name}`,
     publisher: "게시한 사람",
     team: "담당 팀",
     howTitle: "부르는 법",
@@ -45,6 +50,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
   },
   en: {
     title: (name) => `A new agent is published: ${name}`,
+    dmTitle: (name) => `Your agent is published: ${name}`,
     publisher: "Published by",
     team: "Responsible team",
     howTitle: "How to reach it",
@@ -57,6 +63,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
   },
   ja: {
     title: (name) => `新しいエージェントを公開しました: ${name}`,
+    dmTitle: (name) => `公開が完了しました: ${name}`,
     publisher: "公開した人",
     team: "担当チーム",
     howTitle: "呼び方",
@@ -81,35 +88,46 @@ const say = (value: string, max: number) => escapeMrkdwn(clip(value, max));
 // Inside a code block the controls stay escaped, and a backtick cannot end it.
 const inCode = (value: string) => escapeMrkdwn(value.replaceAll("`", "'"));
 
-/** The card, as the outbox row's body: its notification text and its blocks. */
-export function publishNoticeBody(
+/**
+ * What the publish notice says, in blocks: `head` (the title and who
+ * published it for which team) and `tail` (how to reach it and the
+ * introduction to paste). A channel introduction that carries the notice puts
+ * the agent's words and tasks between the two.
+ */
+export function publishCardParts(
   target: Pick<
     PublishNoticeTarget,
-    "agentName" | "agentSummary" | "publisherName" | "teamName" | "locale"
+    "agentName" | "agentSummary" | "teamName" | "locale"
   >,
-): { text: string; blocks: unknown[]; locale: UserLocale } {
+  audience: "channel" | "publisher",
+  publisherName: string | null,
+): { title: string; head: unknown[]; tail: unknown[] } {
   const copy = COPY[target.locale];
   const name = clip(target.agentName, 100);
+  const title =
+    audience === "publisher" ? copy.dmTitle(name) : copy.title(name);
   const summary =
     target.agentSummary === null || target.agentSummary.trim() === ""
       ? null
       : clip(target.agentSummary.trim(), 200);
   const fields = [
-    ...(target.publisherName === null
+    ...(publisherName === null
       ? []
       : [
           {
             type: "mrkdwn",
-            text: `*${copy.publisher}*\n${say(target.publisherName, 100)}`,
+            text: `*${copy.publisher}*\n${say(publisherName, 100)}`,
           },
         ]),
     { type: "mrkdwn", text: `*${copy.team}*\n${say(target.teamName, 100)}` },
   ];
   return {
-    text: escapeMrkdwn(copy.title(name)),
-    blocks: [
-      { type: "header", text: plain(copy.title(name), 150) },
+    title,
+    head: [
+      { type: "header", text: plain(title, 150) },
       { type: "section", fields },
+    ],
+    tail: [
       {
         type: "section",
         text: {
@@ -125,7 +143,56 @@ export function publishNoticeBody(
         },
       },
     ],
+  };
+}
+
+// The card of the team's channel and the publisher's DM share all but the
+// title and the publisher's field, which the publisher does not need told.
+function card(
+  target: Pick<
+    PublishNoticeTarget,
+    "agentName" | "agentSummary" | "teamName" | "locale"
+  >,
+  audience: "channel" | "publisher",
+  publisherName: string | null,
+): { text: string; blocks: unknown[]; locale: UserLocale } {
+  const { title, head, tail } = publishCardParts(
+    target,
+    audience,
+    publisherName,
+  );
+  return {
+    text: escapeMrkdwn(title),
+    blocks: [...head, ...tail],
     locale: target.locale,
+  };
+}
+
+/** The card, as the outbox row's body: its notification text and its blocks. */
+export function publishNoticeBody(
+  target: Pick<
+    PublishNoticeTarget,
+    "agentName" | "agentSummary" | "publisherName" | "teamName" | "locale"
+  >,
+) {
+  return card(target, "channel", target.publisherName);
+}
+
+/** The row that tells the person who first published an agent, in a direct message. */
+export function publishDmEntry(target: PublishDmTarget): SurfaceOutboxEntry {
+  return {
+    workspaceId: target.workspaceId,
+    agentId: target.agentId.toLowerCase(),
+    appId: target.appId,
+    installationId: target.installationId,
+    kind: "publish_dm",
+    channelId: target.slackUserId,
+    threadTs: "",
+    surfaceUserId: null,
+    sessionId: null,
+    sessionLinkId: null,
+    body: card(target, "publisher", null),
+    dedupeKey: publishDmKey(target.agentId),
   };
 }
 
@@ -169,7 +236,6 @@ export type PublishNoticeSweep = {
  */
 export function createSlackPublishNotice(deps: {
   store: PublishNoticeStore;
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   slack: Pick<SlackBotApi, "channelMembership" | "joinChannel">;
   bindings: Pick<SurfaceChannelLifecycle, "botRemovedFrom">;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
@@ -231,7 +297,13 @@ export function createSlackPublishNotice(deps: {
       teamId: target.slackTeamId,
     });
     if (guests !== "absent") return "waiting";
-    await deps.outbox.enqueue(publishNoticeEntry(target));
+    // A channel introduction may have taken the notice since the page was read.
+    if (
+      (await deps.store.enqueueAtomic(publishNoticeEntry(target))) !==
+      "enqueued"
+    ) {
+      return "waiting";
+    }
     deps.logger.info("Publish notice enqueued", {
       agent_id: target.agentId,
       channel_id: target.channelId,
@@ -282,3 +354,51 @@ export function createSlackPublishNotice(deps: {
 }
 
 export type SlackPublishNotice = ReturnType<typeof createSlackPublishNotice>;
+
+/**
+ * The publish DM: whoever first published an agent whose app is installed in
+ * their Slack team hears so once, in a direct message from the agent. What is
+ * owed is read from the database alone, so there is nothing to ask Slack and
+ * nothing to wait on: a later install or account link ends the same way, the
+ * next sweep sends it, and the key lets one go out per agent.
+ */
+export function createSlackPublishDm(deps: {
+  store: PublishDmStore;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  logger: Pick<SlackInboxLogger, "info" | "warn">;
+  now?: () => number;
+}) {
+  const now = deps.now ?? Date.now;
+  return {
+    /** One page after `after`; `next` is null after the last page. */
+    async sweep(options: {
+      limit: number;
+      after: string | null;
+    }): Promise<{ sent: number; next: string | null }> {
+      const page = await deps.store.due(
+        options.limit,
+        options.after,
+        new Date(now()),
+      );
+      let sent = 0;
+      for (const target of page) {
+        try {
+          if (
+            (await deps.outbox.enqueue(publishDmEntry(target))) === "enqueued"
+          )
+            sent += 1;
+        } catch (error) {
+          deps.logger.warn("Publish DM failed", {
+            agent_id: target.agentId,
+            error: error instanceof Error ? error.message : "error",
+          });
+        }
+      }
+      return {
+        sent,
+        next:
+          page.length < options.limit ? null : (page.at(-1)?.agentId ?? null),
+      };
+    },
+  };
+}
