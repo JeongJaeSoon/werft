@@ -4436,6 +4436,31 @@ describe("architecture", () => {
     ]);
   });
 
+  test("the API wires verified installation webhooks to the GitHub credential registry", async () => {
+    const server = await Bun.file(
+      join(root, "apps/control-host/src/api/server.ts"),
+    ).text();
+    expect(server).toMatch(
+      /createGitHubWebhookDeliveries\(\{[\s\S]*?installationChanged:\s*registeredGitHub\.installationChanged,\s*pushed:/,
+    );
+  });
+
+  test("the image and worker assembly install the engine guard and close the repository relay", async () => {
+    const [image, composition] = await Promise.all([
+      Bun.file(join(root, "apps/worker/Dockerfile")).text(),
+      Bun.file(join(root, "apps/worker/src/composition.ts")).text(),
+    ]);
+    expect(image).toMatch(
+      /COPY --from=engine-guard .+\/usr\/local\/lib\/werft-engine-guard\.so/,
+    );
+    expect(image).toContain(
+      "ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so",
+    );
+    expect(composition).toMatch(
+      /closeRepositoryRelay:\s*repositoryRelay\.stop,/,
+    );
+  });
+
   test("db sessions and its Wache folders meet only at index.ts: Wache reaches sessions through sessions/index.ts, sessions imports no surface or conversations file, and only index.ts puts a Wache part with a session factory", async () => {
     expect(await dbSessionSurfaceSeams(root)).toEqual([]);
   });

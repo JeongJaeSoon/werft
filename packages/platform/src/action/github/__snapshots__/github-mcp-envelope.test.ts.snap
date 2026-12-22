@@ -971,6 +971,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                             "missing_scope",
                             "unverified_principal",
                             "not_found",
+                            "session_stopped",
                             "no_repository",
                             "no_checkpoint",
                             "checkpoint_unavailable",

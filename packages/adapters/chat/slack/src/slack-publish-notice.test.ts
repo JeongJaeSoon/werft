@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackUserKind } from "@werft-ai/contracts";
 import {
+  type PublishDmTarget,
   type PublishNoticeHold,
   type PublishNoticeStore,
   type PublishNoticeTarget,
@@ -14,7 +15,9 @@ import {
 } from "./slack-channel-guests.ts";
 import { SlackApiError } from "./slack-config-api.ts";
 import {
+  createSlackPublishDm,
   createSlackPublishNotice,
+  publishDmEntry,
   publishNoticeBody,
   publishNoticeEntry,
 } from "./slack-publish-notice.ts";
@@ -51,6 +54,8 @@ function harness(
     joinError?: string;
     /** Leave the wait of an agent that waited to the notice's own default. */
     defaultWait?: boolean;
+    /** A channel introduction took the notice before the send. */
+    carried?: boolean;
     /** The judgment itself, in place of a fixed answer. */
     guestsFn?: (question: SlackGuestQuestion) => Promise<ChannelGuests>;
     token?: string | null;
@@ -87,18 +92,17 @@ function harness(
     async hold(appId, channelId, hold) {
       holds.push([appId, channelId, hold]);
     },
+    async enqueueAtomic(entry) {
+      calls.push("enqueue");
+      if (options.carried === true) return "carried";
+      const taken = rows.some((row) => row.dedupeKey === entry.dedupeKey);
+      if (!taken) rows.push(entry);
+      return taken ? "duplicate" : "enqueued";
+    },
   };
   const retryAt = new Map<string, number>();
   const notice = createSlackPublishNotice({
     store,
-    outbox: {
-      async enqueue(entry) {
-        calls.push("enqueue");
-        const taken = rows.some((row) => row.dedupeKey === entry.dedupeKey);
-        if (!taken) rows.push(entry);
-        return taken ? "duplicate" : "enqueued";
-      },
-    },
     slack: {
       async channelMembership(_token, channelId) {
         calls.push(`info ${channelId}`);
@@ -191,6 +195,12 @@ describe("the publish notice goes to the team's channel", () => {
     // A second pass finds nothing owed and sends nothing more.
     expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 0 });
     expect(h.rows).toHaveLength(1);
+  });
+
+  test("a notice a channel introduction took first is not counted as sent", async () => {
+    const h = harness({ inChannel: true, carried: true });
+    expect(await sweep(h)).toMatchObject({ sent: 0, waiting: 1 });
+    expect(h.rows).toEqual([]);
   });
 
   test("an app already in a public channel does not join it", async () => {
@@ -400,9 +410,7 @@ describe("the publish notice goes to the team's channel", () => {
           return [target("agent-1"), target("agent-2")];
         },
         async hold() {},
-      },
-      outbox: {
-        async enqueue(entry) {
+        async enqueueAtomic(entry) {
           h.rows.push(entry);
           return "enqueued";
         },
@@ -568,5 +576,128 @@ describe("the card", () => {
     const entry = publishNoticeEntry(target("agent-1", { locale: "ja" }));
     expect(entry.body).toMatchObject({ locale: "ja" });
     expect(entry.body.text).toContain("新しいエージェントを公開しました");
+  });
+});
+
+describe("the publish DM", () => {
+  const dmTarget = (
+    agent: string,
+    more: Partial<PublishDmTarget> = {},
+  ): PublishDmTarget => ({
+    workspaceId: "ws-1",
+    agentId: agent,
+    agentName: "Ops",
+    agentSummary: "Triages issues",
+    teamName: "Platform",
+    appId: `app-${agent}`,
+    installationId: `install-${agent}`,
+    slackUserId: "U0PUBLISHER",
+    locale: "en",
+    ...more,
+  });
+
+  test("is a row in the person's own DM at no thread, under the agent's key in lower case, titled in the person's language", () => {
+    const entry = publishDmEntry(dmTarget("AGENT-1"));
+    expect(entry).toMatchObject({
+      agentId: "agent-1",
+      kind: "publish_dm",
+      channelId: "U0PUBLISHER",
+      threadTs: "",
+      sessionId: null,
+      dedupeKey: "publish-dm:agent-1",
+    });
+    const titles = (["ko", "en", "ja"] as const).map(
+      (locale) => publishDmEntry(dmTarget("agent-1", { locale })).body.text,
+    );
+    expect(titles).toEqual([
+      "게시를 마쳤습니다: Ops",
+      "Your agent is published: Ops",
+      "公開が完了しました: Ops",
+    ]);
+  });
+
+  test("leaves out who published it, which the person knows", () => {
+    const body = JSON.stringify(publishDmEntry(dmTarget("agent-1")).body);
+    expect(body).toContain("Responsible team");
+    expect(body).not.toContain("Published by");
+  });
+
+  test("a name, a team or a description cannot mention anyone or end the code block", () => {
+    const { body } = publishDmEntry(
+      dmTarget("agent-1", {
+        agentName: "<!channel>",
+        teamName: "<!here>",
+        agentSummary: "```\n<!everyone>```",
+      }),
+    );
+    const blocks = (body.blocks as { type: string }[]).filter(
+      (block) => block.type !== "header",
+    );
+    const text = JSON.stringify({ text: body.text, blocks });
+    expect(text).not.toContain("<!");
+    const copy = (body.blocks as { text?: { text: string } }[]).find((block) =>
+      block.text?.text.includes("```"),
+    );
+    expect(copy?.text?.text.match(/```/g)).toHaveLength(2);
+  });
+
+  describe("the sweep", () => {
+    function sweeping(owed: PublishDmTarget[], failFor?: string) {
+      const rows: SurfaceOutboxEntry[] = [];
+      const warns: string[] = [];
+      const dm = createSlackPublishDm({
+        store: {
+          async due(limit, after, now) {
+            expect(now).toEqual(new Date(5_000));
+            return owed
+              .filter((each) => after === null || each.agentId > after)
+              .slice(0, limit);
+          },
+        },
+        outbox: {
+          async enqueue(entry) {
+            if (entry.agentId === failFor) throw new Error("db down");
+            const taken = rows.some((row) => row.dedupeKey === entry.dedupeKey);
+            if (!taken) rows.push(entry);
+            return taken ? "duplicate" : "enqueued";
+          },
+        },
+        logger: { info() {}, warn: (message) => void warns.push(message) },
+        now: () => 5_000,
+      });
+      return { dm, rows, warns };
+    }
+
+    test("writes one row per agent, and one that was already written is not counted", async () => {
+      const { dm, rows } = sweeping([
+        dmTarget("agent-1"),
+        dmTarget("agent-1"),
+        dmTarget("agent-2"),
+      ]);
+      expect(await dm.sweep({ limit: 10, after: null })).toEqual({
+        sent: 2,
+        next: null,
+      });
+      expect(rows.map((row) => row.agentId)).toEqual(["agent-1", "agent-2"]);
+    });
+
+    test("an agent that fails is logged and does not hold back the next one", async () => {
+      const { dm, rows, warns } = sweeping(
+        [dmTarget("agent-1"), dmTarget("agent-2")],
+        "agent-1",
+      );
+      expect(await dm.sweep({ limit: 10, after: null })).toEqual({
+        sent: 1,
+        next: null,
+      });
+      expect(rows.map((row) => row.agentId)).toEqual(["agent-2"]);
+      expect(warns).toEqual(["Publish DM failed"]);
+    });
+
+    test("names where the next sweep starts: after its last agent when the page is full, none when it is not", async () => {
+      const { dm } = sweeping([dmTarget("agent-1"), dmTarget("agent-2")]);
+      expect((await dm.sweep({ limit: 2, after: null })).next).toBe("agent-2");
+      expect((await dm.sweep({ limit: 3, after: null })).next).toBeNull();
+    });
   });
 });

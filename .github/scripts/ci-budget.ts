@@ -12,7 +12,8 @@
  * run's jobs and run record as the REST API gives them. `streak` (a main
  * push) reads main's push runs of the two days before today: when today's
  * run and the newest reporting run of each of those days were all over, it
- * opens or updates the `ci-budget` issue (upsert-ci-issue.sh).
+ * opens or updates the `ci-budget` issue (upsert-ci-issue.sh). A day with no
+ * report among its newest RUNS_PER_DAY runs is left undecided.
  */
 import {
   appendFileSync,
@@ -258,6 +259,9 @@ function gh(...args: string[]) {
   return JSON.parse(result.stdout.toString());
 }
 
+// One jobs request takes a few seconds, and a busy day has over 100 runs.
+const RUNS_PER_DAY = 20;
+
 function streak(args: string[]) {
   const today = Number(option(args, "--over"));
   if (!Number.isInteger(today) || today < 0)
@@ -274,7 +278,7 @@ function streak(args: string[]) {
     ) as { workflow_runs: { id: number }[] };
     let found: number | undefined;
     // Newest first, as the API lists them.
-    for (const run of runs) {
+    for (const run of runs.slice(0, RUNS_PER_DAY)) {
       const { jobs } = gh(
         "api",
         `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`,
@@ -282,6 +286,10 @@ function streak(args: string[]) {
       found = reportedOver(jobs);
       if (found !== undefined) break;
     }
+    if (found === undefined && runs.length > RUNS_PER_DAY)
+      console.log(
+        `${day(back)} is undecided: no report in its newest ${RUNS_PER_DAY} runs, and the older ones are not read`,
+      );
     days.push(found);
   }
   console.log(

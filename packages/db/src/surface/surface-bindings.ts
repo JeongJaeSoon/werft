@@ -24,7 +24,6 @@ import {
   isNull,
   lt,
   lte,
-  ne,
   notInArray,
   or,
   sql,
@@ -53,6 +52,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   bindingStatusAfter,
   channelBindingKind,
@@ -67,52 +67,27 @@ import {
   lockStopScope,
   stopChannelWork,
 } from "./channel-stop.ts";
-import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
+import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
+import {
+  noteOf,
+  noteUntimedLeave,
+  removedByEvents,
+} from "./slack-channel-lifecycle-notes.ts";
 import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
   channelOf,
+  clearOtherHomes,
+  bindingColumns as columns,
   isLiveConflict,
   type LockedBinding,
   recordOf,
+  webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
 
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
-
-const columns = {
-  id: surfaceBindings.id,
-  workspaceId: surfaceBindings.workspaceId,
-  agentId: surfaceBindings.agentId,
-  installationId: surfaceBindings.installationId,
-  channelId: surfaceBindings.externalSurfaceId,
-  channelKind: surfaceBindings.surfaceKind,
-  mode: bindingModeRead(),
-  listen: surfaceBindings.listen,
-  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
-  reportMode: surfaceBindings.reportMode,
-  ceilingActions: surfaceBindings.ceilingActions,
-  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
-  home: surfaceBindings.home,
-  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
-  status: surfaceBindings.status,
-  approvedAt: surfaceBindings.approvedAt,
-  membershipState: surfaceBindings.membership,
-  membershipError: surfaceBindings.membershipError,
-  muted: surfaceBindings.muted,
-  externalShared: surfaceBindings.externalShared,
-  sharingObservedAt: surfaceBindings.externalSharedAt,
-  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-  emergencyStopReason: surfaceBindings.emergencyStopReason,
-  emergencyStoppedByName: sql<string | null>`(
-    SELECT u.display_name FROM users u
-    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
-  revision: surfaceBindings.revision,
-  createdAt: surfaceBindings.createdAt,
-  revokedAt: surfaceBindings.revokedAt,
-};
 
 async function set(
   db: Database,
@@ -184,6 +159,8 @@ async function set(
           agentId: surfaceBindings.agentId,
           status: surfaceBindings.status,
           surfaceKind: surfaceBindings.surfaceKind,
+          listen: surfaceBindings.listen,
+          home: surfaceBindings.home,
           emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
           emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
           emergencyStopReason: surfaceBindings.emergencyStopReason,
@@ -220,28 +197,13 @@ async function set(
       if (endsStop && input.reason === undefined) {
         return { outcome: "reason_required" };
       }
-      if (input.home) {
-        await tx
-          .update(surfaceBindings)
-          .set({
-            home: false,
-            revision: sql`${surfaceBindings.revision} + 1`,
-            updatedAt: DB_NOW,
-          })
-          .where(
-            and(
-              eq(surfaceBindings.agentId, agentId),
-              eq(surfaceBindings.home, true),
-              isNull(surfaceBindings.revokedAt),
-              ...(current ? [ne(surfaceBindings.id, current.id)] : []),
-            ),
-          );
-      }
+      if (input.home) await clearOtherHomes(tx, agentId, current?.id);
       const values = {
         surfaceKind: input.channelKind,
         mode: input.mode,
         // Absent, an update keeps the channel's and an insert takes the default.
         ...(input.listen === undefined ? {} : { listen: input.listen }),
+        ...webListenChange(current?.listen, input.listen, right.userId),
         ...(input.m1JudgmentsPerHour === undefined
           ? {}
           : { m1JudgmentsPerHour: input.m1JudgmentsPerHour }),
@@ -348,6 +310,7 @@ async function set(
           "request_surface_binding",
         );
       }
+      await noteChosenChannel(tx, binding, current);
       return { outcome: "set", binding, receiptId, droppedBuffered };
     });
   } catch (error) {
@@ -890,7 +853,7 @@ async function liveChannel(
 ): Promise<SurfaceBindingRecord | null> {
   if (!UUID.test(installationId)) return null;
   const [row] = await db
-    .select(columns)
+    .select({ ...columns, listen: heardListen("surface_bindings") })
     .from(surfaceBindings)
     .where(channelOf(installationId.toLowerCase(), channelId))
     .limit(1);
@@ -1238,72 +1201,6 @@ async function botLeft(
     }
     return latest;
   });
-}
-
-// The newest join or leave noted for the channel is a leave; a tie is the
-// leave, since a join at the leave's own time cannot be told from its retry.
-async function removedByEvents(
-  db: Database,
-  installationId: string,
-  channelId: string,
-  options: { lock?: boolean } = {},
-): Promise<boolean> {
-  const noted = await noteOf(db, installationId, channelId, options);
-  return (
-    noted?.leave != null && (noted.join === null || noted.leave >= noted.join)
-  );
-}
-
-// With `lock`, the record is made if missing (for an installation that
-// exists) and held to the end of the transaction, so a leave being noted is
-// waited for, not read past.
-async function noteOf(
-  db: Database,
-  installationId: string,
-  channelId: string,
-  { lock = false } = {},
-): Promise<{ join: number | null; leave: number | null } | undefined> {
-  if (lock) {
-    await db.execute(sql`
-      INSERT INTO ${slackChannelLifecycle} (installation_id, channel_id,
-        last_event_us)
-      SELECT ${installationId}::uuid, ${channelId}::text, 0
-      WHERE EXISTS (SELECT 1 FROM ${slackInstallations}
-        WHERE ${slackInstallations.id} = ${installationId})
-      ON CONFLICT DO NOTHING`);
-  }
-  const query = db
-    .select({
-      join: slackChannelLifecycle.lastJoinUs,
-      leave: slackChannelLifecycle.lastLeaveUs,
-    })
-    .from(slackChannelLifecycle)
-    .where(
-      and(
-        eq(slackChannelLifecycle.installationId, installationId),
-        eq(slackChannelLifecycle.channelId, channelId),
-      ),
-    );
-  const [noted] = lock ? await query.for("update") : await query;
-  return noted;
-}
-
-// A leave with no time orders nothing (the channel's newest time stays), yet
-// the bot is out: it is kept as a leave at the newest time noted, so a later
-// join brings the bot back and one that ties does not.
-async function noteUntimedLeave(
-  tx: Database,
-  installationId: string,
-  channelId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    INSERT INTO ${slackChannelLifecycle} (installation_id, channel_id,
-      last_event_us, last_leave_us)
-    VALUES (${installationId}, ${channelId}, 0, 0)
-    ON CONFLICT (installation_id, channel_id) DO UPDATE
-      SET last_leave_us = GREATEST(${slackChannelLifecycle.lastEventUs},
-        COALESCE(${slackChannelLifecycle.lastJoinUs}, 0),
-        COALESCE(${slackChannelLifecycle.lastLeaveUs}, 0))`);
 }
 
 // The bot is out of a private channel: inactive, no home, no approval. The

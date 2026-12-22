@@ -14,15 +14,22 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresMemberStore,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
   executions,
   sessions,
+  turns,
   workerCredentials,
+  workspaces,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { allowFor } from "../testing/member-manage-allow.ts";
+import { acting, idOf, person } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { heartbeatBatch } from "./heartbeat.ts";
@@ -176,6 +183,57 @@ for (const [path, send] of Object.entries(paths)) {
     send(beatInput(w, extra));
 
   describe(`${path}: a heartbeat on the current fence`, () => {
+    test("a heartbeat cannot extend a retiring attempt or its credentials past the offboarding deadline", async () => {
+      const w = await worker();
+      const workspaceId = crypto.randomUUID();
+      await db
+        .insert(workspaces)
+        .values({ id: workspaceId, slug: workspaceId, name: "Offboarding" });
+      const admin = acting(await person(db, workspaceId, "admin"));
+      const leaver = idOf(await person(db, workspaceId, "member"));
+      expect(
+        (await gateway.nextInput(w.principal, w.scope)).input?.turn_id,
+      ).toBe("1");
+      await db
+        .update(sessions)
+        .set({ workspaceId, createdByUserId: leaver })
+        .where(eq(sessions.id, w.fence.sessionId));
+      await db
+        .update(turns)
+        .set({ requesterKind: "user", requesterId: leaver })
+        .where(eq(turns.attemptId, w.fence.attemptId));
+      const before = Date.now();
+      expect(
+        await createPostgresMemberStore(db).setAccess({
+          actor: admin,
+          decision: allowFor(admin),
+          userId: leaver,
+          scope: "membership",
+          disabled: true,
+          reason: null,
+          receiptId: crypto.randomUUID(),
+        }),
+      ).toMatchObject({ outcome: "changed" });
+      const { retireDeadline: deadline } = await attemptRow(w.fence.attemptId);
+      if (deadline === null) throw new Error("no offboarding deadline");
+      expect(deadline.getTime()).toBeGreaterThanOrEqual(before + 10_000);
+      expect(deadline.getTime()).toBeLessThanOrEqual(Date.now() + 10_000);
+
+      const result = await beat(w, { attemptState: "running" });
+      if (result.outcome !== "ok") throw new Error(result.outcome);
+      expect(result.leaseExpiresAt.getTime()).toBe(deadline.getTime());
+      const attempt = await attemptRow(w.fence.attemptId);
+      expect(attempt.leaseExpiresAt.getTime()).toBe(deadline.getTime());
+      expect(attempt.state).toBe("draining");
+      const { credentials } = await writtenRows(w);
+      expect(credentials.length).toBeGreaterThan(0);
+      expect(
+        credentials.every(
+          ({ expiresAt }) => expiresAt.getTime() === deadline.getTime(),
+        ),
+      ).toBe(true);
+    });
+
     test("renews the lease, answers the session's auth revision, and moves the phase only forward", async () => {
       const w = await worker();
       expect((await attemptRow(w.fence.attemptId)).state).toBe("allocated");

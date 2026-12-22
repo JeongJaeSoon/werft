@@ -45,8 +45,9 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
+- PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`와 `pr-ticket-ref`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 더하지 않는다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`가 돈다.
-- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
+- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르거나 기록이 없으면 재사용하지 않고 전부 돈다. 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 경로마다 어느 `is_*_path`가 받는지는 `tests/ci-plan.paths.test.ts`의 표가 지킨다. `ci-plan.sh`의 `is_*` 함수를 git 없이 bash 한 번으로 부르고, 표에 없는 함수가 있거나 경로가 표에 적은 것과 다른 함수에 받히면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
@@ -77,18 +78,20 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 전부. junit을 읽어, 맡은 파일이 모두 돌았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖의 PR은 바뀐 경로가 닿는 시험 파일이 든 domain(아래). 그런 domain이 없으면 없음. main push는 전부 | 6분 / 15분 |
 | `e2e` (`e2e-gate`) | 위 표 | 위 표 | 위 표 |
 | `quickstart` (`quickstart-gate`) | 위 표 | 위 표 | 위 표 |
-| `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 게시물을 이루는 경로와 릴리스가 필요한 commit도. 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
+| `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 언제나(같은 트리의 PR run에서 통과했으면 재사용). chart 게시를 계획하는 `images.yml`의 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
 | `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
 | `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
-| `compose-scenes` | compose 스택(fake model)에서 세 가지를 본다. 세션을 멈췄다 재개하면 API와 DB 상태가 단계마다 맞고, 재개한 worker가 첫 턴의 workspace에서 턴을 끝낸다. egress proxy가 사설 주소(169.254.169.254, 10.0.0.1)를 403으로 거절하고 allowlist의 host는 통과시킨다. 스택을 내린 뒤 그 project의 container·network·volume이 0개이고 `scripts/verify/teardown.test.sh`가 통과한다. 로컬 실행은 장면만이면 `tests/e2e/run.sh --compose-scenes`, 정리 점검까지면 `E2E_OUT=<dir> tests/compose-scenes/run.sh` | worker, egress-proxy, `scripts/verify/`, `infra/compose*.yml`, 장면과 e2e 드라이버를 바꾼 PR(`is_compose_scenes_path`). main push는 릴리스가 필요한 commit만 | 4분(약 3.6분) / 20분 |
-| `web-e2e` | 빌드한 콘솔을 데모 fixture로 띄워 실제 브라우저(Chrome for Testing headless shell, sha256 고정)에서 여섯 장면을 본다. 두 탭이 한 구성원을 바꾸면 뒤의 탭이 409로 먼저 바뀌었다는 안내를 받는다. 401이면 로그인으로 보낸다. 500이면 무엇이 실패했는지 말하고 재시도가 다시 읽는다. 끊긴 연결은 재시도를 내놓고 그 재시도가 성공한다. 확인 버튼을 두 번 눌러도 요청은 하나다. 주요 화면에 baseline 밖의 axe WCAG A·AA 위반이 없다. 실패하면 trace를 artifact `web-e2e-traces`로 올린다. 손으로는 `gh workflow run ci.yml -f only=web-e2e`로 돌리고, 로컬에서는 `bun run --cwd apps/web build` 뒤 `bun test ./tests/web-e2e/console.web.ts` | 콘솔과 그 의존(`apps/web`, `packages/ui`, `packages/react`, `packages/client`, `packages/contracts`, `packages/core`, `tests/web-e2e`)을 바꾼 PR(`is_web_path`). main push는 릴리스가 필요한 commit만. 수동 `only=web-e2e` | 1분 / 15분 |
-| `otel-ingest` | compose 스택에서 api가 내보내는 collector를 읽는다. 세션 worker의 span이 ingest listener를 거쳐 collector에 닿는다. conversation runtime 길은 그 turn의 lease와 살아 있는 runtime token일 때만 span을 받는다. 장면은 runtime이 시작할 때처럼 Compose 등록 socket으로 등록해 받은 token으로 turn을 lease한다. 남의 lease와 lease가 없는 등록 runtime은 403, 회수한 token은 401이고, 거절한 span은 collector에 하나도 닿지 않는다. 기록은 artifact `otel-ingest-record`로 올린다. 손으로는 `gh workflow run ci.yml -f only=otel-ingest`로 돌리고, 로컬에서는 `tests/e2e/run.sh --otel-ingest` | ingest listener, `packages/observability`, worker telemetry, worker gateway, trace context migration, conversation runtime의 token·telemetry·turn queue store, `infra/compose.conversation-runtime.yml`, `tests/otel-ingest`, e2e 드라이버를 바꾼 PR(`is_otel_path`). main push는 릴리스가 필요한 commit만. 수동 `only=otel-ingest` | 4분(약 3.3분) / 15분 |
-| `web-snapshots` | 데모 콘솔의 주요 화면 넷(home, agents, settings-workspace, settings-model-connections)을 세 폭(1440, 2560, 390)과 세 언어(ko, en, ja)로 찍어 `tests/web-snapshots/baseline/`의 36장과 비교한다. 데모 fixture에 없는 화면 열둘은 그림 비교 없이 가로 스크롤과 breadcrumb 단언만 받는다. 어느 화면도 가로로 스크롤되지 않고, 설정 화면의 breadcrumb x가 같으며, home 채널이 없는 agent의 Slack 탭이 맞다. 실패하면 찍은 그림과 차이 그림을 artifact `web-snapshots-diff`로 올린다. 손으로는 `gh workflow run ci.yml -f only=web-snapshots`로 돌리고, 로컬에서는 `bun run --cwd apps/web build` 뒤 `bun test ./tests/web-snapshots/snapshots.web.ts`. 기준 그림을 바꾸려면 `gh workflow run ci.yml --ref <branch> -f only=web-snapshots -f update_snapshots=true`로 찍은 그림을 artifact `web-snapshots-baseline`으로 받고, worker가 아닌 확인자(VL)가 본 뒤에 `tests/web-snapshots/baseline/`에 커밋한다 | `web-e2e`와 같은 경로(`is_web_path`, `tests/web-snapshots` 포함). main push는 릴리스가 필요한 commit만. 수동 `only=web-snapshots` | 6분(약 5.4분) / 15분 |
+| `compose-scenes` | compose 스택(fake model)에서 세 가지를 본다. 세션을 멈췄다 재개하면 API와 DB 상태가 단계마다 맞고, 재개한 worker가 첫 턴의 workspace에서 턴을 끝낸다. egress proxy가 사설 주소(169.254.169.254, 10.0.0.1)를 403으로 거절하고 allowlist의 host는 통과시킨다. 스택을 내린 뒤 그 project의 container·network·volume이 0개이고 `scripts/verify/teardown.test.sh`가 통과한다. 로컬 실행은 장면만이면 `tests/e2e/run.sh --compose-scenes`, 정리 점검까지면 `E2E_OUT=<dir> tests/compose-scenes/run.sh` | worker, egress-proxy, `scripts/verify/`, `infra/compose*.yml`, 장면과 e2e 드라이버, 실행 adapter(`packages/adapters/execution`), scheduler와 worker gateway(control-host·platform·db)를 바꾼 PR(`is_compose_scenes_path`). main push는 언제나 | 4분(약 3.6분) / 20분 |
+| `web-e2e` | 빌드한 콘솔을 데모 fixture로 띄워 실제 브라우저(Chrome for Testing headless shell, sha256 고정)에서 여섯 장면을 본다. 두 탭이 한 구성원을 바꾸면 뒤의 탭이 409로 먼저 바뀌었다는 안내를 받는다. 401이면 로그인으로 보낸다. 500이면 무엇이 실패했는지 말하고 재시도가 다시 읽는다. 끊긴 연결은 재시도를 내놓고 그 재시도가 성공한다. 확인 버튼을 두 번 눌러도 요청은 하나다. 주요 화면에 baseline 밖의 axe WCAG A·AA 위반이 없다. 실패하면 trace를 artifact `web-e2e-traces`로 올린다. 손으로는 `gh workflow run ci.yml -f only=web-e2e`로 돌리고, 로컬에서는 `bun run --cwd apps/web build` 뒤 `bun test ./tests/web-e2e/console.web.ts` | 콘솔과 그 의존(`apps/web`, `packages/ui`, `packages/react`, `packages/client`, `packages/contracts`, `packages/core`, `tests/web-e2e`)을 바꾼 PR(`is_web_path`). main push는 언제나. 수동 `only=web-e2e` | 1분 / 15분 |
+| `otel-ingest` | compose 스택에서 api가 내보내는 collector를 읽는다. 세션 worker의 span이 ingest listener를 거쳐 collector에 닿는다. conversation runtime 길은 그 turn의 lease와 살아 있는 runtime token일 때만 span을 받는다. 장면은 runtime이 시작할 때처럼 Compose 등록 socket으로 등록해 받은 token으로 turn을 lease한다. 남의 lease와 lease가 없는 등록 runtime은 403, 회수한 token은 401이고, 거절한 span은 collector에 하나도 닿지 않는다. 기록은 artifact `otel-ingest-record`로 올린다. 손으로는 `gh workflow run ci.yml -f only=otel-ingest`로 돌리고, 로컬에서는 `tests/e2e/run.sh --otel-ingest` | ingest listener, `packages/observability`, worker telemetry, worker gateway, trace context migration, conversation runtime의 token·telemetry·turn queue store, `infra/compose.conversation-runtime.yml`, `tests/otel-ingest`, e2e 드라이버, runtime이 등록하고 turn을 받는 쪽(`apps/worker/src/conversation`, control-host의 `conversation-runtime*` API)을 바꾼 PR(`is_otel_path`). main push는 언제나. 수동 `only=otel-ingest` | 4분(약 3.3분) / 15분 |
+| `web-snapshots` | 데모 콘솔의 주요 화면 넷(home, agents, settings-workspace, settings-model-connections)을 세 폭(1440, 2560, 390)과 세 언어(ko, en, ja)로 찍어 `tests/web-snapshots/baseline/`의 36장과 비교한다. 데모 fixture에 없는 화면 열둘은 그림 비교 없이 가로 스크롤과 breadcrumb 단언만 받는다. 어느 화면도 가로로 스크롤되지 않고, 설정 화면의 breadcrumb x가 같으며, home 채널이 없는 agent의 Slack 탭이 맞다. 실패하면 찍은 그림과 차이 그림을 artifact `web-snapshots-diff`로 올린다. 손으로는 `gh workflow run ci.yml -f only=web-snapshots`로 돌리고, 로컬에서는 `bun run --cwd apps/web build` 뒤 `bun test ./tests/web-snapshots/snapshots.web.ts`. 기준 그림을 바꾸려면 `gh workflow run ci.yml --ref <branch> -f only=web-snapshots -f update_snapshots=true`로 찍은 그림을 artifact `web-snapshots-baseline`으로 받고, worker가 아닌 확인자(VL)가 본 뒤에 `tests/web-snapshots/baseline/`에 커밋한다 | `web-e2e`와 같은 경로(`is_web_path`, `tests/web-snapshots` 포함). main push는 언제나. 수동 `only=web-snapshots` | 6분(약 5.4분) / 15분 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
 
 PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린다(`select-observe.ts select`). 고른 domain 안에서는 그 domain의 시험 파일이 모두 돈다.
+
+예외는 제품 코드(`apps/`(`apps/docs/` 빼고), `packages/`, `infra/`의 시험 아닌 파일)를 하나도 바꾸지 않은 PR이다. 닿는 시험 파일이 전체의 절반 이하면 그 파일만 돌고, domain의 shard 수는 그 파일의 무게만큼 줄며, 파일이 없는 domain은 job을 띄우지 않는다. `changes` job의 step `Domains narrowed to the files the changes reach`가 남는다. 이렇게 좁힌 run은 domain 전체를 통과한 것이 아니므로 main push가 재사용하지 않는다. 권한, 세션 격리, 비밀, migration은 제품 코드라 좁히지 않고, `.github/`, 루트 파일, 의존성을 바꾼 PR도 모든 domain을 그대로 돈다.
 
 - 시험 파일마다 import와 경로 문자열을 따라가서 닿는 파일을 구한다(`.github/scripts/reach.ts`). 바뀐 경로에 닿는 시험 파일, `policy`의 시험 파일, `reads_tree`에 적은 시험 파일이 새 목록이다. `bunfig.toml`의 preload가 닿는 경로가 바뀌면 모든 시험 파일이 목록에 든다.
 - 파일이 자기 자리를 기준으로 적은 경로도 따라간다(`ownPaths`): `join(import.meta.dir, "__fixtures__/proc-net", name)`, `` `${import.meta.dir}/../migrations` ``, `new URL("./testing/x.ts", import.meta.url)`, 그런 경로를 담은 const. 리터럴 조각까지가 가리키는 곳에 닿고, 그 뒤에 계산한 조각이 붙으면 그 디렉터리 전체에 닿는다. 자기 디렉터리를 그대로 넘기면(`readdir(import.meta.dir)`) 그 디렉터리 전체에 닿는다.
@@ -110,15 +113,15 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 | domain | job 수 | 서비스 |
 | --- | --- | --- |
-| `db` | 7 | postgres |
-| `sessions` | 6 | postgres |
-| `api` | 4 | postgres, localstack |
-| `surface` | 4 | postgres |
-| `storage` | 2 | localstack |
+| `db` | 4 | postgres |
+| `sessions` | 3 | postgres |
+| `api` | 2 | postgres, localstack |
+| `surface` | 2 | postgres |
+| `storage` | 1 | localstack |
 | `docker` | 1 | postgres, docker |
 | `egress` | 1 | docker |
-| `worker` | 4 | 없음 |
-| `policy` | 2 | 없음 |
+| `worker` | 2 | 없음 |
+| `policy` | 1 | 없음 |
 
 **옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스까지의 migration으로 만든 DB에 되돌리고, 그 뒤의 migration을 적용한다. 표마다 행 수가 줄지 않는지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그의 마지막 migration까지 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
 
@@ -131,7 +134,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 이렇게 옮긴 대가는 셋이다.
 
 - main을 깨는 변경을 찾는 때가 최대 하루 늦다. 이 다섯 workflow는 병합 직후가 아니라 다음 야간 run에서 처음 본다.
-- 릴리스를 다시 시도하기 전에는 `ci.yml`을 `only=<suite>`로 손으로 돌린다. 일반 main push가 e2e, 가이드, `workspace-quota`를 돌리지 않아서 그 head에 릴리스 gate가 읽을 근거가 없을 수 있다(아래 [취소된 릴리스 push run](#취소된-릴리스-push-run)).
+- 릴리스를 다시 시도하기 전에는 `ci.yml`을 `only=<suite>`로 손으로 돌린다. 일반 main push가 e2e, 가이드, `workspace-quota`를 돌리지 않고, 대기 중에 새 push로 바뀐 run은 `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots` 결과도 남기지 않아서 그 head에 릴리스 gate가 읽을 근거가 없을 수 있다(아래 [취소된 릴리스 push run](#취소된-릴리스-push-run)).
 - chart나 실행 backend를 바꾸는 PR은 병합 전에 K8s 묶음(`k8s-replicas.yml`, `k8s-upgrade.yml`, `k8s-netpol.yml`)을 그 branch에서 수동 dispatch한다. PR 단계에 남는 것은 필수 `integration` 안의 `k8s-smoke`뿐이다.
 
 | workflow | 지키는 것 | PR에서 도는 경로 | 야간 (UTC) | main·야간·수동 run이 실패하면 |
@@ -148,7 +151,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 빨간 run뿐 |
 | `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 사람과 worker PR은 예외가 없다. 필수 check는 아니다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
 | `images.yml`의 야간 run | checkout의 Dockerfile로 두 아키텍처의 이미지를 빌드해 취약점을 다시 본다(게시하지 않는다). npm 감사도 한다 | - | 매일 03:17 | 이슈 `ci-supply-chain` |
-| `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 두 가이드, `workspace-quota`가 시험 step까지 통과했고(`release-auto.sh suites`), 그 commit의 `k8s-upgrade` run이 직전 판에서 올리는 upgrade를 통과했고(`release-auto.sh k8s-upgrade`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. 손으로 민 `v*` 태그(`tag-conformance`) | 릴리스가 멈춘다 |
+| `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 두 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`가 시험 step까지 통과했고(`release-auto.sh suites`), 그 commit의 `k8s-upgrade` run이 직전 판에서 올리는 upgrade를 통과했고(`release-auto.sh k8s-upgrade`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. 손으로 민 `v*` 태그(`tag-conformance`) | 릴리스가 멈춘다 |
 | `daily-suites.yml` | main head에서 conformance, `e2e (scenario)`, `quickstart` 두 가이드, `workspace-quota`가 통과한다. 근거가 없는 suite마다 `ci.yml`을 `only=<suite>`(`allow_parallel`)로 수동 실행한다. 그 commit의 push·수동 run이 이미 통과했으면 그 suite는 다시 돌리지 않는다(릴리스와 같은 확인) | - | 매일 21:53 | 이슈 `ci-conformance-daily-failure`, 제목 "CI: a daily suite failed on main"(빨간 run은 `main-failure.yml`이 실패한 suite를 한 줄씩 적어 열고, dispatch job이 성공하지 못한 날은 이 workflow가 연다) |
 | `property-daily.yml` | main head에서 모든 property 시험(`@werft-ai/testkit/property`를 쓰는 시험 파일)이 무작위 seed와 20배 횟수로도 통과한다. property 하나는 8초에서 멈춘다. 실패하면 job summary에 seed, path, 줄여진 반례, 재현 명령이 남는다. PR CI에는 붙지 않는다 | - | 매일 19:17. 수동(seed를 줄 수 있다) | 빨간 run뿐 |
 | `main-failure.yml` | main의 CI나 Images push run이 실패하면 commit, 그 PR, 실패한 job을 댄다. 되돌리지는 않는다. 하루 한 번의 suite run(`daily-suites.yml`)이 실패해도 따로 이슈를 연다 | - | run이 끝날 때마다 | 이슈 `ci-main-failure`, `ci-conformance-daily-failure` |
@@ -238,6 +241,8 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
 - 층은 시험 피라미드의 첫 셈과 같은 규칙으로 나눈다. 이름이 `.integration.test.*`이거나, 본문이 DB(PGlite, postgres), LocalStack, Docker, `Bun.serve`, `Bun.spawn`, `child_process`를 쓰면 integration이고 나머지는 단위다.
 - 파일 시간은 PR이 고른 domain의 파일만 잰다. 단위 part는 junit을 남기지 않으므로 그 job 길이만 본다.
 - main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다.
+- 하루에 읽는 것은 최신 run 20개까지다. 그 안에 보고가 없으면 그 날은 판정하지 않고 job 로그에 `undecided`로 남긴다. 이슈를 열지도, 예산을 지켰다고 적지도 않는다.
+- job 제한 시간 취소는 `continue-on-error`가 덮지 못해 CI run 결론이 `cancelled`가 된다. 그래서 `ci-budget`의 step마다 `timeout-minutes`를 두고, 그 합을 job 제한보다 작게 한다. step 제한에 걸리면 실패로 끝난다.
 - 예산을 바꾸면 이 표도 같이 바꾼다. `tests/ci-issue-scripts.ci-budget.test.ts`가 두 값이 같은지 본다.
 
 ## push 전에
@@ -276,10 +281,10 @@ bun run check:fast
 
 ### 취소된 릴리스 push run
 
-main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 push가 오면 그 group에서 돌거나 기다리던 run은 cancelled된다. 그래서 merge가 몰려도 runner는 마지막 commit의 run에 쓰인다. 취소된 run의 변경은 다음 push run이 계획에 넣는다(`ci-plan.sh`의 `dropped`). 그 변경에 문서 아닌 경로가 있거나 어디까지가 취소분인지 읽지 못하면, 다음 push run은 시험을 모두 돌린다. 그 변경의 PR run이 경로에 따라 integration 묶음, e2e, quickstart를 건너뛰었을 수 있어서다. commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 취소되지 않는다. 그 낱말이 없는 릴리스 commit의 push run은 cancelled될 수 있다. PR run은 PR마다 group이 따로라 main push가 취소하지 않는다.
+main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 push가 와도 돌던 run은 끝까지 돌아 결과를 남긴다. 기다리던 run만 가장 새 run으로 바뀌어 cancelled된다(job이 하나도 돌지 않았으므로 `main-failure.yml`은 알리지 않는다). 그래서 main에서는 한 번에 하나만 돌고, merge가 몰려도 그 사이 commit은 건너뛴다. 건너뛴 run의 변경은 다음 push run이 계획에 넣는다(`ci-plan.sh`의 `dropped`). 그 변경에 문서 아닌 경로가 있거나 어디까지가 취소분인지 읽지 못하면, 다음 push run은 시험을 모두 돌린다. 그 변경의 PR run이 경로에 따라 integration 묶음, e2e, quickstart를 건너뛰었을 수 있어서다. commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 바뀌지 않는다. 그 낱말이 없는 릴리스 commit의 push run은 기다리는 동안 cancelled될 수 있다. PR run은 PR마다 group이 따로라 main push가 취소하지 않는다.
 
 - 알아보기: `release-auto.sh ci`가 `ci.yml on <sha> concluded cancelled: <run 주소>`로 실패한다.
-- 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance, `k8s-smoke`, `e2e`, `quickstart`, `workspace-quota` 근거가 없으면(push run이 계획하지 않았으면) 먼저 `gh workflow run ci.yml --ref main -f only=<그 이름>`으로 하나씩 통과시킨다.
+- 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance, `k8s-smoke`, `e2e`, `quickstart`, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots` 근거가 없으면(push run이 계획하지 않았으면) 먼저 `gh workflow run ci.yml --ref main -f only=<그 이름>`으로 하나씩 통과시킨다.
 - 이 run이 내는 것은 cancelled된 commit이 아니라 그 시점의 main head다. 맨 위 `## vX.Y.Z` 제목의 태그와 GitHub Release가 둘 다 없을 때만 릴리스하고, 거치는 검사와 `release` 환경 승인은 merge로 연 릴리스와 같다.
 
 ### 재시도

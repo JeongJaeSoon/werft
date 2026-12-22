@@ -280,6 +280,16 @@ exports[`query keys 1`] = `
     },
     "sessions",
   ],
+  "shadowDayResults": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "agents",
+    {
+      "shadowDayResults": true,
+    },
+  ],
   "startedSessionCounts": [
     {
       "actor": "user:u-1",
@@ -1174,6 +1184,26 @@ exports[`query options and the request each query makes 1`] = `
         "sessions",
       ],
       "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
+  "shadowDayResultsQuery": {
+    "calls": [
+      [
+        "/v1/agents/shadow-day-results",
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "agents",
+        {
+          "shadowDayResults": true,
+        },
+      ],
       "retry": false,
     },
   },

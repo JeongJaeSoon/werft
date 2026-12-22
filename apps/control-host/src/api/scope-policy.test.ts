@@ -44,7 +44,7 @@ function recorder<T>(calls: string[]): T {
 function appWithKey(
   scopes: readonly SessionScope[],
   calls: string[],
-  kind: ApiKeyKind = "operator",
+  kind: ApiKeyKind = "personal",
 ) {
   const token = "csp_matrix";
   const app = createApiApp({
@@ -117,7 +117,7 @@ describe("scope matrix: every scoped route", () => {
       const { app, token } = appWithKey(
         SESSION_SCOPE_VALUES.filter((scope) => scope !== route.scope),
         calls,
-        kindOf(route) ?? "operator",
+        kindOf(route) ?? "personal",
       );
       let bodyRead = false;
       const body =
@@ -155,7 +155,7 @@ describe("scope matrix: every scoped route", () => {
       const { app, token } = appWithKey(
         [route.scope],
         calls,
-        kindOf(route) ?? "operator",
+        kindOf(route) ?? "personal",
       );
       const response = await app.request(concrete(route.path), {
         method: route.method,
@@ -174,7 +174,7 @@ describe("scope matrix: every scoped route", () => {
   test("a key issued before scopes (none held) is refused everywhere", async () => {
     const calls: string[] = [];
     for (const route of SERVED) {
-      const { app, token } = appWithKey([], calls, kindOf(route) ?? "operator");
+      const { app, token } = appWithKey([], calls, kindOf(route) ?? "personal");
       const response = await app.request(concrete(route.path), {
         method: route.method,
         headers: { Authorization: `Bearer ${token}` },

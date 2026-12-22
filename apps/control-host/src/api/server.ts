@@ -1584,6 +1584,7 @@ const pushRequestsFor = (authorization: AuthorizationPolicy) =>
     store: pushStore,
     intents: pushIntentStore,
     source: checkpoints.pushSource,
+    installations: githubResolver,
     catalog,
   });
 const pushRequests = pushRequestsFor(authorization);
@@ -2207,30 +2208,28 @@ const app = createApiApp({
       interactions: slackPresses.interactions,
       logger,
     });
-    // Signature checked, then 202; a push wakes the checks of the skill
-    // repositories it names.
-    if (skillRepositories !== undefined) {
-      registerGitHubWebhookRoutes(router, {
-        deliveries: createGitHubWebhookDeliveries({
-          webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-          gate: githubWebhookGateOf(),
-          pushed: async ({ deliveryId, connectionIds, ...push }) => {
-            const woken = await skillRepositories.pushed({
-              ...push,
-              connectionIds,
-            });
-            logger.info("A GitHub push woke skill repository checks", {
-              delivery_id: deliveryId,
-              installation_id: push.installationId,
-              repository_id: push.repositoryId,
-              ref: push.ref,
-              woken,
-            });
-          },
-        }),
-        logger,
-      });
-    }
+    registerGitHubWebhookRoutes(router, {
+      deliveries: createGitHubWebhookDeliveries({
+        webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+        gate: githubWebhookGateOf(),
+        installationChanged: registeredGitHub.installationChanged,
+        pushed: async ({ deliveryId, connectionIds, ...push }) => {
+          if (skillRepositories === undefined) return;
+          const woken = await skillRepositories.pushed({
+            ...push,
+            connectionIds,
+          });
+          logger.info("A GitHub push woke skill repository checks", {
+            delivery_id: deliveryId,
+            installation_id: push.installationId,
+            repository_id: push.repositoryId,
+            ref: push.ref,
+            woken,
+          });
+        },
+      }),
+      logger,
+    });
     registerPublicInviteRoutes(router, {
       invites: inviteStore,
       identity,
@@ -2337,6 +2336,7 @@ const app = createApiApp({
       logger,
     });
     registerMemberRoutes(router, members, invites);
+    agentSettings(router);
     registerAgentRoutes(router, agents);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
@@ -2348,7 +2348,6 @@ const app = createApiApp({
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
     slackPresses.proposalStartRoutes(router);
-    agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {

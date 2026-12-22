@@ -122,6 +122,8 @@ export interface TaskProposalStore {
   openPage(input: {
     workspaceId: string;
     userId: string;
+    /** Only this agent's proposals. */
+    agentId?: string;
     cursor?: string;
     limit: number;
   }): Promise<{ items: OpenTaskProposal[]; nextCursor: string | null }>;
@@ -154,6 +156,13 @@ export type StartableTaskProposal = StartedTaskProposal & {
   startedSessionId: string | null;
   /** The reply it was started with, in its thread; null for a press's. */
   startReplyTs: string | null;
+  /**
+   * The session another proposal of its turn, one of the tasks a channel
+   * introduction offers, was started in; null while none was. A task started
+   * after it is added to that session rather than opened in a session of its
+   * own, as the thread holds only one.
+   */
+  siblingSessionId: string | null;
   /** The message it is made from, in the topic's thread. */
   sourceTs: string;
   /** Its turn's sources, which its task's first turn carries on. */

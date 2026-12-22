@@ -7,6 +7,8 @@ audience: "クラスター運用者"
 outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替える"
 ---
 
+現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
+
 ## 作業内容 [#무엇을-하게-되나]
 
 クラスター運用者が直前 worker pin とサポート窓口を保ち、アップグレード前検査の結果を確認したうえで、公開 Helm chart を新版へ入れ替えます。
@@ -247,15 +249,17 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 
 `conversationRuntime.enabled` の既定値が `true` になった。値を指定していない設置は、アップグレードすると会話ランタイムの Pod が新しく起動する。ランタイムは起動時に api へ登録して自分用の bearer を受け取る（[設定リファレンスの登録](/run-server/self-hosting/reference/configuration#대화-런타임)）。上の手順の順序が、すでに api（制御プレーン）をランタイムより先に上げる。
 
-- 要求するメモリがランタイムの分だけ増える（既定 `2560Mi`）。空きがないとランタイムの Pod は Pending のままになる。
+- 要求するメモリがランタイムの分だけ増える（既定 `2560Mi`）。空きがないとランタイムの Pod は Pending のままになる。ネームスペースの ResourceQuota や LimitRange に引っかかると Pod の作成が拒否され、`helm --wait` が失敗することがある。
 - Secret に入れる値はない。`CONVERSATION_RUNTIME_TOKEN` は任意になり、すでに入れてある設置はそのまま動く。
-- 無効にするには、設置の values に `conversationRuntime.enabled=false` を置く。
+- 無効にするには、先に `on` か `shadow` のエージェントを **オフ** に下げる（この節の末尾）。そのうえで設置の values に `conversationRuntime.enabled=false` を置く。
 - ランタイムが初めて api にターンを問い合わせると、会話ロールアウトの最初の段階が始まる。これを踏まえてアップグレードする。
 - Claude の worker イメージがない設置（一覧がすべて取り下げ済み）ではランタイムだけが外れ、`helm` の NOTES に理由が一行出る。
 - chart が新しく作るもの: ランタイム専用の ServiceAccount `<release>-conversation-runtime`、ランタイム Pod のトークンボリューム（audience `werft-conversation-runtime`、有効期限 `3600` 秒、kubelet が差し替える）、api Pod の自分のアカウントトークンとクラスタ CA のボリューム。どちらの Pod もデフォルトのトークン付与は切ったままにする。ランタイムが release ネームスペースで使っていた `<release>-worker` ServiceAccount は作らなくなる。
 - 新しい Role はない。api は自分のトークンでクラスタの署名鍵（`/openid/v1/jwks`）を読むので、サービスアカウントがそのアドレスを読める必要がある（既定の設定では読める）。Kubernetes `1.21` 以上が必要。
 - `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。値があるランタイムはその間その値で動く。
-- 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になり、消すものはない。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
+- 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻す前に `on` か `shadow` のエージェントを **オフ** に下げる。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
+
+ランタイムがないと、`on` のエージェントはメンションと DM に答えられず、`shadow` のエージェントは 1 日後に `on` に上がることがある。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** を選ぶ。ランタイムを無効にした後に作ったエージェントも、最初の招待の後に自動で上がることがあるので、もう一度確認する。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 

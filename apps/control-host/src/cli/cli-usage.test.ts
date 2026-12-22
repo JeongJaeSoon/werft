@@ -44,11 +44,6 @@ Exit codes: 0 done (also when nothing was left to delete); 1 unexpected error; 2
   "conversation-turn": `usage: conversation-turn.ts --workspace <id> --agent <id> --conversation <id> --topic <id> --text <text>`,
   grants: `Usage: bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
        bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`,
-  keys: `Usage: bun run apps/control-host/src/cli/keys.ts create <owner_id> --scopes <scope>[,<scope>...] [--expires-in-days <days>]
-       bun run apps/control-host/src/cli/keys.ts revoke <key_id>
-Scopes: sessions:read, sessions:write, sessions:approve, sessions:control, sessions:recover
-Without --expires-in-days a key expires in 90 days, or at the installation's maximum for its kind when that is shorter.
-This command issues operator keys only. A personal key is made by its owner on the web console, signed in as themselves.`,
   "login-recovery": `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
@@ -255,14 +250,6 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--help"], 1, unknownOption("--help")],
     [["--nope"], 1, unknownOption("--nope")],
     [["revoke", "--reason"], 1, missingValue("--reason")],
-    [["nope"], 1, null],
-  ],
-  keys: [
-    [[], 1, null],
-    // Without the runtime's advice to pass it after `--`: keys refuses that too.
-    [["--help"], 1, "Unknown option '--help'."],
-    [["--nope"], 1, "Unknown option '--nope'."],
-    [["create", "--scopes"], 1, missingValue("--scopes")],
     [["nope"], 1, null],
   ],
   "login-recovery": [

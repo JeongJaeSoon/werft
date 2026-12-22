@@ -131,7 +131,6 @@ describe("scripts/test-ops.sh", () => {
     [["stop", "-v"]],
     [["backup", "--now"]],
     [["backup", "--stop", "--now"]],
-    [["key"]],
     [["setup-link"]],
     [["setup-link", "--email", "owner@example.com"]],
     [["setup-link", "--out", "owner-link.json"]],
@@ -2121,6 +2120,36 @@ exit 0`,
       expect(result.stderr.includes("WARNING")).toBe(warns);
     },
   );
+
+  test("a deploy or start that fails to start the apps still records the runtime choice", async () => {
+    const off = join(dir, "state", "no-conversation-runtime");
+    const failUp = async () => {
+      const path = join(dir, "bin", "docker");
+      await writeFile(
+        path,
+        (await readFile(path, "utf8")).replace(
+          "esac\nexit 0",
+          'esac\ncase "$*" in *" up -d"*" api scheduler "*) exit 1 ;; esac\nexit 0',
+        ),
+      );
+    };
+    await freshHost();
+    await failUp();
+    const deployed = await run(
+      ["deploy", join(dir, "release.json"), "--no-conversation-runtime"],
+      env,
+    );
+    expect(deployed.exitCode).toBe(1);
+    expect(deployed.stderr).toContain("start failed");
+    expect(await Bun.file(off).exists()).toBe(true);
+
+    await rm(join(dir, "state"), { recursive: true });
+    await deployedSameWorker();
+    await failUp();
+    const restarted = await run(["start", "--no-conversation-runtime"], env);
+    expect(restarted.stderr).toContain("start failed");
+    expect(await Bun.file(off).exists()).toBe(true);
+  });
 
   // The console keeps the settings after deploy: what the document says
   // no longer has to be in the database, and a changed one is not imported.

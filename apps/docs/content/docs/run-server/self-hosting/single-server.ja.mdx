@@ -7,6 +7,8 @@ audience: "Linux 設置担当者"
 outcome: "永続 S3 を使うサーバーの ready 応答を確認します"
 ---
 
+現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
+
 ## 作業内容 [#무엇을-하게-되나]
 
 Linux 設置担当者が Linux サーバー一台に公開イメージを digest で固定して Docker Compose で Werft を設置し、`/readyz` と `/docs` の応答を確認します。既定の経路は [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) で Latest に指定された `v*` リリースのバンドルを取得し、checkout なしで設置する方法です（[リリースバンドルを取得する](#릴리스-번들로-받기)）。
@@ -236,6 +238,8 @@ scripts/test-ops.sh start --no-conversation-runtime
 ```
 
 ランタイムはコンテナごとにメモリを `2560m` 使います。`preflight` はサーバーのメモリとランタイムの分を一行で表示し、メモリが足りなければ警告します。インストールは拒否しません。env ファイルに入れる値はありません。ランタイムが API に登録して自分用のシークレットを受け取ります。`scripts/test-ops.sh status` で `conversation-runtime` が healthy であることを確認してください。release の worker イメージが Claude 用でない場合は、ランタイムだけを外し、理由を一行残します。
+
+ランタイムを外す前に、`on` か `shadow` のエージェントを [会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** に下げます。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探します。
 
 ## 確認 [#확인]
 
