@@ -63,7 +63,7 @@ export const agentInstructionsJa: Record<
   "agent.instructions.empty": "まだ指示がありません。",
   "agent.instructions.source": "指示",
   "agent.instructions.from": "場所",
-  "agent.instructions.changed": "最終更新",
+  "agent.instructions.changed": "最終変更",
   "agent.instructions.console": "コンソールの指示",
   "agent.instructions.here": "この画面",
   "agent.instructions.edit": "編集",
