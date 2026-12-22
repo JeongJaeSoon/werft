@@ -413,7 +413,7 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "next-workers put $(jq -c '[.images.workers[].digest]' "$work/workers.json") first, not this checkout's worker"
   jq --slurpfile c "$work/control-new.json" '.images.controlHost = $c[0].images.controlHost | .images.egressProxy = $c[0].images.egressProxy' \
     "$work/workers.json" >"$work/workers-new.json"
-  release_upgrade "$work/control-new.json"
+  release_upgrade "$work/workers-new.json"
   env_of scheduler WORKER_IMAGES | jq -e --arg n "${image_repo}-worker@${worker_new}" '.[0].image == $n' >/dev/null ||
     fail "the scheduler's newest worker is not this checkout's: $(env_of scheduler WORKER_IMAGES)"
   rows_after="$(rows)"
