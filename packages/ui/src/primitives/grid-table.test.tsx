@@ -211,6 +211,48 @@ describe("GridTable", () => {
     ).toBe(true);
   });
 
+  const cardOf = (cardColumns?: 1 | 3) => {
+    const { getAllByRole } = render(
+      <GridTable
+        aria-label="단가"
+        columns="minmax(0,1fr) 96px"
+        narrowAt={640}
+        narrowCards={true}
+        cardColumns={cardColumns}
+      >
+        <GridTableRow>
+          <GridTableCell>이름</GridTableCell>
+          <GridTableCell cardLabel="입력">1</GridTableCell>
+        </GridTableRow>
+      </GridTable>,
+    );
+    const [row] = getAllByRole("row") as HTMLElement[];
+    const [name, input] = getAllByRole("cell") as HTMLElement[];
+    return { row, name, input, label: input?.firstElementChild };
+  };
+
+  test("cardColumns를 주지 않으면 카드는 칸을 한 줄에 하나씩 쌓고 라벨이 칸 옆에 온다", () => {
+    const { row, name, input, label } = cardOf();
+    expect(row?.className).not.toContain("grid-cols-3");
+    expect(name?.className).not.toContain("col-span-3");
+    expect(input?.className).not.toContain(":flex-col");
+    expect(label?.className).toContain("inline");
+  });
+
+  test("cardColumns가 3이면 카드는 세 칸이고 첫 칸이 가로로 걸치며 라벨이 값 위에 온다", () => {
+    const { row, name, input, label } = cardOf(3);
+    expect(
+      row?.classList.contains("[@container(max-width:640px)]:grid-cols-3"),
+    ).toBe(true);
+    expect(
+      name?.classList.contains("[@container(max-width:640px)]:col-span-3"),
+    ).toBe(true);
+    expect(
+      input?.classList.contains("[@container(max-width:640px)]:flex-col"),
+    ).toBe(true);
+    expect(label?.className).toContain("[@container(max-width:640px)]:block");
+  });
+
   test("GridTableNarrowOnly는 열이 빠지는 폭에서만 보이고, 열을 빼지 않는 표에서는 그리지 않는다", () => {
     const { getByRole, queryByText, unmount } = render(
       <GridTable
