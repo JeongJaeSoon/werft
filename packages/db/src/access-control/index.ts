@@ -78,6 +78,7 @@ export {
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
+  sessionAudienceCount,
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,

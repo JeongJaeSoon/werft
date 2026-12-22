@@ -19,6 +19,10 @@ export const sessionOutputSchema = z.object({
   bytes: z.number().int().nonnegative(),
   sha256: sha256HexSchema.nullable(),
   omitted: z.enum(OUTPUT_OMITTED_VALUES).nullable(),
+  lines: z.number().int().nonnegative().nullable().optional().meta({
+    description:
+      "Its line count when it is text. Null for a binary or omitted file and for one its checkpoint did not count. Absent from a server older than the field.",
+  }),
 });
 
 export const listSessionOutputsResponseSchema = z.object({

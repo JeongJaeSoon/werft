@@ -9091,6 +9091,19 @@ export interface components {
             emergency_stop_binding_id?: string | null;
             /** @description True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field. */
             emergency_stopped?: boolean;
+            /** @description The emergency stop of the session's agent that paused it, while `pause_reason` is `emergency_stopped`: who stopped it, when and why. It stays after the agent is turned on again (POST /v1/agents/{id}/reenable), until the session is resumed. Null otherwise, and for a stop of the agent in a Slack channel. `stopped_by` is null to an API key. Absent from a server older than the field. */
+            agent_emergency_stop?: {
+                /** Format: date-time */
+                stopped_at: string;
+                stopped_by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    name: string;
+                } | null;
+                reason: string;
+            } | null;
+            /** @description How many live members of the workspace read the session by its share: its creator, the people or teams it is shared with, and for `workspace` every member, or only those inside an agent whose managing team limits its audience. Each person once. Null for a session behind a private Slack channel, whose members decide who reads it, and for one in no workspace; the members of a public Slack channel it came from are not counted. Absent from a server older than the field. */
+            audience_count?: number | null;
             /** @description Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise, and for long work passed over. Absent from a server older than the field. */
             wait_position?: {
                 /** @description 1 for the next to get a slot, in the order the scheduler hands them out. Null past `counted`. */
@@ -14272,6 +14285,8 @@ export interface components {
                 bytes: number;
                 sha256: string | null;
                 omitted: "too_large" | null;
+                /** @description Its line count when it is text. Null for a binary or omitted file and for one its checkpoint did not count. Absent from a server older than the field. */
+                lines?: number | null;
             }[];
         };
         ListSessionCheckpointsResponse: {

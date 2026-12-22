@@ -165,6 +165,46 @@ describe("session outputs", () => {
     expect(document.activeElement === report).toBe(true);
   });
 
+  test.each([
+    ["an older server's answer, without them", {}, undefined],
+    [
+      "a newer one, with them",
+      {
+        audience_count: 3,
+        agent_emergency_stop: {
+          stopped_at: AT,
+          stopped_by: null,
+          reason: "a leak",
+        },
+      },
+      12,
+    ],
+  ] as const)(
+    "line counts, the audience and the agent stop: %s, still shows the session and its files",
+    async (_, fields, lines) => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...routes(() =>
+          json(200, {
+            ...outputs,
+            items: outputs.items.map((item) =>
+              lines === undefined ? item : { ...item, lines },
+            ),
+          }),
+        ),
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, { ...detail, ...fields }),
+      });
+      await openOutputs();
+      const section = await screen.findByRole("region", {
+        name: /^out\/ 파일/,
+      });
+      expect(section.textContent).toContain("report.md");
+      expect(
+        screen.getByRole("link", { name: "report.md 내려받기" }),
+      ).toBeTruthy();
+    },
+  );
+
   test("shows no files section while the session has no outputs", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}`,

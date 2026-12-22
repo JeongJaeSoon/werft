@@ -183,3 +183,70 @@ export function createPostgresAgentEmergencyStopStore(
     reenable: (input) => reenable(db, input),
   };
 }
+
+/** The agent stop that paused a session: who, when and why. */
+export type SessionAgentStop = {
+  readonly stopped_at: string;
+  readonly stopped_by: {
+    readonly user_id: string;
+    readonly name: string;
+  } | null;
+  readonly reason: string;
+};
+
+/**
+ * The stop of the session's agent that paused it, while the session is still
+ * paused by a stop: the agent's own while it holds, else the one the latest
+ * re-enable ended, which its receipt keeps. A stop from before the session
+ * began did not pause it. Null otherwise, and for a channel's stop, which
+ * names no agent stop.
+ */
+export async function sessionAgentStopOf(
+  db: Database,
+  sessionId: string,
+): Promise<SessionAgentStop | null> {
+  if (!UUID.test(sessionId)) return null;
+  const result = await db.execute(sql`
+    WITH s AS (
+      SELECT s.owner_id, s.workspace_id, s.created_at, ar.agent_id
+      FROM sessions s JOIN agent_releases ar ON ar.id = s.agent_release_id
+      WHERE s.id = ${sessionId}::uuid AND s.pause_reason = 'emergency_stopped'
+    ), held AS (
+      SELECT a.emergency_stopped_at AS at, a.emergency_stopped_by AS by, a.emergency_stop_reason AS reason
+      FROM s JOIN agents a ON a.id = s.agent_id
+      WHERE a.emergency_stopped_at IS NOT NULL
+    ), ended AS (
+      SELECT (r.result->'emergency_stop_ended'->>'stopped_at')::timestamptz AS at,
+        (r.result->'emergency_stop_ended'->>'stopped_by_user_id')::uuid AS by,
+        r.result->'emergency_stop_ended'->>'reason' AS reason
+      -- A person's receipt is owned by the workspace (ownerScopeOf), which
+      -- reaches receipts_owner_created_at_idx.
+      FROM s JOIN receipts r ON r.owner_id = s.workspace_id::text
+        AND r.created_at >= s.created_at
+        AND r.operation = 'reenable_agent' AND r.status = 'succeeded'
+        AND r.target_ref->'resource'->>'id' = s.agent_id::text
+      WHERE NOT EXISTS (SELECT 1 FROM held)
+      ORDER BY r.created_at DESC LIMIT 1
+    )
+    SELECT stop.at, stop.by::text AS by, stop.reason, u.display_name AS name
+    FROM (SELECT * FROM held UNION ALL SELECT * FROM ended) stop
+    JOIN s ON stop.at >= s.created_at
+    LEFT JOIN users u ON u.id = stop.by
+    WHERE stop.reason IS NOT NULL
+    LIMIT 1`);
+  const row = rowsOf<{
+    at: Date | string;
+    by: string | null;
+    reason: string;
+    name: string | null;
+  }>(result)[0];
+  if (!row) return null;
+  return {
+    stopped_at: new Date(row.at).toISOString(),
+    stopped_by:
+      row.by === null || row.name === null
+        ? null
+        : { user_id: row.by, name: row.name },
+    reason: row.reason,
+  };
+}
