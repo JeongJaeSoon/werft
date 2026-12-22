@@ -149,6 +149,17 @@ export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
   ),
   ...rows(
     {
+      source: ANTHROPIC_FOUNDRY,
+      note: FOUNDRY_CLAUDE,
+      checked: "2026-12-22",
+    },
+    {
+      "azure_ai/claude-opus-5-6": [4, 20, 0.2, 5, 8],
+      "azure_ai/claude-sonnet-5-6": [2, 10, 0.1, 2.5, 4],
+    },
+  ),
+  ...rows(
+    {
       source: ANTHROPIC_FOUNDRY_FAST,
       note: "Foundry's fast model ids end in -fast and bill at the fast mode table's input and output rates; the page's cache multipliers (1.25x and 2x the input rate for writes, 0.025x for Fable and Mythos 5.2 and 0.05x for Opus 5.5 for hits) apply on top of them",
       checked: "2026-12-22",

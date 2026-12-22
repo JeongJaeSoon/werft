@@ -112,7 +112,7 @@ describe("the route table as read from the pages on 2026-12-18", () => {
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(68);
+    expect(expected.length).toBe(70);
     expect(actual.sort()).toEqual(expected.sort());
   });
 

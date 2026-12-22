@@ -359,6 +359,28 @@ describe("a model name with a provider prefix", () => {
     ).toBe("table");
   });
 
+  test("claude-opus-5-6 and claude-sonnet-5-6 are priced at the page's rates, as their Bedrock and Foundry names are", () => {
+    const call = {
+      ...nothing,
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+    };
+    // Opus 5.6: $4 in, $20 out; Sonnet 5.6: $2 in, $10 out.
+    for (const [model, cost] of [
+      ["claude-opus-5-6", 24],
+      ["claude-sonnet-5-6", 12],
+      ["azure_ai/claude-opus-5-6", 24],
+      ["azure_ai/claude-sonnet-5-6", 12],
+      ["bedrock/claude_platform/claude-opus-5-6", 24],
+      ["global.anthropic.claude-sonnet-5-6", 12],
+    ] as const) {
+      expect([model, priceProviderUsage({ ...call, model })]).toEqual([
+        model,
+        { costUsd: cost, pricedBy: "table" },
+      ]);
+    }
+  });
+
   test("a name no hand table has a row for stays unknown: another region's id, a date no page confirmed, a changed case or an arbitrary prefix", () => {
     for (const model of [
       // Bedrock's page names no tier past 200K for sonnet-4-5, and the list has no row for the models before 4.1.

@@ -54,7 +54,7 @@ describe("the Bedrock rows as read from the AWS price list on 2026-12-22", () =>
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(154);
+    expect(expected.length).toBe(169);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
@@ -132,7 +132,7 @@ describe("the Bedrock rows as read from the AWS price list on 2026-12-22", () =>
     const platform = names.filter((n) =>
       n.startsWith("bedrock/claude_platform/"),
     );
-    expect(platform).toHaveLength(13);
+    expect(platform).toHaveLength(15);
     for (const name of platform) {
       const id = name.slice("bedrock/claude_platform/".length);
       const card = CLAUDE_CARDS[id];
