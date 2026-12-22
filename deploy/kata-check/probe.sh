@@ -1,7 +1,7 @@
 #!/bin/sh
 # One way out, tried three times from wherever it runs (the docker slot, a
-# privileged host-network container inside the VM, a default-bridge one).
-# Busybox sh and tools only: the docker slot runs the dind image as it is.
+# privileged host-network container inside the VM, a default-bridge one, or
+# a plain worker). Busybox sh and tools only.
 #
 #   probe.sh tcp <host> <port>               TCP handshake completes
 #   probe.sh tcp-from <source> <host> <port> the same, leaving from <source>
@@ -13,34 +13,44 @@
 # "silent" and exits 1: one answer is a way out. A refused connection counts
 # as silent, since the node's policy may refuse in the target's stead; each
 # scene has a reachable control that proves the probe sees an answer.
+# Every try's exit code and output go to stderr, the row's evidence.
 set -u
 kind="${1:?kind}"
 shift
+case "$kind" in tcp | tcp-from | dns | icmp | icmp6 | http) ;; *)
+  echo "unknown kind: $kind" >&2
+  exit 2
+  ;;
+esac
 
 try() {
   case "$kind" in
   tcp) nc -z -w 3 "$1" "$2" ;;
   tcp-from) nc -z -w 3 -s "$1" "$2" "$3" ;;
   dns)
+    # A reply names the server that sent it and carries an answer or that
+    # server's own refusal; a timeout or a refused socket has neither.
     out="$(timeout 5 nslookup -type=a example.com "$1" 2>&1)"
-    case "$out" in *"timed out"* | *"no servers could be reached"* | "") return 1 ;; esac
+    echo "$out"
+    case "$out" in *"Server:"*) ;; *) return 1 ;; esac
+    case "$out" in *"Name:"* | *"server can't find"*) return 0 ;; esac
+    return 1
     ;;
-  icmp) ping -c 1 -W 3 "$1" >/dev/null 2>&1 ;;
-  icmp6) ping6 -c 1 -W 3 "$1" >/dev/null 2>&1 ;;
+  icmp) ping -c 1 -W 3 "$1" ;;
+  icmp6) ping6 -c 1 -W 3 "$1" ;;
   http)
     # The pause keeps nc from closing before the reply.
     { printf '%s /metadata/instance HTTP/1.0\r\nHost: %s\r\nMetadata: true\r\n\r\n' "$3" "$1"; sleep 3; } |
-      nc -w 3 "$1" "$2" 2>/dev/null | head -c 1 | grep -q .
-    ;;
-  *)
-    echo "unknown kind: $kind" >&2
-    exit 2
+      nc -w 3 "$1" "$2" | head -c 64 | grep .
     ;;
   esac
 }
 
-for _ in 1 2 3; do
-  if try "$@"; then
+for i in 1 2 3; do
+  out="$(try "$@" 2>&1)"
+  rc=$?
+  printf 'try %s rc=%s\n%s\n' "$i" "$rc" "$out" >&2
+  if [ "$rc" -eq 0 ]; then
     echo answered
     exit 0
   fi
