@@ -12,12 +12,14 @@ import {
   cleanupNoticeText,
   listenChangedText,
   listenUndoneText,
-  type RoutineNotice,
-  routineNoticeText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
 } from "./slack-notices.ts";
+import {
+  type RoutineNotice,
+  routineNoticeText,
+} from "./slack-routine-notice.ts";
 
 const links = { connectUrl: "https://app.example/settings/accounts" };
 const deny = (reason_code: AuthorizationReason) => ({

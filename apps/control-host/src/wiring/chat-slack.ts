@@ -4,6 +4,7 @@
 export {
   agentSlackBotToken,
   authorizeSlackInput,
+  classifySlackSendResult,
   composeSlackFinalize,
   createOutboxSlackNoticeSink,
   createRowDelivery,
@@ -50,6 +51,7 @@ export {
   type ListenChanger,
   PROPOSAL_NOTICES,
   type RoutinePauser,
+  type RoutinePress,
   readChannelMemberPages,
   readIntroductionChannel,
   readOwnReply,

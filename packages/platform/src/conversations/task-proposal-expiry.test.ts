@@ -17,6 +17,7 @@ const proposal = (): ClosedTaskProposal => ({
   agentId: randomUUID(),
   topicId: randomUUID() as ConversationTopicId,
   turnId: randomUUID() as ConversationTurnId,
+  routineRunId: null,
 });
 
 function fakeStore(due: ClosedTaskProposal[]) {

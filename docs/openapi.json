@@ -276,6 +276,7 @@
                                   "binding.approve",
                                   "binding.reenable",
                                   "routine.manage",
+                                  "routine.resume",
                                   "session.read",
                                   "session.submit",
                                   "session.approve",
@@ -390,6 +391,7 @@
                                   "binding.approve",
                                   "binding.reenable",
                                   "routine.manage",
+                                  "routine.resume",
                                   "session.read",
                                   "session.submit",
                                   "session.approve",
@@ -560,6 +562,7 @@
                                   "binding.approve",
                                   "binding.reenable",
                                   "routine.manage",
+                                  "routine.resume",
                                   "session.read",
                                   "session.submit",
                                   "session.approve",
@@ -718,6 +721,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -832,6 +836,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -1002,6 +1007,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -6532,6 +6538,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -6646,6 +6653,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -6816,6 +6824,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -6925,6 +6934,7 @@
                     "binding.approve",
                     "binding.reenable",
                     "routine.manage",
+                    "routine.resume",
                     "session.read",
                     "session.submit",
                     "session.approve",
@@ -7173,6 +7183,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -7287,6 +7298,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -7457,6 +7469,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -7609,6 +7622,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -7723,6 +7737,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -7893,6 +7908,7 @@
                               "binding.approve",
                               "binding.reenable",
                               "routine.manage",
+                              "routine.resume",
                               "session.read",
                               "session.submit",
                               "session.approve",
@@ -8063,6 +8079,7 @@
                     "binding.approve",
                     "binding.reenable",
                     "routine.manage",
+                    "routine.resume",
                     "session.read",
                     "session.submit",
                     "session.approve",
@@ -8147,6 +8164,7 @@
                           "binding.approve",
                           "binding.reenable",
                           "routine.manage",
+                          "routine.resume",
                           "session.read",
                           "session.submit",
                           "session.approve",
@@ -34083,6 +34101,7 @@
                 "binding.approve",
                 "binding.reenable",
                 "routine.manage",
+                "routine.resume",
                 "session.read",
                 "session.submit",
                 "session.approve",
@@ -63893,7 +63912,8 @@
                       "type": "string",
                       "enum": [
                         "person",
-                        "misses"
+                        "misses",
+                        "ignored"
                       ]
                     },
                     {
@@ -64839,7 +64859,8 @@
                     "type": "string",
                     "enum": [
                       "person",
-                      "misses"
+                      "misses",
+                      "ignored"
                     ]
                   },
                   {
@@ -65312,7 +65333,8 @@
                     "type": "string",
                     "enum": [
                       "person",
-                      "misses"
+                      "misses",
+                      "ignored"
                     ]
                   },
                   {

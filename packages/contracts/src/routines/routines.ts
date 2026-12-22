@@ -77,6 +77,20 @@ export type RoutinePauseResult =
   | "unavailable";
 
 /**
+ * What a press on a paused routine's [Turn back on] came to: the routine on
+ * again, or why not (on or deleted already, the presser has no Werft account
+ * linked or an inactive one, may not resume it, or it cannot now).
+ */
+export type RoutineResumeResult =
+  | "resumed"
+  | "already_on"
+  | "deleted"
+  | "unlinked"
+  | "inactive"
+  | "refused"
+  | "unavailable";
+
+/**
  * When a routine runs, read in its time zone. `monthly` on a day a month
  * lacks runs on that month's last day. `every_hours` counts elapsed hours from
  * its first run, so its wall-clock time moves when the zone's offset does.
