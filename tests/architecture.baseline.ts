@@ -288,6 +288,7 @@ export const dbRootFiles: readonly string[] = [
 export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
+  "packages/contracts/src/api/egress-presets.ts",
   "packages/contracts/src/api/execution-queue.ts",
   "packages/contracts/src/conversations/follow-ups.ts",
   "packages/contracts/src/conversations/follow-ups-api.ts",
