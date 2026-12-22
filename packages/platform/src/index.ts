@@ -90,6 +90,7 @@ export * from "./surface/model-cut-notice.ts";
 export * from "./surface/checkpoint-fallback-notice.ts";
 export * from "./surface/checkpoint-storage-limit-notice.ts";
 export * from "./surface/checkpoint-unrestored-notice.ts";
+export * from "./surface/unsaved-drain-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
