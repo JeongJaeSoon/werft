@@ -1,6 +1,8 @@
 import { ENV_VARIABLE_NAME_PATTERN } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -12,7 +14,14 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, EGRESS_ENTRY_METHODS, workspaces } from "../../schema.ts";
+import {
+  agents,
+  attempts,
+  EGRESS_ENTRY_METHODS,
+  sessions,
+  turns,
+  workspaces,
+} from "../../schema.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
 
 export const API_CONNECTION_SUBJECT_KINDS = ["workspace", "agent"] as const;
@@ -200,5 +209,58 @@ export const agentApiConnections = pgTable(
       foreignColumns: [apiConnections.workspaceId, apiConnections.id],
     }).onDelete("cascade"),
     index("agent_api_connections_connection_idx").on(table.connectionId),
+  ],
+);
+
+// One row for each request a connection's address was asked to carry, written
+// before any key leaves the server. Never a key, a stand-in, a query value, a
+// header or a body. The app role cannot delete a row or rewrite what was
+// allowed; only the end columns are filled in later.
+export const egressRequests = pgTable(
+  "egress_requests",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id),
+    turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
+    requesterKind: text("requester_kind"),
+    requesterId: text("requester_id"),
+    /** No foreign key: the row outlives the connection. */
+    connectionId: uuid("connection_id").notNull(),
+    /** Whose key went out, `workspace` or `agent:<id>`; null when none did. */
+    keySubject: text("key_subject"),
+    keyVersion: integer("key_version"),
+    method: text().notNull(),
+    host: text().notNull(),
+    port: integer().notNull(),
+    /** As sent, with every query value masked. */
+    path: text().notNull(),
+    pathTruncated: boolean("path_truncated").notNull().default(false),
+    allowedAt: timestamp("allowed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    status: integer(),
+    bytesSent: bigint("bytes_sent", { mode: "number" }),
+    bytesReceived: bigint("bytes_received", { mode: "number" }),
+    endReason: text("end_reason"),
+  },
+  (table) => [
+    check(
+      "egress_requests_value_check",
+      sql`(${table.keySubject} IS NULL) = (${table.keyVersion} IS NULL) AND ${table.port} BETWEEN 1 AND 65535 AND char_length(${table.host}) <= 253 AND octet_length(${table.path}) <= 2048`,
+    ),
+    index("egress_requests_agent_idx").on(
+      table.workspaceId,
+      table.agentId,
+      table.allowedAt,
+    ),
+    index("egress_requests_session_idx").on(table.sessionId, table.allowedAt),
   ],
 );
