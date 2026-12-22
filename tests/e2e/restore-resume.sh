@@ -12,8 +12,8 @@
 #    nothing but the backup carries the session over.
 # 3. scripts/restore.sh into a new project, scripts/verify-restore.sh, then
 #    starts the same apps on it (restore override on top, same images) and
-#    resumes the session through the public API with the key issued on the
-#    source — the key is in the restored database too.
+#    resumes the session through the public API as the source's first owner,
+#    whose account is in the restored database too.
 # 4. The new worker must restore the checkpoint and continue the same Claude
 #    session: the resumed turn reads back what turns 1 and 2 wrote, exactly
 #    once; the fake Messages API sees only the new prompt asked, with the two
@@ -43,6 +43,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 source scripts/lib/backup-lib.sh
+source scripts/lib/setup-link-token.sh
+source scripts/lib/seed-credentials.sh
 
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
@@ -103,7 +105,8 @@ cleanup() {
     remove_installation
     docker image rm "$API_IMAGE" "$WORKER_IMAGE" "$EGRESS_PROXY_IMAGE" \
       "${project}-migrate:latest" "${restored}-migrate:latest" \
-      "${project}-fake-git:latest" "${restored}-fake-git:latest" >/dev/null 2>&1 || true
+      "${project}-fake-git:latest" "${restored}-fake-git:latest" \
+      "${project}-fake-mcp:latest" "${restored}-fake-mcp:latest" >/dev/null 2>&1 || true
     rm -rf "$out/backup"
   fi
   [ -z "$events_pid" ] || kill "$events_pid" 2>/dev/null || true
@@ -199,12 +202,10 @@ if [ -n "${RR_IMAGES_FROM:-}" ]; then
     || fail "project ${from} has no fake-git image"
 fi
 src up -d "$build" >"$out/up-source.log" 2>&1 || { tail -50 "$out/up-source.log" >&2; exit 1; }
-# restore.sh leaves the git host down; the restored apps start it --no-build.
-docker tag "${project}-fake-git:latest" "${restored}-fake-git:latest" || fail "project ${project} has no fake-git image"
-api_key="$(COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="infra/compose.yml:infra/compose.fake-model.yml:tests/e2e/compose.yml" \
-  bun run --silent keys create rr-owner \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control)"
-export E2E_API_KEY="$api_key"
+# restore.sh leaves the fakes down; the restored apps start them --no-build.
+for fake in fake-git fake-mcp; do
+  docker tag "${project}-${fake}:latest" "${restored}-${fake}:latest" || fail "project ${project} has no ${fake} image"
+done
 
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
 {
@@ -222,6 +223,20 @@ image_id() { docker image inspect --format '{{.Id}}' "$1"; }
 } | tee -a "$record" >&2
 
 api_env src
+# The client signs in as the source's first owner, made from the stack's one
+# setup link. The restored project holds that account, so the seed stays.
+export E2E_OWNER_SECRET="$(openssl rand -hex 32)"
+E2E_SETUP_TOKEN="$(setup_link_token "$E2E_OWNER_EMAIL" src exec -T api)" \
+  || fail "the API issued no setup link"
+export E2E_SETUP_TOKEN
+# The settings mark every key `"stored": true`: set them before a turn runs,
+# as run.sh does. The database carries them over. The fakes take any key.
+owner_cookie() { bun run tests/e2e/owner-cookie.ts; }
+placeholder_key=local-placeholder-key
+seed_credentials owner_cookie repositories:sample-app \
+  connections:fake-messages=placeholder_key connections:fake-decisions=placeholder_key -- \
+  src exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
+  >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; fail "seeding the stored keys"; }
 step turns >"$out/turns.json"
 session="$(jq -r .session_id "$out/turns.json")"
 note "session: ${session}"

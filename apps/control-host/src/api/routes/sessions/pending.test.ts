@@ -25,7 +25,7 @@ const createApiApp = recordRouteErrors("routes/sessions/pending.test.ts");
 const SESSION = "11111111-1111-4111-8111-111111111111";
 
 // A signed-in person the store has no request place for is answerable by no
-// one under the real policy; this list route only asks what the policy says.
+// one under the real policy; the routes that need one only ask what it says.
 const allowing = {
   authorize: async () => ({
     outcome: "allow",
@@ -69,12 +69,15 @@ function answer(
   headers: Record<string, string> = { "Idempotency-Key": "key-1" },
 ) {
   const seen: AnswerRequestInput[] = [];
-  const response = app({
-    answerAtomic: async (input) => {
-      seen.push(input);
-      return result;
+  const response = app(
+    {
+      answerAtomic: async (input) => {
+        seen.push(input);
+        return result;
+      },
     },
-  }).request(`/v1/sessions/${SESSION}/answers`, {
+    allowing,
+  ).request(`/v1/sessions/${SESSION}/answers`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -265,7 +268,7 @@ describe("pending-request routes", () => {
       sessionId: SESSION,
       idempotencyKey: "key-1",
       answer: { request_id: "req_1", kind: "permission", decision: "allow" },
-      approval: { surface: "api" },
+      approval: { surface: "web" },
     });
     // The id of the session.approve decision that admitted this answer.
     expect(seen[0]?.approval.decisionId).toMatch(
