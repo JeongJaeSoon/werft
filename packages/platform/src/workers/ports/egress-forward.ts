@@ -34,6 +34,11 @@ export type EgressForwardFinding =
        * exact host allowed it; absent otherwise.
        */
       allowedBy?: string;
+      /**
+       * The headers the agent's API connections to the address put a key in,
+       * to a proxy that asks about each of its requests; absent with none.
+       */
+      connectionHeaders?: string[];
     };
 
 /** An entry as the proxy judges a request by it. */
@@ -56,6 +61,11 @@ export type EgressForwardRead = {
      * address any entry narrows is unlisted.
      */
     entryRules: boolean;
+    /**
+     * The asking proxy asks about each request to an API connection's
+     * address. Only with `entryRules`.
+     */
+    apiConnections?: boolean;
   }): Promise<EgressForwardFinding>;
   /**
    * Whose attempt a live token is, with the turn it runs now and the

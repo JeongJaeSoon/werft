@@ -6,7 +6,11 @@ import type {
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
-import { egressClientAddressOf, egressHostsOpening } from "@werft-ai/platform";
+import {
+  apiConnectionHeaderOf,
+  egressClientAddressOf,
+  egressHostsOpening,
+} from "@werft-ai/platform";
 import {
   and,
   desc,
@@ -27,6 +31,7 @@ import {
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
+import { agentApiConnectionFields } from "../extensions/api-connections/agent-fields.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -86,7 +91,8 @@ const narrowed = (entry: {
  * The address judged for a proxy that holds an entry's methods and paths:
  * a block of the whole address shuts it and no allow leaves it unlisted;
  * otherwise it is listed, and when any entry names methods or paths every
- * entry for it goes along, for the proxy to judge each request by.
+ * entry for it goes along, for the proxy to judge each request by. An API
+ * connection of the agent opens its own address, unless an entry blocks it.
  */
 async function findForEntryRules(
   db: Database,
@@ -95,6 +101,7 @@ async function findForEntryRules(
     agentId: string | null;
     host: string;
     port: number;
+    apiConnections: boolean;
   },
 ): Promise<EgressForwardFinding> {
   const found = await db
@@ -133,12 +140,34 @@ async function findForEntryRules(
   if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
     return { outcome: "unlisted" };
   }
+  const headers =
+    where.apiConnections && where.agentId !== null
+      ? (
+          await agentApiConnectionFields(db, {
+            ...where,
+            agentId: where.agentId,
+          })
+        ).flatMap((field) => apiConnectionHeaderOf(field) ?? [])
+      : [];
+  const connection =
+    headers.length === 0
+      ? {}
+      : { connectionHeaders: [...new Set(headers)].sort() };
+  if (headers.length > 0 && entries.length === 0) {
+    return {
+      outcome: "listed",
+      workspaceId: where.workspaceId,
+      network: "public",
+      ...connection,
+    };
+  }
   const allow = entries.find((entry) => entry.kind === "allow");
   if (allow?.network == null) return { outcome: "unlisted" };
   return {
     outcome: "listed",
     workspaceId: where.workspaceId,
     network: allow.network,
+    ...connection,
     ...(allow.host === where.host ? {} : { allowedBy: allow.host }),
     ...(entries.some(narrowed)
       ? {
@@ -163,7 +192,7 @@ export function createPostgresEgressForwardRead(
   db: Database,
 ): EgressForwardRead {
   return {
-    async find({ tokenHash, host, port, entryRules }) {
+    async find({ tokenHash, host, port, entryRules, apiConnections }) {
       const [token] = await db
         .select({
           live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
@@ -204,7 +233,13 @@ export function createPostgresEgressForwardRead(
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
       if (entryRules) {
-        return findForEntryRules(db, { workspaceId, agentId, host, port });
+        return findForEntryRules(db, {
+          workspaceId,
+          agentId,
+          host,
+          port,
+          apiConnections: apiConnections === true,
+        });
       }
       // A wildcard row opens every name under it, as its own row would.
       const opening = egressHostsOpening(host);

@@ -3,22 +3,30 @@ import type { Database } from "../../queries.ts";
 import {
   agentApiConnections,
   apiConnectionFields,
+  apiConnectionHosts,
   apiConnectionKeys,
   apiConnections,
 } from "../../schema.ts";
 
 /**
  * The fields of every connection turned on for the agent that holds a key the
- * agent can use: its own or the workspace's.
+ * agent can use: its own or the workspace's. With an address, only the
+ * connections whose keys go there.
  */
 export function agentApiConnectionFields(
   db: Database,
-  of: { workspaceId: string; agentId: string },
+  of: {
+    workspaceId: string;
+    agentId: string;
+    host?: string;
+    port?: number;
+  },
 ) {
   return db
     .select({
       connectionId: apiConnectionFields.connectionId,
       connectionName: apiConnections.name,
+      subjectKinds: apiConnections.subjectKinds,
       methods: apiConnections.methods,
       pathPatterns: apiConnections.pathPatterns,
       fieldNo: apiConnectionFields.fieldNo,
@@ -41,6 +49,20 @@ export function agentApiConnectionFields(
       and(
         eq(agentApiConnections.workspaceId, of.workspaceId),
         eq(agentApiConnections.agentId, of.agentId),
+        of.host === undefined || of.port === undefined
+          ? undefined
+          : exists(
+              db
+                .select({ one: sql`1` })
+                .from(apiConnectionHosts)
+                .where(
+                  and(
+                    eq(apiConnectionHosts.connectionId, apiConnections.id),
+                    eq(apiConnectionHosts.host, of.host),
+                    eq(apiConnectionHosts.port, of.port),
+                  ),
+                ),
+            ),
         exists(
           db
             .select({ one: sql`1` })

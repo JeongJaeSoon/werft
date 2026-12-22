@@ -10,6 +10,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
@@ -511,6 +512,16 @@ export const createPostgresSessionStops = (db: Database) =>
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
   createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
+
+/** An API connection's requests, placed as the workspace MCP egress is. */
+export const createPostgresApiConnectionRequests = (
+  db: Database,
+  secretKey: () => SecretKey,
+) =>
+  createPostgresApiConnectionRequestStore(db, {
+    secretKey,
+    participation: slackSessionPlaceParticipation,
+  });
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =

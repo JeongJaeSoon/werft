@@ -1,0 +1,133 @@
+import { randomUUID } from "node:crypto";
+import {
+  brandedAgentIdSchema,
+  brandedWorkspaceIdSchema,
+} from "@werft-ai/contracts";
+import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
+import { and, eq } from "drizzle-orm";
+import { attemptReadsOnly, causeOfTurn } from "../../github/index.ts";
+import type { Database } from "../../queries.ts";
+import { egressRequests, sessions, turns } from "../../schema.ts";
+import { createPostgresEgressForwardRead } from "../../sessions/egress-forward.ts";
+import {
+  requesterSlackKindOf,
+  type SessionPlaceParticipation,
+} from "../../sessions/workspace-mcp-egress.ts";
+import { agentApiConnectionFields } from "./agent-fields.ts";
+import { readApiConnectionKey } from "./api-connections.ts";
+
+const PATH_MAX_BYTES = 2048;
+
+/** The whole characters of `path` that fit the column. */
+function pathKept(path: string): { path: string; pathTruncated: boolean } {
+  const bytes = Buffer.from(path);
+  if (bytes.length <= PATH_MAX_BYTES) return { path, pathTruncated: false };
+  let end = PATH_MAX_BYTES;
+  while (((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return { path: bytes.toString("utf8", 0, end), pathTruncated: true };
+}
+
+export function createPostgresApiConnectionRequestStore(
+  db: Database,
+  deps: {
+    secretKey: () => SecretKey;
+    participation: Pick<SessionPlaceParticipation, "place">;
+  },
+): ApiConnectionRequestStore {
+  const read = createPostgresEgressForwardRead(db);
+  return {
+    async caller(tokenHash) {
+      const identity = await read.identity({ tokenHash });
+      if (identity === null) return null;
+      const { workspaceId, agentId, sessionId, attemptId } = identity;
+      if (workspaceId === null || agentId === null) return null;
+      const [session] = await db
+        .select({ parentConversationId: sessions.parentConversationId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const [turn] = await db
+        .select({
+          id: turns.id,
+          sequence: turns.sequence,
+          requesterKind: turns.requesterKind,
+          requesterId: turns.requesterId,
+          auth: turns.requesterAuth,
+        })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, sessionId),
+            eq(turns.attemptId, attemptId),
+            eq(turns.status, "running"),
+          ),
+        )
+        .limit(1);
+      return {
+        workspaceId,
+        agentId,
+        sessionId,
+        attemptId,
+        turnId: turn?.id ?? null,
+        requesterKind: turn?.requesterKind ?? null,
+        requesterId: turn?.requesterId ?? null,
+        requesterSlackKind: turn ? requesterSlackKindOf(turn.auth) : null,
+        place: await deps.participation.place(db, {
+          sessionId,
+          agentId,
+          parentConversationId: session?.parentConversationId ?? null,
+        }),
+        readOnly: await attemptReadsOnly(db, {
+          sessionId,
+          attemptId,
+          agentId,
+          running:
+            turn === undefined
+              ? undefined
+              : await causeOfTurn(db, {
+                  sessionId,
+                  turn: { sequence: turn.sequence },
+                }),
+        }),
+      };
+    },
+
+    fields: (of) => agentApiConnectionFields(db, of),
+
+    async key({ workspaceId, agentId, connectionId, level }) {
+      return readApiConnectionKey(
+        db,
+        deps.secretKey(),
+        brandedWorkspaceIdSchema.parse(workspaceId),
+        connectionId,
+        level === "workspace"
+          ? { kind: "workspace" }
+          : { kind: "agent", agentId: brandedAgentIdSchema.parse(agentId) },
+      );
+    },
+
+    async record(row) {
+      await db.insert(egressRequests).values({
+        id: randomUUID(),
+        workspaceId: row.workspaceId,
+        agentId: row.agentId,
+        sessionId: row.sessionId,
+        attemptId: row.attemptId,
+        turnId: row.turnId,
+        requesterKind: row.requesterKind,
+        requesterId: row.requesterId,
+        connectionId: row.connectionId,
+        keySubject:
+          row.key === null
+            ? null
+            : row.key.level === "workspace"
+              ? "workspace"
+              : `agent:${row.agentId.toLowerCase()}`,
+        keyVersion: row.key?.version ?? null,
+        method: row.method,
+        host: row.host,
+        port: row.port,
+        ...pathKept(row.path),
+      });
+    },
+  };
+}

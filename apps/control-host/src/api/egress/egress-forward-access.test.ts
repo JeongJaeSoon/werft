@@ -1,19 +1,30 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresApiConnectionStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   egressAccesses,
+  egressRequests,
+  memberships,
   sessions,
   turns,
+  users,
   workerCredentials,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { launchSession } from "@werft-ai/db/testing/launches";
-import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
-import { createWorkerGateway, hashToken } from "@werft-ai/platform";
+import { releaseAgent, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
+import {
+  apiConnectionStandIn,
+  callerFor,
+  createWorkerGateway,
+  hashToken,
+  SecretKey,
+} from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -135,11 +146,12 @@ async function forwarding() {
   return { sessionId };
 }
 
-const listener = () =>
+const listener = (logger = recordingLogger().logger, secretKey?: SecretKey) =>
   routeEgressReports(
     {
       db,
-      logger: recordingLogger().logger,
+      logger,
+      secretKey,
       token: BEARER,
       installationHosts: async () => [],
       objectStoreUrl: null,
@@ -161,6 +173,186 @@ const ask = (host: string) =>
       client: "10.0.3.2",
     }),
   });
+
+/** A connection to keys.example.com with a workspace key, on for the session's agent. */
+async function connected(sessionId: string, secretKey: SecretKey) {
+  const [session] = await db
+    .select({ releaseId: sessions.agentReleaseId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  const { agentId } = await releaseAgent(db, session?.releaseId ?? "");
+  const userId = crypto.randomUUID();
+  await db.insert(users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "admin",
+  });
+  await db
+    .insert(memberships)
+    .values({ workspaceId: TEST_OWNER, userId, role: "admin" });
+  const admin = callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: TEST_OWNER,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+  const store = createPostgresApiConnectionStore(db, secretKey);
+  const made = await store.create(
+    admin,
+    {
+      name: "demo",
+      hosts: [{ host: "keys.example.com" }],
+      fields: [{ field_no: 1, env_name: "DEMO_TOKEN", placement: "bearer" }],
+    },
+    { methods: null, pathPatterns: [] },
+  );
+  if (!("saved" in made)) throw new Error(made.refused);
+  const value = `not-a-real-key-${crypto.randomUUID()}`;
+  await store.putKey(admin, made.saved.id, {
+    subject: { kind: "workspace" },
+    fields: [{ field_no: 1, value }],
+  });
+  await store.setEnabled(admin, made.saved.id, agentId, true);
+  const standIn = apiConnectionStandIn(
+    secretKey,
+    { sessionId, connectionId: made.saved.id, fieldNo: 1 },
+    { fakePrefix: "", fakeLength: null },
+  );
+  return { value, standIn };
+}
+
+const post = (path: string, body: unknown) =>
+  new Request(`http://authorizer.internal${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${BEARER}` },
+    body: JSON.stringify(body),
+  });
+
+describe("an API connection's requests on the authorizer's listener (PGlite)", () => {
+  test("its address opens to a proxy that asks about each request, and a stand-in is answered with the key once the row is written", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    const { value, standIn } = await connected(sessionId, secretKey);
+    const { logger, records } = recordingLogger();
+    const serve = listener(logger, secretKey);
+    const question = {
+      token: WORKER_TOKEN,
+      host: "keys.example.com",
+      port: 443,
+      client: "10.0.3.2",
+    };
+
+    const without = await serve(
+      post("/forward", { ...question, features: ["entry-rules"] }),
+    );
+    expect(await without.json()).toMatchObject({ decision: "deny" });
+    const opened = await serve(
+      post("/forward", {
+        ...question,
+        features: ["entry-rules", "api-connections"],
+      }),
+    );
+    expect(await opened.json()).toMatchObject({
+      decision: "allow",
+      network: "public",
+      connection: { headers: ["authorization"] },
+    });
+
+    const request = {
+      ...question,
+      methods: ["POST"],
+      path: "/v1/things",
+      raw_path: "/v1/things",
+      recorded_path: "/v1/things?q=***",
+      headers: { authorization: `Bearer ${standIn}` },
+    };
+    const answered = await serve(post("/connection-request", request));
+    expect(await answered.json()).toEqual({
+      decision: "allow",
+      headers: { authorization: `Bearer ${value}` },
+    });
+    const rows = await db
+      .select()
+      .from(egressRequests)
+      .where(eq(egressRequests.sessionId, sessionId));
+    expect(rows).toMatchObject([
+      {
+        keySubject: "workspace",
+        keyVersion: 1,
+        method: "POST",
+        path: "/v1/things?q=***",
+        pathTruncated: false,
+        host: "keys.example.com",
+      },
+    ]);
+    expect(rows[0]?.turnId).not.toBeNull();
+    const kept = JSON.stringify([rows, records]);
+    expect(kept).not.toContain(value);
+    expect(kept).not.toContain(standIn);
+
+    const long = `/${"é".repeat(1_500)}`;
+    await serve(
+      post("/connection-request", { ...request, recorded_path: long }),
+    );
+    const [cut] = await db
+      .select()
+      .from(egressRequests)
+      .where(eq(egressRequests.pathTruncated, true));
+    expect(cut?.path).toBe(long.slice(0, 1_024));
+
+    const elsewhere = await serve(
+      post("/connection-request", { ...request, client: "10.0.3.9" }),
+    );
+    expect(await elsewhere.json()).toEqual({
+      decision: "deny",
+      reason: "stale",
+    });
+  });
+
+  test("a row that cannot be written answers 503 and no key", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    const { value, standIn } = await connected(sessionId, secretKey);
+    const serve = listener(recordingLogger().logger, secretKey);
+    await serve(
+      post("/forward", {
+        token: WORKER_TOKEN,
+        host: "keys.example.com",
+        port: 443,
+        client: "10.0.3.2",
+        features: ["entry-rules", "api-connections"],
+      }),
+    );
+    await client.exec("DROP TABLE egress_requests");
+    const response = await serve(
+      post("/connection-request", {
+        token: WORKER_TOKEN,
+        host: "keys.example.com",
+        port: 443,
+        client: "10.0.3.2",
+        methods: ["GET"],
+        path: "/",
+        raw_path: "/",
+        recorded_path: "/",
+        headers: { authorization: `Bearer ${standIn}` },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain(value);
+  });
+});
 
 describe("the authorizer's listener on a /forward question (PGlite)", () => {
   test("an allowed address is answered allow and goes on the access log as the forward route with no route ref, once for the open turn", async () => {

@@ -31,6 +31,11 @@ export type EgressForwardAnswer =
       /** A private row is asked about again once its connection stands. */
       recheck?: true;
       /**
+       * The agent's API connections have keys for this address: each request
+       * is asked about, with the values of these headers.
+       */
+      connection?: { headers: string[] };
+      /**
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
        */
@@ -223,6 +228,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       client: EgressClientAddress;
       /** The proxy holds an entry's methods and paths. */
       entryRules: boolean;
+      /** The proxy asks about each request to an API connection's address. */
+      apiConnections?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -235,6 +242,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         host: host ?? question.host,
         port,
         entryRules: question.entryRules,
+        apiConnections: question.apiConnections === true,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;
@@ -306,6 +314,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           deny: [...deny],
           credential_hosts: credentialHosts,
           ...(found.network === "private" ? { recheck: true as const } : {}),
+          ...(found.connectionHeaders === undefined
+            ? {}
+            : { connection: { headers: found.connectionHeaders } }),
           // `find` names rules only to a proxy that said it holds them.
           ...(found.rules === undefined
             ? {}
