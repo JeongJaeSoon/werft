@@ -75,7 +75,7 @@ export function judgmentInstructions(
 ): string {
   if (agentsMd.trim() === "") return snapshot;
   const own = cutToBytes(agentsMd, JUDGMENT_INSTRUCTIONS_MAX_BYTES);
-  if (own !== agentsMd || snapshot === "") return own;
+  if (own !== agentsMd) return own;
   const head = `${own}\n\n`;
   const rest = cutToBytes(
     snapshot,
