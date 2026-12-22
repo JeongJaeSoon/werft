@@ -25,7 +25,7 @@ T2와 T4의 gate는 PR의 merge를 막지 않는다. 실패가 어디에 남는�
 | 단 | 이름 | 무엇 | 도는 때 |
 | --- | --- | --- | --- |
 | 1단 | `check` | 타입, lint, 정책·단위 시험, 문서, chart. `integration (<domain>)` job도 함께 기다린다 | 모든 PR, main push |
-| 2단 | `integration` | 서비스가 붙는 시험, `e2e`, `quickstart`, 그리고 무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`, `compose-scenes`, `web-e2e`). 뒤 티켓이 더하는 무거운 job도 여기에 둔다 | 모든 PR, main push. 무거운 job은 계획이 true일 때만 |
+| 2단 | `integration` | 서비스가 붙는 시험, `e2e`, `quickstart`, 그리고 무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`). 뒤 티켓이 더하는 무거운 job도 여기에 둔다 | 모든 PR, main push. 무거운 job은 계획이 true일 때만 |
 | 3단 | main, 야간, 릴리스 | conformance, `workspace-quota`, 릴리스 gate, 야간 gate | main push, schedule, 수동 dispatch |
 
 VL 확인 worker는 job 하나만 필요하면 `gh workflow run ci.yml -f only=<job>`으로 돌린다. `only`에는 `check`, `integration`과 위 job 이름이 있고, `all`이 아닌 값은 나머지를 skip한다. schedule이나 `pull_request.paths`로 도는 workflow는 모두 `workflow_dispatch`가 있어야 하고, `tests/ci-dispatch-coverage.test.ts`가 이를 지킨다.
@@ -39,7 +39,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `gitleaks` | `gitleaks.yml` · `gitleaks` | 새 commit 범위에 secret이 없다. 범위 안 merge commit의 diff도 본다. 클라우드 agent의 commit처럼 로컬 hook을 거치지 않은 commit에는 이것이 유일한 secret 검사다 | 모든 PR, main push | 2분 / 10분 |
 | `supply-chain` | `images.yml` · `supply-chain` | 이미지 빌드가 계획됐으면 그 빌드가 끝났다. 빌드한 이미지와 npm 의존성에 고칠 수 있는 high·critical 취약점이 없다. 예외 항목마다 이유와 만료일이 있다. 빌드나 scan이 실패하거나 결과가 없으면 실패다. scan이 돌았지만 advisory 쪽 장애로 답을 얻지 못한 것만 PR과 main push에서 경고로 지나간다 | 모든 PR, main push, 릴리스 tag, 매일 03:17 UTC. 이미지에 닿지 않는 변경은 npm 감사만 한다 | 10분 / 빌드 30분, 판정 10분 |
 | `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 문서 사이트, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
-| `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`, `compose-scenes`, `web-e2e` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
+| `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 직접 수동 실행에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
 | `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 직접 수동 실행에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
 
@@ -72,7 +72,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 ### integration의 구성원
 
-무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`, `compose-scenes`, `web-e2e`)은 `check`가 아니라 `integration`이 기다린다. `integration`의 `heavy-results` 단계가 `changes`의 계획과 대조한다. 계획이 true인 job은 `success`여야 하고, false이거나 dispatch `only`가 그 job이 아니면 `skipped`여야 한다. 돌아야 하는데 skip된 job, cancelled, failure는 실패다. 새 무거운 job은 그 단계의 jq 표에 한 줄 더한다.
+무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`)은 `check`가 아니라 `integration`이 기다린다. `integration`의 `heavy-results` 단계가 `changes`의 계획과 대조한다. 계획이 true인 job은 `success`여야 하고, false이거나 dispatch `only`가 그 job이 아니면 `skipped`여야 한다. 돌아야 하는데 skip된 job, cancelled, failure는 실패다. 새 무거운 job은 그 단계의 jq 표에 한 줄 더한다.
 
 | job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- |
@@ -84,6 +84,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
 | `compose-scenes` | compose 스택(fake model)에서 세 가지를 본다. 세션을 멈췄다 재개하면 API와 DB 상태가 단계마다 맞고, 재개한 worker가 첫 턴의 workspace에서 턴을 끝낸다. egress proxy가 사설 주소(169.254.169.254, 10.0.0.1)를 403으로 거절하고 allowlist의 host는 통과시킨다. 스택을 내린 뒤 그 project의 container·network·volume이 0개이고 `scripts/verify/teardown.test.sh`가 통과한다. 로컬 실행은 장면만이면 `tests/e2e/run.sh --compose-scenes`, 정리 점검까지면 `E2E_OUT=<dir> tests/compose-scenes/run.sh` | worker, egress-proxy, `scripts/verify/`, `infra/compose*.yml`, 장면과 e2e 드라이버를 바꾼 PR(`is_compose_scenes_path`). main push는 릴리스가 필요한 commit만 | 4분(약 3.6분) / 20분 |
 | `web-e2e` | 빌드한 콘솔을 데모 fixture로 띄워 실제 브라우저(Chrome for Testing headless shell, sha256 고정)에서 여섯 장면을 본다. 두 탭이 한 구성원을 바꾸면 뒤의 탭이 409로 먼저 바뀌었다는 안내를 받는다. 401이면 로그인으로 보낸다. 500이면 무엇이 실패했는지 말하고 재시도가 다시 읽는다. 끊긴 연결은 재시도를 내놓고 그 재시도가 성공한다. 확인 버튼을 두 번 눌러도 요청은 하나다. 주요 화면에 baseline 밖의 axe WCAG A·AA 위반이 없다. 실패하면 trace를 artifact `web-e2e-traces`로 올린다. 손으로는 `gh workflow run ci.yml -f only=web-e2e`로 돌리고, 로컬에서는 `bun run --cwd apps/web build` 뒤 `bun test ./tests/web-e2e/console.web.ts` | 콘솔과 그 의존(`apps/web`, `packages/ui`, `packages/react`, `packages/client`, `packages/contracts`, `packages/core`, `tests/web-e2e`)을 바꾼 PR(`is_web_path`). main push는 릴리스가 필요한 commit만. 수동 `only=web-e2e` | 1분 / 15분 |
+| `otel-ingest` | compose 스택에서 api가 내보내는 collector를 읽는다. 세션 worker의 span이 ingest listener를 거쳐 collector에 닿는다. conversation runtime 길은 그 turn의 lease와 살아 있는 runtime token일 때만 span을 받는다. 남의 lease는 403, 회수한 token은 401이고, 거절한 span은 collector에 하나도 닿지 않는다. 기록은 artifact `otel-ingest-record`로 올린다. 손으로는 `gh workflow run ci.yml -f only=otel-ingest`로 돌리고, 로컬에서는 `tests/e2e/run.sh --otel-ingest` | ingest listener, `packages/observability`, worker telemetry, worker gateway, trace context migration, conversation runtime의 token·telemetry·turn queue store, `infra/compose.conversation-runtime.yml`, `tests/otel-ingest`, e2e 드라이버를 바꾼 PR(`is_otel_path`). main push는 릴리스가 필요한 commit만. 수동 `only=otel-ingest` | 4분(약 3.3분) / 15분 |
+| `web-snapshots` | 데모 콘솔의 주요 화면 넷(home, agents, settings-workspace, settings-model-connections)을 세 폭(1440, 2560, 390)과 세 언어(ko, en, ja)로 찍어 `tests/web-snapshots/baseline/`의 36장과 비교한다. 데모 fixture에 없는 화면 열둘은 그림 비교 없이 가로 스크롤과 breadcrumb 단언만 받는다. 어느 화면도 가로로 스크롤되지 않고, 설정 화면의 breadcrumb x가 같으며, home 채널이 없는 agent의 Slack 탭이 맞다. 실패하면 찍은 그림과 차이 그림을 artifact `web-snapshots-diff`로 올린다. 손으로는 `gh workflow run ci.yml -f only=web-snapshots`로 돌리고, 로컬에서는 `bun run --cwd apps/web build` 뒤 `bun test ./tests/web-snapshots/snapshots.web.ts`. 기준 그림을 바꾸려면 `gh workflow run ci.yml --ref <branch> -f only=web-snapshots -f update_snapshots=true`로 찍은 그림을 artifact `web-snapshots-baseline`으로 받고, worker가 아닌 확인자(VL)가 본 뒤에 `tests/web-snapshots/baseline/`에 커밋한다 | `web-e2e`와 같은 경로(`is_web_path`, `tests/web-snapshots` 포함). main push는 릴리스가 필요한 commit만. 수동 `only=web-snapshots` | 6분(약 5.4분) / 15분 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
