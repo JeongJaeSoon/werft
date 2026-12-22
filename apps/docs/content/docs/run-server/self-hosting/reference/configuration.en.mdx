@@ -82,6 +82,7 @@ Admins configure these under **Settings > Workspace > Execution settings**. Valu
 | Unused session cleanup (`session_cleanup_after_days`) | `0` (off) | `0` (off) or `30`–`3650` days | Notifies `7`d early → hides → purges `7`d later ([Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
 | Stopped sessions' workspaces (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
 | Paused sessions' workspaces (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
+| Idle sessions' workspaces (`workspace_detached_ttl_sec`, no env) | `86400` (`1`d) | `0`–`315360000`s | Reclaims the workspace of an open session whose worker left, if its checkpoint covers its last turn |
 | New workspace protection (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`h) | `0`–`315360000`s | Skips reclaiming workspaces younger than threshold |
 | Event replay batch (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | Chunk size for SSE catch-up replay |
 | Trace content (`TRACE_CONTENT_MODE`) | `full` | `full`, `metadata` | `metadata` omits prompts, replies, and tool I/O |

@@ -64,6 +64,7 @@ const DEFAULTS: InstallationConfig = {
   session_cleanup_after_days: entry(0),
   workspace_stopped_ttl_sec: entry(86_400),
   workspace_paused_ttl_sec: entry(86_400),
+  workspace_detached_ttl_sec: entry(86_400),
   workspace_gc_min_age_sec: entry(3600),
   checkpoint_gc_dry_run: entry(false),
   reconciler_dry_run: entry(false),

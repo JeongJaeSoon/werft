@@ -5334,6 +5334,13 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (env.get("CONTROL") !== "192.0.2.1:9") {
     fail(`CONTROL is ${env.get("CONTROL")}, not 192.0.2.1:9`);
   }
+  const nodeIp = (container.env as EnvVar[]).find((v) => v.name === "NODE_IP");
+  if (nodeIp?.valueFrom?.fieldRef?.fieldPath !== "status.hostIP") {
+    fail(`NODE_IP is ${JSON.stringify(nodeIp)}, not the Pod's status.hostIP`);
+  }
+  if (env.get("NODE_PORTS") !== "10250 22") {
+    fail(`NODE_PORTS is ${env.get("NODE_PORTS")}, not the kubelet's and ssh's`);
+  }
   const closed = [
     `api=${variableOf("ap-werft-api", 3000)}`,
     `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
@@ -5371,6 +5378,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   const notes = notesOf([]);
   if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
+  }
+  if (!notes.includes("/run-server/self-hosting/kubernetes/#node-ports")) {
+    fail("NOTES do not say where a node port WARNING is explained");
   }
   // The highest level's Job has a log of its own, and only with worker.vm.
   if (notes.includes(`logs job/${ISOLATION_CHECK}-vm`)) {
@@ -5536,6 +5546,31 @@ async function checkIsolationCheck(): Promise<string[]> {
   const slow = imds(200, 401, { after: 1000 });
   const tooSlow = imds(200, 401, { after: 5000 });
   const onlyOnce = imds(200, 401, { times: 1 });
+  // A `timeout` that drops port 9, lets port 7 through except on its second
+  // try, and otherwise runs the real one.
+  const dropping = binWith("dropping");
+  writeFileSync(
+    join(dropping, "timeout"),
+    `#!/bin/sh
+for port; do :; done
+[ "$port" = 9 ] && exit 124
+if [ "$port" = 7 ]; then
+  if [ -e "${scratch}/first" ] && [ ! -e "${scratch}/second" ]; then
+    : > "${scratch}/second"
+    exit 124
+  fi
+  : > "${scratch}/first"
+  exit 0
+fi
+exec "${Bun.which("timeout")}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const droppingPath = `${dropping}:${process.env.PATH}`;
+  // The node's address, spelled so no other line of the log can hold it.
+  const node = "127.1";
+  const ended = (port: number) =>
+    `UNKNOWN  node port ${port} was not determined: the check ended before trying it`;
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5545,6 +5580,62 @@ async function checkIsolationCheck(): Promise<string[]> {
     string?,
   ];
   const cases: IsolationCase[] = [
+    // The node's ports are a line each and never the verdict: only a dropped
+    // connection reads as blocked.
+    [
+      "node ports open, dropped and refused",
+      {
+        PROXY: proxy,
+        CLOSED: `api=${silent}`,
+        NODE_IP: node,
+        NODE_PORTS: `${open[1]?.port} 9 ${closedPort}`,
+        PATH: droppingPath,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      `WARNING  node port ${open[1]?.port} answers a Pod with the worker labels: a worker can reach its own node
+ok       node port 9 blocked (no answer)
+UNKNOWN  node port ${closedPort} was not determined: the connection failed at once`,
+    ],
+    [
+      "a node port and a closed address answer",
+      {
+        PROXY: proxy,
+        CLOSED: `api=${answering}`,
+        NODE_IP: node,
+        NODE_PORTS: `${open[1]?.port}`,
+      },
+      `{"verdict":"reachable","reached":["api ${answering}"]}`,
+      undefined,
+      `WARNING  node port ${open[1]?.port} answers`,
+    ],
+    [
+      "a node port does not answer every time",
+      {
+        PROXY: proxy,
+        CLOSED: `api=${silent}`,
+        NODE_IP: node,
+        NODE_PORTS: "7",
+        PATH: droppingPath,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      "ok       node port 7 blocked (no answer)",
+    ],
+    [
+      "no node address",
+      { PROXY: proxy, CLOSED: `api=${silent}`, NODE_PORTS: "10250" },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      "UNKNOWN  node port 10250 was not determined: this Pod was given no node address",
+    ],
+    [
+      "the check ends before the node ports",
+      { PROXY: silent, CLOSED: `api=${silent}`, NODE_PORTS: "10250 22" },
+      '{"verdict":"unproven","reached":[]}',
+      undefined,
+      `${ended(10250)}\n${ended(22)}\n`,
+    ],
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -5906,6 +5997,17 @@ async function checkIsolationCheck(): Promise<string[]> {
   }
   if (runs.some((run) => run.out.includes(credential))) {
     fail("its log holds what IMDS answered");
+  }
+  if (runs.some((run) => run.out.includes(node))) {
+    fail("its log holds the node's address");
+  }
+  if (
+    runs.some(
+      (run) =>
+        run.out.includes("node port 9 ") && run.out.includes("before trying"),
+    )
+  ) {
+    fail("a node port it tried is also reported as not tried");
   }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];

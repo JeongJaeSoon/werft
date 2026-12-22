@@ -111,8 +111,29 @@ export function SessionHeadLine({
       ),
     },
   ];
-  if (person) parts.push({ key: "by", node: t("session.head.by", { person }) });
-  if (channel) {
+  const routine = session.routine_source;
+  if (routine) {
+    // A routine asked, and its schedule is where it began.
+    parts.push(
+      {
+        key: "by",
+        node: t("session.head.by", { person: t("session.head.routine") }),
+      },
+      {
+        key: "from",
+        node: t("session.head.from", {
+          channel:
+            "schedule_text" in routine
+              ? t("session.head.routineFrom", {
+                  schedule: routine.schedule_text,
+                })
+              : t("session.head.routine"),
+        }),
+      },
+    );
+  } else if (person)
+    parts.push({ key: "by", node: t("session.head.by", { person }) });
+  if (channel && !routine) {
     parts.push({
       key: "from",
       node: (
@@ -128,7 +149,17 @@ export function SessionHeadLine({
     });
   }
   parts.push(...forkParts);
-  if (shareShows(t, share, shareFailure, mine)) {
+  const audience = session.audience_count;
+  if (audience != null) {
+    // How many read it; the details tab says by which share.
+    parts.push({
+      key: "audience",
+      node:
+        audience === 1
+          ? t("session.head.audience.one")
+          : t("session.head.audience", { count: audience }),
+    });
+  } else if (shareShows(t, share, shareFailure, mine)) {
     parts.push({
       key: "share",
       node: (

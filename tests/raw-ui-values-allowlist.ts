@@ -79,9 +79,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/tool-detail.tsx": {
     "raw-length": 4,
   },
-  "packages/react/src/components/operations/tool-table.tsx": {
-    "raw-length": 1,
-  },
   "packages/react/src/components/operations/tools-summary.tsx": {
     "raw-length": 4,
   },

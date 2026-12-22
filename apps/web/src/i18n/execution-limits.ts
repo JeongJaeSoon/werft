@@ -1,4 +1,9 @@
-/** Settings > Workspace > Execution settings: the installation admin's limits. */
+/**
+ * Settings > Workspace > Execution settings: the installation admin's limits,
+ * once environment variables of the control host.
+ */
+import * as detached from "./execution-limits-detached.ts";
+
 export const executionLimitsKo = {
   "limits.nav": "실행 설정",
   "limits.title": "실행 설정",
@@ -215,7 +220,7 @@ export const executionLimitsKo = {
   "limits.stopped.unit": "초",
   "limits.stopped.value": "{value}초",
   "limits.stopped.refused":
-    "멈춘 세션과 일시 정지한 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
+    "멈춘·일시 정지한·쉬는 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
   "limits.stopped.applies":
     "저장하면 10초 안에 다음 정리부터 적용됩니다. 줄이면 이미 그 시간을 넘긴 작업 공간을 다음 정리 때 회수합니다.",
   "limits.stopped.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
@@ -229,12 +234,13 @@ export const executionLimitsKo = {
   "limits.paused.unit": "초",
   "limits.paused.value": "{value}초",
   "limits.paused.refused":
-    "멈춘 세션과 일시 정지한 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
+    "멈춘·일시 정지한·쉬는 세션의 작업 공간을 회수하지 않습니다. 끝난 세션의 작업 공간은 계속 회수합니다.",
   "limits.paused.applies":
     "저장하면 10초 안에 다음 정리부터 적용됩니다. 줄이면 이미 그 시간을 넘긴 작업 공간을 다음 정리 때 회수합니다.",
   "limits.paused.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
   "limits.paused.saved":
     "일시 정지한 세션의 작업 공간 보존 시간을 저장했습니다.",
+  ...detached.ko,
   "limits.gcAge.title": "새 작업 공간 보호",
   "limits.gcAge.hint":
     "작업 공간이 만들어진 뒤 회수 대상이 되기까지 기다리는 시간입니다.",
@@ -441,7 +447,7 @@ export const executionLimitsKo = {
   "limits.cleanup.hint":
     "오래 쓰지 않은 세션을 미리 알린 뒤 지우고, 되살리기 기간이 지나면 완전히 지웁니다.",
   "limits.cleanup.detail":
-    "지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다. 지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있고, 그 뒤 대화 기록과 스냅샷을 완전히 지웁니다. 작업 공간의 파일도 지워집니다. 사용량·비용 기록과 PR 목록은 남습니다.",
+    "지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다. 지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있고, 그 뒤 스냅샷을 완전히 지웁니다. 대화 기록도 지워집니다. 작업 공간의 파일도 지워집니다. 감사 기록은 남습니다. 사용량·비용 기록과 PR 목록은 남습니다.",
   "limits.cleanup.daysLabel": "지우기까지 쓰지 않은 기간 (일)",
   "limits.cleanup.daysUnit": "일",
   "limits.cleanup.daysValue": "{value}일",
@@ -705,7 +711,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.stopped.unit": "seconds",
     "limits.stopped.value": "{value} seconds",
     "limits.stopped.refused":
-      "no stopped or paused session's workspace is reclaimed; finished sessions' workspaces still are.",
+      "no stopped, paused or idle session's workspace is reclaimed; finished sessions' workspaces still are.",
     "limits.stopped.applies":
       "A save applies within 10 seconds, from the next cleanup on. A shorter time reclaims workspaces already past it at the next cleanup.",
     "limits.stopped.invalid":
@@ -720,11 +726,12 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.paused.unit": "seconds",
     "limits.paused.value": "{value} seconds",
     "limits.paused.refused":
-      "no stopped or paused session's workspace is reclaimed; finished sessions' workspaces still are.",
+      "no stopped, paused or idle session's workspace is reclaimed; finished sessions' workspaces still are.",
     "limits.paused.applies":
       "A save applies within 10 seconds, from the next cleanup on. A shorter time reclaims workspaces already past it at the next cleanup.",
     "limits.paused.invalid": "Enter a whole number of seconds from 0 to {max}.",
     "limits.paused.saved": "Saved how long paused sessions keep workspaces.",
+    ...detached.en,
     "limits.gcAge.title": "New workspace protection",
     "limits.gcAge.hint":
       "How long a workspace waits after it is made before it can be reclaimed.",
@@ -938,7 +945,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.hint":
       "Deletes sessions unused for long after a notice, and purges them once their restore period is over.",
     "limits.cleanup.detail":
-      "7 days before the deletion date, the session's Slack thread and the cleanup list announce it. A workspace admin can restore a deleted session for 7 days; after that its conversation and snapshots are purged. The files in its workspace are deleted too. Usage and cost records and the pull request list stay.",
+      "7 days before the deletion date, the session's Slack thread and the cleanup list announce it. A workspace admin can restore a deleted session for 7 days; after that its snapshots are purged. The conversation is deleted too. The files in its workspace are deleted too. Audit records stay. Usage and cost records and the pull request list stay.",
     "limits.cleanup.daysLabel": "Unused before deleting (days)",
     "limits.cleanup.daysUnit": "days",
     "limits.cleanup.daysValue": "{value} days",
@@ -1209,7 +1216,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.stopped.unit": "秒",
     "limits.stopped.value": "{value} 秒",
     "limits.stopped.refused":
-      "停止したセッションと一時停止したセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
+      "停止・一時停止・待機中のセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
     "limits.stopped.applies":
       "保存すると 10 秒以内に次の整理から適用されます。短くすると、すでにその時間を過ぎた作業領域を次の整理で回収します。",
     "limits.stopped.invalid":
@@ -1225,13 +1232,14 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.paused.unit": "秒",
     "limits.paused.value": "{value} 秒",
     "limits.paused.refused":
-      "停止したセッションと一時停止したセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
+      "停止・一時停止・待機中のセッションの作業領域を回収しません。終了したセッションの作業領域は回収し続けます。",
     "limits.paused.applies":
       "保存すると 10 秒以内に次の整理から適用されます。短くすると、すでにその時間を過ぎた作業領域を次の整理で回収します。",
     "limits.paused.invalid":
       "0 から {max} までの整数 (秒) を入力してください。",
     "limits.paused.saved":
       "一時停止したセッションの作業領域を残す時間を保存しました。",
+    ...detached.ja,
     "limits.gcAge.title": "新しい作業領域の保護",
     "limits.gcAge.hint":
       "作業領域が作られてから回収の対象になるまで待つ時間です。",
@@ -1448,7 +1456,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.hint":
       "長く使われていないセッションを事前にお知らせしてから削除し、復元できる期間が過ぎると完全に削除します。",
     "limits.cleanup.detail":
-      "削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。削除したセッションは 7 日間ワークスペースの管理者が復元でき、その後は会話の記録とスナップショットを完全に削除します。作業スペースのファイルも削除されます。使用量・コストの記録と PR の一覧は残ります。",
+      "削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。削除したセッションは 7 日間ワークスペースの管理者が復元でき、その後はスナップショットを完全に削除します。会話の記録も削除されます。作業スペースのファイルも削除されます。監査記録は残ります。使用量・コストの記録と PR の一覧は残ります。",
     "limits.cleanup.daysLabel": "削除までの未使用期間 (日)",
     "limits.cleanup.daysUnit": "日",
     "limits.cleanup.daysValue": "{value}日",

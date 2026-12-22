@@ -2740,6 +2740,81 @@ describe("session detail", () => {
     });
   });
 
+  test("a failed turn is one centred line, said once", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() =>
+      stream.emit("ev_9", "error", {
+        message: "스테이징 클러스터에 닿지 못했습니다",
+        code: "X",
+      }),
+    );
+    const line = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-slot=session-turn-failed]",
+      );
+      if (!found) throw new Error("no failed line yet");
+      return found;
+    });
+    expect(line.textContent).toMatch(
+      /^턴이 실패했습니다 · 스테이징 클러스터에 닿지 못했습니다 \(.+\)$/,
+    );
+    expect(line.className).toContain("text-center");
+    expect(
+      line.querySelector("[data-slot=status-dot]")?.getAttribute("data-status"),
+    ).toBe("failed");
+    // Not as the agent's words too, nor anywhere else on the page.
+    expect(line.closest("[data-slot='chat-message']")).toBeNull();
+    expect(
+      document.body.textContent?.split("스테이징 클러스터에 닿지 못했습니다"),
+    ).toHaveLength(2);
+  });
+
+  test("a finished session ends with a centred finished line", async () => {
+    const ended = "2026-12-15T14:20:00.000Z";
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "stopped",
+          admission_state: "closed",
+          attention: null,
+          last_event_at: ended,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+    });
+    const line = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-slot=session-finished]",
+      );
+      if (!found) throw new Error("no finished line yet");
+      return found;
+    });
+    expect(line.textContent).toMatch(/^세션을 마쳤습니다 · .+$/);
+    expect(line.className).toContain("text-center");
+    expect(line.querySelector("time")?.getAttribute("dateTime")).toBe(ended);
+    // The last line of the conversation.
+    const list = screen.getByRole("list", { name: "이벤트" });
+    expect(list.lastElementChild?.contains(line)).toBe(true);
+    // The head says one green "마침", not stopped and closed.
+    const head = screen.getByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("마침");
+    expect(head.textContent).not.toContain("멈춤");
+    expect(head.textContent).not.toContain("보관됨");
+    expect(
+      head.querySelector("[data-tone=positive], [data-status=done]"),
+    ).toBeTruthy();
+  });
+
+  test("an open session has no finished line", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await screen.findByText("답변 대기");
+    expect(document.querySelector("[data-slot=session-finished]")).toBeNull();
+  });
+
   test("shows status, cost, pending requests and streamed events", async () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
 
@@ -2833,7 +2908,7 @@ describe("session detail", () => {
     act(() =>
       stream.emit("ev_4", "error", { message: "engine crashed", code: "X" }),
     );
-    expect(await screen.findByText("engine crashed")).toBeTruthy();
+    expect(await screen.findByText(/engine crashed/)).toBeTruthy();
     expect(screen.queryByText("이벤트에 연결하는 중…")).toBeNull();
 
     // A dropped connection resumes after the last event drawn, and what
@@ -3167,6 +3242,101 @@ describe("session detail", () => {
     expect(
       document.querySelectorAll("[data-slot='chat-tool-item']"),
     ).toHaveLength(1);
+  });
+
+  /** Emits the calls (and any results), opens the group and gives its lines. */
+  const openTools = async (
+    calls: { id: string; name: string; input: unknown }[],
+    results: { id: string; error: boolean }[] = [],
+  ) => {
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    for (const call of calls) {
+      act(() =>
+        stream.emit(`ev_${call.id}`, "tool_use", {
+          type: "assistant",
+          tool_call: call,
+        }),
+      );
+    }
+    for (const result of results) {
+      act(() =>
+        stream.emit(`ev_r_${result.id}`, "tool_result", {
+          tool_result: {
+            tool_call_id: result.id,
+            is_error: result.error,
+            text: "out",
+          },
+        }),
+      );
+    }
+    const group = (
+      await screen.findByText(`도구 호출 ${calls.length}`)
+    ).closest("[data-slot='chat-tool-group']") as HTMLDetailsElement;
+    const user = await setupUser();
+    await user.click(within(group).getByText(`도구 호출 ${calls.length}`));
+    const lines = [
+      ...group.querySelectorAll<HTMLElement>("[data-slot='chat-tool-item']"),
+    ];
+    return { group, lines };
+  };
+
+  test("the unfolded tool calls are one grey box of tool and target lines", async () => {
+    const { group, lines } = await openTools([
+      { id: "tu_1", name: "Read", input: { file_path: "payments/retry.ts" } },
+      {
+        id: "tu_2",
+        name: "Grep",
+        input: { pattern: "retry", path: "payments/" },
+      },
+      { id: "tu_3", name: "Bash", input: { command: "bun test\n  payments" } },
+    ]);
+    const box = group.querySelector("ol") as HTMLElement;
+    expect(box.classList.contains("bg-surface-sunken")).toBe(true);
+    expect(box.classList.contains("font-mono")).toBe(true);
+    expect(box.classList.contains("border")).toBe(false);
+    // The line's words; a status may follow them.
+    expect(
+      lines.map((line) => line.querySelector("summary > span")?.textContent),
+    ).toEqual([
+      "Read payments/retry.ts",
+      "Grep retry payments/",
+      "Bash bun test payments",
+    ]);
+    // No time or arrow on a line: the box reads as a list of what was done.
+    expect(box.querySelector("time, svg")).toBeNull();
+  });
+
+  test("an MCP tool reads as server and tool, not its raw name", async () => {
+    const { lines } = await openTools([
+      { id: "tu_1", name: "mcp__helpdesk__list_tickets", input: {} },
+    ]);
+    expect(lines[0]?.querySelector("summary > span")?.textContent).toBe(
+      "helpdesk · list_tickets",
+    );
+  });
+
+  test("a failed call marks its own line", async () => {
+    const { lines } = await openTools(
+      [
+        { id: "tu_1", name: "Read", input: { file_path: "a.ts" } },
+        { id: "tu_2", name: "Bash", input: { command: "make" } },
+      ],
+      [
+        { id: "tu_1", error: false },
+        { id: "tu_2", error: true },
+      ],
+    );
+    const [ok, failed] = lines.map(
+      (line) => line.querySelector("summary") as HTMLElement,
+    );
+    expect(ok?.classList.contains("text-destructive")).toBe(false);
+    expect(failed?.classList.contains("text-destructive")).toBe(true);
+    // Said once, on its line, for a screen reader; no badge row of its own.
+    expect(failed?.textContent).toBe("Bash make실패");
+    expect(failed?.querySelector(".sr-only")?.textContent).toBe("실패");
+    expect(lines[1]?.querySelector("[data-slot=badge]")).toBeNull();
   });
 
   test.each([
@@ -4110,12 +4280,14 @@ describe("a session waiting on a recovery decision", () => {
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "세션 끝내기" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "세션을 종료할까요?",
+      name: "이 세션을 끝낼까요?",
     });
-    // It says the close is for good, not that a resume is left.
+    // It says the close is for good, not the plain close's words.
     expect(dialog.textContent).toContain("세션이 닫히고 다시 열 수 없습니다.");
-    expect(dialog.textContent).not.toContain("다시 시작할 수 있습니다");
-    await user.click(within(dialog).getByRole("button", { name: "종료" }));
+    expect(dialog.textContent).not.toContain("기록은 남습니다");
+    await user.click(
+      within(dialog).getByRole("button", { name: "세션 끝내기" }),
+    );
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "세션 끝내기" })).toBeNull(),
     );
@@ -4170,7 +4342,7 @@ describe("a session waiting on a recovery decision", () => {
     );
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "세션 끝내기" }));
-    await screen.findByRole("alertdialog", { name: "세션을 종료할까요?" });
+    await screen.findByRole("alertdialog", { name: "이 세션을 끝낼까요?" });
     act(() => history.back());
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/sessions/${OTHER_ID}`),
@@ -4178,7 +4350,9 @@ describe("a session waiting on a recovery decision", () => {
     await screen.findByRole("heading", { name: /세션 B/ });
     const left = screen.queryByRole("alertdialog");
     if (left)
-      await user.click(within(left).getByRole("button", { name: "종료" }));
+      await user.click(
+        within(left).getByRole("button", { name: "세션 끝내기" }),
+      );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(posts(api)).toEqual([]);
   });
@@ -4217,9 +4391,11 @@ describe("a session waiting on a recovery decision", () => {
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "세션 끝내기" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "세션을 종료할까요?",
+      name: "이 세션을 끝낼까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "종료" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "세션 끝내기" }),
+    );
     await waitFor(() => expect(posts(api)).toHaveLength(1));
     act(() => history.back());
     await waitFor(() =>
@@ -5302,6 +5478,37 @@ describe("session runtime", () => {
     expect(document.activeElement?.tagName).toBe("BODY");
   });
 
+  test.each([
+    [
+      "ko",
+      "세션 끝내기",
+      "이 세션을 끝낼까요?",
+      "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
+    ],
+    [
+      "en",
+      "End session",
+      "End this session?",
+      "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone.",
+    ],
+    [
+      "ja",
+      "セッションを終了",
+      "このセッションを終了しますか？",
+      "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
+    ],
+  ] as const)(
+    "the end dialog says end the session and that the record stays: %s",
+    async (locale, end, title, body) => {
+      const user = await setupUser();
+      renderAt(`/sessions/${SESSION_ID}?tab=info`, detailRoutes, locale);
+      await user.click(await screen.findByRole("button", { name: end }));
+      const dialog = await screen.findByRole("alertdialog", { name: title });
+      expect(dialog.textContent).toContain(body);
+      expect(within(dialog).getByRole("button", { name: end })).toBeTruthy();
+    },
+  );
+
   test("terminating asks first and sends the session's revision", async () => {
     const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
@@ -5314,10 +5521,12 @@ describe("session runtime", () => {
     );
     // It stops a running session, so it is announced as an alert.
     const dialog = await screen.findByRole("alertdialog", {
-      name: "세션을 종료할까요?",
+      name: "이 세션을 끝낼까요?",
     });
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-    await user.click(within(dialog).getByRole("button", { name: "종료" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "세션 끝내기" }),
+    );
     await waitFor(() =>
       expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
         expected_revision: 3,
@@ -5401,7 +5610,7 @@ describe("session runtime", () => {
       await screen.findByRole("button", { name: "세션 끝내기" }),
     );
     const dialog = await screen.findByRole("alertdialog", {
-      name: "세션을 종료할까요?",
+      name: "이 세션을 끝낼까요?",
     });
     const reads = () =>
       api.calls.filter(
@@ -5420,8 +5629,10 @@ describe("session runtime", () => {
     // Confirm only once the screen shows the new admission.
     expect((await screen.findAllByText("복구 필요")).length).toBeGreaterThan(0);
     // The dialog keeps the promise it made when it opened.
-    expect(dialog.textContent).toContain("다시 시작할 수 있습니다");
-    await user.click(within(dialog).getByRole("button", { name: "종료" }));
+    expect(dialog.textContent).toContain("기록은 남습니다");
+    await user.click(
+      within(dialog).getByRole("button", { name: "세션 끝내기" }),
+    );
     await waitFor(() =>
       expect(
         api.calls
@@ -5455,16 +5666,17 @@ describe("session runtime", () => {
     terminate.focus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("alertdialog", {
-      name: "세션을 종료할까요?",
+      name: "이 세션을 끝낼까요?",
     });
-    within(dialog).getByRole("button", { name: "종료" }).focus();
+    within(dialog).getByRole("button", { name: "세션 끝내기" }).focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(posted).toBe(true));
     state = { ...detail, admission_state: "stopping", current_turn_id: null };
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // The clock instead of waitFor while the command is held, as above.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(screen.queryByRole("button", { name: "세션 끝내기" })).toBeNull();
+    // The row's button; the dialog's confirm shares its name.
+    expect(document.querySelector("[data-action=terminate]")).toBeNull();
     await act(async () => release(json(202, TERMINATE_ACCEPTED)));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await waitFor(() =>
@@ -6056,6 +6268,185 @@ describe("세션 상세 레이아웃", () => {
   );
 
   test.each([
+    [2, "ko", "함께 보는 사람 2명", /함께 보는 사람/g, "지정한 사람"],
+    [1, "ko", "함께 보는 사람 1명", /함께 보는 사람/g, "지정한 사람"],
+    [2, "en", "Seen by 2 people", /Seen by/g, "Named people"],
+    [1, "en", "Seen by 1 person", /Seen by/g, "Named people"],
+  ] as const)(
+    "the head counts the people who see the session (%d, %s)",
+    async (audience_count, locale, words, once, shareWords) => {
+      const { api } = renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}`]: () =>
+            json(200, { ...detail, audience_count }),
+          [`GET /v1/sessions/${SESSION_ID}/share`]: () =>
+            json(200, {
+              session_id: SESSION_ID,
+              scope: "people",
+              user_ids: [USER_ID],
+              team_ids: [],
+              revision: 0,
+              updated_by: null,
+              updated_at: null,
+              audience_limited: false,
+            }),
+        },
+        locale,
+      );
+      const meta = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-slot='session-meta']",
+        );
+        if (!found?.textContent?.includes(words)) throw new Error("no count");
+        return found;
+      });
+      // The count stands for who sees it; the share's words are the details tab's.
+      expect(meta.textContent?.match(once)).toHaveLength(1);
+      await waitFor(() =>
+        expect(
+          api.calls.some(
+            (call) => call.path === `/v1/sessions/${SESSION_ID}/share`,
+          ),
+        ).toBe(true),
+      );
+      await act(async () => {});
+      expect(meta.textContent).not.toContain(shareWords);
+    },
+  );
+
+  test.each([
+    [
+      {
+        id: "0a000000-0000-4000-8000-0000000000c1",
+        name: "주간 문의 요약",
+        schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
+      },
+      "루틴 · every Wednesday at 14:00 (Asia/Tokyo)에서 시작",
+      "루틴 “주간 문의 요약”이 시작했습니다",
+    ],
+    [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다"],
+  ] as const)(
+    "a routine-opened session names its routine and opens with a centred start line, not the instruction text (%o)",
+    async (routine_source, from, started) => {
+      const turn = (turn_id: string, message: string, person: boolean) => ({
+        turn_id,
+        session_id: SESSION_ID,
+        status: "completed",
+        message,
+        channel: "api",
+        created_by: person
+          ? { user_id: USER_ID, display_name: "정서윤" }
+          : null,
+        slack_permalink: null,
+        terminal_reason: null,
+        checkpoint_revision: null,
+        created_at: turn_id === "1" ? AT : LATER,
+        started_at: AT,
+        ended_at: AT,
+      });
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, {
+            ...detail,
+            channel: "api",
+            // Named or not, the routine is who asked.
+            created_by: { user_id: USER_ID, display_name: "정서윤" },
+            routine_source,
+          }),
+        [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+          json(200, {
+            items: [
+              turn("1", "Summarize last week's inquiries.", false),
+              turn("2", "이번 주도 부탁해요", true),
+              // A later message from a key names no person either.
+              turn("3", "Also list the refunds.", false),
+            ],
+            next_cursor: null,
+          }),
+      });
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      const list = screen.getByRole("list", { name: "이벤트" });
+      const line = await waitFor(() => {
+        const found = list.querySelector<HTMLElement>(
+          "[data-slot='session-routine-started']",
+        );
+        if (!found) throw new Error("no routine line");
+        return found;
+      });
+      expect(line.textContent).toMatch(new RegExp(`^${started} · `));
+      expect(line.closest("[data-slot='chat-message']")).toBeNull();
+      // The routine's own words are not a bubble; a person's later one is.
+      expect(
+        within(list).queryByText("Summarize last week's inquiries."),
+      ).toBeNull();
+      expect(await within(list).findByText("이번 주도 부탁해요")).toBeTruthy();
+      expect(
+        await within(list).findByText("Also list the refunds."),
+      ).toBeTruthy();
+      expect(
+        list.querySelectorAll("[data-slot='session-routine-started']"),
+      ).toHaveLength(1);
+      const meta = document.querySelector(
+        "[data-slot='session-meta']",
+      ) as HTMLElement;
+      expect(meta.textContent).toContain("요청 루틴");
+      expect(meta.textContent).not.toContain("정서윤");
+      expect(meta.textContent).toContain(from);
+      expect(meta.textContent).not.toContain("API에서 시작");
+      // Centred, and a long name wraps inside the line.
+      expect(line.className).toContain("text-center");
+      expect(line.className).toContain("[overflow-wrap:anywhere]");
+    },
+  );
+
+  test("a routine session whose first message a person wrote shows it as theirs, with no routine line", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          routine_source: {
+            id: "0a000000-0000-4000-8000-0000000000c1",
+            name: "주간 문의 요약",
+            schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: SESSION_ID,
+              status: "completed",
+              message: "사람이 먼저 쓴 지시",
+              channel: "web",
+              created_by: { user_id: USER_ID, display_name: "정서윤" },
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: AT,
+              started_at: AT,
+              ended_at: AT,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    const list = screen.getByRole("list", { name: "이벤트" });
+    const said = await within(list).findByText("사람이 먼저 쓴 지시");
+    expect(said.closest("[data-slot='chat-message']")).not.toBeNull();
+    expect(
+      list.querySelector("[data-slot='session-routine-started']"),
+    ).toBeNull();
+  });
+
+  test.each([
     ["결과물", ""],
     ["상세", "?tab=info"],
   ] as const)(
@@ -6199,7 +6590,7 @@ describe("세션 상세 레이아웃", () => {
         }),
     });
     const heading = await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(heading.textContent).toContain("세션 상태"));
+    await waitFor(() => expect(heading.textContent).toContain("마침"));
     const header = heading.closest("header") as HTMLElement;
     expect(
       within(header).queryByRole("group", { name: "세션 조작" }),
@@ -7562,7 +7953,80 @@ describe("session steps", () => {
     ).toEqual(["done", "approval"]);
   });
 
-  test("an ended step keeps its context, its summary mark and where its time went in view, unfolded", async () => {
+  test("the activity tab lists the record by day: approvals, answers, tool calls, messages, start and end", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, waitingOnTwo);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() =>
+      stream.emit("ev_call", "tool_use", {
+        type: "assistant",
+        tool_call: { id: "tu_1", name: "Bash", input: { command: "make" } },
+      }),
+    );
+    act(() =>
+      stream.emit("ev_reply", "assistant", {
+        type: "assistant",
+        text: "고쳤습니다",
+      }),
+    );
+    const record = await openSteps("활동", "기록");
+    const rows = () => [
+      ...record.querySelectorAll<HTMLElement>("[data-slot=session-record-row]"),
+    ];
+    await waitFor(() => expect(rows().length).toBe(5));
+    // Newest first: what the stream just said, then the turns read.
+    const whats = rows().map(
+      (row) => row.querySelector("div > span:nth-child(2)")?.textContent,
+    );
+    expect(whats.slice(-2)).toEqual(["메시지", "세션 시작"]);
+    expect(whats).toContain("답함");
+    expect(whats).toContain("도구 호출 1");
+    // The request still waiting is a system row: its kind as a tag, its wait.
+    const approval = rows().find((row) =>
+      row.querySelector("[data-slot=badge]"),
+    ) as HTMLElement;
+    expect(approval.querySelector("[data-slot=badge]")?.textContent).toBe(
+      "승인",
+    );
+    expect(approval.textContent).toContain("기다리는 중");
+    // Each day is said once, above its first row.
+    const days = record.querySelectorAll("h3");
+    expect(days.length).toBeGreaterThan(0);
+    expect(rows()[0]?.querySelector("h3")).toBeTruthy();
+    // Not in the chat's way: drawn only while its tab shows.
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: "상세" }));
+    expect(document.querySelector("[data-slot=session-record]")).toBeNull();
+  });
+
+  test("a closed session's record ends with the session's end", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...waitingOnTwo,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          admission_state: "closed",
+          status: "stopped",
+          current_turn_id: null,
+          attention: null,
+          last_event_at: "2026-10-11T09:00:00.000Z",
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+    });
+    const record = await openSteps("활동", "기록");
+    const first = await waitFor(() => {
+      const row = record.querySelector<HTMLElement>(
+        "[data-slot=session-record-row]",
+      );
+      expect(row).toBeTruthy();
+      return row as HTMLElement;
+    });
+    expect(first.querySelector("[data-slot=badge]")?.textContent).toBe("세션");
+    expect(first.textContent).toContain("끝남");
+  });
+
+  test("a step row holds its step, state and time only", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...waitingOnTwo,
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -7597,14 +8061,16 @@ describe("session steps", () => {
       .filter((row) => row.hasAttribute("data-state"));
     expect(rows).toHaveLength(2);
     const [ended, waiting] = rows as [HTMLElement, HTMLElement];
-    expect(ended.textContent).toContain("토큰 48k · 앞부분 요약함");
-    expect(ended.textContent).toContain("총 35초 · 가장 긴 단계: 모델 18초");
-    expect(ended.querySelector("[data-slot=turn-timing-bar]") === null).toBe(
-      false,
-    );
-    // Nothing to press: the figures are not folded away.
+    // One line: the step, its state and when; the figures are not there.
+    for (const row of [ended, waiting]) {
+      expect(row.children).toHaveLength(1);
+      expect(row.textContent).not.toContain("토큰");
+      expect(row.querySelector("[data-slot=turn-timing-bar]")).toBeNull();
+      expect(row.querySelector("time")).toBeTruthy();
+    }
+    expect(ended.textContent).not.toContain("총 35초");
+    expect(ended.textContent).toContain("마침");
     expect(within(ended).queryAllByRole("button")).toEqual([]);
-    expect(waiting.textContent).not.toContain("토큰");
   });
 
   test.each([
@@ -7775,7 +8241,7 @@ describe("session steps", () => {
     expect(list.textContent).not.toContain("승인을 기다리는 도구");
   });
 
-  test("an ended step says the time it took, from its start to its end", async () => {
+  test("an ended step says when it ended", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
@@ -7813,15 +8279,14 @@ describe("session steps", () => {
     const [recorded, older] = within(list)
       .getAllByRole("listitem")
       .filter((row) => row.hasAttribute("data-state"));
-    // Whole minutes on the row's own line, as every duration on the screen;
-    // the parts' split stands under it in seconds.
-    expect(recorded?.firstElementChild?.textContent).toBe(
-      "1단계: 지시 1마침2분",
+    // When it ended, as a clock time; how long it took is not on the row.
+    expect(recorded?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-10-11T08:16:16.000Z",
     );
-    expect(recorded?.textContent).toContain(
-      "총 2분 14초 · 가장 긴 단계: 도구 1분 30초",
+    expect(older?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-10-11T08:14:47.000Z",
     );
-    expect(older?.textContent).toBe("2단계: 지시 2마침1분 미만");
+    expect(recorded?.textContent).not.toMatch(/분|초/);
   });
 
   test("says the viewer's input is needed and takes the keyboard to the requests", async () => {

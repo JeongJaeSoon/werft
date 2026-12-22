@@ -1,13 +1,19 @@
 import type { UsageSummaryScope } from "@werft-ai/contracts";
-import { USAGE_PERIODS, type UsagePeriod } from "@werft-ai/react/components";
+import {
+  USAGE_PERIODS,
+  USAGE_SPLITS,
+  type UsagePeriod,
+  type UsageSplit,
+} from "@werft-ai/react/components";
 
 export interface OperationsSearch {
   readonly scope?: UsageSummaryScope;
   readonly days?: UsagePeriod;
 }
 
+// `| undefined` lets a pick be unset by spreading; the router leaves it out.
 export interface OperationsToolsSearch extends OperationsSearch {
-  readonly agent_id?: string;
+  readonly agent_id?: string | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,6 +27,30 @@ export function operationsSearch(
       ? { scope: search.scope }
       : {}),
     ...(days ? { days } : {}),
+  };
+}
+
+export interface OperationsUsageSearch extends OperationsSearch {
+  readonly team_id?: string | undefined;
+  readonly agent_id?: string | undefined;
+  readonly by?: UsageSplit;
+}
+
+export function operationsUsageSearch(
+  search: Record<string, unknown>,
+): OperationsUsageSearch {
+  const id = (value: unknown) =>
+    typeof value === "string" && UUID.test(value) ? value : undefined;
+  const teamId = id(search.team_id);
+  const agentId = id(search.agent_id);
+  const by = USAGE_SPLITS.find((split) => split === search.by);
+  return {
+    ...operationsSearch(search),
+    // Only this tab reads the last 24 hours.
+    ...(Number(search.days) === 1 ? { days: 1 as const } : {}),
+    ...(teamId ? { team_id: teamId } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
+    ...(by ? { by } : {}),
   };
 }
 
