@@ -1,6 +1,6 @@
 {
-  "id": "2bc2869e-f740-402b-8353-99c35255e5cb",
-  "prevId": "3f9d6220-736c-47d5-8489-512982534eff",
+  "id": "6c859d7e-4216-4b19-8454-9b3b6417c65a",
+  "prevId": "2bc2869e-f740-402b-8353-99c35255e5cb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22700,6 +22700,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "accepts_session_environment": {
+          "name": "accepts_session_environment",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "reports_repository_commands": {
+          "name": "reports_repository_commands",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "execution_generation": {
           "name": "execution_generation",
           "type": "integer",
@@ -25337,6 +25351,120 @@
         "session_repository_attachments_settled_check": {
           "name": "session_repository_attachments_settled_check",
           "value": "(\"session_repository_attachments\".\"status\" = 'attached') = (\"session_repository_attachments\".\"git_commit\" IS NOT NULL) AND (\"session_repository_attachments\".\"status\" = 'failed') = (\"session_repository_attachments\".\"failure\" IS NOT NULL) AND (\"session_repository_attachments\".\"status\" = 'pending') = (\"session_repository_attachments\".\"settled_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.session_repository_commands": {
+      "name": "session_repository_commands",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "moment": {
+          "name": "moment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config_commit": {
+          "name": "config_commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config_hash": {
+          "name": "config_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "can_report": {
+          "name": "can_report",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "session_repository_commands_session_id_sessions_id_fk": {
+          "name": "session_repository_commands_session_id_sessions_id_fk",
+          "tableFrom": "session_repository_commands",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "session_repository_commands_turn_id_turns_id_fk": {
+          "name": "session_repository_commands_turn_id_turns_id_fk",
+          "tableFrom": "session_repository_commands",
+          "tableTo": "turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "session_repository_commands_pk": {
+          "name": "session_repository_commands_pk",
+          "columns": ["session_id", "repository_id", "turn_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "session_repository_commands_moment_check": {
+          "name": "session_repository_commands_moment_check",
+          "value": "\"session_repository_commands\".\"moment\" IN ('session_start', 'resume')"
+        },
+        "session_repository_commands_outcome_check": {
+          "name": "session_repository_commands_outcome_check",
+          "value": "(\"session_repository_commands\".\"outcome\" IS NULL) = (\"session_repository_commands\".\"reported_at\" IS NULL) AND \"session_repository_commands\".\"outcome\" IN ('succeeded','refused','command_failed','no_result')"
         }
       },
       "isRLSEnabled": false
