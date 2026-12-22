@@ -221,7 +221,7 @@ export const sessionsKo = {
   "session.input.tool": "도구",
   "session.input.change": "바뀌는 것",
   "session.input.branch": "브랜치",
-  "session.input.reason": "까닭",
+  "session.input.reason": "이유",
   "session.input.raw": "원본 JSON",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
