@@ -17,8 +17,7 @@ export type E2eEnv = {
   approveKey?: string;
   /**
    * The session cookie of a signed-in person who answers permission requests
-   * and questions: no API key answers them. Without it the key answers, as an
-   * operator key outside any workspace still does.
+   * and questions: no API key answers them.
    */
   approveCookie?: string;
   apiUrl: string;
@@ -29,21 +28,23 @@ export type E2eEnv = {
   noRepositoryReleaseId?: string;
 };
 
+/** Where the stack listens, before anyone has signed in to it. */
+export type E2eUrls = Pick<E2eEnv, "apiUrl" | "messagesUrl">;
+
 /**
  * The stack tests/e2e/run.sh started; the suite never starts one. A stack on
  * a real or local model runs no fake Messages API, so its suite passes
  * `needsMessages: false` and gets an empty messagesUrl.
  */
-export function e2eEnv({ needsMessages = true } = {}): E2eEnv {
+export function e2eEnv({ needsMessages = true } = {}): E2eUrls {
   const apiUrl = process.env.E2E_API_URL;
-  const apiKey = process.env.E2E_API_KEY;
   const messagesUrl = process.env.E2E_MESSAGES_URL ?? "";
-  if (!apiUrl || !apiKey || (needsMessages && !messagesUrl)) {
+  if (!apiUrl || (needsMessages && !messagesUrl)) {
     throw new Error(
-      `E2E_API_URL, E2E_API_KEY${needsMessages ? " and E2E_MESSAGES_URL" : ""} are unset: run tests/e2e/run.sh, or source its vars.sh (E2E_UP_ONLY=1)`,
+      `E2E_API_URL${needsMessages ? " and E2E_MESSAGES_URL are" : " is"} unset: run tests/e2e/run.sh, or source its vars.sh (E2E_UP_ONLY=1)`,
     );
   }
-  return { apiKey, apiUrl, messagesUrl };
+  return { apiUrl, messagesUrl };
 }
 
 export const REPOSITORY_ID = "sample-app";

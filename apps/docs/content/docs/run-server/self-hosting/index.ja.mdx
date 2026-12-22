@@ -18,7 +18,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | 単一サーバー | Linux 1 台、Docker Compose（セッションごとに worker コンテナ） | Docker 28+、Compose 2.24.6+、XFS `prjquota`、永続 AWS S3 | [単一サーバー設置](/run-server/self-hosting/single-server) |
 | Kubernetes | 公開 Helm chart（セッションごとに worker Pod） | `helm` 3、NetworkPolicy 対応 CNI、PostgreSQL 16、S3 互換ストレージ | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
 
-サーバー 1 台を `scripts/test-ops.sh` で運用するなら単一サーバー、既存のクラスター・PostgreSQL・object store があり高可用性やカスタム S3 endpoint が必要なら Kubernetes を選びます。単一サーバー経路は永続 AWS S3 のみをサポートし、HA は対象外です。Kubernetes の設置自体にリポジトリの checkout は不要で、運用コマンドのうち `bun run keys:k8s`、`bun run grants:k8s`、`bun run settings:k8s` のみ設置バージョンの checkout とホスト Bun・`kubectl` を使います（[失効連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)、[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)）。
+サーバー 1 台を `scripts/test-ops.sh` で運用するなら単一サーバー、既存のクラスター・PostgreSQL・object store があり高可用性やカスタム S3 endpoint が必要なら Kubernetes を選びます。単一サーバー経路は永続 AWS S3 のみをサポートし、HA は対象外です。Kubernetes の設置自体にリポジトリの checkout は不要で、運用コマンドのうち `bun run grants:k8s`、`bun run settings:k8s` のみ設置バージョンの checkout とホスト Bun・`kubectl` を使います（[失効連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)、[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)）。
 
 | 目的 | 最初に読むページ |
 | --- | --- |

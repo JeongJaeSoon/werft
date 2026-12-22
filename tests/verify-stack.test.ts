@@ -942,61 +942,52 @@ esac
     ]);
   });
 
-  test("lib.sh keeps the caller's variables and takes any key owner", async () => {
+  test("lib.sh keeps the caller's variables", async () => {
     const own = `verify-ap-${otherId}`;
     const run = await runNaming(otherId, own, own);
-    // ap_key runs the run's checkout's local.sh; this one says what it got.
-    await mkdir(join(dir, "scripts"));
-    await writeFile(
-      join(dir, "scripts", "local.sh"),
-      '#!/bin/sh\necho "local.sh $*"\n',
-      { mode: 0o755 },
-    );
     const { exitCode, stdout, stderr } = await exec([
       "bash",
       "-c",
-      '. "$1/lib.sh" "$2" && word=before && ap_compose ps && echo "$word" && ap_key werft-fresh-probe',
+      '. "$1/lib.sh" "$2" && word=before && ap_compose ps && echo "$word"',
       "bash",
       scripts,
       run,
     ]);
 
     expect(exitCode).toBe(0);
-    expect(stdout).toBe("before\nlocal.sh key werft-fresh-probe\n");
+    expect(stdout).toBe("before\n");
     expect(stderr).not.toContain(refusal);
   });
 
   // Every lib.sh helper that reaches Docker, against what the shell exports
   // after sourcing.
-  test.each([
-    "ap_compose stop api",
-    "ap_key verify --scopes sessions:read",
-    "ap_revoke key-1",
-    "ap_store_keys",
-  ])("%s does not follow a name exported after sourcing", async (helper) => {
-    const own = `verify-ap-${otherId}`;
-    const run = await runNaming(otherId, own, own);
-    await writeFile(join(run, "cookie.owner"), "cookie");
-    for (const exported of [
-      `COMPOSE_PROJECT_NAME=${demo}`,
-      `EXECUTION_INSTALLATION_ID=${demo}`,
-      "DOCKER_CONTEXT=werft-fresh",
-    ]) {
-      const { exitCode, stderr, calls } = await exec([
-        "bash",
-        "-c",
-        `. "$1/lib.sh" "$2" && export "$3" && ${helper}`,
-        "bash",
-        scripts,
-        run,
-        exported,
-      ]);
+  test.each(["ap_compose stop api", "ap_store_keys"])(
+    "%s does not follow a name exported after sourcing",
+    async (helper) => {
+      const own = `verify-ap-${otherId}`;
+      const run = await runNaming(otherId, own, own);
+      await writeFile(join(run, "cookie.owner"), "cookie");
+      for (const exported of [
+        `COMPOSE_PROJECT_NAME=${demo}`,
+        `EXECUTION_INSTALLATION_ID=${demo}`,
+        "DOCKER_CONTEXT=werft-fresh",
+      ]) {
+        const { exitCode, stderr, calls } = await exec([
+          "bash",
+          "-c",
+          `. "$1/lib.sh" "$2" && export "$3" && ${helper}`,
+          "bash",
+          scripts,
+          run,
+          exported,
+        ]);
 
-      expect(exitCode).toBe(1);
-      expect(stderr).toContain(refusal);
-      expect(calls).toEqual([]);
-    }
-  });
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain(refusal);
+        expect(calls).toEqual([]);
+      }
+    },
+  );
 
   test.each(["DOCKER_CONTEXT", "DOCKER_HOST"])(
     "a %s saved in the run's state is refused too",

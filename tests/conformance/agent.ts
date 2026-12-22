@@ -1,7 +1,7 @@
 import {
   Api,
   deleteAtEnd,
-  type E2eEnv,
+  type E2eUrls,
   e2eOwnerCookie,
 } from "../e2e/client.ts";
 import type { EngineFixture } from "./engine.ts";
@@ -17,7 +17,7 @@ type Reply<T> = { body: T; status: number };
 
 export async function pushAgent(
   engine: EngineFixture,
-  env: E2eEnv,
+  env: E2eUrls,
   name: string,
 ): Promise<PushAgent> {
   // A stack kept between runs still holds the earlier team and agent.

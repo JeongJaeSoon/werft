@@ -20,6 +20,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
+. scripts/lib/setup-link-token.sh
 
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
@@ -64,12 +65,16 @@ echo "== build + up api (${project})" >&2
 dc up -d --build --wait api >"$out/up.log" 2>&1 || { tail -50 "$out/up.log" >&2; exit 1; }
 
 api_url="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
-api_key="$(dc exec -T api bun run apps/control-host/src/cli/keys.ts create dbr-owner --scopes sessions:read)"
 status_of() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true
 }
-# Any key-authenticated read on the request pool; /v1/limits is the owner's.
-sessions() { status_of -H "authorization: Bearer ${api_key}" "${api_url}/v1/sessions?limit=1"; }
+# Any signed-in read on the request pool: the first owner's, from the stack's
+# one setup link.
+export E2E_OWNER_SECRET="$(openssl rand -hex 24)"
+E2E_SETUP_TOKEN="$(setup_link_token "$E2E_OWNER_EMAIL" dc exec -T api)" || fail "the API issued no setup link"
+export E2E_SETUP_TOKEN
+owner_cookie="$(E2E_API_URL="$api_url" bun run tests/e2e/owner-cookie.ts)"
+sessions() { status_of -H "cookie: ${owner_cookie}" "${api_url}/v1/sessions?limit=1"; }
 readyz() { status_of "${api_url}/readyz"; }
 listener_connects() {
   dc logs --no-color api >"$out/api.log" 2>&1 || fail "could not read the API log"
