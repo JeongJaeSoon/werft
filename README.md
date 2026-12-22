@@ -58,11 +58,9 @@ These repository documents are in Korean. Tests and CI read them.
 
 Werft is source-available under the [PolyForm Small Business License 1.0.0](LICENSE), except for two directories under the [Apache License 2.0](packages/sdk/LICENSE):
 
-| Path | License |
-| --- | --- |
-| `packages/sdk` (npm `@werft-ai/sdk`) | Apache-2.0, including the whole npm distribution, which bundles code from `packages/client` and types from `packages/contracts` ([NOTICE](packages/sdk/NOTICE)) |
-| `examples/` | Apache-2.0 ([examples/LICENSE](examples/LICENSE)) |
-| Everything else (server, web console, other packages including `packages/client`, `packages/contracts` and `packages/ui`) | PolyForm Small Business 1.0.0 |
+- `packages/sdk` (npm `@werft-ai/sdk`): Apache-2.0, including the whole npm distribution, which bundles code from `packages/client` and types from `packages/contracts` ([NOTICE](packages/sdk/NOTICE))
+- `examples/`: Apache-2.0 ([examples/LICENSE](examples/LICENSE))
+- Everything else (server, web console, other packages including `packages/client`, `packages/contracts` and `packages/ui`): PolyForm Small Business 1.0.0
 
 In short, under the "Small Business" section of `LICENSE` (the English original governs):
 

@@ -58,11 +58,9 @@ scripts/local.sh up --fake-model
 
 [PolyForm Small Business License 1.0.0](LICENSE)을 따르는 source-available 저장소입니다. 아래 두 디렉터리만 예외로 [Apache License 2.0](packages/sdk/LICENSE)을 따릅니다.
 
-| 경로 | 라이선스 |
-| --- | --- |
-| `packages/sdk` (npm `@werft-ai/sdk`) | Apache-2.0. npm 배포본에는 `packages/client`의 코드와 `packages/contracts`의 타입이 함께 묶이며, 배포본 전체가 Apache-2.0입니다([NOTICE](packages/sdk/NOTICE)) |
-| `examples/` | Apache-2.0([examples/LICENSE](examples/LICENSE)) |
-| 그 밖의 모든 경로(서버, 웹 콘솔, `packages/client`·`packages/contracts`·`packages/ui`를 포함한 나머지 패키지) | PolyForm Small Business 1.0.0 |
+- `packages/sdk` (npm `@werft-ai/sdk`): Apache-2.0. npm 배포본에는 `packages/client`의 코드와 `packages/contracts`의 타입이 함께 묶이며, 배포본 전체가 Apache-2.0입니다([NOTICE](packages/sdk/NOTICE))
+- `examples/`: Apache-2.0([examples/LICENSE](examples/LICENSE))
+- 그 밖의 모든 경로(서버, 웹 콘솔, `packages/client`·`packages/contracts`·`packages/ui`를 포함한 나머지 패키지): PolyForm Small Business 1.0.0
 
 `LICENSE`의 "Small Business" 절을 요약하면 다음과 같습니다. 효력은 영문 원문에 따릅니다.
 

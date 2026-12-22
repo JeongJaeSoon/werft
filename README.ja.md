@@ -58,11 +58,9 @@ scripts/local.sh up --fake-model
 
 [PolyForm Small Business License 1.0.0](LICENSE) に基づく source-available のリポジトリです。次の 2 つのディレクトリだけは例外で、[Apache License 2.0](packages/sdk/LICENSE) です。
 
-| パス | ライセンス |
-| --- | --- |
-| `packages/sdk`（npm `@werft-ai/sdk`） | Apache-2.0 です。npm の配布物には `packages/client` のコードと `packages/contracts` の型が同梱され、配布物全体が Apache-2.0 です（[NOTICE](packages/sdk/NOTICE)） |
-| `examples/` | Apache-2.0 です（[examples/LICENSE](examples/LICENSE)） |
-| その他すべて（サーバー、Web コンソール、`packages/client`・`packages/contracts`・`packages/ui` を含む残りのパッケージ） | PolyForm Small Business 1.0.0 です |
+- `packages/sdk`（npm `@werft-ai/sdk`）：Apache-2.0 です。npm の配布物には `packages/client` のコードと `packages/contracts` の型が同梱され、配布物全体が Apache-2.0 です（[NOTICE](packages/sdk/NOTICE)）
+- `examples/`：Apache-2.0 です（[examples/LICENSE](examples/LICENSE)）
+- その他すべて（サーバー、Web コンソール、`packages/client`・`packages/contracts`・`packages/ui` を含む残りのパッケージ）：PolyForm Small Business 1.0.0 です
 
 `LICENSE` の "Small Business" 条項の要約は次のとおりです。効力は英語の原文が優先します。
 
