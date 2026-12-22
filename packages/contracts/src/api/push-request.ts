@@ -285,6 +285,7 @@ export const PUSH_REFUSAL_VALUES = [
   "missing_scope",
   "unverified_principal",
   "not_found",
+  "session_stopped",
   "no_repository",
   "no_checkpoint",
   "checkpoint_unavailable",

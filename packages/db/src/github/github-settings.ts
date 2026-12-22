@@ -43,6 +43,7 @@ import {
   insertRequestReceipt,
   queueAchievementJudgment,
 } from "../sessions/index.ts";
+import { pushStopped, sessionPushStopped } from "../sessions/push-stop.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
@@ -366,6 +367,7 @@ export function createPostgresGitHubGateStore(
         .select({
           ownerId: sessions.ownerId,
           sessionWorkspaceId: sessions.workspaceId,
+          stopped: pushStopped,
           repositoryId: sessions.repositoryId,
           repoUrl: sessions.repoUrl,
           branch: sessions.branch,
@@ -406,6 +408,7 @@ export function createPostgresGitHubGateStore(
       return {
         ownerId: row.ownerId,
         sessionId,
+        pushStopped: await sessionPushStopped(db, sessionId, row.stopped),
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:

@@ -42,6 +42,10 @@ export const PUSH_REFUSAL_ERRORS: Record<
       "A push request needs a verified credential: an API key or a signed-in user",
   },
   not_found: { code: "NOT_FOUND", message: "Resource not found" },
+  session_stopped: {
+    code: "SESSION_STOPPED",
+    message: "A stopped session cannot push",
+  },
   no_repository: {
     code: "PUSH_SOURCE_MISSING",
     message: "The session has no repository to push to",
@@ -298,6 +302,7 @@ export interface PushRequestStore {
     sessionId: string,
   ): Promise<{
     repositoryId: string | null;
+    stopped?: boolean;
     /** The session's checkpoint pointer; absent or null when unknown. */
     checkpointRevision?: number | null;
     /** The session row's attached list; null leaves the release's whole. */

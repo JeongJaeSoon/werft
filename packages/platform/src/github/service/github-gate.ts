@@ -295,6 +295,7 @@ export function createGitHubGate(deps: {
         return await refuse("repository_not_allowed");
       }
       if (work.purpose === "push") {
+        if (context.pushStopped) return await refuse("session_stopped");
         if (context.policy.settings === "invalid") {
           return await refuse("github_settings_unsupported");
         }

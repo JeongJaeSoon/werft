@@ -202,6 +202,7 @@ export interface GitHubGate {
 
 /** What the gate reads of a session at every grant. */
 export type GitHubSessionContext = {
+  pushStopped?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;

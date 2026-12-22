@@ -108,6 +108,52 @@ describe("push request access", () => {
     expect(refusals.map((refusal) => refusal.sessionId)).toEqual([session]);
   });
 
+  test("a stopped session refuses push with a receipt even with a replay key", async () => {
+    const request = {
+      caller: testCaller("owner-a"),
+      principal: {
+        kind: "api_key",
+        id: "owner-a",
+        owner_id: "owner-a",
+        workspace_id: null,
+        scopes: ["sessions:write"],
+      } as Principal,
+      ownerId: "owner-a",
+    };
+    const refusals: PushRefusalRecord[] = [];
+    const service = createPushRequestService({
+      authorization: createAuthorizationPolicy(),
+      catalog: CATALOG,
+      intents: {} as never,
+      source: {} as never,
+      store: {
+        findSession: async () => ({
+          stopped: true,
+          repositoryId: "sample-app",
+        }),
+        replayCreate: async () => ({ outcome: "replayed", request: {} }),
+        recordRefusal: async (input: PushRefusalRecord) => {
+          refusals.push(input);
+          return "stop-receipt";
+        },
+      } as unknown as PushRequestStore,
+    });
+
+    await expect(
+      service.create(request, SESSION, { idempotencyKey: "old-key" }),
+    ).rejects.toMatchObject({
+      code: "SESSION_STOPPED",
+      details: { refusal: "session_stopped", receipt_id: "stop-receipt" },
+    });
+    expect(refusals).toMatchObject([
+      {
+        sessionId: SESSION,
+        operation: "request_push",
+        refusal: "session_stopped",
+      },
+    ]);
+  });
+
   test("a session the caller cannot see is NOT_FOUND, and nothing reads or writes the store", async () => {
     const touched: string[] = [];
     const hidden: AuthorizationPolicy = {

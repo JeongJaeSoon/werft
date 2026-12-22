@@ -66,6 +66,7 @@ export function createPushRequestService(deps: {
     ownerId: string,
     sessionId: string,
     body: CreatePushRequestRequest,
+    fromIntent = false,
   ) {
     const session = await store.findSession(ownerId, sessionId);
     if (session === null) return { status: "no_session" as const };
@@ -74,6 +75,7 @@ export function createPushRequestService(deps: {
       refusal: PushRefusal,
       fields: { repository_id?: string } = {},
     ) => ({ status: "refused" as const, refusal, fields });
+    if (!fromIntent && session.stopped) return refusedWith("session_stopped");
     if (repositoryId === null) return refusedWith("no_repository");
     const repository = { repository_id: repositoryId };
     const entry = Object.hasOwn(catalog.repositories, repositoryId)
@@ -207,7 +209,7 @@ export function createPushRequestService(deps: {
               ),
             }),
       };
-      const judged = await judgeTarget(job.ownerId, job.sessionId, body);
+      const judged = await judgeTarget(job.ownerId, job.sessionId, body, true);
       if (judged.status === "no_session") {
         return end("cancelled", "session_closed");
       }
@@ -306,6 +308,10 @@ export function createPushRequestService(deps: {
           undefined,
           fields.checkpoint_revision,
         );
+      const judged = await judgeTarget(actor.ownerId, sessionId, body);
+      if (judged.status === "refused" && judged.refusal === "session_stopped") {
+        return refuse(judged.refusal);
+      }
       const replay = await store.replayCreate({
         ownerId: actor.ownerId,
         sessionId,
@@ -313,7 +319,6 @@ export function createPushRequestService(deps: {
         payloadHash: payloadHash(body),
       });
       if (replay !== null) return settled(replay);
-      const judged = await judgeTarget(actor.ownerId, sessionId, body);
       if (judged.status === "no_session") {
         throw NOT_FOUND();
       }

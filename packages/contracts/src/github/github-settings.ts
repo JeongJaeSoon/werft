@@ -138,6 +138,7 @@ export const DEFAULT_PULL_REQUEST_SETTINGS: PullRequestSettings = {
 
 /** `details.reason_code` of a refused GitHub token (`GITHUB_REFUSED`). */
 export const GITHUB_REFUSAL_VALUES = [
+  "session_stopped",
   "github_disabled",
   "repository_not_allowed",
   "feature_off",

@@ -145,6 +145,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     const store = createPostgresGitHubGateStore(db);
 
     expect(await store.context(sessionId)).toEqual({
+      pushStopped: false,
       ownerId: workspaceId,
       sessionId,
       repositoryId: "sample-app",
@@ -187,6 +188,24 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       "invalid",
     );
     expect((await store.context(laterSession))?.startedBy).toBeNull();
+  });
+
+  test("an emergency stop holds push while the session still admits active work", async () => {
+    const { workspaceId, userId } = await workspace();
+    const { agentId, releaseId } = await agent(workspaceId, { github: GITHUB });
+    const sessionId = await session(workspaceId, releaseId, userId);
+    await pool.query(
+      "UPDATE agents SET emergency_stopped_at = now(), emergency_stopped_by = $2, emergency_stop_reason = 'stop', status = 'paused' WHERE id = $1",
+      [agentId, userId],
+    );
+
+    expect(
+      (await createPostgresGitHubGateStore(db).context(sessionId))?.pushStopped,
+    ).toBe(true);
+    expect(
+      (await createPostgresPushRequests(db).findSession(workspaceId, sessionId))
+        ?.stopped,
+    ).toBe(true);
   });
 
   test("the gate and a push read the session's attached list", async () => {
@@ -496,6 +515,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       repositoryId: "sample-app",
       // The pointer set above: approvability reads it from here.
       checkpointRevision: 1,
+      stopped: false,
       attached: null,
       policySource: "release",
       github: expect.objectContaining({ repositories: ["sample-app"] }),
@@ -532,6 +552,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     expect(await pushes.findSession(workspaceId, other)).toEqual({
       repositoryId: "sample-app",
       checkpointRevision: null,
+      stopped: false,
       attached: null,
       policySource: "release",
       github: null,
