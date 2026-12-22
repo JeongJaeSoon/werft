@@ -36,6 +36,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
+import { listedTurns } from "../conversations/conversation-turn-list.ts";
 import {
   decodeAuditTargetCursor,
   encodeAuditTargetCursor,
@@ -802,9 +803,10 @@ async function auditTargetsPage(
             NULL::text AS share_scope, false AS frozen
           FROM ${conversations} c
           CROSS JOIN LATERAL (
-            SELECT count(*)::int AS turn_count, max(created_at) AS last_at
-            FROM ${conversationTurns}
-            WHERE ${conversationTurns.conversationId} = c.id
+            SELECT count(*)::int AS turn_count, max(ct.created_at) AS last_at
+            FROM ${conversationTurns} ct
+            WHERE ct.conversation_id = c.id AND ct.agent_id = c.agent_id
+              AND ${listedTurns(input.workspaceId)}
           ) n
           WHERE c.workspace_id = ${input.workspaceId}::uuid AND (
             c.person_user_id = ${input.userId}::uuid

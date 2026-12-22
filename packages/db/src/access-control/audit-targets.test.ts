@@ -112,20 +112,25 @@ async function workspace() {
     conversationId: string,
     requesterId: string,
     second: number,
+    origin: "m2" | "web_input" = "m2",
   ) {
     await db.insert(schema.conversationTurns).values({
       id: randomUUID() as ConversationTurnId,
       workspaceId: id,
       agentId,
       conversationId: conversationId as ConversationId,
-      origin: "m2",
-      state: "decided",
-      decision: "reply",
-      answerText: "an answer the list never shows",
+      origin,
+      ...(origin === "m2"
+        ? {
+            state: "decided" as const,
+            decision: "reply" as const,
+            answerText: "an answer the list never shows",
+            endedAt: at(second),
+          }
+        : { state: "received" as const, inputText: "what was typed" }),
       requesterKind: "user",
       requesterId,
       createdAt: at(second),
-      endedAt: at(second),
     });
   }
   async function session(input: {
@@ -193,6 +198,8 @@ test("audit targets of a person list their conversations and sessions", async ()
   const dm = await ws.conversation({ kind: "dm", personUserId: ws.person });
   await ws.turn(dm, ws.person, 1);
   await ws.turn(dm, ws.person, 2);
+  // A web input's holder row is no turn of the conversation.
+  await ws.turn(dm, ws.person, 12, "web_input");
   const privately = await ws.channel("C0PRIV", "private_channel");
   await ws.turn(privately, ws.person, 3);
   await ws.turn(privately, ws.colleague, 4);

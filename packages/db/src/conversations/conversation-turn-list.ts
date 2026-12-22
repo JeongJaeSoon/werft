@@ -38,7 +38,8 @@ const FROM_TURNS = sql`
       COALESCE(tp.slack_channel_id, c.channel_id) AS channel_id
   ) place`;
 
-const listedTurns = (workspaceId: string) => sql`
+// The turns `ct` a list shows and counts.
+export const listedTurns = (workspaceId: string) => sql`
   ct.workspace_id = ${workspaceId}::uuid
   -- A web input's holder row never runs; its turn is a row of its own.
   AND ct.origin = 'm2'

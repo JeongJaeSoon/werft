@@ -74,7 +74,7 @@ function turnRow(
   };
 }
 
-function world(slackTextHidden = false) {
+function world(slackTextHidden = false, recordFails = false) {
   const web = randomUUID() as ConversationInputId;
   const rows = [
     turnRow(
@@ -143,6 +143,7 @@ function world(slackTextHidden = false) {
       } as never,
       decisions: {
         record: async ({ request, decision }) => {
+          if (recordFails) throw new Error("the audit log is down");
           recorded.push({
             outcome: decision.outcome,
             resource: request.resource.id,
@@ -236,6 +237,14 @@ describe("the primary owner's audit read of a conversation", () => {
     // The link and the agent's answer stay.
     expect(page.items[1]?.messages[0]?.slack?.url).toContain("D0DIRECT");
     expect(page.items[1]?.answer?.body).toBe("the answer");
+  });
+
+  test("an audit read that cannot be recorded reads nothing", async () => {
+    const { read, reads, slackReads } = world(false, true);
+    await expect(read(OWNER, "admin")).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect([reads, slackReads]).toEqual([[], []]);
   });
 
   test("a refused audit read reads nothing, Slack's included", async () => {
