@@ -3529,6 +3529,13 @@
       "when": 1797919809682,
       "tag": "0678_session_repository_commands",
       "breakpoints": true
+    },
+    {
+      "idx": 679,
+      "version": "7",
+      "when": 1797920689730,
+      "tag": "0679_repository_docker_notices",
+      "breakpoints": true
     }
   ]
 }

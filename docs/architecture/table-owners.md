@@ -52,6 +52,7 @@
 | `agent_versions` | `agents` | Kollegium |
 | `agents` | `agents` | Kollegium |
 | `repository_configs` | `agents` | Kollegium. 저장소 브랜치의 `.werft/config.yaml`을 마지막으로 읽은 결과와 판정을 지난 마지막 설정(last known good). api가 쓰고 scheduler가 읽는다. 워크스페이스를 지우면 행도 지워진다(`agents/repository-configs.ts`) |
+| `repository_docker_notices` | `agents` | 에이전트와 저장소별 Docker 관리자 알림을 보관한다. 파일에서 끄면 닫고 다시 켜면 새로 알린다. 에이전트나 저장소를 지우면 함께 지운다. |
 | `checkpoint_bundle_verdicts` | `checkpoints` | Kiel |
 | `checkpoint_restore_check` | `checkpoints` | Kiel. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `checkpoints` | `checkpoints` | Kiel |
