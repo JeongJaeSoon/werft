@@ -1,13 +1,18 @@
-import type {
-  AgentThread,
-  ThreadConversationMutable,
-  ThreadConversationReadable,
+import {
+  type AgentThread,
+  MENTION_TURN_LATE_LINE_MS,
+  type ThreadConversationMutable,
+  type ThreadConversationReadable,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurnQueue } from "../schema.ts";
-import { closeMentionLines } from "./muted-mention-lines.ts";
+import {
+  closeMentionLines,
+  MENTION_RETRY_NOTICE_KEY_PREFIX,
+} from "./muted-mention-lines.ts";
+import { mentionOf, receivedAt } from "./ports/mentions-waiting.ts";
 
 const topic = conversationTopics;
 
@@ -39,6 +44,14 @@ export function createPostgresThreadConversationReads(
         .select({
           state: q.state,
           seconds: sql<number>`floor(extract(epoch from now() - ${q.createdAt}))::int`,
+          attempt: q.attempt,
+          // Its "trying again" line was written, whether or not it went.
+          retried: sql<boolean>`EXISTS (SELECT 1 FROM slack_outbox o
+            WHERE o.dedupe_key = ${MENTION_RETRY_NOTICE_KEY_PREFIX}
+              || ${q.inputId}::text)`,
+          late: sql<boolean>`${mentionOf(sql`${q.turnId}`)}
+            AND ${receivedAt(sql`${q.inputId}`)}
+              <= now() - ${MENTION_TURN_LATE_LINE_MS}::int * interval '1 millisecond'`,
         })
         .from(q)
         .innerJoin(topic, eq(topic.id, q.topicId))
@@ -47,13 +60,19 @@ export function createPostgresThreadConversationReads(
         )
         .orderBy(sql`${q.state} = 'leased' DESC`, asc(q.seq))
         .limit(1);
+      const retrying = row?.retried ? { retrying: row.attempt } : {};
       return {
         turn:
           row === undefined
             ? null
             : row.state === "leased"
-              ? { state: "answering" }
-              : { state: "waiting", seconds: Math.max(0, Number(row.seconds)) },
+              ? { state: "answering", ...retrying }
+              : {
+                  state: "waiting",
+                  seconds: Math.max(0, Number(row.seconds)),
+                  ...(row.late ? { late: true as const } : {}),
+                  ...retrying,
+                },
         muted: found.mutedAt !== null,
       };
     },

@@ -242,6 +242,28 @@ test("a line that never reached Slack is closed by no post of its own", async ()
   ).toMatchObject({ rows: [{ n: 0 }] });
 });
 
+const status = () =>
+  createPostgresThreadConversationReads(db).conversationOf(thread);
+
+test("a muted thread's status names the run its turn is on and that a mention waits late", async () => {
+  await mute();
+  expect((await status()).turn).toEqual({ state: "waiting", seconds: 0 });
+
+  await client.exec(
+    "UPDATE conversation_turn_queue SET attempt = 2, created_at = now() - interval '3 minutes'",
+  );
+  await lineRow(`mention_retry_notice:${INPUT}`, "failed");
+  expect((await status()).turn).toMatchObject({
+    state: "waiting",
+    retrying: 2,
+    late: true,
+  });
+
+  await queued("leased");
+  await client.exec("UPDATE conversation_turn_queue SET attempt = 3");
+  expect((await status()).turn).toEqual({ state: "answering", retrying: 3 });
+});
+
 test("muting a task's thread drops and closes the lines of a mention there too", async () => {
   await lineRow(`mention_retry_notice:${INPUT}`, "sent");
   await client.query(
