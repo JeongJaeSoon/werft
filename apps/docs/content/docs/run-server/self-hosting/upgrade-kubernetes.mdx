@@ -7,6 +7,8 @@ audience: "클러스터 운영자"
 outcome: "지원 창과 worker pin을 보존하며 chart를 교체한다"
 ---
 
+현재 Linux worker 이미지는 모델 자격을 건네기 전에 Claude 엔진의 메모리 보호를 확인한다. 이 보호에는 호스트의 Yama 설정이 필요하지 않다.
+
 ## 무엇을 하게 되나
 
 클러스터 운영자가 직전 worker pin과 지원 창을 보존하고 업그레이드 전 검사 결과를 확인한 뒤, 게시 Helm chart를 새 버전으로 교체한다.

@@ -7,6 +7,8 @@ audience: "Compose 운영자"
 outcome: "호환성과 백업을 확인하고 새 release를 적용한다"
 ---
 
+현재 Linux worker 이미지는 모델 자격을 건네기 전에 Claude 엔진의 메모리 보호를 확인한다. 이 보호에는 호스트의 Yama 설정이 필요하지 않다.
+
 ## 무엇을 하게 되나
 
 Compose 운영자가 호환성 규칙과 백업을 확인하고 단일 서버 설치를 새 release로 업그레이드한다. checkpoint를 잃는 승인은 영향 세션을 확인한 뒤에만 진행한다.
