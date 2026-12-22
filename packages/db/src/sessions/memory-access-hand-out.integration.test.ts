@@ -40,12 +40,14 @@ import {
   turns,
 } from "../schema.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   type TestWorker,
   testWorkerGateway,
   workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { idOf, person } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
@@ -133,9 +135,11 @@ async function placed(sessionId: string, access: MemoryAccess) {
     .innerJoin(agents, eq(agents.id, agentReleases.agentId))
     .where(eq(sessions.id, sessionId));
   if (!release) throw new Error("no agent");
+  const userId = idOf(await person(db, release.workspaceId, "member"));
+  await joinFixtureTeam(db, release.workspaceId, userId);
   await db
     .update(sessions)
-    .set({ workspaceId: release.workspaceId })
+    .set({ workspaceId: release.workspaceId, createdByUserId: userId })
     .where(eq(sessions.id, sessionId));
   await db
     .update(agents)
@@ -143,9 +147,10 @@ async function placed(sessionId: string, access: MemoryAccess) {
     .where(eq(agents.id, release.agentId));
   await askedBy(sessionId, {
     kind: "user",
+    id: userId,
     auth: { method: "web_session", web_session_id: crypto.randomUUID() },
   });
-  return release;
+  return { ...release, userId };
 }
 
 /**
@@ -168,11 +173,15 @@ async function memberSession(
 /** Who asked for the session's queued turns. */
 async function askedBy(
   sessionId: string,
-  requester: { kind: string | null; auth: unknown },
+  requester: { kind: string; id: string; auth: unknown },
 ) {
   await db
     .update(turns)
-    .set({ requesterKind: requester.kind, requesterAuth: requester.auth })
+    .set({
+      requesterKind: requester.kind,
+      requesterId: requester.id,
+      requesterAuth: requester.auth,
+    })
     .where(eq(turns.sessionId, sessionId));
 }
 
@@ -294,16 +303,29 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
       ],
       [
         "an API key",
-        (w) =>
-          askedBy(w.sessionId, {
+        async (w) => {
+          const id = crypto.randomUUID();
+          await db.insert(schema.apiKeys).values({
+            id,
+            keyHash: Buffer.from(id),
+            ownerId: w.workspaceId,
+            workspaceId: w.workspaceId,
+            kind: "agent",
+            agentId: w.agentId,
+            scopes: ["sessions:write"],
+          });
+          await askedBy(w.sessionId, {
+            id,
             kind: "api_key",
-            auth: { method: "service_key" },
-          }),
+            auth: { method: "agent_key", agent_id: w.agentId },
+          });
+        },
       ],
       [
         "no person",
         (w) =>
           askedBy(w.sessionId, {
+            id: w.agentId,
             kind: "agent",
             auth: {
               method: "push_decision",
@@ -312,15 +334,11 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
             },
           }),
       ],
-      ["a Slack guest", (w) => askedBy(w.sessionId, slackAsk("guest"))],
-      ["a Slack kind not kept", (w) => askedBy(w.sessionId, slackAsk())],
+      ["a Slack guest", (w) => slackAsk(w, "guest")],
+      ["a Slack kind not kept", (w) => slackAsk(w)],
       ["a channel shared outside", async () => {}, "external"],
       ["a channel never told", async () => {}, "unconfirmed"],
       ["a channel told too long ago", async () => {}, "stale"],
-      [
-        "a Slack person of another organization",
-        (w) => askedBy(w.sessionId, slackAsk("external")),
-      ],
     ];
     for (const [what, narrow, place] of narrower) {
       const gateway = gatewayAt(place);
@@ -335,9 +353,19 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     // The same requester as a member, in Slack: read-write.
     const gateway = gatewayAt("internal");
     const member = await memberSession(gateway, "read_write");
-    await askedBy(member.sessionId, slackAsk("member"));
+    await slackAsk(member, "member");
     await handOut(gateway, member);
     expect(await judged(member.sessionId)).toEqual(["read_write"]);
+  });
+
+  test("a Slack person of another organization receives no input or memory", async () => {
+    const gateway = gatewayAt("internal");
+    const worker = await memberSession(gateway, "read_write");
+    await slackAsk(worker, "external");
+    expect(
+      (await gateway.nextInput(worker.principal, worker.scope)).input,
+    ).toBeNull();
+    expect(await judged(worker.sessionId)).toEqual([null]);
   });
 
   test("an admin lowering the ceiling hands the session's next turn no folder; the agent keeps its setting, and a new session gets it back once the ceiling is raised", async () => {
@@ -579,17 +607,39 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
   });
 });
 
-function slackAsk(kind?: "member" | "guest" | "external") {
-  return {
+async function slackAsk(
+  { sessionId, workspaceId, userId }: Awaited<ReturnType<typeof memberSession>>,
+  kind?: "member" | "guest" | "external",
+  installationId: string = crypto.randomUUID(),
+) {
+  const link = crypto.randomUUID();
+  await db.insert(schema.linkedAccounts).values({
+    id: link,
+    workspaceId,
+    userId,
+    provider: "slack",
+    externalTenant: "T1",
+    externalUserId: `U${link.slice(0, 8)}`,
+    verifiedVia: "slack_oidc",
+    verifiedAt: new Date(),
+  });
+  if (kind === "guest") {
+    await db
+      .update(schema.workspaces)
+      .set({ settings: { slack_guest_enabled: true } })
+      .where(eq(schema.workspaces.id, workspaceId));
+  }
+  await askedBy(sessionId, {
     kind: "user",
+    id: userId,
     auth: {
       method: "slack_link",
-      installation_id: crypto.randomUUID(),
-      linked_account_id: crypto.randomUUID(),
+      installation_id: installationId,
+      linked_account_id: link,
       linked_account_revision: 1,
       ...(kind === undefined ? {} : { slack_user_kind: kind }),
     },
-  };
+  });
 }
 
 describe(`what a turn hands in at its end (${ENGINE})`, () => {
@@ -872,7 +922,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       VALUES (${crypto.randomUUID()}, ${worker.workspaceId}, ${session?.ownerId}, ${worker.sessionId},
         ${installationId}, ${bindingId}, ${`${channel}:1000.000100`}, ${channel}, '1000.000100',
         '1000.000100', ${worker.agentId}, ${session?.releaseId})`);
-    await askedBy(worker.sessionId, slackAsk("member"));
+    await slackAsk(worker, "member", installationId);
   }
 
   test("through the real Slack place: a member's turn in a channel freshly known as not shared is kept, and one in a channel never told, or told too long ago, writes nothing", async () => {

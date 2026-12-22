@@ -3512,29 +3512,36 @@
     {
       "idx": 676,
       "version": "7",
-      "when": 1797926340709,
-      "tag": "0676_task_proposal_look_around",
+      "when": 1797919887961,
+      "tag": "0676_workspace_permissions",
       "breakpoints": true
     },
     {
       "idx": 677,
       "version": "7",
-      "when": 1797935038312,
-      "tag": "0677_look_around_outbox_kinds",
+      "when": 1797926340709,
+      "tag": "0677_task_proposal_look_around",
       "breakpoints": true
     },
     {
       "idx": 678,
       "version": "7",
-      "when": 1797936520691,
-      "tag": "0678_task_proposal_start_post",
+      "when": 1797935038312,
+      "tag": "0678_look_around_outbox_kinds",
       "breakpoints": true
     },
     {
       "idx": 679,
       "version": "7",
+      "when": 1797936520691,
+      "tag": "0679_task_proposal_start_post",
+      "breakpoints": true
+    },
+    {
+      "idx": 680,
+      "version": "7",
       "when": 1797942453636,
-      "tag": "0679_routine_resumed_at",
+      "tag": "0680_routine_resumed_at",
       "breakpoints": true
     }
   ]

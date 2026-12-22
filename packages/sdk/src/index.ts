@@ -16,6 +16,7 @@ export {
   type AnswerOutcome,
   answerPending,
   type PendingRequestHandlers,
+  readSessionAccess,
   type WaitForTurnOptions,
   waitForPushRequest,
   waitForReceipt,
