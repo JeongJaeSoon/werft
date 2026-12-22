@@ -182,6 +182,7 @@ node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분
 | `g2` | g와 같은 턴 → 배경 명령과 엔진 답(스트림의 `after_turn` result)이 모두 끝난 순간 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀기. 남는 까닭이 저장 실패인 판 | 아래 저장소 막힘 합격 줄 |
 | `gt` | 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 `worker.transcript.held`를 내면(쓰기 하나가 약 90초 뒤 실패해 batch를 쥐고 다시 보내기 시작) 3초 뒤 풀기. 막힌 시간은 약 110초 | 턴 `completed`, a~f(d는 줄 없음, e는 `worker.transcript.held` → `worker.transcript.resent` → `worker.checkpoint.published` → `worker.stopping` → `worker.released`), 아래 `turn`·`stays`·`after` |
 | `gx` | 끝난 턴 하나 뒤, 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 내려갈 때까지 그대로 둠(약 3분) → 풀기 → 메시지 | 턴 `failed`(`storage_unavailable`), a, b(새 worker가 되살린 저장본 = 막기 전 턴의 저장), d는 끊긴 줄과 끊긴 입력, e는 `worker.transcript.held` → `worker.stopping {kind:"drain"}` → `worker.turn.finalized` → `worker.released`와 종료 코드 0, f |
+| `h` | 25초 걸리는 도구 뒤에 도구가 하나 더 있는 턴 중에 `docker stop` | 그 턴 `interrupted`(`worker_drained`), 이어 가는 턴이 새 worker에서 `completed`, a, b, 앞 worker 로그가 `worker.stopping` → `worker.turn.stopping_at_boundary` → `worker.checkpoint.published` → `worker.released` → `worker.stopped`와 종료 코드 0 |
 
 `gt`의 합격 줄:
 

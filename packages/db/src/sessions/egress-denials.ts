@@ -62,6 +62,8 @@ export type EgressDenialReport = {
   /** The method refused, of a request the proxy read. */
   method?: string | undefined;
   hint?: EgressDenialHint | undefined;
+  /** A credential is carried to the address, so no admin opens it. */
+  credentialRoute?: boolean | undefined;
 };
 
 export type EgressDenialOutcome =
@@ -99,6 +101,7 @@ export async function keepEgressDenial(
     reason?: Exclude<EgressDenialReason, "not_listed"> | undefined;
     method?: string | undefined;
     hint?: EgressDenialHint | undefined;
+    credentialRoute?: boolean | undefined;
   },
 ): Promise<"recorded" | "counted"> {
   const stored = storedEgressHost(refusal.host);
@@ -117,6 +120,7 @@ export async function keepEgressDenial(
       reason: refusal.reason ?? null,
       method: refusal.method ?? null,
       hint: refusal.hint ?? null,
+      credentialRoute: refusal.credentialRoute ?? false,
       firstAt: at,
       lastAt: at,
     })
@@ -131,7 +135,11 @@ export async function keepEgressDenial(
       ],
       // Read once the callers' session lock is held: a transaction that began
       // before the row's did never puts the last time before the first.
-      set: { count: sql`${egressDenials.count} + 1`, lastAt: DB_NOW },
+      set: {
+        count: sql`${egressDenials.count} + 1`,
+        lastAt: DB_NOW,
+        credentialRoute: sql`${egressDenials.credentialRoute} OR excluded.credential_route`,
+      },
     })
     .returning({ count: egressDenials.count });
   return row?.count === 1 ? "recorded" : "counted";
@@ -224,6 +232,7 @@ export function recordEgressDenial(
       reason: report.reason,
       method: report.method,
       hint: report.hint,
+      credentialRoute: report.credentialRoute,
     });
     return { outcome, sessionId: token.sessionId, turnId };
   });

@@ -60,6 +60,15 @@ ap_web GET /v1/sessions | head -1 | jq -c '[.items[] | {id, status}]'   # member
 - 화면은 member로 로그인한 브라우저에서 `node scripts/verify/browser.mjs <run id> login member` 뒤 `open /sessions`. 제목 "세션" 아래 "답변 대기" 영역(없으면 "답을 기다리는 세션이 없습니다."), 그 아래 세션·상태·모델·저장소·최근 열의 행에 제목과 모델·저장소가 보인다. 완료된 행 상태는 "쉬는 중"이다. 권한 요청 대본으로 만든 세션이면 "답변 대기"에 "답을 기다리는 세션 1개", "권한 요청: Write"와 "요청 내용 보기"·"허용"·"거부"가 있고, 표의 작업 상태는 "답변 대기"다. `click 허용` 뒤 turn 1이 `completed`, 영역은 다시 비고 행은 "쉬는 중"이 된다. 사이드바 세션 항목의 답변 대기 배지은 없을 때 `aria-label` "답변 대기 없음"이다.
 - 개인 key의 scope는 그 사람의 지금 scope 안에서만 된다(member는 `recover` 없음, 넘으면 `403 SCOPE_NOT_GRANTABLE`).
 
+## 저장소가 막힌 채 worker에 종료 신호
+
+저장하지 못한 채 내려가는 길을 본다. 저장소가 막히면 엔진이 끊기에 끝을 내지 못한다.
+
+1. 턴 하나를 `completed`까지 돌린 세션에, 첫 도구가 45초쯤 걸리고 둘째 도구가 있는 GATE-SPEC을 보낸다. 엔진은 앞에 선 `sleep`을 거절하므로 `python3 -c "import time; time.sleep(45)"`처럼 쓴다. Slack 장면이면 `infra/compose.mock-slack.yml`로 띄우고, 음소거 스레드는 `slack-event … mention <channel> <seq> <parent> '!mute'`로 만든다.
+2. 도구가 도는 중에 `ap_compose stop localstack`, 이어서 `docker ps --filter "ancestor=werft-worker:verify-ap-<run id>" --format '{{.Names}}'`로 찾은 이 run의 worker에 `docker kill --signal=SIGTERM <name>`.
+3. 100초 안에 그 턴이 `failed`(`worker_gone`), 세션이 `active`가 되고 같은 요청의 새 턴이 `queued`다. `outcome_unknown`이나 `recovery_required`면 실패다. 음소거한 스레드에는 저장하지 못했다는 줄, 아닌 스레드에는 끊김 줄이 하나씩 간다.
+4. `ap_compose start localstack` 뒤 새 턴이 `completed`가 되고, 화면에는 "이어 감"이 없다.
+
 ## Gotchas
 
 - 응답 마지막 줄이 상태 코드다. jq에 넘길 때는 `| head -1`.

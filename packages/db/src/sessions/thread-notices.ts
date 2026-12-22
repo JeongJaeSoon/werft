@@ -144,4 +144,9 @@ export type SessionThreadNotices = {
       unrestored: { paths: readonly string[]; count: number };
     },
   ): Promise<number>;
+  /** Only a muted thread: the others hear the cut turn's own line. */
+  enqueueMutedUnsavedDrainNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
+  ): Promise<number>;
 };

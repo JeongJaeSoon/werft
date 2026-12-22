@@ -27,6 +27,7 @@ import {
   narrowsNothing,
   RulesLine,
 } from "../network-access-rules.tsx";
+import { AgentPublicWebRead } from "../public-web-read.tsx";
 import {
   AskToAllow,
   RequestState,
@@ -43,6 +44,7 @@ export function AgentEgress({ agentId }: { readonly agentId: string }) {
   return (
     <>
       <AllowedAddresses agentId={agentId} />
+      <AgentPublicWebRead agentId={agentId} />
       <RefusedAddresses agentId={agentId} />
     </>
   );
