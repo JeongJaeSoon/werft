@@ -2336,8 +2336,6 @@ const app = createApiApp({
       logger,
     });
     registerMemberRoutes(router, members, invites);
-    // Before the agent routes: /v1/agents/{id} would take
-    // /v1/agents/shadow-day-results.
     agentSettings(router);
     registerAgentRoutes(router, agents);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
