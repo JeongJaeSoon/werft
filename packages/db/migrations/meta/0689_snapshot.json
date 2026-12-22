@@ -1,6 +1,6 @@
 {
-  "id": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
-  "prevId": "3143324e-eb8d-4143-9bac-0998625e66e7",
+  "id": "621048e6-4f7d-4176-b08f-482306d74b28",
+  "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8402,7 +8402,7 @@
         },
         "conversation_turn_permits_refused_by_check": {
           "name": "conversation_turn_permits_refused_by_check",
-          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens')"
+          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens','budget_zero')"
         }
       },
       "isRLSEnabled": false
@@ -15248,6 +15248,13 @@
           "notNull": true,
           "default": 0
         },
+        "spent_converted_usd": {
+          "name": "spent_converted_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "reserved_cost_usd": {
           "name": "reserved_cost_usd",
           "type": "numeric(14, 6)",
@@ -15705,10 +15712,6 @@
         "budget_reservations_nonneg_check": {
           "name": "budget_reservations_nonneg_check",
           "value": "(\"budget_reservations\".\"cost_usd\" >= 0 AND \"budget_reservations\".\"cost_usd\" <> 'NaN') AND \"budget_reservations\".\"tokens\" BETWEEN 0 AND 9007199254740991 AND (\"budget_reservations\".\"settled_cost_usd\" >= 0 AND \"budget_reservations\".\"settled_cost_usd\" <> 'NaN') AND \"budget_reservations\".\"settled_tokens\" BETWEEN 0 AND 9007199254740991"
-        },
-        "budget_reservations_unmetered_check": {
-          "name": "budget_reservations_unmetered_check",
-          "value": "NOT \"budget_reservations\".\"unmetered\" OR (\"budget_reservations\".\"cost_usd\" = 0 AND coalesce(\"budget_reservations\".\"settled_cost_usd\", 0) = 0)"
         }
       },
       "isRLSEnabled": false
@@ -18532,7 +18535,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','budget_zero','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
