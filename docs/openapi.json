@@ -301,6 +301,9 @@
                                   "egress_destination.read",
                                   "egress_request.create",
                                   "installation.settings.manage",
+                                  "login_method.manage",
+                                  "session_cleanup.manage",
+                                  "primary_owner.transfer",
                                   "achievement_rule.manage",
                                   "achievement.review",
                                   "memory.read",
@@ -412,6 +415,9 @@
                                   "egress_destination.read",
                                   "egress_request.create",
                                   "installation.settings.manage",
+                                  "login_method.manage",
+                                  "session_cleanup.manage",
+                                  "primary_owner.transfer",
                                   "achievement_rule.manage",
                                   "achievement.review",
                                   "memory.read",
@@ -579,6 +585,9 @@
                                   "egress_destination.read",
                                   "egress_request.create",
                                   "installation.settings.manage",
+                                  "login_method.manage",
+                                  "session_cleanup.manage",
+                                  "primary_owner.transfer",
                                   "achievement_rule.manage",
                                   "achievement.review",
                                   "memory.read",
@@ -734,6 +743,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -845,6 +857,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -1012,6 +1027,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -6539,6 +6557,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -6650,6 +6671,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -6817,6 +6841,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -6923,6 +6950,9 @@
                     "egress_destination.read",
                     "egress_request.create",
                     "installation.settings.manage",
+                    "login_method.manage",
+                    "session_cleanup.manage",
+                    "primary_owner.transfer",
                     "achievement_rule.manage",
                     "achievement.review",
                     "memory.read",
@@ -7168,6 +7198,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -7279,6 +7312,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -7446,6 +7482,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -7595,6 +7634,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -7706,6 +7748,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -7873,6 +7918,9 @@
                               "egress_destination.read",
                               "egress_request.create",
                               "installation.settings.manage",
+                              "login_method.manage",
+                              "session_cleanup.manage",
+                              "primary_owner.transfer",
                               "achievement_rule.manage",
                               "achievement.review",
                               "memory.read",
@@ -8040,6 +8088,9 @@
                     "egress_destination.read",
                     "egress_request.create",
                     "installation.settings.manage",
+                    "login_method.manage",
+                    "session_cleanup.manage",
+                    "primary_owner.transfer",
                     "achievement_rule.manage",
                     "achievement.review",
                     "memory.read",
@@ -8121,6 +8172,9 @@
                           "egress_destination.read",
                           "egress_request.create",
                           "installation.settings.manage",
+                          "login_method.manage",
+                          "session_cleanup.manage",
+                          "primary_owner.transfer",
                           "achievement_rule.manage",
                           "achievement.review",
                           "memory.read",
@@ -16021,6 +16075,7 @@
                                   "type": "string",
                                   "enum": [
                                     "self_protected",
+                                    "primary_owner",
                                     "last_admin",
                                     "member_disabled",
                                     "account_disabled",
@@ -16062,6 +16117,7 @@
                                   "type": "string",
                                   "enum": [
                                     "self_protected",
+                                    "primary_owner",
                                     "last_admin",
                                     "member_disabled",
                                     "account_disabled",
@@ -16110,6 +16166,7 @@
                               "type": "string",
                               "enum": [
                                 "self_protected",
+                                "primary_owner",
                                 "last_admin",
                                 "member_disabled",
                                 "account_disabled",
@@ -16151,6 +16208,7 @@
                               "type": "string",
                               "enum": [
                                 "self_protected",
+                                "primary_owner",
                                 "last_admin",
                                 "member_disabled",
                                 "account_disabled",
@@ -21065,6 +21123,7 @@
               "recover_owner",
               "bootstrap_owner",
               "set_primary_owner",
+              "transfer_primary_owner",
               "lock_login",
               "takeover",
               "link_account",
@@ -23995,6 +24054,25 @@
         },
         "required": [
           "current_password"
+        ],
+        "additionalProperties": false
+      },
+      "TransferPrimaryOwnerRequest": {
+        "type": "object",
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "minLength": 12
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "current_password",
+          "user_id"
         ],
         "additionalProperties": false
       },
@@ -33707,6 +33785,11 @@
                   },
                   "primary_owner": {
                     "type": "boolean"
+                  },
+                  "primary_owner_since": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                   }
                 },
                 "required": [
@@ -34021,6 +34104,9 @@
                 "egress_destination.read",
                 "egress_request.create",
                 "installation.settings.manage",
+                "login_method.manage",
+                "session_cleanup.manage",
+                "primary_owner.transfer",
                 "achievement_rule.manage",
                 "achievement.review",
                 "memory.read",
@@ -46661,6 +46747,28 @@
                 "type": "null"
               }
             ]
+          },
+          "workspace_admins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "display_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "primary_owner": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "display_name",
+                "primary_owner"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -69459,7 +69567,7 @@
           "Members"
         ],
         "summary": "Issue a one-time password reset link for a member (admin only)",
-        "description": "Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an admin.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Requires the issuer's current password, counted against the issuer's login failure window. An admin cannot issue a link for themselves, nor for a member who administers another workspace. A link for the primary owner of any workspace answers 409 REVISION_CONFLICT with `details.reason_code: primary_owner`, and a link issued before they became the primary owner no longer works. The token is returned once and expires in one hour; issuing another revokes the member's open link. Writes an `issue_password_reset` receipt whose result names the target's role. While password sign-in is closed a link is issued only for the emergency admin, who still signs in with a password; for anyone else only the operator's recovery command issues one then, for an admin.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -69703,7 +69811,395 @@
             }
           },
           "409": {
-            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Password sign-in is closed and the member is not the emergency admin (`details.reason_code: password_login_closed`).",
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The member is the primary owner (`details.reason_code: primary_owner`), or password sign-in is closed and they are not the emergency admin (`password_login_closed`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "- `RATE_LIMITED`: Too many requests; wait for `Retry-After` and retry.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "RATE_LIMITED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/primary-owner": {
+      "post": {
+        "operationId": "transferPrimaryOwner",
+        "tags": [
+          "Members"
+        ],
+        "summary": "Hand the primary owner role to another admin (primary owner only)",
+        "description": "Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: the operator moves the role with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "user_id": "7b0c3f1a-2d4e-4f8a-9c1b-5e6d7a8b9c0d",
+                "current_password": "the password you sign in with"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/TransferPrimaryOwnerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The role has moved.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. You are not the workspace's primary owner, or the current password is wrong.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The other person is not an active admin of this workspace (`details.reason_code: not_eligible`).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -69860,7 +70356,7 @@
         "tags": [
           "Workspace settings"
         ],
-        "summary": "Set the audit log's retention window in days (admin only)",
+        "summary": "Set the audit log's retention window in days (primary owner only)",
         "description": "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
@@ -82555,7 +83051,7 @@
           "Auth"
         ],
         "summary": "List the sign-in providers and where each stands",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every provider, on or off, with the redirect URI to register at it, the endpoints discovery named, and `state`: `draft` (no client ID or secret yet), `needs_test`, `ready`, `enabled`, or `enabled_secret_pending` (on, with a new secret waiting for a test sign-in). A client secret is never returned, only its last four characters.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Every provider, on or off, with the redirect URI to register at it, the endpoints discovery named, and `state`: `draft` (no client ID or secret yet), `needs_test`, `ready`, `enabled`, or `enabled_secret_pending` (on, with a new secret waiting for a test sign-in). A client secret is never returned, only its last four characters.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -82737,7 +83233,7 @@
           "Auth"
         ],
         "summary": "Make a sign-in provider from its issuer; it starts off",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Checks the issuer's discovery document and, when it can be used, keeps the endpoints it names. The provider is made off, with no client ID and no secret: register the returned `redirect_uri` at the provider first.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Checks the issuer's discovery document and, when it can be used, keeps the endpoints it names. The provider is made off, with no client ID and no secret: register the returned `redirect_uri` at the provider first.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -83047,7 +83543,7 @@
           "Auth"
         ],
         "summary": "Check an issuer's discovery document without saving anything",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Reads `<issuer>/.well-known/openid-configuration` now and says whether this server can sign people in with it. A document that cannot be used answers 200 with `outcome: \"failed\"` and the problem; the provider's response body is never returned.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Reads `<issuer>/.well-known/openid-configuration` now and says whether this server can sign people in with it. A document that cannot be used answers 200 with `outcome: \"failed\"` and the problem; the provider's response body is never returned.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -83301,7 +83797,7 @@
           "Auth"
         ],
         "summary": "Change a sign-in provider's settings",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Name only the fields to change, with `If-Match: <revision>`. Anything but `display_name` makes the settings a new revision, so a provider that is off has to pass a test sign-in again before it can be turned on. On a provider that is on, `client_id` and `token_auth_method` cannot change: turn it off first. A request naming `jit_role` or `allowed_domains` that would leave a `jit_role` with no `allowed_domains` is refused with 400 and `details.problem: jit_requires_domains`, whatever the issuer; a provider saved that way before keeps its other fields editable. For Google (`https://accounts.google.com`), where anyone can make an account, `require_verified_email: false` is refused too (`verified_email_required`).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Name only the fields to change, with `If-Match: <revision>`. Anything but `display_name` makes the settings a new revision, so a provider that is off has to pass a test sign-in again before it can be turned on. On a provider that is on, `client_id` and `token_auth_method` cannot change: turn it off first. A request naming `jit_role` or `allowed_domains` that would leave a `jit_role` with no `allowed_domains` is refused with 400 and `details.problem: jit_requires_domains`, whatever the issuer; a provider saved that way before keeps its other fields editable. For Google (`https://accounts.google.com`), where anyone can make an account, `require_verified_email: false` is refused too (`verified_email_required`).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -83736,7 +84232,7 @@
           "Auth"
         ],
         "summary": "Delete a sign-in provider that is off",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Its client secret goes with it. The login methods people made through it stay, so they sign in as the same users if a provider with the same issuer is made again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Its client secret goes with it. The login methods people made through it stay, so they sign in as the same users if a provider with the same issuer is made again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -84001,7 +84497,7 @@
           "Auth"
         ],
         "summary": "Read the provider's discovery document again",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the kept endpoints with what the issuer names now. Only on a provider that is off; the settings become a new revision.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Replaces the kept endpoints with what the issuer names now. Only on a provider that is off; the settings become a new revision.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -84345,7 +84841,7 @@
           "Auth"
         ],
         "summary": "Set the provider's client secret",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Write-only. On a provider that is off the value becomes its secret and the settings a new revision. On a provider that is on the value waits as a replacement: sign-ins keep the secret they have until a test sign-in passes with the new one. The value a provider that is off already has, or the one that already waits (on with none waiting: the one in use), changes nothing: no revision, no receipt, and a test that passed stands. The value in use, sent while another waits, withdraws the one that waits.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Write-only. On a provider that is off the value becomes its secret and the settings a new revision. On a provider that is on the value waits as a replacement: sign-ins keep the secret they have until a test sign-in passes with the new one. The value a provider that is off already has, or the one that already waits (on with none waiting: the one in use), changes nothing: no revision, no receipt, and a test that passed stands. The value in use, sent while another waits, withdraws the one that waits.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -84667,7 +85163,7 @@
           "Auth"
         ],
         "summary": "Begin a test sign-in with the provider as it is set now",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Works on a provider that is off. Sets the flow cookie and answers the provider's URL to open; the browser comes back to the redirect URI and POST /v1/auth/oidc/callback answers `outcome: \"tested\"`. A test makes no account and no session. A pass is written down only if the settings and the secret are still the ones the test started with.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Works on a provider that is off. Sets the flow cookie and answers the provider's URL to open; the browser comes back to the redirect URI and POST /v1/auth/oidc/callback answers `outcome: \"tested\"`. A test makes no account and no session. A pass is written down only if the settings and the secret are still the ones the test started with.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -84977,7 +85473,7 @@
           "Auth"
         ],
         "summary": "Turn a sign-in provider on",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only when a test sign-in passed with the settings as they are now. The provider then shows on the login page.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Only when a test sign-in passed with the settings as they are now. The provider then shows on the login page.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -85286,7 +85782,7 @@
           "Auth"
         ],
         "summary": "Turn a sign-in provider off and end its sessions",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. In one transaction the provider goes off and every live session made through it ends, the caller's own included when they signed in with it. A replacement secret that was waiting is dropped.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). In one transaction the provider goes off and every live session made through it ends, the caller's own included when they signed in with it. A replacement secret that was waiting is dropped.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -85596,7 +86092,7 @@
           "Auth"
         ],
         "summary": "Who may sign in with a password, and the emergency admin",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `password_login` is `on` (everyone with a password) or `emergency_only` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one admin whose password sign-in stays open either way; `eligible: false` says they are no longer an admin who can sign in with a password, so another has to be named before passwords can be closed. `emergency_admin_candidates` are the admins of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. `caller_has_provider_account` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (`locks_out_actor`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). `password_login` is `on` (everyone with a password) or `emergency_only` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one admin whose password sign-in stays open either way; `eligible: false` says they are no longer an admin who can sign in with a password, so another has to be named before passwords can be closed. `emergency_admin_candidates` are the admins of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. `caller_has_provider_account` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (`locks_out_actor`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -85758,7 +86254,7 @@
           "Auth"
         ],
         "summary": "Close or open password sign-in, or name the emergency admin",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One change a request: `password_login` or `emergency_admin_user_id`, each one transaction and one receipt. Closing passwords (`emergency_only`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with `sessions_revoked: 0` and leaves no receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). One change a request: `password_login` or `emergency_admin_user_id`, each one transaction and one receipt. Closing passwords (`emergency_only`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with `sessions_revoked: 0` and leaves no receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -88592,7 +89088,7 @@
           "Installation settings"
         ],
         "summary": "Save execution settings",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves `session_cleanup_after_days` (`session_cleanup.manage`). All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -111229,7 +111725,7 @@
           "Members"
         ],
         "summary": "Change a member's role",
-        "description": "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the emergency admin (409 REVISION_CONFLICT). Writes a `change_member_role` receipt when the role changes.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live admin (409 LAST_ADMIN), demoting the emergency admin (409 REVISION_CONFLICT), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `change_member_role` receipt when the role changes.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -111463,7 +111959,7 @@
             }
           },
           "409": {
-            "description": "- `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership.\n- `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role.\n- `LAST_ADMIN`: The change would leave the workspace with no live admin.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another admin with PATCH /v1/login-settings first.",
+            "description": "- `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership.\n- `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role.\n- `LAST_ADMIN`: The change would leave the workspace with no live admin.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`: name another admin with PATCH /v1/login-settings first) or the primary owner (`primary_owner`: transfer primary owner first).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -111586,7 +112082,7 @@
           "Members"
         ],
         "summary": "Disable a member of the workspace",
-        "description": "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -111820,7 +112316,7 @@
             }
           },
           "409": {
-            "description": "- `LAST_ADMIN`: The change would leave the workspace with no live admin.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another admin with PATCH /v1/login-settings first.",
+            "description": "- `LAST_ADMIN`: The change would leave the workspace with no live admin.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`: name another admin with PATCH /v1/login-settings first) or the primary owner (`primary_owner`: transfer primary owner first).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -112295,7 +112791,7 @@
           "Members"
         ],
         "summary": "Suspend an account",
-        "description": "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin or the primary owner of any workspace answers 409 (`details.reason_code` names which). Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -112529,7 +113025,7 @@
             }
           },
           "409": {
-            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another admin with PATCH /v1/login-settings first.",
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`: name another admin with PATCH /v1/login-settings first) or the primary owner (`primary_owner`: transfer primary owner first).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

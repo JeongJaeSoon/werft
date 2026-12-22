@@ -437,6 +437,14 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // The installation's connections, repositories and remote MCP servers,
   // and the settings document that exports and imports them.
   "installation.settings.manage",
+  // How people sign in: login providers, closing password sign-in and the
+  // emergency admin. The primary owner's alone.
+  "login_method.manage",
+  // Turning on the cleanup of unused sessions and its period: it deletes what
+  // an audit would read, so it is the primary owner's alone.
+  "session_cleanup.manage",
+  // Hand the primary owner role to another admin: its holder alone.
+  "primary_owner.transfer",
   // Achievement categories, types, rules and the judge settings.
   "achievement_rule.manage",
   // Confirming or rejecting an achievement: managers and its agent's admins.
@@ -514,6 +522,9 @@ const ACTION_RESOURCE_KINDS: Record<
   "egress_destination.read": new Set(["agent"]),
   "egress_request.create": new Set(["agent"]),
   "installation.settings.manage": new Set(["workspace"]),
+  "login_method.manage": new Set(["workspace"]),
+  "session_cleanup.manage": new Set(["workspace"]),
+  "primary_owner.transfer": new Set(["workspace"]),
   "achievement_rule.manage": new Set(["workspace"]),
   "achievement.review": new Set(["agent"]),
   "memory.read": new Set(["workspace", "agent", "memory"]),
@@ -675,11 +686,12 @@ export const AUTHORIZATION_REASON_VALUES = [
   "cleaned_up",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
-  // admin stays; the emergency admin stays an enabled admin; a key holds no
-  // scope its issuer lacks.
+  // admin stays; the emergency admin stays an enabled admin; the primary
+  // owner stays one too; a key holds no scope its issuer lacks.
   "self_protected",
   "last_admin",
   "emergency_admin",
+  "primary_owner",
   "scope_not_grantable",
   // Access decisions.
   // A workspace rule refused, or the policy could not be read.
