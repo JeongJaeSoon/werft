@@ -52,6 +52,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 `DELETE /v1/api-keys/{id}` で取り消したキーは次のリクエストから `401` になります。すでに取り消されたキーを再度取り消しても変更はなく `receipt_id: null` が返ります。
 
+個人キーはワークスペースの admin も失効できます（[メンバーの個人 API キーを失効させる](/members#メンバーの個人-api-キーを失効させる)）。その場合、本人の一覧ではそのキーに `admin_revocation.reason`（admin が入力した理由）が付きます。
+
 ## 3. SDK・HTTP API でキーを確認する
 
 `new Werft()` は環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読むか、`baseUrl`・`apiKey` オプションを受け取ります。SDK はキーを `Authorization` ヘッダーのみで送り、ブラウザーや loopback 以外の `http://` アドレスではクライアントを生成しません（[クライアントオプション](/sdk#client-options)）。`auth.me` と `root.get` は `sessions:read` を持つキーで呼び出します。
