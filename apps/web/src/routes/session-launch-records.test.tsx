@@ -124,7 +124,7 @@ describe("the session's isolation level and launch records", () => {
         return json(200, records);
       },
     });
-    await screen.findByRole("button", { name: "세션 종료" });
+    await screen.findByRole("button", { name: "세션 끝내기" });
     await waitFor(() =>
       expect(
         document.querySelector('[data-slot="session-info"]'),
