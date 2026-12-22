@@ -602,6 +602,9 @@ describe("an agent's own proposal by the channel's listening, through the real s
         schema.createPostgresConversationProposals(db, {
           openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
         }),
+        schema.createPostgresConversationRoutineProposals(db, {
+          openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
       )
       .post(turnId);
     const { rows } = await client.query(

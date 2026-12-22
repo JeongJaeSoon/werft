@@ -99,7 +99,6 @@ import {
   continueOnMention,
   runThreadCommand,
   slackThreadCommand,
-  type ThreadCommandDeps,
   unmuteOnRequest,
 } from "./slack-thread-commands.ts";
 import {
