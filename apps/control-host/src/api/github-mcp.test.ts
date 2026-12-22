@@ -40,6 +40,7 @@ import {
   createPushRequestService,
   createWerftMcpServer,
   createWorkerGateway,
+  emptyPermissionPolicy,
   GITHUB_MCP_UPSTREAM_PATH,
   githubMcpBinding,
   type PushActor,
@@ -741,10 +742,11 @@ describe("the built-in github MCP server on stored rows", () => {
       expect(outcome(await merge(token, id))).toBe("approval_missing");
     });
 
-    test("an allow of a turn that ended runs nothing", async () => {
-      const { token, allow, claim } = await asking();
+    test("an allow of a turn that ended runs nothing, once or kept for the session", async () => {
+      const { token, allow, claim, userId } = await asking();
       const id = randomUUID();
       await allow(id);
+      await allow(randomUUID(), { keptBy: userId });
       await db
         .update(schema.turns)
         .set({ status: "completed" })
@@ -822,6 +824,34 @@ describe("the built-in github MCP server on stored rows", () => {
       expect(outcome(await merge(token, randomUUID()))).toBe(
         "approval_missing",
       );
+    });
+
+    test("an allow of this very call runs nothing once an admin denies the turn's requester submits", async () => {
+      const { token, allow, userId } = await asking();
+      const id = randomUUID();
+      await allow(id);
+      const [member] = await db
+        .select({ workspaceId: schema.memberships.workspaceId })
+        .from(schema.memberships)
+        .where(eq(schema.memberships.userId, userId));
+      const workspaceId = member?.workspaceId ?? "";
+      await db.insert(schema.workspacePermissionPolicies).values({
+        workspaceId,
+        revision: 1,
+        changedBy: userId,
+        policy: {
+          ...emptyPermissionPolicy(workspaceId),
+          assignments: [
+            {
+              target: { kind: "user", id: userId },
+              roles: [],
+              groups: [],
+              permissions: [{ action: "session.submit", effect: "deny" }],
+            },
+          ],
+        },
+      });
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
     });
 
     test("in a session whose engine runs in auto mode, it runs with no allow, as before", async () => {

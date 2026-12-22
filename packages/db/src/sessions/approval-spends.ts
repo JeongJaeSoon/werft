@@ -1,7 +1,11 @@
 import { permissionModeOf, specSourceSchema } from "@werft-ai/contracts";
-import type { CallApproval } from "@werft-ai/platform";
+import { type CallApproval, permissionEffect } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
-import { requestPlace, turnPlace } from "../access-control/index.ts";
+import {
+  readPermissionSources,
+  requestPlace,
+  turnPlace,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   approvalSpends,
@@ -10,17 +14,17 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { runningTurnId } from "./mcp-egress.ts";
 import { sessionAllowCovers } from "./request-places.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
 
 /**
  * What lets the built-in GitHub server run a call a person must approve,
  * read from the server's own records only. A session whose engine runs in
- * auto mode needs none. Otherwise a one-time allow of the running turn of
- * this attempt, for this very call, is spent on it; failing that, the allows
- * kept for the session that cover the running turn are handed back to be
- * judged again on who gave them. A session with no spec on record needs one.
+ * auto mode needs none. Otherwise nothing runs once the running turn's
+ * requester is denied submits. A one-time allow of the running turn of this
+ * attempt, for this very call, is spent on it; failing that, the allows kept
+ * for the session that cover the running turn are handed back to be judged
+ * again on who gave them. A session with no spec on record needs one.
  */
 export async function spendCallApproval(
   db: Database,
@@ -32,7 +36,11 @@ export async function spendCallApproval(
   },
 ): Promise<CallApproval> {
   const [session] = await db
-    .select({ ownerId: sessions.ownerId, specSource: sessions.specSource })
+    .select({
+      ownerId: sessions.ownerId,
+      workspaceId: sessions.workspaceId,
+      specSource: sessions.specSource,
+    })
     .from(sessions)
     .where(eq(sessions.id, input.sessionId))
     .limit(1);
@@ -40,6 +48,36 @@ export async function spendCallApproval(
   const spec = specSourceSchema.safeParse(session.specSource);
   if (spec.success && permissionModeOf(spec.data) === "auto") {
     return { kind: "not_needed" };
+  }
+  const [turn] = await db
+    .select({
+      sequence: turns.sequence,
+      kind: turns.requesterKind,
+      userId: turns.requesterId,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        eq(turns.attemptId, input.attemptId),
+        eq(turns.status, "running"),
+      ),
+    )
+    .limit(1);
+  if (turn === undefined) return { kind: "none" };
+  const turnId = String(turn.sequence);
+  // An explicit denial of the requester's submits wins at once, ahead of the
+  // interrupt it starts reaching the worker.
+  if (
+    session.workspaceId !== null &&
+    turn.kind === "user" &&
+    turn.userId !== null &&
+    permissionEffect(
+      "session.submit",
+      await readPermissionSources(db, session.workspaceId, turn.userId),
+    ) === "deny"
+  ) {
+    return { kind: "none" };
   }
   const allowed = and(
     eq(pendingRequests.sessionId, input.sessionId),
@@ -69,8 +107,6 @@ export async function spendCallApproval(
       .returning({ requestId: approvalSpends.requestId });
     if (spent !== undefined) return { kind: "spent" };
   }
-  const turnId = await runningTurnId(db, input);
-  if (turnId === null) return { kind: "none" };
   const asked = await turnPlace(
     db,
     async () => [],
