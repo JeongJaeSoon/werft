@@ -125,7 +125,7 @@ node "$B" "$RUN" open /members/teams
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 구성원·팀 LinkTabs이고 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 SegmentedControl “역할로 보기”는 전체·어드민·멤버와 개수이며 검색과 함께 거른다. 구성원 표는 `role=table`, 이름 “구성원 표”의 GridTable이며 tr/td가 아니다. 행을 누르면 편집이 열린다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 구성원 표에 invitee가 상태 “초대 중” 행으로 있고, 그 행 메뉴에 “회수”가 있다. 옛 주소 `/members/invites`는 `/members`로 옮겨지고, `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
+기대: 구성원·팀 LinkTabs이고 탭 아래 구역 제목은 없다. 머리의 버튼은 구성원 탭에서 “구성원 초대”, 팀 탭에서 “팀 만들기”다. 표 위 SegmentedControl “역할로 보기”는 전체·어드민·멤버와 개수이며 검색과 함께 거른다. 구성원 표는 `role=table`, 이름 “구성원 표”의 GridTable이며 tr/td가 아니다. 행 메뉴의 “구성원 편집”으로 편집을 연다. “구성원 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 구성원 표에 invitee가 상태 “초대 중” 행으로 있고, 그 행 메뉴에 “회수”가 있다. 옛 주소 `/members/invites`는 `/members`로 옮겨지고, `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
 
 역할·비활성은 수락한 member에만 수행한다. 첫 admin(`owner`)을 비활성화하지 않는다.
 
@@ -161,7 +161,7 @@ ap_web GET /v1/my-teams
 ap_as owner
 ```
 
-기대: create 201, add·get·rename·list 200. team 이름 Verify renamed와 member가 보인다. my-teams에도 그 팀이 있다. 브라우저 `/members/teams/$TID`에서 이름과 “팀 구성원 N명” 표(구성원·역할·추가한 날·관리 열, 640px 이하에서 추가한 날이 빠진다), 검색 combobox “추가할 사람”(이름·이메일로 찾고 고르면 칩으로 쌓이며 버튼이 “추가”→“N명 추가”), 목록 검색 칸, 위험 영역의 “팀 삭제”를 확인한다. combobox는 native select가 아니므로 `select`가 아니라 `type '[role=combobox]' '<이름>'` → `key ArrowDown` → `key Enter`로 고른다. 팀 구성원(member)에게는 역할·관리 열과 추가 칸·위험 영역이 없고 `/v1/members`를 부르지 않는다. 삭제는 아래 마지막 정리에서 한다.
+기대: create 201, add·get·rename·list 200. team 이름 Verify renamed와 member가 보인다. my-teams에도 그 팀이 있다. 브라우저 `/members/teams/$TID`에서 이름과 “팀 구성원 N명” 표(구성원·역할·추가한 날·관리 열, 640px 이하에서 추가한 날이 빠진다), “구성원 추가” 버튼, 목록 검색 칸, 위험 영역의 “팀 삭제”를 확인한다. “구성원 추가”가 여는 대화상자의 검색 combobox “추가할 사람”은 이름·이메일로 찾고 고르면 칩으로 쌓인다(제출 버튼은 두 명부터 “N명 추가”). native select가 아니므로 `select`가 아니라 `type 'input[role=combobox]' '<이름>'` → `key ArrowDown` → `key Enter`로 고른다. 팀 구성원(member)에게는 역할·관리 열과 “구성원 추가”·위험 영역이 없고 `/v1/members`를 부르지 않는다. 삭제는 아래 마지막 정리에서 한다.
 
 ## P-API-AGENTS — 카드·release·활성화·관리자
 
