@@ -86,6 +86,35 @@ describe("허용 주소 화면", () => {
     expect(within(rows[0] as HTMLElement).queryByText("사설 주소")).toBe(null);
   });
 
+  test("와일드카드 줄은 '하위 이름 전부'로 보이고, 표 위에 이 표가 무엇을 여는지 알리는 설명 한 줄이 있다", async () => {
+    renderAt(
+      PAGE,
+      routes([destination({ host: "*.docs.example.com" }), PUBLIC]),
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("*.docs.example.com:443");
+    expect(rows[0]?.textContent).toContain("하위 이름 전부");
+    expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
+    expect(
+      screen.getByText(
+        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("[보안] 이미 열린 주소(패키지 레지스트리 등)의 줄 옆에만 '이미 열려 있음' 안내가 보인다", async () => {
+    const registry = destination({
+      host: "registry.npmjs.org",
+      notice: "credential_route",
+    });
+    renderAt(PAGE, routes([registry, PUBLIC]));
+    const rows = within(await list()).getAllByRole("listitem");
+    const notice =
+      "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.";
+    expect(rows[0]?.textContent).toContain(notice);
+    expect(rows[1]?.textContent).not.toContain(notice);
+  });
+
   for (const [status, code] of [
     [403, "FORBIDDEN"],
     [500, "INTERNAL"],
@@ -268,7 +297,7 @@ describe("허용 주소 화면", () => {
       400,
       "BAD_REQUEST",
       "host_invalid",
-      "주소는 정확한 이름이나 IP 주소 하나입니다. 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
+      "주소는 정확한 이름이나 IP 주소 하나, 또는 맨 왼쪽 *.과 이름 둘 이상(*.example.com)입니다. 다른 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
     ],
     [
       503,
