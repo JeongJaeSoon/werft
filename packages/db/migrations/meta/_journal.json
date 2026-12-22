@@ -3599,6 +3599,13 @@
       "when": 1797968791269,
       "tag": "0688_look_around_posts_and_stops",
       "breakpoints": true
+    },
+    {
+      "idx": 689,
+      "version": "7",
+      "when": 1797976457786,
+      "tag": "0689_session_task_closed_at",
+      "breakpoints": true
     }
   ]
 }

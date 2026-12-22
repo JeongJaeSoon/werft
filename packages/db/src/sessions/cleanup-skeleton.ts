@@ -219,6 +219,7 @@ export const SESSION_SKELETON = {
   // Its rules, no text: what says the session was a task.
   task_closing: "keep",
   task_closed_reason: "keep",
+  task_closed_at: "keep",
 } as const satisfies Record<string, Left>;
 
 /**

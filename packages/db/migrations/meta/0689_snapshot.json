@@ -1,6 +1,6 @@
 {
-  "id": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
-  "prevId": "3143324e-eb8d-4143-9bac-0998625e66e7",
+  "id": "6b933797-6146-424b-84d4-b52dd8df712f",
+  "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21451,6 +21451,12 @@
         "task_closed_reason": {
           "name": "task_closed_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_closed_at": {
+          "name": "task_closed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
