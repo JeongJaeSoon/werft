@@ -8,53 +8,112 @@ import {
 import {
   type ApiConnectionStore,
   type Caller,
-  lastFour,
+  MANAGEMENT_ROLES,
   type SecretKey,
 } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
-import { lockedRole } from "../../access-control/index.ts";
+import { and, eq, isNull } from "drizzle-orm";
+import { holdsRight, lockedRole } from "../../access-control/index.ts";
 import { lockAgent } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
-import { agentApiConnections, apiConnections } from "../../schema.ts";
+import { apiConnectionHosts, apiConnections } from "../../schema.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
-import { createApiConnection, putApiConnectionKey } from "./api-connections.ts";
+import {
+  createApiConnection,
+  deleteApiConnection,
+  putApiConnectionKey,
+} from "./api-connections.ts";
+import { listAgentApiConnections, listApiConnections } from "./list.ts";
 
 /** Stores each management change and its receipt in the same transaction. */
 export function createPostgresApiConnectionStore(
   db: Database,
   secret: SecretKey | null,
 ): ApiConnectionStore {
-  async function checkManager(
+  // The right is read again inside the write's transaction: a person removed
+  // from the agent's administrators meanwhile changes nothing.
+  async function authorize(
     tx: Database,
     caller: Caller,
-  ): Promise<{ userId: UserId } | { refused: "actor_inactive" | "outranked" }> {
+    agentId: string | null,
+  ): Promise<
+    | { userId: UserId; workspaceManager: boolean }
+    | { refused: "actor_inactive" | "outranked" | "not_found" }
+  > {
     const userId = caller.actor?.userId;
     if (!userId) return { refused: "actor_inactive" };
     const role = await lockedRole(tx, caller.ownerId, userId);
     if (role === null) return { refused: "actor_inactive" };
-    if (!WORKSPACE_MANAGER_ROLES.some((manager) => manager === role))
-      return { refused: "outranked" };
-    return { userId: parseUserId(userId) };
+    const holds = await holdsRight(tx, caller.ownerId, userId, {
+      role,
+      roles:
+        agentId === null
+          ? WORKSPACE_MANAGER_ROLES
+          : (MANAGEMENT_ROLES["agent.manage"] ?? []),
+      agentId,
+    });
+    if (!holds) return { refused: "outranked" };
+    if (agentId !== null && !(await lockAgent(tx, caller.ownerId, agentId)))
+      return { refused: "not_found" };
+    return {
+      userId: parseUserId(userId),
+      workspaceManager: WORKSPACE_MANAGER_ROLES.some((held) => held === role),
+    };
+  }
+
+  /** The connection at this level, locked, as a receipt names it. */
+  async function connectionAt(
+    tx: Database,
+    workspaceId: string,
+    agentId: string | null,
+    connectionId: string,
+    lock: "share" | "update",
+  ) {
+    const [connection] = await tx
+      .select({ name: apiConnections.name })
+      .from(apiConnections)
+      .where(
+        and(
+          eq(apiConnections.workspaceId, workspaceId),
+          agentId === null
+            ? isNull(apiConnections.agentId)
+            : eq(apiConnections.agentId, agentId),
+          eq(apiConnections.id, connectionId),
+        ),
+      )
+      .for(lock);
+    if (!connection) return null;
+    const hosts = await tx
+      .select({
+        host: apiConnectionHosts.host,
+        port: apiConnectionHosts.port,
+      })
+      .from(apiConnectionHosts)
+      .where(eq(apiConnectionHosts.connectionId, connectionId))
+      .orderBy(apiConnectionHosts.host, apiConnectionHosts.port);
+    return { name: connection.name, hosts };
   }
 
   return {
-    create(caller, request, rules) {
+    create(caller, agentId, request, rules) {
       return db.transaction(async (tx) => {
-        const manager = await checkManager(tx, caller);
-        if ("refused" in manager) return manager;
+        const actor = await authorize(tx, caller, agentId);
+        if ("refused" in actor) return actor;
         const id = crypto.randomUUID();
         const workspaceId = parseWorkspaceId(caller.ownerId);
+        const hosts = request.hosts.map(({ host, port }) => ({
+          host,
+          port: port ?? 443,
+        }));
         const result = await createApiConnection(tx, {
           id,
           workspaceId,
+          agentId: agentId === null ? null : parseAgentId(agentId),
+          // Opening an address is a workspace admin's to do.
+          opensHosts: actor.workspaceManager,
           name: request.name,
-          subjectKinds: request.subject_kinds ?? [],
           ...rules,
-          createdByUserId: manager.userId,
-          hosts: request.hosts.map(({ host, port }) => ({
-            host,
-            port: port ?? 443,
-          })),
+          createdByUserId: actor.userId,
+          hosts,
           fields: request.fields.map((field) => ({
             fieldNo: field.field_no,
             envName: field.env_name,
@@ -69,110 +128,97 @@ export function createPostgresApiConnectionStore(
           operation: "create_api_connection",
           resource: { kind: "workspace", id: workspaceId },
           workspaceId,
-          result: { connection_id: id },
+          result: {
+            connection_id: id,
+            ...(agentId === null ? {} : { agent_id: agentId }),
+            name: request.name,
+            hosts,
+          },
         });
         return { saved: { id } };
       });
     },
 
-    putKey(caller, connectionId, request) {
+    putKey(caller, agentId, connectionId, request) {
       if (!secret) return Promise.resolve({ refused: "secret_store_off" });
       return db.transaction(async (tx) => {
-        const manager = await checkManager(tx, caller);
-        if ("refused" in manager) return manager;
+        const actor = await authorize(tx, caller, agentId);
+        if ("refused" in actor) return actor;
         const workspaceId = parseWorkspaceId(caller.ownerId);
-        const subject =
-          request.subject.kind === "agent"
-            ? {
-                kind: "agent" as const,
-                agentId: parseAgentId(request.subject.agent_id),
-              }
-            : request.subject;
+        const named = await connectionAt(
+          tx,
+          workspaceId,
+          agentId,
+          connectionId,
+          "share",
+        );
+        if (!named) return { refused: "not_found" };
         const result = await putApiConnectionKey(tx, secret, {
           workspaceId,
           connectionId,
-          subject,
+          subject:
+            agentId === null
+              ? { kind: "workspace" }
+              : { kind: "agent", agentId: parseAgentId(agentId) },
           values: new Map(
             request.fields.map(({ field_no, value }) => [field_no, value]),
           ),
-          setByUserId: manager.userId,
+          setByUserId: actor.userId,
         });
         if (result.outcome !== "stored") {
           return {
             refused:
-              result.outcome === "subject_not_found"
-                ? "not_found"
-                : result.outcome,
+              result.outcome === "fields_mismatch" ||
+              result.outcome === "invalid_value"
+                ? result.outcome
+                : "not_found",
           };
         }
-        const summary = {
-          version: result.version,
-          fields: request.fields.map(({ field_no, value }) => ({
-            field_no,
-            last4: lastFour(value),
-          })),
-        };
         await writeSucceededReceipt(tx, caller, {
           operation: "set_api_connection_key",
           resource: { kind: "workspace", id: workspaceId },
           workspaceId,
           result: {
             connection_id: connectionId,
-            subject: request.subject,
-            ...summary,
+            ...(agentId === null ? {} : { agent_id: agentId }),
+            ...named,
+            version: result.version,
           },
         });
-        return { saved: summary };
+        return { saved: { version: result.version } };
       });
     },
 
-    setEnabled(caller, connectionId, agentId, enabled) {
+    remove(caller, agentId, connectionId) {
       return db.transaction(async (tx) => {
-        const manager = await checkManager(tx, caller);
-        if ("refused" in manager) return manager;
-        const workspaceId = caller.ownerId;
-        if (!(await lockAgent(tx, workspaceId, agentId)))
-          return { refused: "not_found" };
-        const [connection] = await tx
-          .select({ id: apiConnections.id })
-          .from(apiConnections)
-          .where(
-            and(
-              eq(apiConnections.workspaceId, workspaceId),
-              eq(apiConnections.id, connectionId),
-            ),
-          )
-          .for("share");
-        if (!connection) return { refused: "not_found" };
-        if (enabled) {
-          await tx
-            .insert(agentApiConnections)
-            .values({
-              workspaceId,
-              agentId,
-              connectionId,
-              enabledByUserId: manager.userId,
-            })
-            .onConflictDoNothing();
-        } else {
-          await tx
-            .delete(agentApiConnections)
-            .where(
-              and(
-                eq(agentApiConnections.workspaceId, workspaceId),
-                eq(agentApiConnections.agentId, agentId),
-                eq(agentApiConnections.connectionId, connectionId),
-              ),
-            );
-        }
+        const actor = await authorize(tx, caller, agentId);
+        if ("refused" in actor) return actor;
+        const workspaceId = parseWorkspaceId(caller.ownerId);
+        const named = await connectionAt(
+          tx,
+          workspaceId,
+          agentId,
+          connectionId,
+          "update",
+        );
+        if (!named) return { refused: "not_found" };
+        await deleteApiConnection(tx, workspaceId, connectionId);
         await writeSucceededReceipt(tx, caller, {
-          operation: "set_agent_api_connection",
+          operation: "delete_api_connection",
           resource: { kind: "workspace", id: workspaceId },
           workspaceId,
-          result: { connection_id: connectionId, agent_id: agentId, enabled },
+          result: {
+            connection_id: connectionId,
+            ...(agentId === null ? {} : { agent_id: agentId }),
+            ...named,
+          },
         });
-        return { saved: { enabled } };
+        return { saved: { id: connectionId } };
       });
     },
+
+    list: (workspaceId) => listApiConnections(db, workspaceId),
+    listForAgent: (workspaceId, agentId) =>
+      listAgentApiConnections(db, { workspaceId, agentId }),
   };
 }

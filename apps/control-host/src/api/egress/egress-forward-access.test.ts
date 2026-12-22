@@ -17,7 +17,7 @@ import {
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { launchSession } from "@werft-ai/db/testing/launches";
-import { releaseAgent, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
+import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   apiConnectionStandIn,
   callerFor,
@@ -175,13 +175,8 @@ const ask = (host: string, features?: string[]) =>
     }),
   });
 
-/** A connection to keys.example.com with a workspace key, on for the session's agent. */
+/** A workspace connection to keys.example.com with its key. */
 async function connected(sessionId: string, secretKey: SecretKey) {
-  const [session] = await db
-    .select({ releaseId: sessions.agentReleaseId })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId));
-  const { agentId } = await releaseAgent(db, session?.releaseId ?? "");
   const userId = crypto.randomUUID();
   await db.insert(users).values({
     id: userId,
@@ -206,6 +201,7 @@ async function connected(sessionId: string, secretKey: SecretKey) {
   const store = createPostgresApiConnectionStore(db, secretKey);
   const made = await store.create(
     admin,
+    null,
     {
       name: "demo",
       hosts: [{ host: "keys.example.com" }],
@@ -215,11 +211,9 @@ async function connected(sessionId: string, secretKey: SecretKey) {
   );
   if (!("saved" in made)) throw new Error(made.refused);
   const value = `not-a-real-key-${crypto.randomUUID()}`;
-  await store.putKey(admin, made.saved.id, {
-    subject: { kind: "workspace" },
+  await store.putKey(admin, null, made.saved.id, {
     fields: [{ field_no: 1, value }],
   });
-  await store.setEnabled(admin, made.saved.id, agentId, true);
   const standIn = apiConnectionStandIn(
     secretKey,
     { sessionId, connectionId: made.saved.id, fieldNo: 1 },

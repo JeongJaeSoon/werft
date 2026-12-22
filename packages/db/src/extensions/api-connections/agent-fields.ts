@@ -1,7 +1,17 @@
-import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  isNull,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../queries.ts";
 import {
-  agentApiConnections,
   apiConnectionFields,
   apiConnectionHosts,
   apiConnectionKeys,
@@ -9,9 +19,14 @@ import {
 } from "../../schema.ts";
 
 /**
- * The fields of every connection turned on for the agent that holds a key the
- * agent can use: its own or the workspace's. With an address, only the
- * connections whose keys go there.
+ * The fields of every connection the agent uses: its own, and the workspace's
+ * that none of its own overrides by a variable name. An overridden one is as
+ * if it did not exist, whether or not the agent's can be used. Each holds its
+ * level's key. With an address, only the connections whose keys go there.
+ *
+ * `opensAddress` says the address needs no allow of its own: a workspace
+ * admin registered it, on this connection or on a workspace one this
+ * connection overrides.
  */
 export function agentApiConnectionFields(
   db: Database,
@@ -21,11 +36,83 @@ export function agentApiConnectionFields(
     address?: { host: string; port: number };
   },
 ) {
+  const one = { one: sql`1` };
+  const theirs = alias(apiConnectionFields, "workspace_fields");
+  const mine = alias(apiConnectionFields, "agent_fields");
+  const agentSubject = `agent:${of.agentId.toLowerCase()}`;
+  const goesTo = (connectionId: SQL) =>
+    of.address === undefined
+      ? undefined
+      : exists(
+          db
+            .select(one)
+            .from(apiConnectionHosts)
+            .where(
+              and(
+                eq(apiConnectionHosts.connectionId, connectionId),
+                eq(apiConnectionHosts.host, of.address.host),
+                eq(apiConnectionHosts.port, of.address.port),
+              ),
+            ),
+        );
+  const holdsKey = (connectionId: SQL, subject: string) =>
+    exists(
+      db
+        .select(one)
+        .from(apiConnectionKeys)
+        .where(
+          and(
+            eq(apiConnectionKeys.connectionId, connectionId),
+            eq(apiConnectionKeys.subject, subject),
+          ),
+        ),
+    );
+  // The workspace connection shares a variable name with one of the agent's.
+  const overridden = exists(
+    db
+      .select(one)
+      .from(theirs)
+      .innerJoin(
+        mine,
+        and(
+          eq(mine.workspaceId, theirs.workspaceId),
+          eq(mine.envName, theirs.envName),
+          eq(mine.agentId, of.agentId),
+        ),
+      )
+      .where(eq(theirs.connectionId, apiConnections.id)),
+  );
+  // This connection overrides a workspace one that opens the same address.
+  const overridesAnOpenOne =
+    of.address === undefined
+      ? undefined
+      : exists(
+          db
+            .select(one)
+            .from(mine)
+            .innerJoin(
+              theirs,
+              and(
+                eq(theirs.workspaceId, mine.workspaceId),
+                eq(theirs.envName, mine.envName),
+                isNull(theirs.agentId),
+              ),
+            )
+            .where(
+              and(
+                eq(mine.connectionId, apiConnections.id),
+                goesTo(sql`${theirs.connectionId}`),
+                holdsKey(sql`${theirs.connectionId}`, "workspace"),
+              ),
+            ),
+        );
+  const id = sql`${apiConnections.id}`;
   return db
     .select({
       connectionId: apiConnectionFields.connectionId,
       connectionName: apiConnections.name,
-      subjectKinds: apiConnections.subjectKinds,
+      agentId: apiConnections.agentId,
+      opensAddress: sql<boolean>`${or(eq(apiConnections.opensHosts, true), overridesAnOpenOne)}`,
       methods: apiConnections.methods,
       pathPatterns: apiConnections.pathPatterns,
       fieldNo: apiConnectionFields.fieldNo,
@@ -35,47 +122,26 @@ export function agentApiConnectionFields(
       fakePrefix: apiConnectionFields.fakePrefix,
       fakeLength: apiConnectionFields.fakeLength,
     })
-    .from(agentApiConnections)
-    .innerJoin(
-      apiConnections,
-      eq(apiConnections.id, agentApiConnections.connectionId),
-    )
+    .from(apiConnections)
     .innerJoin(
       apiConnectionFields,
       eq(apiConnectionFields.connectionId, apiConnections.id),
     )
     .where(
       and(
-        eq(agentApiConnections.workspaceId, of.workspaceId),
-        eq(agentApiConnections.agentId, of.agentId),
-        of.address === undefined
-          ? undefined
-          : exists(
-              db
-                .select({ one: sql`1` })
-                .from(apiConnectionHosts)
-                .where(
-                  and(
-                    eq(apiConnectionHosts.connectionId, apiConnections.id),
-                    eq(apiConnectionHosts.host, of.address.host),
-                    eq(apiConnectionHosts.port, of.address.port),
-                  ),
-                ),
-            ),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(apiConnectionKeys)
-            .where(
-              and(
-                eq(apiConnectionKeys.connectionId, apiConnections.id),
-                inArray(apiConnectionKeys.subject, [
-                  "workspace",
-                  `agent:${of.agentId.toLowerCase()}`,
-                ]),
-              ),
-            ),
+        eq(apiConnections.workspaceId, of.workspaceId),
+        or(
+          and(
+            isNull(apiConnections.agentId),
+            not(overridden),
+            holdsKey(id, "workspace"),
+          ),
+          and(
+            eq(apiConnections.agentId, of.agentId),
+            holdsKey(id, agentSubject),
+          ),
         ),
+        goesTo(id),
       ),
     )
     .orderBy(

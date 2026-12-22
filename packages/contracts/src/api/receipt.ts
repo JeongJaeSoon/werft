@@ -324,6 +324,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_api_connection",
   "set_api_connection_key",
   "set_agent_api_connection",
+  "delete_api_connection",
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
   // A workspace MCP server's tool default and an admin's word by tool, before

@@ -1,0 +1,424 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  parseAgentId,
+  parseUserId,
+  parseWorkspaceId,
+} from "@werft-ai/contracts";
+import { SecretKey, type SessionCatalog } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { agentIdOfRelease } from "../../agents/index.ts";
+import type { Database } from "../../queries.ts";
+import * as schema from "../../schema.ts";
+import {
+  agents,
+  egressBundleEntries,
+  egressRequests,
+  sessions,
+  workerCredentials,
+} from "../../schema.ts";
+import {
+  insertEgressBundleEntries,
+  placedBundle,
+} from "../../sessions/egress-destinations.ts";
+import { createPostgresEgressForwardRead } from "../../sessions/egress-forward.ts";
+import { rowsOf } from "../../statement-rows.ts";
+import { fixtureAgent } from "../../testing/fixture-agent.ts";
+import { fixtureTeam } from "../../testing/fixture-team.ts";
+import { testWorkerGateway } from "../../testing/gateway.ts";
+import { idOf, person } from "../../testing/people.ts";
+import { claimedSession } from "../../testing/sessions.ts";
+import { testSessionCatalog } from "../../testing/spec-pins.ts";
+import { agentApiConnectionFields } from "./agent-fields.ts";
+import {
+  createApiConnection,
+  deleteApiConnection,
+  dropAgentApiConnections,
+  putApiConnectionKey,
+  readApiConnectionKey,
+} from "./api-connections.ts";
+import { listAgentApiConnections, listApiConnections } from "./list.ts";
+
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+
+const WORKSPACE_HOST = "api.workspace.invalid";
+const AGENT_HOST = "api.agent.invalid";
+
+describe("a workspace's and an agent's API connections", () => {
+  const secret = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+  let client: PGlite;
+  let db: Database;
+  let world: Awaited<ReturnType<typeof claimedAgent>>;
+
+  /** A running session, its agent, another agent and the workspace's admin. */
+  async function claimedAgent() {
+    const gateway = testWorkerGateway(db as never, CATALOG);
+    const worker = await claimedSession(
+      db as never,
+      gateway,
+      testCaller(randomUUID()),
+      {},
+    );
+    const [agent] = await db
+      .select({ id: agents.id, workspaceId: agents.workspaceId })
+      .from(sessions)
+      .innerJoin(
+        agents,
+        eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)),
+      )
+      .where(eq(sessions.id, worker.sessionId));
+    if (!agent) throw new Error("the session has no agent");
+    const workspaceId = parseWorkspaceId(agent.workspaceId);
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, worker.sessionId));
+    const other = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "other",
+      name: "other",
+    });
+    const [report] = await db
+      .select({ hash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, worker.scope.attempt_id),
+          eq(workerCredentials.purpose, "egress_report"),
+        ),
+      );
+    if (!report) throw new Error("the attempt has no report credential");
+    return {
+      workspaceId,
+      agentId: parseAgentId(agent.id),
+      other: parseAgentId(other),
+      admin: parseUserId(idOf(await person(db, workspaceId, "admin"))),
+      sessionId: worker.sessionId,
+      attemptId: worker.scope.attempt_id,
+      reportHash: report.hash,
+    };
+  }
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    world = await claimedAgent();
+  });
+  afterEach(async () => {
+    await client.close();
+  });
+
+  /** A connection of the level with one bearer field, keyed unless told not. */
+  async function connection(
+    agentId: typeof world.agentId | null,
+    given: {
+      env: string;
+      host: string;
+      port?: number;
+      opensHosts?: boolean;
+      keyed?: boolean;
+    },
+  ) {
+    const id = randomUUID();
+    const { workspaceId, admin } = world;
+    await db.transaction(async (tx) => {
+      const made = await createApiConnection(tx, {
+        id,
+        workspaceId,
+        agentId,
+        opensHosts: given.opensHosts ?? true,
+        name: `${given.env} ${id.slice(0, 8)}`,
+        methods: null,
+        pathPatterns: [],
+        createdByUserId: admin,
+        hosts: [{ host: given.host, port: given.port ?? 443 }],
+        fields: [
+          {
+            fieldNo: 1,
+            envName: given.env,
+            placement: "bearer",
+            paramName: null,
+            fakePrefix: "",
+            fakeLength: null,
+          },
+        ],
+      });
+      expect(made.outcome).toBe("created");
+      if (given.keyed === false) return;
+      const put = await putApiConnectionKey(tx, secret, {
+        workspaceId,
+        connectionId: id,
+        subject:
+          agentId === null ? { kind: "workspace" } : { kind: "agent", agentId },
+        values: new Map([[1, `not-a-real-key-${id}`]]),
+        setByUserId: admin,
+      });
+      expect(put.outcome).toBe("stored");
+    });
+    return id;
+  }
+
+  const remove = (id: string) =>
+    db.transaction((tx) => deleteApiConnection(tx, world.workspaceId, id));
+
+  /** The connections an agent uses at a host, and whether each opens it. */
+  async function used(agentId: string, host: string, port = 443) {
+    const fields = await agentApiConnectionFields(db, {
+      workspaceId: world.workspaceId,
+      agentId,
+      address: { host, port },
+    });
+    return fields.map(({ connectionId, opensAddress }) => ({
+      connectionId,
+      opensAddress,
+    }));
+  }
+
+  /** What the proxy is told about the session's request to a host. */
+  const find = (host: string, port = 443) =>
+    createPostgresEgressForwardRead(db as never).find({
+      tokenHash: world.reportHash,
+      host,
+      port,
+      entryRules: true,
+      apiConnections: true,
+    });
+  const listed = () => ({
+    outcome: "listed" as const,
+    workspaceId: world.workspaceId,
+    network: "public" as const,
+    connectionHeaders: ["authorization"],
+  });
+  const UNLISTED = { outcome: "unlisted" as const };
+
+  test("[보안] an agent uses the workspace's connections and its own, never another agent's", async () => {
+    const { agentId, other } = world;
+    const host = WORKSPACE_HOST;
+    const shared = await connection(null, { env: "SHARED_KEY", host });
+    const mine = await connection(agentId, { env: "MINE_KEY", host });
+    const theirs = await connection(other, { env: "THEIRS_KEY", host });
+    await connection(null, { env: "UNSET_KEY", host, keyed: false });
+    await connection(agentId, { env: "UNSET_TOO_KEY", host, keyed: false });
+    const ids = async (of: string) =>
+      (await used(of, host)).map((field) => field.connectionId).sort();
+    expect(await ids(agentId)).toEqual([shared, mine].sort());
+    expect(await ids(other)).toEqual([shared, theirs].sort());
+    expect(
+      await readApiConnectionKey(db, secret, world.workspaceId, theirs, {
+        kind: "agent",
+        agentId,
+      }),
+    ).toBeNull();
+  });
+
+  test("[보안] an agent's connection of the same variable name replaces the workspace's, at the workspace's address too", async () => {
+    const { agentId, other } = world;
+    const env = "SERVICE_KEY";
+    const shared = await connection(null, { env, host: WORKSPACE_HOST });
+    const mine = await connection(agentId, {
+      env,
+      host: AGENT_HOST,
+      opensHosts: false,
+    });
+    expect(await used(agentId, WORKSPACE_HOST)).toEqual([]);
+    expect(await used(agentId, AGENT_HOST)).toEqual([
+      { connectionId: mine, opensAddress: false },
+    ]);
+    expect(await used(other, WORKSPACE_HOST)).toEqual([
+      { connectionId: shared, opensAddress: true },
+    ]);
+    expect(await find(WORKSPACE_HOST)).toEqual(UNLISTED);
+    await remove(mine);
+    expect(await used(agentId, WORKSPACE_HOST)).toEqual([
+      { connectionId: shared, opensAddress: true },
+    ]);
+    expect(await find(WORKSPACE_HOST)).toEqual(listed());
+  });
+
+  test("[보안] an agent's connection without a key leaves no workspace key in its place", async () => {
+    const env = "SERVICE_KEY";
+    await connection(null, { env, host: WORKSPACE_HOST });
+    await connection(world.agentId, {
+      env,
+      host: WORKSPACE_HOST,
+      keyed: false,
+    });
+    expect(await used(world.agentId, WORKSPACE_HOST)).toEqual([]);
+  });
+
+  test("[보안] a replaced workspace connection keeps its own address open for the agent's key, only while it holds it", async () => {
+    const { agentId } = world;
+    const env = "SERVICE_KEY";
+    const host = WORKSPACE_HOST;
+    const shared = await connection(null, { env, host });
+    const mine = await connection(agentId, { env, host, opensHosts: false });
+    expect(await used(agentId, host)).toEqual([
+      { connectionId: mine, opensAddress: true },
+    ]);
+    expect(await find(host)).toEqual(listed());
+    expect(await find(host, 8443)).toEqual(UNLISTED);
+    await remove(shared);
+    expect(await used(agentId, host)).toEqual([
+      { connectionId: mine, opensAddress: false },
+    ]);
+    expect(await find(host)).toEqual(UNLISTED);
+    // Registered again elsewhere, it opens nothing here.
+    await connection(null, { env, host: "api.moved.invalid" });
+    expect(await find(host)).toEqual(UNLISTED);
+  });
+
+  test("[보안] a replaced workspace connection on another port or without a key opens nothing", async () => {
+    const { agentId } = world;
+    const host = WORKSPACE_HOST;
+    await connection(null, { env: "PORT_KEY", host, port: 8443 });
+    await connection(null, { env: "UNSET_KEY", host, keyed: false });
+    for (const env of ["PORT_KEY", "UNSET_KEY"]) {
+      await connection(agentId, { env, host, opensHosts: false });
+    }
+    expect((await used(agentId, host)).map((f) => f.opensAddress)).toEqual([
+      false,
+      false,
+    ]);
+    expect(await find(host)).toEqual(UNLISTED);
+  });
+
+  test("[보안] a connection that opens nothing is listed only while the address is allowed apart", async () => {
+    const { agentId, workspaceId } = world;
+    await connection(agentId, {
+      env: "SERVICE_KEY",
+      host: AGENT_HOST,
+      opensHosts: false,
+    });
+    expect(await find(AGENT_HOST)).toEqual(UNLISTED);
+    const entry = randomUUID();
+    await insertEgressBundleEntries(db as never, [
+      {
+        id: entry,
+        bundleId: await placedBundle(db as never, workspaceId, agentId),
+        workspaceId,
+        host: AGENT_HOST,
+        port: 443,
+        network: "public",
+      },
+    ]);
+    expect(await find(AGENT_HOST)).toEqual(listed());
+    await db
+      .delete(egressBundleEntries)
+      .where(eq(egressBundleEntries.id, entry));
+    expect(await find(AGENT_HOST)).toEqual(UNLISTED);
+  });
+
+  test("deleting an agent's connections takes its own and no other", async () => {
+    const { agentId, other, workspaceId } = world;
+    const host = WORKSPACE_HOST;
+    const shared = await connection(null, { env: "SHARED_KEY", host });
+    await connection(agentId, { env: "MINE_KEY", host });
+    const theirs = await connection(other, { env: "THEIRS_KEY", host });
+    await db.transaction((tx) =>
+      dropAgentApiConnections(tx, workspaceId, agentId),
+    );
+    const left = await db.execute(
+      sql`SELECT id FROM api_connections ORDER BY id`,
+    );
+    expect(rowsOf<{ id: string }>(left).map((row) => row.id)).toEqual(
+      [shared, theirs].sort(),
+    );
+    const values = await db.execute(
+      sql`SELECT count(*)::int AS held FROM secret_values`,
+    );
+    expect(rowsOf(values)).toEqual([{ held: 2 }]);
+  });
+
+  test("the lists name each level, the replaced connections and the last use of a key, never a value", async () => {
+    const { agentId, other, workspaceId, sessionId, attemptId } = world;
+    const env = "SERVICE_KEY";
+    const shared = await connection(null, { env, host: WORKSPACE_HOST });
+    const mine = await connection(agentId, {
+      env,
+      host: AGENT_HOST,
+      opensHosts: false,
+    });
+    await connection(other, { env: "THEIRS_KEY", host: AGENT_HOST });
+    // Only the rows' own columns matter here, not what they point at.
+    await client.exec("SET session_replication_role = replica");
+    const request = (keySubject: string | null, at: string) => ({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      sessionId,
+      attemptId,
+      connectionId: shared,
+      keySubject,
+      keyVersion: keySubject === null ? null : 1,
+      method: "GET",
+      host: WORKSPACE_HOST,
+      port: 443,
+      path: "/",
+      allowedAt: new Date(at),
+    });
+    await db
+      .insert(egressRequests)
+      .values([
+        request("workspace", "2026-12-01T00:00:00.000Z"),
+        request("workspace", "2026-12-02T00:00:00.000Z"),
+        request(null, "2026-12-03T00:00:00.000Z"),
+      ]);
+
+    const workspace = await listApiConnections(db, workspaceId);
+    expect(workspace.connections).toEqual([
+      expect.objectContaining({
+        id: shared,
+        hosts: [{ host: WORKSPACE_HOST, port: 443 }],
+        fields: [{ env_name: env, placement: "bearer", param_name: null }],
+        opens_hosts: true,
+        last_used_at: "2026-12-02T00:00:00.000Z",
+        updated_by: world.admin,
+      }),
+    ]);
+    const forAgent = await listAgentApiConnections(db, {
+      workspaceId,
+      agentId,
+    });
+    if (!forAgent) throw new Error("the agent is the workspace's");
+    expect(
+      forAgent.connections.map(({ id, level, overridden }) => ({
+        id,
+        level,
+        overridden,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { id: shared, level: "workspace", overridden: true },
+        { id: mine, level: "agent", overridden: false },
+      ]),
+    );
+    expect(forAgent.connections).toHaveLength(2);
+    expect(JSON.stringify([workspace, forAgent])).not.toContain(
+      "not-a-real-key",
+    );
+  });
+});

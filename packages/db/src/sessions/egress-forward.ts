@@ -92,7 +92,8 @@ const narrowed = (entry: {
  * a block of the whole address shuts it and no allow leaves it unlisted;
  * otherwise it is listed, and when any entry names methods or paths every
  * entry for it goes along, for the proxy to judge each request by. An API
- * connection of the agent opens its own address, unless an entry blocks it.
+ * connection a workspace admin registered opens its own address, unless an
+ * entry blocks it; one an agent's administrator registered does not.
  */
 async function findForEntryRules(
   db: Database,
@@ -140,7 +141,7 @@ async function findForEntryRules(
   if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
     return { outcome: "unlisted" };
   }
-  const headers =
+  const fields =
     where.apiConnections && where.agentId !== null
       ? (
           await agentApiConnectionFields(db, {
@@ -148,13 +149,14 @@ async function findForEntryRules(
             agentId: where.agentId,
             address: where,
           })
-        ).flatMap((field) => apiConnectionHeaderOf(field) ?? [])
+        ).filter((field) => apiConnectionHeaderOf(field) !== null)
       : [];
+  const headers = fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []);
   const connection =
     headers.length === 0
       ? {}
       : { connectionHeaders: [...new Set(headers)].sort() };
-  if (headers.length > 0 && entries.length === 0) {
+  if (entries.length === 0 && fields.some((field) => field.opensAddress)) {
     return {
       outcome: "listed",
       workspaceId: where.workspaceId,

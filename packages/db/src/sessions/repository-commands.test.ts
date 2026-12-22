@@ -254,14 +254,12 @@ test("old workers receive only safe values in the prompt, and a stale fence gets
   expect(line).not.toContain("forbidden");
 });
 
-test("a connection turned on for the agent reaches the session as its stand-in once it has a key", async () => {
+test("a workspace connection reaches the session as its stand-in once it has a key", async () => {
   const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   await db.delete(schema.repositoryConfigs);
   const [connection] = await db.select().from(schema.apiConnections);
-  const [session] = await db.select().from(schema.sessions);
-  if (!connection || !session) throw new Error("missing seed");
+  if (!connection) throw new Error("missing seed");
   const { id: connectionId, workspaceId } = connection;
-  const { agentId } = await releaseAgent(db, session.agentReleaseId ?? "");
   const claim = () =>
     claimRepositoryEnvironment(db, scope, true, true, secretKey);
   const standIn = {
@@ -277,25 +275,18 @@ test("a connection turned on for the agent reaches the session as its stand-in o
       },
     ],
   };
-  const key = { connectionId, workspaceId };
 
+  expect(await claim()).toEqual({});
   await db
     .insert(schema.apiConnectionKeys)
-    .values({ ...key, subject: "workspace" });
-  expect(await claim()).toEqual({});
-
-  await db.insert(schema.agentApiConnections).values({ ...key, agentId });
+    .values({ connectionId, workspaceId, subject: "workspace" });
   expect(await claim()).toEqual(standIn);
 
+  // A workspace connection sends no agent's key.
   await db
     .update(schema.apiConnectionKeys)
     .set({ subject: `agent:${crypto.randomUUID()}` });
   expect(await claim()).toEqual({});
-
-  await db
-    .update(schema.apiConnectionKeys)
-    .set({ subject: `agent:${agentId.toLowerCase()}` });
-  expect(await claim()).toEqual(standIn);
 });
 
 const grant = { sessionId: id, attemptId: scope.attempt_id };

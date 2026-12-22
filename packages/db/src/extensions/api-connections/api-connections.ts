@@ -14,7 +14,7 @@ import {
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lockAgent } from "../../agents/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
@@ -31,10 +31,7 @@ import {
   openSecretsOf,
   writeSecretInTx,
 } from "../../secrets/index.ts";
-import type {
-  ApiConnectionPlacement,
-  ApiConnectionSubjectKind,
-} from "./schema.ts";
+import type { ApiConnectionPlacement } from "./schema.ts";
 
 // API connections and their keys at two levels (workspace, agent), as stored.
 // Who may write and the receipt are the caller's; every function runs in its
@@ -58,8 +55,11 @@ export type ApiConnectionField = {
 export type CreateApiConnectionInput = {
   id: string;
   workspaceId: WorkspaceId;
+  /** Null: the workspace's. */
+  agentId: AgentId | null;
+  /** False only for an agent's: its hosts must be allowed apart. */
+  opensHosts: boolean;
   name: string;
-  subjectKinds: readonly ApiConnectionSubjectKind[];
   methods: readonly (typeof EGRESS_ENTRY_METHODS)[number][] | null;
   pathPatterns: readonly string[];
   createdByUserId: UserId | null;
@@ -76,11 +76,7 @@ export type CreateApiConnectionResult =
 export type PutApiConnectionKeyResult =
   | { outcome: "stored"; version: number }
   | {
-      outcome:
-        | "not_found"
-        | "subject_not_found"
-        | "subject_not_taken"
-        | "fields_mismatch";
+      outcome: "not_found" | "subject_not_found" | "fields_mismatch";
     }
   | { outcome: "invalid_value"; fieldNo: number };
 
@@ -130,7 +126,7 @@ async function deleteKeyValues(
 /**
  * Stores a connection with its hosts and fields. A field's variable name is
  * checked against the names the platform sets itself, and against every other
- * connection's of the workspace: two of one name would meet in a session.
+ * connection's at the same level: two of one name would meet in a session.
  */
 export async function createApiConnection(
   tx: Database,
@@ -155,6 +151,9 @@ export async function createApiConnection(
     .where(
       and(
         eq(apiConnections.workspaceId, input.workspaceId),
+        input.agentId === null
+          ? isNull(apiConnections.agentId)
+          : eq(apiConnections.agentId, input.agentId),
         eq(apiConnections.name, input.name),
       ),
     );
@@ -166,6 +165,9 @@ export async function createApiConnection(
       .where(
         and(
           eq(apiConnectionFields.workspaceId, input.workspaceId),
+          input.agentId === null
+            ? isNull(apiConnectionFields.agentId)
+            : eq(apiConnectionFields.agentId, input.agentId),
           inArray(apiConnectionFields.envName, envNames),
         ),
       )
@@ -177,7 +179,8 @@ export async function createApiConnection(
     id: input.id,
     workspaceId: input.workspaceId,
     name: input.name,
-    subjectKinds: [...input.subjectKinds],
+    agentId: input.agentId,
+    opensHosts: input.opensHosts,
     methods: input.methods === null ? null : [...input.methods],
     pathPatterns: [...input.pathPatterns],
     createdByUserId: input.createdByUserId,
@@ -189,9 +192,13 @@ export async function createApiConnection(
       .values(input.hosts.map((host) => ({ ...scope, ...host })));
   }
   if (input.fields.length > 0) {
-    await tx
-      .insert(apiConnectionFields)
-      .values(input.fields.map((field) => ({ ...scope, ...field })));
+    await tx.insert(apiConnectionFields).values(
+      input.fields.map((field) => ({
+        ...scope,
+        agentId: input.agentId,
+        ...field,
+      })),
+    );
   }
   return { outcome: "created" };
 }
@@ -225,7 +232,7 @@ export async function putApiConnectionKey(
     return { outcome: "subject_not_found" };
   }
   const [connection] = await tx
-    .select({ subjectKinds: apiConnections.subjectKinds })
+    .select({ id: apiConnections.id })
     .from(apiConnections)
     .where(
       and(
@@ -235,12 +242,6 @@ export async function putApiConnectionKey(
     )
     .for("share");
   if (!connection) return { outcome: "not_found" };
-  if (
-    connection.subjectKinds.length > 0 &&
-    !connection.subjectKinds.includes(subject.kind)
-  ) {
-    return { outcome: "subject_not_taken" };
-  }
   const fieldNos = await fieldNosOf(tx, connectionId);
   if (
     fieldNos.length === 0 ||
@@ -395,12 +396,25 @@ export async function dropApiConnectionKeysOf(
   return held.length;
 }
 
-/** The agent is deleted: its keys and the connections it had on go. */
+/** The agent is deleted: its connections and keys go. */
 export async function dropAgentApiConnections(
   tx: Database,
   workspaceId: WorkspaceId,
   agentId: AgentId,
 ): Promise<void> {
+  const owned = await tx
+    .select({ id: apiConnections.id })
+    .from(apiConnections)
+    .where(
+      and(
+        eq(apiConnections.workspaceId, workspaceId),
+        eq(apiConnections.agentId, agentId),
+      ),
+    )
+    .orderBy(asc(apiConnections.id));
+  for (const { id } of owned) {
+    await deleteApiConnection(tx, workspaceId, id);
+  }
   await dropApiConnectionKeysOf(tx, workspaceId, { kind: "agent", agentId });
   await tx
     .delete(agentApiConnections)

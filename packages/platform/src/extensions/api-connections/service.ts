@@ -1,5 +1,7 @@
 import type {
   CreateApiConnectionRequest,
+  ListAgentApiConnectionsResponse,
+  ListApiConnectionsResponse,
   PutApiConnectionKeyRequest,
   PutApiConnectionKeyResponse,
 } from "@werft-ai/contracts";
@@ -29,9 +31,12 @@ type Result<T, Fault extends string = never> =
   | { saved: T }
   | { refused: Refusal | Fault };
 
+// A write names its level: the workspace's (null) or one agent's. It finds
+// only that level's connections.
 export interface ApiConnectionStore {
   create(
     caller: Caller,
+    agentId: string | null,
     request: CreateApiConnectionRequest,
     rules: EgressEntryRules,
   ): Promise<
@@ -39,20 +44,22 @@ export interface ApiConnectionStore {
   >;
   putKey(
     caller: Caller,
+    agentId: string | null,
     connectionId: string,
     request: PutApiConnectionKeyRequest,
   ): Promise<
-    Result<
-      PutApiConnectionKeyResponse,
-      "subject_not_taken" | "fields_mismatch" | "invalid_value"
-    >
+    Result<PutApiConnectionKeyResponse, "fields_mismatch" | "invalid_value">
   >;
-  setEnabled(
+  remove(
     caller: Caller,
+    agentId: string | null,
     connectionId: string,
+  ): Promise<Result<{ id: string }>>;
+  list(workspaceId: string): Promise<ListApiConnectionsResponse>;
+  listForAgent(
+    workspaceId: string,
     agentId: string,
-    enabled: boolean,
-  ): Promise<Result<{ enabled: boolean }>>;
+  ): Promise<ListAgentApiConnectionsResponse | null>;
 }
 
 function invalid(reason: string, message: string) {
@@ -86,17 +93,27 @@ function savedValue<T>(result: Result<T, string>): T {
   }
 }
 
-/** Manages credentials from an administrator's signed-in console session. */
+/**
+ * Manages connections from a signed-in console session: the workspace's by its
+ * admins, an agent's by the agent's administrators and the workspace's.
+ */
 export function createApiConnectionService(deps: {
   authorization: AuthorizationPolicy;
   store: ApiConnectionStore;
 }) {
   const { authorization, store } = deps;
-  async function requireManager(caller: Caller) {
-    await requirePermitted(authorization, caller, "api_connection.manage", {
-      kind: "workspace",
-      id: caller.ownerId,
-    });
+  async function requireManager(caller: Caller, agentId: string | null) {
+    if (agentId === null) {
+      await requirePermitted(authorization, caller, "api_connection.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+    } else {
+      await requirePermitted(authorization, caller, "agent.manage", {
+        kind: "agent",
+        id: agentId,
+      });
+    }
     if (consoleUserOf(caller) === null)
       throw consoleSessionRequired(
         "API connections are managed from a signed-in console session",
@@ -104,8 +121,12 @@ export function createApiConnectionService(deps: {
   }
 
   return {
-    async create(caller: Caller, request: CreateApiConnectionRequest) {
-      await requireManager(caller);
+    async create(
+      caller: Caller,
+      agentId: string | null,
+      request: CreateApiConnectionRequest,
+    ) {
+      await requireManager(caller, agentId);
       const fields = new Set<number>();
       for (const field of request.fields) {
         if (fields.has(field.field_no))
@@ -130,35 +151,48 @@ export function createApiConnectionService(deps: {
           "Each host and port pair must be unique",
         );
       return savedValue(
-        await store.create(caller, request, egressEntryRulesOf(request)),
+        await store.create(
+          caller,
+          agentId,
+          request,
+          egressEntryRulesOf(request),
+        ),
       );
     },
 
     async putKey(
       caller: Caller,
+      agentId: string | null,
       connectionId: string,
       request: PutApiConnectionKeyRequest,
     ) {
-      await requireManager(caller);
+      await requireManager(caller, agentId);
       if (
         new Set(request.fields.map(({ field_no }) => field_no)).size !==
         request.fields.length
       ) {
         throw invalid("duplicate_field", "Each field number must be unique");
       }
-      return savedValue(await store.putKey(caller, connectionId, request));
+      return savedValue(
+        await store.putKey(caller, agentId, connectionId, request),
+      );
     },
 
-    async setEnabled(
-      caller: Caller,
-      connectionId: string,
-      agentId: string,
-      enabled: boolean,
-    ) {
-      await requireManager(caller);
-      return savedValue(
-        await store.setEnabled(caller, connectionId, agentId, enabled),
-      );
+    async remove(caller: Caller, agentId: string | null, connectionId: string) {
+      await requireManager(caller, agentId);
+      return savedValue(await store.remove(caller, agentId, connectionId));
+    },
+
+    async list(caller: Caller) {
+      await requireManager(caller, null);
+      return store.list(caller.ownerId);
+    },
+
+    async listForAgent(caller: Caller, agentId: string) {
+      await requireManager(caller, agentId);
+      const listed = await store.listForAgent(caller.ownerId, agentId);
+      if (listed === null) throw NOT_FOUND();
+      return listed;
     },
   };
 }

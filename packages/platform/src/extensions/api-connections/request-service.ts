@@ -16,7 +16,10 @@ export type ApiConnectionKeyLevel = "agent" | "workspace";
 
 export type ApiConnectionRequestField = {
   connectionId: string;
-  subjectKinds: readonly ApiConnectionKeyLevel[];
+  /** Null: the workspace's connection, sent with its key; else the agent's. */
+  agentId: string | null;
+  /** False: its key goes only to an address allowed apart. */
+  opensAddress: boolean;
   methods: string[] | null;
   pathPatterns: string[];
   fieldNo: number;
@@ -97,25 +100,16 @@ export type ApiConnectionAnswer =
   | { decision: "deny"; reason: ApiConnectionRefusal };
 
 /**
- * The levels whose key a request may carry, the winner first. None where
- * another organization or a guest takes part, or where that is not known.
+ * Whether a request may carry a key: not where another organization or a guest
+ * takes part, or where that is not known.
  */
-export function apiConnectionKeyLevels(
+const takesKey = (
   of: Pick<ApiConnectionCaller, "place" | "requesterSlackKind">,
-  subjectKinds: readonly ApiConnectionKeyLevel[],
-): ApiConnectionKeyLevel[] {
-  if (
-    of.place !== "internal" ||
-    of.requesterSlackKind === "guest" ||
-    of.requesterSlackKind === "external" ||
-    of.requesterSlackKind === "unknown"
-  ) {
-    return [];
-  }
-  return (["agent", "workspace"] as const).filter(
-    (level) => subjectKinds.length === 0 || subjectKinds.includes(level),
-  );
-}
+) =>
+  of.place === "internal" &&
+  of.requesterSlackKind !== "guest" &&
+  of.requesterSlackKind !== "external" &&
+  of.requesterSlackKind !== "unknown";
 
 const BEARER = /^bearer /i;
 
@@ -205,12 +199,14 @@ export function createApiConnectionRequestService(deps: {
     }
     const named = new Set([...matched.values()].map((f) => f.connectionId));
     if (named.size > 1) return deny("two_connections");
-    // A connection opens its address to its own key only.
+    // A connection opens its address to its own key only, and one that opens
+    // none sends its key only where the address is allowed apart.
+    const [sent] = matched.values();
     if (
-      named.size === 0 &&
+      sent?.opensAddress !== true &&
       !(await deps.store.allowedApart({ tokenHash, host, port }))
     ) {
-      return deny("keyless");
+      return deny(sent === undefined ? "keyless" : "not_connected");
     }
 
     // A request that names no connection goes out keyless as the first one
@@ -241,28 +237,22 @@ export function createApiConnectionRequestService(deps: {
     let key: ApiConnectionRequestRecord["key"] = null;
     if (matched.size > 0) {
       if (caller.readOnly) return deny("look_around");
-      const levels = apiConnectionKeyLevels(caller, chosen.subjectKinds);
-      if (levels.length === 0) return deny("place");
-      for (const level of levels) {
-        const found = await deps.store.key({
-          workspaceId,
-          agentId,
-          connectionId: chosen.connectionId,
-          level,
-        });
-        if (found === null) continue;
-        // A level that has a key answers for the request: one it cannot
-        // give is refused, never replaced by the next level's.
-        for (const [header, field] of matched) {
-          const value = found.values.get(field.fieldNo);
-          if (value === undefined) return deny("key_unusable");
-          headers[header] =
-            field.placement === "bearer" ? `Bearer ${value}` : value;
-        }
-        key = { level, version: found.version };
-        break;
+      if (!takesKey(caller)) return deny("place");
+      const level = chosen.agentId === null ? "workspace" : "agent";
+      const found = await deps.store.key({
+        workspaceId,
+        agentId,
+        connectionId: chosen.connectionId,
+        level,
+      });
+      if (found === null) return deny("no_key");
+      for (const [header, field] of matched) {
+        const value = found.values.get(field.fieldNo);
+        if (value === undefined) return deny("key_unusable");
+        headers[header] =
+          field.placement === "bearer" ? `Bearer ${value}` : value;
       }
-      if (key === null) return deny("no_key");
+      key = { level, version: found.version };
     }
     await deps.store.record({
       ...caller,

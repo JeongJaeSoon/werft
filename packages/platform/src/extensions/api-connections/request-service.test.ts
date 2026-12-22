@@ -35,7 +35,8 @@ const field = (
   overrides: Partial<ApiConnectionRequestField> = {},
 ): ApiConnectionRequestField => ({
   connectionId: randomUUID(),
-  subjectKinds: [],
+  agentId: null,
+  opensAddress: true,
   methods: null,
   pathPatterns: [],
   fieldNo: 1,
@@ -99,8 +100,9 @@ function setUp(options: {
   return { ask, rows, read };
 }
 
-test("a stand-in becomes the agent's key, or the workspace's when the agent has none, and the row names which", async () => {
-  const bearer = field();
+test("a stand-in becomes its connection's key, the agent's or the workspace's, and the row names which", async () => {
+  const bearer = field({ agentId: caller.agentId });
+  const workspaces = field({ connectionId: bearer.connectionId });
   const own = realValue();
   const shared = realValue();
   const sent = { authorization: `bearer ${standInOf(bearer)}` };
@@ -122,8 +124,8 @@ test("a stand-in becomes the agent's key, or the workspace's when the agent has 
     },
   ]);
   const workspaceOnly = setUp({
-    fields: [bearer],
-    keys: { workspace: new Map([[1, shared]]) },
+    fields: [workspaces],
+    keys: { agent: new Map([[1, own]]), workspace: new Map([[1, shared]]) },
   });
   expect(await workspaceOnly.ask(sent)).toEqual({
     decision: "allow",
@@ -210,8 +212,28 @@ test.each([
   expect(read).toEqual([]);
 });
 
+test("[보안] a connection that opens no address sends its key only where the address is allowed apart", async () => {
+  const closed = field({ agentId: caller.agentId, opensAddress: false });
+  const fake = apiConnectionStandIn(
+    secretKey,
+    { sessionId: caller.sessionId, ...closed },
+    closed,
+  );
+  const sent = { authorization: `Bearer ${fake}` };
+  const keys = { agent: new Map([[1, realValue()]]) };
+  const blocked = setUp({ fields: [closed], keys });
+  expect(await blocked.ask(sent)).toEqual({
+    decision: "deny",
+    reason: "not_connected",
+  });
+  expect([blocked.rows, blocked.read]).toEqual([[], []]);
+  const allowed = setUp({ fields: [closed], keys, allowed: true });
+  expect(await allowed.ask(sent)).toMatchObject({ decision: "allow" });
+  expect(allowed.read).toEqual(["agent"]);
+});
+
 test("an agent key that cannot be given is refused, never replaced by the workspace's", async () => {
-  const bearer = field();
+  const bearer = field({ agentId: caller.agentId });
   const { ask, read } = setUp({
     fields: [bearer],
     keys: { agent: new Map(), workspace: new Map([[1, realValue()]]) },
@@ -223,9 +245,8 @@ test("an agent key that cannot be given is refused, never replaced by the worksp
   expect(read).toEqual(["agent"]);
 });
 
-test("a connection takes only its own levels' keys, methods and paths", async () => {
+test("a connection takes only its own level's key, methods and paths", async () => {
   const limited = field({
-    subjectKinds: ["workspace"],
     methods: ["GET"],
     pathPatterns: ["^/v1/"],
   });

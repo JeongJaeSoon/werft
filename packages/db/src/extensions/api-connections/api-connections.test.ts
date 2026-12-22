@@ -19,7 +19,9 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createDatabaseAgentAuthority } from "../../access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
+import { createPostgresTeamStore } from "../../access-control/member-teams.ts";
 import { createPostgresAgentStore } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
@@ -40,7 +42,13 @@ import { readSecretInTx } from "../../secrets/index.ts";
 import { rowsOf } from "../../statement-rows.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import { fixtureTeam } from "../../testing/fixture-team.ts";
-import { idOf, joinTeam, newTeam, person } from "../../testing/people.ts";
+import {
+  acting,
+  idOf,
+  joinTeam,
+  newTeam,
+  person,
+} from "../../testing/people.ts";
 import {
   type ApiConnectionField,
   type ApiConnectionSubject,
@@ -146,6 +154,7 @@ describe("API connections as stored", () => {
     createApiConnectionService({
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
       }),
       store: createPostgresApiConnectionStore(db, key),
     });
@@ -163,38 +172,23 @@ describe("API connections as stored", () => {
     ],
   });
 
-  test("allows a signed-in workspace admin and returns and records only the credential suffix", async () => {
+  test("[보안] a change is recorded with its level, name and addresses and no character of the value", async () => {
     const { ws, admin } = await world();
     const api = management();
-    const { id } = await api.create(admin, registration());
     const agentId = await agent(ws, admin);
-    expect(await switchesOf(id)).toEqual([]);
+    const { id } = await api.create(admin, null, registration());
+    const own = await api.create(admin, agentId, registration());
     const value = fakeKey();
-    const fields = [{ field_no: 1, value }];
-    const workspace = await api.putKey(admin, id, {
-      subject: WORKSPACE,
-      fields,
-    });
-    const subject = { kind: "agent" as const, agent_id: agentId };
-    const scoped = await api.putKey(admin, id, { subject, fields });
-    const summary = {
+    const request = { fields: [{ field_no: 1, value }] };
+    expect(await api.putKey(admin, null, id, request)).toEqual({ version: 1 });
+    expect(await api.putKey(admin, agentId, own.id, request)).toEqual({
       version: 1,
-      fields: [{ field_no: 1, last4: value.slice(-4) }],
-    };
-    expect(
-      JSON.stringify(workspace).includes(value) ||
-        JSON.stringify(scoped).includes(value),
-    ).toBe(false);
-    expect(workspace).toEqual(summary);
-    expect(scoped).toEqual(summary);
-    expect(await api.setEnabled(admin, id, agentId, true)).toEqual({
-      enabled: true,
     });
-    expect(await switchesOf(id)).toEqual([agentId]);
-    expect(await api.setEnabled(admin, id, agentId, false)).toEqual({
-      enabled: false,
-    });
-    expect(await switchesOf(id)).toEqual([]);
+    const listed = JSON.stringify([
+      await api.list(admin),
+      await api.listForAgent(admin, agentId),
+    ]);
+    expect(await api.remove(admin, agentId, own.id)).toEqual({ id: own.id });
 
     const audit = await db
       .select({ operation: receipts.operation, result: receipts.result })
@@ -205,30 +199,40 @@ describe("API connections as stored", () => {
           inArray(receipts.operation, [
             "create_api_connection",
             "set_api_connection_key",
-            "set_agent_api_connection",
+            "delete_api_connection",
           ]),
         ),
       );
-    const serialized = JSON.stringify(audit);
+    const serialized = JSON.stringify(audit) + listed;
     for (const secret of [
       value,
+      value.slice(-4),
       Buffer.from(value).toString("base64"),
       encodeURIComponent(value),
     ]) {
       expect(serialized.includes(secret)).toBe(false);
     }
+    const named = {
+      name: "Test API",
+      hosts: [{ host: "api.example.invalid", port: 443 }],
+    };
     expect(audit).toHaveLength(5);
     expect(audit).toContainEqual({
       operation: "create_api_connection",
-      result: { connection_id: id },
+      result: { connection_id: id, ...named },
     });
     expect(audit).toContainEqual({
       operation: "set_api_connection_key",
-      result: { connection_id: id, subject, ...summary },
+      result: {
+        connection_id: own.id,
+        agent_id: agentId,
+        ...named,
+        version: 1,
+      },
     });
     expect(audit).toContainEqual({
-      operation: "set_agent_api_connection",
-      result: { connection_id: id, agent_id: agentId, enabled: false },
+      operation: "delete_api_connection",
+      result: { connection_id: own.id, agent_id: agentId, ...named },
     });
   });
 
@@ -236,7 +240,7 @@ describe("API connections as stored", () => {
     const { admin } = await world();
     const api = management();
     const request = registration();
-    const { id } = await api.create(admin, {
+    const { id } = await api.create(admin, null, {
       ...request,
       fields: [
         ...request.fields,
@@ -262,10 +266,11 @@ describe("API connections as stored", () => {
     ]);
   });
 
-  test("asks the policy for api_connection.manage on the workspace before every write", async () => {
+  test("asks the policy for the level's right before every write", async () => {
     const { ws, admin } = await world();
     const policy = createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
+      agents: createDatabaseAgentAuthority(db),
     });
     const asked: string[] = [];
     const api = createApiConnectionService({
@@ -278,19 +283,24 @@ describe("API connections as stored", () => {
       },
       store: createPostgresApiConnectionStore(db, key),
     });
-    const { id } = await api.create(admin, registration());
-    await api.putKey(admin, id, {
-      subject: WORKSPACE,
-      fields: [{ field_no: 1, value: fakeKey() }],
-    });
-    await api.setEnabled(admin, id, await agent(ws, admin), true);
-    expect(asked).toEqual(Array(3).fill("api_connection.manage workspace"));
+    const agentId = await agent(ws, admin);
+    for (const level of [null, agentId]) {
+      const { id } = await api.create(admin, level, registration());
+      await api.putKey(admin, level, id, {
+        fields: [{ field_no: 1, value: fakeKey() }],
+      });
+      await api.remove(admin, level, id);
+    }
+    expect(asked).toEqual([
+      ...Array(3).fill("api_connection.manage workspace"),
+      ...Array(3).fill("agent.manage agent"),
+    ]);
   });
 
-  test("rejects agent admins, members and API keys for every management write", async () => {
+  test("[보안] only workspace admins change workspace connections, and only an agent's administrators and they change the agent's", async () => {
     const { ws, admin } = await world();
     const api = management();
-    const { id } = await api.create(admin, registration());
+    const { id } = await api.create(admin, null, registration());
     const adminOfAgent = await person(db, ws, "member");
     const managingTeamId = await newTeam(db, admin);
     await joinTeam(db, admin, managingTeamId, adminOfAgent, "lead");
@@ -329,47 +339,76 @@ describe("API connections as stored", () => {
       { kind: "api" },
       randomUUID(),
     );
+    const own = await api.create(admin, agentId, registration());
+    const request = { fields: [{ field_no: 1, value: fakeKey() }] };
+    const refused = { code: "FORBIDDEN" };
+    const writes = (denied: Caller, level: string | null, held: string) => [
+      () => api.create(denied, level, registration()),
+      () => api.putKey(denied, level, held, request),
+      () => api.remove(denied, level, held),
+    ];
     for (const denied of [adminOfAgent, namedAdmin, member, apiKey]) {
-      await expect(api.create(denied, registration())).rejects.toMatchObject({
-        code: "FORBIDDEN",
-      });
-      await expect(
-        api.putKey(denied, id, {
-          subject: WORKSPACE,
-          fields: [{ field_no: 1, value: fakeKey() }],
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      await expect(
-        api.setEnabled(denied, id, agentId, true),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      await expect(
-        api.setEnabled(denied, id, agentId, false),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      for (const write of writes(denied, null, id)) {
+        await expect(write()).rejects.toMatchObject(refused);
+      }
+    }
+    // `namedAdmin` administers the other agent only.
+    for (const denied of [namedAdmin, member, apiKey]) {
+      for (const write of writes(denied, agentId, own.id)) {
+        await expect(write()).rejects.toMatchObject(refused);
+      }
+    }
+    // Their right over one agent reaches no workspace connection through it.
+    const absent = { code: "NOT_FOUND" };
+    await expect(
+      api.putKey(adminOfAgent, agentId, id, request),
+    ).rejects.toMatchObject(absent);
+    await expect(api.remove(adminOfAgent, agentId, id)).rejects.toMatchObject(
+      absent,
+    );
+    expect(await api.putKey(adminOfAgent, agentId, own.id, request)).toEqual({
+      version: 1,
+    });
+    // A team keeps a lead, so someone else takes over first.
+    await joinTeam(
+      db,
+      admin,
+      managingTeamId,
+      await person(db, ws, "member"),
+      "lead",
+    );
+    const removed = await createPostgresTeamStore(db).removeMember({
+      actor: acting(admin),
+      teamId: managingTeamId,
+      userId: idOf(adminOfAgent),
+      receiptId: randomUUID(),
+    });
+    expect(removed.outcome).toBe("removed");
+    for (const write of writes(adminOfAgent, agentId, own.id)) {
+      await expect(write()).rejects.toMatchObject(refused);
     }
   });
 
   test("rejects a workspace admin outside a console session for every management write", async () => {
     const { ws, admin } = await world();
     const api = management();
-    const { id } = await api.create(admin, registration());
     const agentId = await agent(ws, admin);
     const principal = admin.subject.principal;
     if (!principal) throw new Error("the fixture admin has no principal");
     const outside = callerFor(principal, { kind: "api" }, randomUUID());
     const refused = { code: "FORBIDDEN" };
-    await expect(api.create(outside, registration())).rejects.toMatchObject(
-      refused,
-    );
-    await expect(
-      api.putKey(outside, id, {
-        subject: WORKSPACE,
-        fields: [{ field_no: 1, value: fakeKey() }],
-      }),
-    ).rejects.toMatchObject(refused);
-    for (const enabled of [true, false]) {
-      await expect(
-        api.setEnabled(outside, id, agentId, enabled),
-      ).rejects.toMatchObject(refused);
+    const request = { fields: [{ field_no: 1, value: fakeKey() }] };
+    for (const level of [null, agentId]) {
+      const { id } = await api.create(admin, level, registration());
+      for (const call of [
+        () => api.create(outside, level, registration()),
+        () => api.putKey(outside, level, id, request),
+        () => api.remove(outside, level, id),
+        () =>
+          level === null ? api.list(outside) : api.listForAgent(outside, level),
+      ]) {
+        await expect(call()).rejects.toMatchObject(refused);
+      }
     }
   });
 
@@ -377,24 +416,17 @@ describe("API connections as stored", () => {
     const own = await world();
     const other = await world();
     const api = management();
-    const { id } = await api.create(own.admin, registration());
+    const { id } = await api.create(own.admin, null, registration());
     const foreignAgent = await agent(other.ws, other.admin);
-    const fields = [{ field_no: 1, value: fakeKey() }];
-    await expect(
-      api.putKey(other.admin, id, { subject: WORKSPACE, fields }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(
-      api.putKey(own.admin, id, {
-        subject: { kind: "agent", agent_id: foreignAgent },
-        fields,
-      }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(
-      api.setEnabled(other.admin, id, foreignAgent, false),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(
-      api.setEnabled(own.admin, id, foreignAgent, true),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const request = { fields: [{ field_no: 1, value: fakeKey() }] };
+    for (const call of [
+      () => api.putKey(other.admin, null, id, request),
+      () => api.remove(other.admin, null, id),
+      () => api.create(own.admin, foreignAgent, registration()),
+      () => api.listForAgent(own.admin, foreignAgent),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
   });
 
   test("rejects a short stand-in and duplicate registration fields or addresses", async () => {
@@ -402,7 +434,7 @@ describe("API connections as stored", () => {
     const api = management();
     const request = registration();
     const invalid = (body: typeof request) =>
-      expect(api.create(admin, body)).rejects.toMatchObject({
+      expect(api.create(admin, null, body)).rejects.toMatchObject({
         code: "BAD_REQUEST",
       });
     await invalid({
@@ -417,13 +449,10 @@ describe("API connections as stored", () => {
       ...request,
       hosts: [...request.hosts, ...request.hosts],
     });
-    const { id } = await api.create(admin, request);
+    const { id } = await api.create(admin, null, request);
     const repeated = { field_no: 1, value: fakeKey() };
     await expect(
-      api.putKey(admin, id, {
-        subject: WORKSPACE,
-        fields: [repeated, repeated],
-      }),
+      api.putKey(admin, null, id, { fields: [repeated, repeated] }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
@@ -439,7 +468,7 @@ describe("API connections as stored", () => {
       .where(
         and(eq(memberships.workspaceId, ws), eq(memberships.userId, actor)),
       );
-    expect(await store.create(admin, registration(), rules)).toEqual({
+    expect(await store.create(admin, null, registration(), rules)).toEqual({
       refused: "outranked",
     });
     await db
@@ -447,7 +476,7 @@ describe("API connections as stored", () => {
       .where(
         and(eq(memberships.workspaceId, ws), eq(memberships.userId, actor)),
       );
-    expect(await store.create(admin, registration(), rules)).toEqual({
+    expect(await store.create(admin, null, registration(), rules)).toEqual({
       refused: "actor_inactive",
     });
   });
@@ -464,7 +493,8 @@ describe("API connections as stored", () => {
     );
     return {
       name: `Datadog ${id.slice(0, 8)}`,
-      subjectKinds: [],
+      agentId: null,
+      opensHosts: true,
       methods: null,
       pathPatterns: [],
       createdByUserId: null,
@@ -630,8 +660,8 @@ describe("API connections as stored", () => {
     );
   });
 
-  test("a key goes only to a live agent of the workspace, at a level the connection takes, for every field", async () => {
-    const { ws, admin } = await world();
+  test("a key goes only to a live agent of the workspace, for every field", async () => {
+    const { ws } = await world();
     const conn = await connection(ws);
     const other = await world();
     const strangerAgent = await agent(other.ws, other.admin);
@@ -665,13 +695,6 @@ describe("API connections as stored", () => {
     });
     expect(await attempt(WORKSPACE, both, randomUUID())).toEqual({
       outcome: "not_found",
-    });
-    await db
-      .update(apiConnections)
-      .set({ subjectKinds: ["workspace"] })
-      .where(eq(apiConnections.id, conn));
-    expect(await attempt(agentOf(await agent(ws, admin)), both)).toEqual({
-      outcome: "subject_not_taken",
     });
     expect(await subjectsOf(conn)).toEqual([]);
     expect(await secretOwnersOf(conn)).toEqual([]);
@@ -835,7 +858,8 @@ describe("API connections as stored", () => {
           id: randomUUID(),
           workspaceId,
           name: `Other ${randomUUID().slice(0, 8)}`,
-          subjectKinds: [],
+          agentId: null,
+          opensHosts: true,
           methods: null,
           pathPatterns: [],
           createdByUserId: null,
@@ -894,7 +918,7 @@ describe("API connections as stored", () => {
           paramName: null,
         }),
       ),
-    ).toBe("api_connection_fields_env_name_key");
+    ).toBe("api_connection_fields_workspace_env_name_idx");
   });
 
   test("no text, array, json or byte column holds a key value as given, in base64 or percent-encoded", async () => {
@@ -978,7 +1002,7 @@ describe("API connections as stored", () => {
     expect(await valuesOf(ws, keyed, WORKSPACE)).toEqual(values);
   });
 
-  test("a created connection holds the name, levels, methods, paths, setter, hosts and fields it was given", async () => {
+  test("a created connection holds the name, methods, paths, setter, hosts and fields it was given", async () => {
     const startedAt = Date.now();
     const { ws, admin } = await world();
     const id = randomUUID();
@@ -1009,7 +1033,6 @@ describe("API connections as stored", () => {
       await create(ws, {
         id,
         name,
-        subjectKinds: ["workspace", "agent"],
         methods: ["GET", "POST"],
         pathPatterns: ["^/api/v1/"],
         createdByUserId: parseUserId(idOf(admin)),
@@ -1025,7 +1048,8 @@ describe("API connections as stored", () => {
     expect(row).toMatchObject({
       workspaceId: ws,
       name,
-      subjectKinds: ["workspace", "agent"],
+      agentId: null,
+      opensHosts: true,
       methods: ["GET", "POST"],
       pathPatterns: ["^/api/v1/"],
       createdByUserId: idOf(admin),
@@ -1058,11 +1082,10 @@ describe("API connections as stored", () => {
         .where(eq(apiConnectionFields.connectionId, id))
         .orderBy(apiConnectionFields.fieldNo),
     ).toEqual(fields.map((given) => ({ workspaceId: ws, ...given })));
-    // Every method and every level: none of those is written as all.
+    // Every method and path: none of those is written as all.
     const open = await connection(ws);
     const [plain] = await db
       .select({
-        subjectKinds: apiConnections.subjectKinds,
         methods: apiConnections.methods,
         pathPatterns: apiConnections.pathPatterns,
         createdByUserId: apiConnections.createdByUserId,
@@ -1070,7 +1093,6 @@ describe("API connections as stored", () => {
       .from(apiConnections)
       .where(eq(apiConnections.id, open));
     expect(plain).toEqual({
-      subjectKinds: [],
       methods: null,
       pathPatterns: [],
       createdByUserId: null,
@@ -1106,7 +1128,7 @@ describe("API connections as stored", () => {
           .insert(apiConnections)
           .values({ id: randomUUID(), workspaceId: ws, name }),
       ),
-    ).toBe("api_connections_name_key");
+    ).toBe("api_connections_workspace_name_idx");
   });
 
   test("a refused or repeated variable name is reported by name wherever it stands, refused first", async () => {
@@ -1207,15 +1229,11 @@ describe("API connections as stored", () => {
     expect(await secretOwnersOf(conn)).toEqual([]);
   });
 
-  test("a put reports its first fault: the value, the subject, the connection, the level, then the fields", async () => {
-    const { ws, admin } = await world();
+  test("a put reports its first fault: the value, the subject, the connection, then the fields", async () => {
+    const { ws } = await world();
     const conn = await connection(ws);
     const otherWorld = await world();
     const stranger = agentOf(await agent(otherWorld.ws, otherWorld.admin));
-    await db
-      .update(apiConnections)
-      .set({ subjectKinds: ["workspace"] })
-      .where(eq(apiConnections.id, conn));
 
     expect(
       await attemptPut(ws, conn, stranger, new Map([[1, "short"]])),
@@ -1223,9 +1241,9 @@ describe("API connections as stored", () => {
     expect(
       await attemptPut(ws, randomUUID(), stranger, valuesFor(1, 2)),
     ).toEqual({ outcome: "subject_not_found" });
-    expect(
-      await attemptPut(ws, conn, agentOf(await agent(ws, admin)), valuesFor(1)),
-    ).toEqual({ outcome: "subject_not_taken" });
+    expect(await attemptPut(ws, conn, WORKSPACE, valuesFor(1))).toEqual({
+      outcome: "fields_mismatch",
+    });
   });
 
   test("each put returns the version it stored, and the key keeps who set it last and when", async () => {
