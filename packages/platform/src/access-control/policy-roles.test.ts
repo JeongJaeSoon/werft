@@ -191,10 +191,6 @@ const TABLE: [
     onWorkspace,
     "oxxxx",
   ],
-  ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxx"],
-  ["로그인 방법 변경", "login_method.manage", onWorkspace, "oxxxx"],
-  ["세션 자동 정리 기간 변경", "session_cleanup.manage", onWorkspace, "oxxxx"],
-  ["프라이머리 오너 넘기기", "primary_owner.transfer", onWorkspace, "oxxxx"],
   // Figures summed over every admin, the personal keys included in the
   // refusal.
   [
@@ -486,6 +482,42 @@ describe("design 4.1 role table", () => {
       expect(got.join("")).toBe(cells);
     });
   }
+
+  test("of the admins, only the primary owner holds the owner's actions", async () => {
+    for (const action of [
+      "audit_retention.manage",
+      "login_method.manage",
+      "session_cleanup.manage",
+      "primary_owner.transfer",
+    ] as const) {
+      const decide = async (primaryOwner: boolean) =>
+        authorizationDecisionSchema.parse(
+          await createAuthorizationPolicy({
+            identity: {
+              reread: async (s) => ({
+                status: "ok",
+                principal: s.principal,
+                primaryOwner,
+              }),
+            },
+            agents,
+          }).authorize({
+            subject: subject("admin").caller.subject,
+            action,
+            resource: { ...onWorkspace, owner_scope: WORKSPACE },
+            request_id: "r",
+          }),
+        ).outcome;
+      expect({ action, owner: await decide(true) }).toEqual({
+        action,
+        owner: "allow",
+      });
+      expect({ action, admin: await decide(false) }).toEqual({
+        action,
+        admin: "deny",
+      });
+    }
+  });
 
   test("an agent's admin manages that agent and no other", async () => {
     for (const action of [
