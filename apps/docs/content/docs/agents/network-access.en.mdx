@@ -207,7 +207,7 @@ An API connection registers the address and key of an external API that needs a 
 
 Registering a connection, storing a key, and switching a connection on or off need the `api_connection.manage` permission, which only workspace admins have. Agent admins, members, and API keys are refused. You must call it from a signed-in console session. There is no screen for this yet, so you use the API.
 
-1. Register a connection with `POST /v1/workspace/api-connections`. Give a name, the addresses (`host` and an optional `port`, default `443`), and where the value goes (a Bearer header or a named request header). A new connection is off for every agent.
+1. Register a connection with `POST /v1/workspace/api-connections`. Give a name, the addresses (`host` and an optional `port`, default `443`), and where the value goes (a Bearer header or a named request header). If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`). A new connection is off for every agent.
 2. Store a key with `PUT /v1/workspace/api-connections/{id}/key`. Choose the whole workspace or one agent, and send a value for each registered field. A value must be at least 8 bytes. Personal keys are not accepted. Saving again for the same level creates a new version.
 3. Switch a connection on or off for each agent with `PUT /v1/workspace/api-connections/{id}/agents/{agent_id}`.
 

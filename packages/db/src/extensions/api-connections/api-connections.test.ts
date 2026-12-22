@@ -306,6 +306,18 @@ describe("API connections as stored", () => {
       { userId: idOf(admin) },
     );
     const member = await person(db, ws, "member");
+    const namedAdmin = await person(db, ws, "member");
+    await fixtureAgent(
+      db,
+      {
+        id: randomUUID(),
+        workspaceId: ws,
+        managingTeamId,
+        slug: "named",
+        name: "Named",
+      },
+      { userId: idOf(namedAdmin) },
+    );
     const apiKey = callerFor(
       {
         kind: "api_key",
@@ -317,7 +329,7 @@ describe("API connections as stored", () => {
       { kind: "api" },
       randomUUID(),
     );
-    for (const denied of [adminOfAgent, member, apiKey]) {
+    for (const denied of [adminOfAgent, namedAdmin, member, apiKey]) {
       await expect(api.create(denied, registration())).rejects.toMatchObject({
         code: "FORBIDDEN",
       });
@@ -333,6 +345,31 @@ describe("API connections as stored", () => {
       await expect(
         api.setEnabled(denied, id, agentId, false),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+  });
+
+  test("rejects a workspace admin outside a console session for every management write", async () => {
+    const { ws, admin } = await world();
+    const api = management();
+    const { id } = await api.create(admin, registration());
+    const agentId = await agent(ws, admin);
+    const principal = admin.subject.principal;
+    if (!principal) throw new Error("the fixture admin has no principal");
+    const outside = callerFor(principal, { kind: "api" }, randomUUID());
+    const refused = { code: "FORBIDDEN" };
+    await expect(api.create(outside, registration())).rejects.toMatchObject(
+      refused,
+    );
+    await expect(
+      api.putKey(outside, id, {
+        subject: WORKSPACE,
+        fields: [{ field_no: 1, value: fakeKey() }],
+      }),
+    ).rejects.toMatchObject(refused);
+    for (const enabled of [true, false]) {
+      await expect(
+        api.setEnabled(outside, id, agentId, enabled),
+      ).rejects.toMatchObject(refused);
     }
   });
 
