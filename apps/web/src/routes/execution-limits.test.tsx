@@ -11,7 +11,7 @@ import {
   executionLimitsJa,
   executionLimitsKo,
 } from "../i18n/execution-limits.ts";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   ARCHIVE_DAYS,
@@ -1642,6 +1642,21 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
       permissions: [...self.permissions, "session.admin_list" as const],
     };
   };
+
+  test("프라이머리 오너가 아닌 admin에게는 기간 칸이 잠기고 까닭이 보인다", async () => {
+    renderAt(PAGE, {
+      ...routes(() => withCleanup(30)),
+      "GET /v1/auth/me": () => json(200, coAdminMe()),
+    });
+    const area = await cleanupSection();
+    expect(days(area).disabled).toBe(true);
+    expect(
+      within(area).getByText("프라이머리 오너만 바꿀 수 있습니다"),
+    ).toBeDefined();
+    expect(within(area).queryByRole("button")).toBeNull();
+    // The other limits stay an admin's.
+    expect(field(await section()).disabled).toBe(false);
+  });
 
   test("옛 API가 키 없이 답하면 칸이 없고, 다른 한도는 저장한다", async () => {
     const { session_cleanup_after_days: _, ...older } = DEFAULTS;

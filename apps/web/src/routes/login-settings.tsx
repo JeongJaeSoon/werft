@@ -36,7 +36,12 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useMe, useRole } from "../auth/guard.tsx";
+import {
+  refusalText,
+  useMe,
+  useRole,
+  useWithheldReason,
+} from "../auth/guard.tsx";
 import {
   API_KEY_APPLY_GRACE_DAYS,
   CREDENTIAL_LIFETIME_DAYS,
@@ -109,7 +114,7 @@ function refusal(
     if (reason === "not_eligible")
       return t("loginProviders.emergency.error.notEligible");
   }
-  return refusalText(t, error, PERMISSION, role);
+  return refusalText(t, error, "login_method.manage", role);
 }
 
 type Editing = "close" | "open" | "admin" | null;
@@ -129,6 +134,7 @@ export function PasswordLoginSettings() {
   const queryClient = useQueryClient();
   const role = useRole();
   const me = useMe();
+  const withheld = useWithheldReason("login_method.manage");
   const read = useQuery(loginSettingsQuery(client));
   const [editing, setEditing] = useState<Editing>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -268,6 +274,7 @@ export function PasswordLoginSettings() {
                   <Action
                     label={t("loginProviders.access.open")}
                     name={t("loginProviders.access.open.name")}
+                    reason={withheld}
                     busy={change.isPending}
                     alike={actionLabels}
                     buttonRef={openRef}
@@ -300,9 +307,10 @@ export function PasswordLoginSettings() {
                   label={t("loginProviders.emergency.change")}
                   name={t("loginProviders.emergency.change.name")}
                   reason={
-                    others.length === 0
+                    withheld ??
+                    (others.length === 0
                       ? t("loginProviders.emergency.reason.noCandidate")
-                      : undefined
+                      : undefined)
                   }
                   busy={change.isPending}
                   alike={actionLabels}
@@ -320,7 +328,8 @@ export function PasswordLoginSettings() {
           actionLabel={t("loginProviders.access.close")}
           disabled={change.isPending}
           reason={
-            closed ? t("loginProviders.access.closedReason") : closeReason
+            withheld ??
+            (closed ? t("loginProviders.access.closedReason") : closeReason)
           }
           actionRef={closeRef}
           onAction={() => open("close")}
