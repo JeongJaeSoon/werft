@@ -877,7 +877,7 @@ deploy() {
   settings_applied
   record_release "$MANIFEST" deploy
   log "deploy: done — the link that creates the first owner: scripts/test-ops.sh setup-link --email <address> --out <file>"
-  log "deploy: then sign in to the web console and make API keys under 개인 설정 > API 키"
+  log "deploy: then sign in to the web console and make a personal API key there"
 }
 
 # --- LocalStack's bucket over an upgrade --------------------------------------
