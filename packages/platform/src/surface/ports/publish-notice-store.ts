@@ -1,4 +1,5 @@
 import type { UserLocale } from "@werft-ai/contracts";
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
 
 /**
  * A published agent whose publish notice is still owed: its team named a Slack
@@ -44,6 +45,17 @@ export type PublishNoticeStore = {
    * null): the agent must be live and published, and its team's channel set.
    */
   due(limit: number, after: string | null): Promise<PublishNoticeTarget[]>;
+  /**
+   * Puts the notice's row in the outbox, unless the agent's notice is not
+   * owed any more when the check is made under the app's lock: a row stands
+   * under its key (`duplicate`), or a channel introduction carries it
+   * (`carried`) and that row is not `failed` or `voided_by_delete`. The
+   * introduction that would carry it takes the same lock, so of the two only
+   * one puts the card up.
+   */
+  enqueueAtomic(
+    entry: SurfaceOutboxEntry,
+  ): Promise<"enqueued" | "duplicate" | "carried">;
   /**
    * Marks that the agent's app cannot post in `channelId` until it is invited
    * (the mark the agent list shows), or with null takes the mark off. A mark

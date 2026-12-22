@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  LookAroundWithdrawnReason,
   ReadConversationTurnResponse,
   SessionId,
   TaskProposalId,
@@ -69,6 +70,15 @@ export interface TaskProposalStore {
     ts: string;
   }): Promise<{ withdrawn: ClosedTaskProposal[] }>;
   /**
+   * Withdraws the agent's look-around proposal for its target, if it is
+   * still open; whether it did.
+   */
+  withdrawForTarget(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    reason: LookAroundWithdrawnReason;
+  }): Promise<boolean>;
+  /**
    * What a press on the proposal's [Start] reads of it, its thread and its
    * turn, in whatever state it is; null when the agent has no such proposal.
    */
@@ -76,6 +86,14 @@ export interface TaskProposalStore {
     proposalId: TaskProposalId;
     agentId: string;
   }): Promise<StartableTaskProposal | null>;
+  /**
+   * Notes a press of an open look-around proposal's [Start]: however the
+   * press ends, the proposal does not count as ignored.
+   */
+  notePress(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+  }): Promise<void>;
   /**
    * Moves an open proposal to `expired` on a press of its [Start] where the
    * channel listens to nothing; true when this press moved it.
@@ -105,6 +123,27 @@ export interface TaskProposalStore {
     sessionId: SessionId;
   }): Promise<boolean>;
   /**
+   * Takes the turn to put up the post a look-around proposal's task works
+   * under: false when another press holds it, a post is kept already, or
+   * `starter` has not started it. A turn never given back ends by itself.
+   */
+  claimStartPost(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+  }): Promise<boolean>;
+  /**
+   * Gives the turn back and keeps the post it put up, once: the post kept,
+   * whichever press put one up first; null when there is none (`ts` null:
+   * Slack took none) or `starter` has not started it.
+   */
+  recordStartPost(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+    ts: string | null;
+  }): Promise<string | null>;
+  /**
    * Takes the proposal off `userId`'s own list, once however often asked:
    * false, writing nothing, when it is not one `openPage` would give them
    * apart from their own skip.
@@ -117,11 +156,14 @@ export interface TaskProposalStore {
   /**
    * The workspace's proposals open and not yet past their expiry, of the
    * agents `userId` is inside and not skipped by them, the oldest opened
-   * first. `cursor` is a page's `nextCursor`.
+   * first; a look-around one only once its card is in Slack. `cursor` is a
+   * page's `nextCursor`; `agentId` and `routineId` keep theirs alone.
    */
   openPage(input: {
     workspaceId: string;
     userId: string;
+    agentId?: string;
+    routineId?: string;
     cursor?: string;
     limit: number;
   }): Promise<{ items: OpenTaskProposal[]; nextCursor: string | null }>;
@@ -132,6 +174,9 @@ export type OpenTaskProposal = {
   proposalId: TaskProposalId;
   agentId: string;
   agentName: string;
+  /** Its look-around routine, not deleted; null for a thread's proposal. */
+  routine: { id: string; name: string } | null;
+  /** Its thread's conversation; a look-around's is its channel's. */
   conversationId: ConversationId;
   openedAt: Date;
   expiresAt: Date;
@@ -146,7 +191,23 @@ export type OpenTaskProposal = {
 };
 
 /** A proposal as a press of its [Start] finds it. */
-export type StartableTaskProposal = StartedTaskProposal & {
+export type StartableTaskProposal = Omit<
+  StartedTaskProposal,
+  "conversationId"
+> & {
+  /** The channel's conversation its task opens in; a look-around's too. */
+  conversationId: ConversationId;
+  /**
+   * A look-around run's proposal: its card's post, the post its task works
+   * under once a press on a card in a run's list put one up, whether its
+   * time is up, and what it was withdrawn for. Null for a conversation's.
+   */
+  lookAround: {
+    cardTs: string;
+    startPostTs: string | null;
+    pastExpiry: boolean;
+    withdrawnReason: LookAroundWithdrawnReason | null;
+  } | null;
   agentId: string;
   state: TaskProposalState;
   /** Set once started; the session stays null until it is opened. */
@@ -154,6 +215,13 @@ export type StartableTaskProposal = StartedTaskProposal & {
   startedSessionId: string | null;
   /** The reply it was started with, in its thread; null for a press's. */
   startReplyTs: string | null;
+  /**
+   * The session another proposal of its turn, one of the tasks a channel
+   * introduction offers, was started in; null while none was. A task started
+   * after it is added to that session rather than opened in a session of its
+   * own, as the thread holds only one.
+   */
+  siblingSessionId: string | null;
   /** The message it is made from, in the topic's thread. */
   sourceTs: string;
   /** Its turn's sources, which its task's first turn carries on. */
@@ -214,9 +282,10 @@ export type TaskProposalStart =
 export type StartedTaskProposal = {
   proposalId: TaskProposalId;
   workspaceId: string;
-  conversationId: ConversationId;
-  topicId: ConversationTopicId;
-  turnId: ConversationTurnId;
+  // Null for a look-around proposal, which no conversation turn made.
+  conversationId: ConversationId | null;
+  topicId: ConversationTopicId | null;
+  turnId: ConversationTurnId | null;
   draft: ConversationTaskDraft;
 };
 
@@ -225,6 +294,9 @@ export type ClosedTaskProposal = {
   proposalId: TaskProposalId;
   workspaceId: string;
   agentId: string;
-  topicId: ConversationTopicId;
-  turnId: ConversationTurnId;
+  /** A conversation's proposal's topic and turn; null for a look-around's. */
+  topicId: ConversationTopicId | null;
+  turnId: ConversationTurnId | null;
+  /** The look-around run that proposed it; null for a conversation's. */
+  routineRunId: string | null;
 };

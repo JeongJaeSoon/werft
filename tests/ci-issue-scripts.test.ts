@@ -884,7 +884,7 @@ describe("check-agent-sdk-compat-job.sh", () => {
     "api repos/octo/repo/check-runs/91/annotations?per_page=100";
 
   test("a job a newer push's run cut short is superseded", async () => {
-    // ci.yml's main group cancels a running push run for a newer push.
+    // The job was cancelled after a newer push's run had been created.
     const outcome = await run("check-agent-sdk-compat-job.sh", ["555"], {
       [runQuery]: `${completedRun} cancelled ${updated}`,
       [jobsQuery]: "jobs 30\\nagent-sdk-compat 1 completed cancelled 91",
@@ -1088,7 +1088,7 @@ describe("main-failure-body.sh", () => {
   });
 
   test("a cancelled run is reported only for a job that failed before it", async () => {
-    // ci.yml's main group cancels a running push run for a newer push. Its
+    // A run cancelled while its jobs went. Its
     // gates run `always()` and fail on the cancelled jobs they need, after
     // those ended (the shape of CI run 47641504861).
     const cancelled = `CI\\ncancelled\\nabc123\\n${runUrl}`;

@@ -30,6 +30,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { reasonKey } from "../../components/refusal.ts";
 import {
   errorKey,
   type MessageKey,
@@ -114,6 +115,9 @@ const PROPOSAL_EFFECT_LABEL = {
     "agent.conversations.proposal.effect.expired_without_new_signal",
   rollout_not_on: "agent.conversations.proposal.effect.rollout_not_on",
   no_thread: "agent.conversations.proposal.effect.no_thread",
+  channel_mention_only:
+    "agent.conversations.proposal.effect.channel_mention_only",
+  muted: "agent.conversations.proposal.effect.muted",
 } as const satisfies Record<ConversationProposalEffect, MessageKey>;
 
 /** A label table's key for a value a later server release may have added. */
@@ -264,19 +268,30 @@ function startResultText(t: Translate, result: string): string {
   return key ? t(key) : result;
 }
 
+const START_REFUSAL = {
+  conversation_withheld: "agent.conversations.proposal.start.withheld",
+} as const satisfies Record<string, MessageKey>;
+
+/** The agent's open proposals as its Proposals tab lists them. */
+export const proposalsKey = (client: ApiClient, agentId: string) =>
+  scopedKey(client, "agent-task-proposals", agentId);
+
 /**
  * A proposal's [Start], pressed here as the person's linked Slack account
  * presses it in its thread; what it came to stays shown once the turn is read
  * again with the proposal started.
  */
-function ProposalStart({
+export function ProposalStart({
   agentId,
   proposalId,
   open,
+  onPressed,
 }: {
   readonly agentId: string;
   readonly proposalId: string;
   readonly open: boolean;
+  /** The press is answered, before anything is read again. */
+  readonly onPressed?: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -297,13 +312,23 @@ function ProposalStart({
         ),
       );
     } catch (error) {
-      setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+      setFailed(
+        isApiError(error)
+          ? (reasonKey(error, START_REFUSAL) ?? errorKey(error.code))
+          : "error.UNKNOWN",
+      );
     } finally {
       setBusy(false);
     }
-    await queryClient.invalidateQueries({
-      queryKey: scopedKey(client, "agent-conversation-turn", agentId),
-    });
+    onPressed?.();
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: scopedKey(client, "agent-conversation-turn", agentId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: proposalsKey(client, agentId),
+      }),
+    ]);
   };
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -460,7 +485,8 @@ function TurnBody({
       {answer && !turn.withheld ? (
         <Part
           title={t(
-            turn.decision === "propose_task"
+            turn.decision === "propose_task" ||
+              turn.decision === "propose_routine"
               ? "agent.conversations.detail.proposalText"
               : "agent.conversations.detail.answer",
           )}

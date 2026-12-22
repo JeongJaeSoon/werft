@@ -549,6 +549,28 @@ describe("a turn's text, by who reads it", () => {
     }
   });
 
+  test("a routine draft's turn: its words are the answer as a reply's are, withheld from whoever may not read the place", async () => {
+    for (const [who, place, answer] of [
+      ["admin", PUBLIC, { body: "SECRET ANSWER", body_state: null }],
+      ["admin", PRIVATE, { body: null, body_state: "withheld" }],
+      ["channelMember", PRIVATE, { body: "SECRET ANSWER", body_state: null }],
+    ] as const) {
+      const { list, turn, rows } = world();
+      const row = rows.get(place);
+      if (!row) throw new Error("no row");
+      rows.set(place, {
+        ...row,
+        item: { ...row.item, decision: "propose_routine" as const },
+      });
+      const read = await list.readConversationTurn(
+        caller(who),
+        AGENT,
+        turn(place).id,
+      );
+      expect<unknown>({ who, answer: read.answer }).toEqual({ who, answer });
+    }
+  });
+
   test("a turn with no proposal answers none", async () => {
     const { list, turn } = world();
     const read = await list.readConversationTurn(

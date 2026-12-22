@@ -600,7 +600,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         "PATCH",
         "/v1/login-settings",
         { emergency_admin_user_id: userId },
-        as(memberCookie),
+        as(ownerCookie),
       );
     const held = await demote();
     expect(held.status).toBe(409);
@@ -611,10 +611,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect((await emergencyAdmin(memberId)).status).toBe(200);
     // The first admin is the primary owner, who stays an admin.
     const kept = await demote();
-    expect(kept.status).toBe(403);
-    const keptError = (await kept.json()).error;
-    expect(keptError.code).toBe("FORBIDDEN");
-    expect(keptError.message).toBe("The primary owner stays an active admin");
+    expect(kept.status).toBe(409);
+    expect((await kept.json()).error).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "primary_owner" },
+    });
     expect(await receiptsOf("change_member_role")).toHaveLength(1);
     expect(await liveAdmins()).toBe(2);
 
@@ -795,28 +796,59 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         },
       });
       expect(parked.outcome).toBe("changed");
-      const results = await Promise.all([
-        send(
-          "PATCH",
-          `/v1/members/${coOwnerId}`,
-          { role: "member" },
-          as(ownerCookie),
-        ),
-        send(
-          "PATCH",
-          `/v1/members/${ownerId}`,
-          { role: "member" },
-          as(coOwnerCookie),
-        ),
-      ]);
-      expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
+      const demoteEachOther = () =>
+        Promise.all([
+          send(
+            "PATCH",
+            `/v1/members/${coOwnerId}`,
+            { role: "member" },
+            as(ownerCookie),
+          ),
+          send(
+            "PATCH",
+            `/v1/members/${ownerId}`,
+            { role: "member" },
+            as(coOwnerCookie),
+          ),
+        ]);
+      const promoteBoth = () =>
+        db
+          .update(memberships)
+          .set({ role: "admin" })
+          .where(sql`${memberships.userId} IN (${ownerId}, ${coOwnerId})`);
+
+      // The first admin is the primary owner, so demoting the co-admin goes
+      // through in either order. The co-admin is refused as no longer an admin
+      // when the owner was first, and for whom they aimed at when not.
+      const [byOwner, byCoOwner] = await demoteEachOther();
+      expect(byOwner.status).toBe(200);
+      expect(byCoOwner.status).toBeOneOf([403, 409]);
+      expect((await byCoOwner.json()).error).toMatchObject(
+        byCoOwner.status === 403
+          ? { code: "FORBIDDEN" }
+          : {
+              code: "REVISION_CONFLICT",
+              details: { reason_code: "primary_owner" },
+            },
+      );
+      expect(await liveAdmins()).toBe(1);
+
+      // With nobody named primary owner the two are equals, and the locks
+      // alone keep one of them.
+      const namePrimaryOwner = (userId: string | null) =>
+        db
+          .update(workspaces)
+          .set({ primaryOwnerUserId: userId })
+          .where(eq(workspaces.id, workspaceId));
+      await promoteBoth();
+      await namePrimaryOwner(null);
+      const equals = await demoteEachOther();
+      expect(equals.map((r) => r.status).sort()).toEqual([200, 403]);
       expect(await liveAdmins()).toBe(1);
 
       // Stepping down yourself is refused outright, so both stay.
-      await db
-        .update(memberships)
-        .set({ role: "admin" })
-        .where(sql`${memberships.userId} IN (${ownerId}, ${coOwnerId})`);
+      await promoteBoth();
+      await namePrimaryOwner(ownerId);
       const stepDowns = await Promise.all([
         send(
           "PATCH",

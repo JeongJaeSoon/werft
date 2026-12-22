@@ -396,14 +396,14 @@ export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
 export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
-/** A cut-off turn's notice's console link, when it is safe to show. */
-const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
+/** A notice's console link button, labelled `label`, when it is safe to show. */
+export const consoleLink = (label: string, linkUrl: string | undefined) =>
   linkUrl !== undefined && isSafeLink(linkUrl)
     ? [
         {
           type: "button",
           action_id: SLACK_OPEN_WEB_ACTION,
-          text: plain(SLACK_PROMPT_MESSAGES[locale].link, BUTTON_TEXT_MAX),
+          text: plain(label, BUTTON_TEXT_MAX),
           url: linkUrl,
         },
       ]
@@ -443,7 +443,7 @@ export function slackOwnershipLostNotice(input: {
             "primary",
           ),
         ]),
-    ...consoleLink(input.locale, input.linkUrl),
+    ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
   ];
   const said = input.gaveUp
     ? copy.cutTurnGaveUp
@@ -489,7 +489,7 @@ export function slackStartFreshNotice(input: {
             "primary",
           ),
         ]),
-    ...consoleLink(input.locale, input.linkUrl),
+    ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
   ];
   return {
     text: copy.startFresh,

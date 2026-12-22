@@ -21,6 +21,7 @@ import type {
 } from "@werft-ai/contracts/repository-reads";
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
+import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -37,6 +38,10 @@ import type {
   ConversationThreadReader,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
+import {
+  type RoutineDraftSource,
+  routineDraftSources,
+} from "./routine-proposal-rules.ts";
 import { placeSource, type SourceKey } from "./source-sets.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
 
@@ -206,6 +211,11 @@ export function createConversationReadTools(deps: {
    * absent, it is written as the model gave it.
    */
   repositoriesOf?: AgentRepositoriesOf;
+  /** The workspace MCP servers the agent has on; absent, it has none. */
+  serversOnOf?: (
+    workspaceId: string,
+    agentId: string,
+  ) => Promise<readonly { serverId: string; name: string }[]>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -521,6 +531,7 @@ export function createConversationReadTools(deps: {
     ): Promise<ConversationDecisionToolOutcome> {
       const { decision: made, ...lease } = request;
       let decision = made;
+      let sources: RoutineDraftSource[] | undefined;
       const admitted = await deps.store.admit({
         ...lease,
         tool: decision.tool,
@@ -596,12 +607,42 @@ export function createConversationReadTools(deps: {
           return { outcome: "refused", reason: "unknown_task" };
         }
       }
+      // A draft that could never run, or whose zone is not known here, goes
+      // back to the model to ask the person again rather than onto a card.
+      if (decision.tool === "propose_routine") {
+        const read = readRoutineSchedule(decision.schedule, decision.time_zone);
+        if (
+          "problem" in read ||
+          nextRunAt(read.schedule, read.timeZone, now().getTime()) === null
+        ) {
+          return { outcome: "refused", reason: "bad_schedule" };
+        }
+        if (decision.sources !== undefined) {
+          const binding = await deps.store.channelBinding(turn);
+          if (binding === null || binding.externalShared) {
+            return { outcome: "refused", reason: "look_around_not_here" };
+          }
+          const [repositories, servers] = await Promise.all([
+            deps.repositoriesOf?.(turn.workspaceId, turn.agentId) ?? [],
+            deps.serversOnOf?.(turn.workspaceId, turn.agentId) ?? [],
+          ]);
+          const found = routineDraftSources(decision.sources, {
+            repositories,
+            servers,
+          });
+          if (typeof found === "string") {
+            return { outcome: "refused", reason: found };
+          }
+          sources = found;
+        }
+      }
       const recorded = await deps.store.recordDecision({
         turnId: turn.turnId,
         leaseId: lease.leaseId,
         runtimeId: lease.runtimeId,
         ...(lease.token === undefined ? {} : { token: lease.token }),
         decision,
+        sources,
       });
       // Another decision of the turn was written first.
       if (recorded.outcome === "turn_not_held")

@@ -147,7 +147,9 @@ export async function obtainRuntimeBearer(options: {
       );
       throw failure;
     }
-    if (!isRetryable(failure)) {
+    // With no bearer in the environment there is nothing to fall back to: keep
+    // asking, so the runtime joins as soon as the control host can enrol it.
+    if (!isRetryable(failure) && options.envToken) {
       logger.warn("conversation_runtime.enrollment_not_offered", {
         status: failure.status,
         action: "the bearer from the environment is used",

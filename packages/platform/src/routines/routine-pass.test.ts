@@ -553,6 +553,9 @@ function stage(
     pausedReasons: [] as (RoutineSkipReason | null)[],
     /** The cause each pause line was told, in order. */
     pausedCauses: [] as (string | undefined)[],
+    // How many proposals each pass asked to post; a pass where posting fails.
+    postsAsked: [] as number[],
+    postFails: false,
     /** What Slack's member list answers of the routine's maker. */
     member: "member" as Awaited<
       ReturnType<RoutinePassDeps["members"]["answerMembership"]>
@@ -740,6 +743,10 @@ function stage(
         world.membersAsked.push(input);
         return world.member;
       },
+    },
+    postLookAroundProposals: async (limit) => {
+      world.postsAsked.push(limit);
+      if (world.postFails) throw new Error("the outbox is down");
     },
     pausedMissed: async (paused, run, cause) => {
       world.pausedCauses.push(cause);
@@ -2358,11 +2365,11 @@ describe("lookAroundRunInput", () => {
         LOOK_AROUND_RUN_FIRST_LINE,
         "",
         "Places:",
-        "- the code of repository werft",
-        "- your own past tasks",
-        "- the CI runs of repository werft",
-        "- the issues and pull requests of repository werft",
-        "- the workspace MCP server linear",
+        "- s-code: the code of repository werft",
+        "- s-past: your own past tasks",
+        "- s-ci: the CI runs of repository werft",
+        "- s-issues: the issues and pull requests of repository werft",
+        "- s-linear: the workspace MCP server linear",
         "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
         "",
         "Find what is worth a fix.",
@@ -2372,6 +2379,17 @@ describe("lookAroundRunInput", () => {
 });
 
 describe("runRoutinePass, a look-around routine", () => {
+  test("each pass first asks for what look-around runs proposed to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked(null);
+    world.postFails = true;
+    expect(await pass(7)).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.postsAsked).toEqual([7]);
+    world.postFails = false;
+    await pass(3);
+    expect(world.postsAsked).toEqual([7, 3]);
+  });
+
   test("in a private channel its run's session is the channel's members'", async () => {
     const { world, pass } = stage({
       routine: { kind: "look_around", sources: SOURCES },

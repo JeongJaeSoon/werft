@@ -44,6 +44,22 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routinePause: "routine.pause",
   /**
+   * [Turn back on] on the line of a routine that paused itself: the presser
+   * asks to resume it. Its value is a {@link slackRoutineValueSchema}.
+   */
+  routineResume: "routine.resume",
+  /**
+   * The second button of a task proposal's post: the presser asks that the
+   * channel answer only when mentioned. Its value is a
+   * {@link slackProposalValueSchema}.
+   */
+  listenMentionOnly: "listen.mention_only",
+  /**
+   * [Undo] on the line that button leaves: the presser asks to change the
+   * channel back. Its value is a {@link slackListenUndoValueSchema}.
+   */
+  listenUndo: "listen.undo",
+  /**
    * The buttons of the card a turn's requester alone sees, asking which
    * account to try an MCP server with again. Their value is a
    * {@link slackMcpAskValueSchema}; the checkbox is read off the press of
@@ -91,6 +107,9 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
+
+/** [Undo]'s value: the binding it changes back, the line's own row says more. */
+export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
 
 /**
  * `allow`: the requester's account, its result posted to the thread unless
@@ -216,6 +235,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
 export type SlackEphemeralBlockActionsPayload = z.infer<
   typeof slackEphemeralBlockActionsPayloadSchema

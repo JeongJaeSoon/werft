@@ -458,6 +458,76 @@ describe("the read tools' store on PostgreSQL", () => {
       ).toEqual([]);
     });
 
+    test("a routine draft is the turn's record with its words and the routine as the model read it, and has no effect of its own", async () => {
+      const before = await effects();
+      const turn = await leased(open, { sources: [read] });
+      const decision: ConversationDecision = {
+        tool: "propose_routine",
+        body: "Here is the routine you asked for.",
+        name: "  Nightly\nreport  ",
+        instructions: "Sum up the day's failed builds.",
+        schedule: { kind: "weekly", days: [1, 3], time: "09:00" },
+        time_zone: "Asia/Seoul",
+        run_token_max: 50_000,
+        reason: "asked for a report twice a week",
+      };
+      expect(await decide(turn, decision)).toEqual({
+        outcome: "recorded",
+        state: "decided",
+      });
+      expect(await rowOf(turn.turnId)).toMatchObject({
+        decision: "propose_routine",
+        answer: decision.body,
+      });
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT routine_draft, task_draft, task_effect
+            FROM conversation_turns WHERE id = ${turn.turnId}::uuid`),
+        ),
+      ).toEqual([
+        {
+          routine_draft: {
+            // Its name as a routine's is kept.
+            name: "Nightly report",
+            instructions: decision.instructions,
+            schedule: decision.schedule,
+            timeZone: "Asia/Seoul",
+            runTokenMax: 50_000,
+          },
+          task_draft: null,
+          task_effect: null,
+        },
+      ]);
+      expect(await effects()).toEqual(before);
+      expect(
+        rowsOf(await db.execute(sql`SELECT 1 FROM routine_proposals`)),
+      ).toEqual([]);
+
+      // A look-around keeps the places the server found, not the named ones.
+      const watching = await leased();
+      const sources = [
+        { kind: "code" as const, repositoryId: "r1", name: "acme/app" },
+      ];
+      await store().recordDecision({
+        turnId: watching.turnId,
+        leaseId: watching.leaseId,
+        runtimeId: watching.runtimeId,
+        decision: {
+          ...decision,
+          sources: [{ kind: "code", repository: "app" }],
+        },
+        sources,
+      });
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT routine_draft -> 'sources' AS sources
+            FROM conversation_turns WHERE id = ${watching.turnId}::uuid`),
+        ),
+      ).toEqual([{ sources }]);
+    });
+
     test("the turn's first decision is its record: no other decision, tool call or end changes it, and its end closes the permit", async () => {
       const none = await leased();
       expect((await end(none.turnId)).state).toBe("no_decision");
@@ -1136,6 +1206,31 @@ describe("the read tools' store on PostgreSQL", () => {
         "turn_ended",
       );
       expect(await kept(ended.turnId)).toBe(0);
+    });
+
+    test("a turn's repository reads are open until closed, stay closed when closed again, and closing one turn's leaves another's open", async () => {
+      const closedAt = async (turnId: ConversationTurnId) =>
+        rowsOf<{ at: string | null }>(
+          await db.execute(sql`
+            SELECT repository_reads_closed_at::text AS at
+            FROM conversation_turn_permits WHERE turn_id = ${turnId}::uuid`),
+        )[0]?.at;
+      const turn = await leased(bound);
+      const other = await leased(bound);
+      expect(await store().repositoryReadsClosed(turn.turnId)).toBe(false);
+      await store().closeRepositoryReads(turn.turnId);
+      expect(await store().repositoryReadsClosed(turn.turnId)).toBe(true);
+      const first = await closedAt(turn.turnId);
+      expect(first).toEqual(expect.any(String));
+      await new Promise((settle) => setTimeout(settle, 20));
+      await store().closeRepositoryReads(turn.turnId);
+      expect(await closedAt(turn.turnId)).toBe(first);
+      expect(await store().repositoryReadsClosed(other.turnId)).toBe(false);
+      expect(await closedAt(other.turnId)).toBeNull();
+      // A turn with no permit is not closed, and closing it writes nothing.
+      const none = conversationTurnIdSchema.parse(randomUUID());
+      await store().closeRepositoryReads(none);
+      expect(await store().repositoryReadsClosed(none)).toBe(false);
     });
   });
 

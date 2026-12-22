@@ -708,7 +708,9 @@ function sharedChannelHandler(options: {
       closedSessions: async () =>
         options.closedWork === true ? ["closed-session"] : [],
       slackTurn: async () => null,
+      setMuted: async () => false,
     },
+    threadConversations: { setConversationMuted: async () => "same" },
     leaseMs: 60_000,
     buffer: {
       place: async () => ({

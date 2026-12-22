@@ -258,6 +258,7 @@ WORKDIR /app
 RUN mkdir -m 0755 /etc/claude-code
 COPY --chmod=0644 apps/worker/managed-settings.json /etc/claude-code/managed-settings.json
 COPY --from=pruned --chown=1000:1000 /app /app
+COPY LICENSE LICENSE-FREEE.md ./
 # Each installed runtime checks its engine and puts it on PATH (for Claude,
 # `claude`, resolved the way the runtime does at run time), so the build fails
 # if an engine stops shipping for this arch.

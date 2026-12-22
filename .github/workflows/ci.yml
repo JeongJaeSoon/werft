@@ -4,7 +4,10 @@ on:
   # Branches without a PR can be checked through workflow_dispatch.
   push:
     branches: [main]
+  # A pull request into a feature branch runs none of this; retargeting it to
+  # main starts nothing by itself, so it takes a new push or a reopen.
   pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       only:
@@ -29,25 +32,25 @@ permissions:
 
 concurrency:
   # PR updates supersede their previous validation. Pushes to main share one
-  # group, and a newer push cancels the run still going or waiting there, so
-  # the runners spend a burst of merges on its last commit. A later push run
-  # plans the jobs a main push selects by path for the changes since main's
-  # last passed push run (ci-plan.sh), and check-agent-sdk-compat-job.sh reads
-  # a run cancelled while a newer push run was created as superseded.
+  # group and no push cancels another: the run going there ends with a result,
+  # and of the runs waiting behind it GitHub keeps only the newest. A later
+  # push run plans the jobs a main push selects by path for the changes since
+  # main's last passed push run (ci-plan.sh), and
+  # check-agent-sdk-compat-job.sh reads a run cancelled while a newer push run
+  # was created as superseded.
   # release-auto.sh ci waits for the push run of a release commit itself, so a
-  # push that may be one keeps a group of its own and is never cancelled: one
+  # push that may be one keeps a group of its own and is never replaced: one
   # that carries more than one commit, or whose head commit message names
   # "release" or "changelog" (contains() ignores case; every release commit so
   # far is titled chore(release) or docs(changelog)). The push payload of a
   # run carries no changed-file lists, so the message is what can tell.
-  # cancel-in-progress repeats the main group's condition. A release commit
-  # titled otherwise shares the group; if a newer push cancels its run,
-  # release-auto.sh ci fails it, and a manual images.yml run on main releases
-  # the version from main's head.
+  # A release commit titled otherwise shares the group; if a newer push
+  # replaces its waiting run, release-auto.sh ci fails it, and a manual
+  # images.yml run on main releases the version from main's head.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
-  cancel-in-progress: ${{ github.event_name != 'push' || (github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog')) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   # On a main push whose tree a PR run already tested and passed
@@ -67,7 +70,7 @@ jobs:
       # Judged one by one on a reused run, like helm: a PR plan may leave it
       # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
-      # A main push plans it only for a commit a release needs, which runs it
+      # A main push plans this and the two below on every commit, and runs them
       # whatever a reused PR run did.
       compose_scenes: ${{ steps.plan.outputs.compose_scenes }}
       otel: ${{ steps.plan.outputs.otel }}
@@ -79,6 +82,7 @@ jobs:
       helm: ${{ steps.reuse.outputs.helm == 'true' && 'false' || steps.plan.outputs.helm }}
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
       domains: ${{ steps.plan.outputs.domains }}
+      integration_files: ${{ steps.plan.outputs.files }}
       sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
       # The newest earlier main commit whose push run passed, when it is not
@@ -132,6 +136,10 @@ jobs:
       # push of the same tree reads a PR run's narrowed choice here
       # (ci-reuse.sh).
       - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
+      # ci-reuse.sh takes no domain from a run that ran only some of its files.
+      - if: steps.plan.outputs.files != ''
+        name: Domains narrowed to the files the changes reach
         run: "true"
       # A pull request that runs every domain for a CI file or a root config:
       # what the reach selection gives the rest of its changes (ci-plan.sh
@@ -230,6 +238,7 @@ jobs:
         if: steps.plan.outputs.tests == 'true' && steps.plan.outputs.domains != '[]'
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
+          PLAN_FILES: ${{ steps.plan.outputs.files }}
         run: |
           matrix=$(bun .github/scripts/integration-jobs.ts matrix "$DOMAINS")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
@@ -283,33 +292,6 @@ jobs:
         env:
           REUSED: ${{ steps.reuse.outputs.reused }}
         run: echo "k8s-smoke passed in ${REUSED:-the reused PR run (the rest of the plan runs here)}"
-
-  # A main push that a newer push can cancel (the main concurrency group above)
-  # holds its heavy jobs here first, so a run a burst of merges cancels soon
-  # spends this one runner rather than a dozen. The plan, static and
-  # baseline-ratchet jobs do not wait. Pull requests, manual runs, pushes that
-  # may carry a release commit and pushes that reuse their tree's PR run (little
-  # is left to hold) skip the job, so they spend no runner waiting for it.
-  # A skipped need skips every job behind it unless that job's condition says
-  # otherwise, so each job behind this one accepts its success or its skip,
-  # and nothing else.
-  # A sleep, not an environment wait timer: that timer's minutes live in the
-  # repository settings, outside this file.
-  main-push-delay:
-    needs: changes
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && !github.event.commits[1]
-      && !contains(github.event.head_commit.message, 'release')
-      && !contains(github.event.head_commit.message, 'changelog')
-      && needs.changes.outputs.reused == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - name: Wait for a newer push to cancel this run
-        env:
-          DELAY_MINUTES: 5
-        run: sleep "$((DELAY_MINUTES * 60))"
 
   # A main push that reuses the PR run of its tree skips it: ci-reuse.sh
   # counts that run's own static job among its proofs, and `check` accepts the
@@ -411,7 +393,7 @@ jobs:
   # of surface, retaining policy tests without repeating surface files.
   check-part:
     name: check (${{ matrix.part }})
-    needs: [changes, main-push-delay]
+    needs: [changes]
     # A non-dispatch event has no `only`, so it reads as `all`.
     if: >-
       ((needs.changes.outputs.tests == 'true'
@@ -422,7 +404,6 @@ jobs:
           && needs.changes.outputs.unit_parts != '[]'))
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     # The database fixtures took 20 minutes as one part, and tests/ with the
     # other apps took over 16; the first runs as two parts now, the second as
@@ -541,13 +522,12 @@ jobs:
   # and rejects missing or duplicate files and undeclared skips.
   integration-domain:
     name: integration (${{ matrix.name }})
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.tests == 'true'
       && needs.changes.outputs.domains != '[]'
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -628,6 +608,7 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           SHARD: ${{ matrix.shard }}
+          PLAN_FILES: ${{ needs.changes.outputs.integration_files }}
         # An assignment, not process substitution, so a failed assignment
         # fails the step instead of handing `bun test` an empty list — which it
         # would read as the whole suite.
@@ -639,7 +620,7 @@ jobs:
         run: |
           files=$(bun .github/scripts/integration-jobs.ts files "$DOMAIN" "$SHARD")
           mapfile -t files <<<"$files"
-          bun test --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
+          env -u PLAN_FILES bun test --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
           bun .github/scripts/integration-jobs.ts verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml"
       # select-observe counts the files a job failed from this report; a
       # failed job never reaches `verify`. The attempt is in the name, which
@@ -847,6 +828,7 @@ jobs:
         if: '!cancelled()'
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
+          PLAN_FILES: ${{ steps.plan.outputs.files }}
           INTEGRATION: ${{ needs.integration-domain.result }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -1017,13 +999,12 @@ jobs:
 
   # apps/docs: the Fumadocs site, a Next.js static export.
   docs:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.site == 'true'
       && github.event_name != 'push'
       && contains(fromJSON('["all","docs"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1061,12 +1042,11 @@ jobs:
   # must type-check with skipLibCheck off, build, and render a styled Button in
   # the runner's Chrome. Nothing is published.
   ui-pack:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.ui_pack == 'true'
       && contains(fromJSON('["all","ui-pack"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1101,12 +1081,11 @@ jobs:
 
   # Preserve the release workflow's PR consumer check without publishing.
   sdk-pack-smoke:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.sdk_pack == 'true'
       && contains(fromJSON('["all","sdk-pack-smoke"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1141,14 +1120,13 @@ jobs:
   # the other half of the contract: refusing to start rather than running
   # unbounded. Like e2e, it runs for a release push or by dispatch.
   workspace-quota:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       !cancelled()
       && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON(needs.changes.outputs.domains), 'docker')
       && contains(fromJSON('["all","workspace-quota"]'), github.event.inputs.only || 'all')
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1231,13 +1209,12 @@ jobs:
   # runs its suites (tests/e2e/run.sh --shard) on a runner and stack of its own.
   e2e:
     name: e2e (scenario ${{ matrix.shard }}/3)
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       !cancelled()
       && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1277,12 +1254,11 @@ jobs:
   # plan, and release-auto.sh conformance holds a release to its pass.
   conformance:
     name: conformance (${{ matrix.engine }})
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       !cancelled()
       && needs.changes.outputs.conformance == 'true'
       && contains(fromJSON('["all","conformance"]'), github.event.inputs.only || 'all')
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1319,13 +1295,12 @@ jobs:
   # `quickstart` check is `quickstart-gate`'s verdict on this job's result.
   quickstart:
     name: quickstart (${{ matrix.guide }})
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       !cancelled()
       && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
       && (needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')
       && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1390,12 +1365,11 @@ jobs:
 
   # Validate the chart against pinned Kubernetes and CRD schemas.
   helm-chart:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.helm == 'true'
       && contains(fromJSON('["all","helm-chart"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -1452,12 +1426,11 @@ jobs:
   # Check installation, worker lifecycle, NetworkPolicy and backend contracts
   # against kind using images from the CI mirror.
   k8s-smoke:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.k8s == 'true'
       && contains(fromJSON('["all","k8s-smoke"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -1506,15 +1479,14 @@ jobs:
   # (tests/compose-scenes): pause and resume against the database, private
   # egress refused and the allowlisted host reached, nothing left after the
   # stack goes down. A pull request runs it for its own paths (ci-plan.sh
-  # is_compose_scenes_path), a main push only for a commit a release needs;
+  # is_compose_scenes_path), a main push always;
   # `integration` holds the result to that plan.
   compose-scenes:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.compose_scenes == 'true'
       && contains(fromJSON('["all","compose-scenes"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -1545,15 +1517,13 @@ jobs:
   # turn's lease (403 for another lease) and a live runtime token (401 once it
   # is rotated out), and a refused span never reaches the collector. A pull
   # request runs it for its own paths (ci-plan.sh is_otel_path), a main push
-  # only for a commit a release needs; `integration` holds the result to that
-  # plan.
+  # always; `integration` holds the result to that plan.
   otel-ingest:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.otel == 'true'
       && contains(fromJSON('["all","otel-ingest"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1581,15 +1551,14 @@ jobs:
   # The built console in a real browser against the demo fixtures
   # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
   # connection and a double press. A pull request runs it for the console's
-  # paths (ci-plan.sh is_web_path), a main push only for a commit a release
-  # needs; `integration` holds the result to that plan.
+  # paths (ci-plan.sh is_web_path), a main push always; `integration` holds the
+  # result to that plan.
   web-e2e:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.web_e2e == 'true'
       && contains(fromJSON('["all","web-e2e"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -1631,12 +1600,11 @@ jobs:
   # update_snapshots uploads the taken images for a reviewer other than the
   # worker to check before they are committed.
   web-snapshots:
-    needs: [changes, main-push-delay]
+    needs: [changes]
     if: >-
       needs.changes.outputs.web_e2e == 'true'
       && contains(fromJSON('["all","web-snapshots"]'), github.event.inputs.only || 'all')
       && !cancelled()
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -1662,7 +1630,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3
       - name: Build the console
         run: bun run --cwd apps/web build
-      - name: Screens against the baseline
+      # A run that only takes a new baseline compares nothing, so it goes by
+      # another name: a release passes on the comparing one.
+      - name: ${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}
         env:
           WEB_SNAPSHOTS_OUT: ${{ runner.temp }}/web-snapshots
         run: |
@@ -1688,7 +1658,7 @@ jobs:
   # Non-blocking main/manual compatibility probe; failures are reported as issues.
   # It is absent on PRs, so it must not become a required check.
   agent-sdk-compat:
-    needs: [changes, static, main-push-delay]
+    needs: [changes, static]
     # The job writes issues; nothing else in this workflow may.
     permissions:
       contents: read
@@ -1699,7 +1669,6 @@ jobs:
         || needs.changes.outputs.dropped != '')
       && github.event_name != 'pull_request'
       && contains(fromJSON('["all","agent-sdk-compat"]'), github.event.inputs.only || 'all')
-      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     continue-on-error: true

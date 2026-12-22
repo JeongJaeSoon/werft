@@ -104,6 +104,30 @@ describe("scripted Messages API", () => {
     expect(recorded.map((entry) => entry.step)).toEqual([0, 2]);
   });
 
+  test("a step reads a field of its input from the prompt, and leaves it out when the prompt does not say it", async () => {
+    const step = {
+      tool: "Bash",
+      input: { command: "ls" },
+      read: { id: "- (\\S+): your own past tasks" },
+    };
+    const text = SPEC_MARKER + JSON.stringify({ ...spec, steps: [step] });
+    const inputs = [];
+    for (const places of [
+      "- p-1: your own past tasks\n",
+      "- p-1: the code\n",
+    ]) {
+      const { content } = await replyFor(
+        request([{ role: "user", content: places + text }]),
+        [],
+      );
+      inputs.push(content[0]);
+    }
+    expect(inputs).toMatchObject([
+      { input: { command: "ls", id: "p-1" } },
+      { input: { command: "ls", id: undefined } },
+    ]);
+  });
+
   test("a spec that thinks opens every reply, steps and final, with a signed thinking block", async () => {
     const prompt = {
       role: "user",

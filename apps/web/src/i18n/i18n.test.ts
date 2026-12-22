@@ -68,6 +68,11 @@ import {
   agentOverviewKo,
 } from "./agent-overview.ts";
 import {
+  agentProposalsEn,
+  agentProposalsJa,
+  agentProposalsKo,
+} from "./agent-proposals.ts";
+import {
   agentReleasesEn,
   agentReleasesJa,
   agentReleasesKo,
@@ -337,16 +342,16 @@ describe("i18n", () => {
     }
   });
 
-  test("the link-required error sends people to an admin, never to a settings page or a password", () => {
-    // People do not link a provider to their own account in the console,
-    // and the existing account may have no password, or password sign-in
-    // may be closed to it.
-    const settings = { ko: /설정 >/, en: /Settings >/, ja: /設定 >/ };
+  test("the link-required error sends people to the sign-in methods, never to a password", () => {
+    // The existing account may have no password, or password sign-in may be
+    // closed to it.
     const password = { ko: /비밀번호/, en: /password/i, ja: /パスワード/ };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
       const text = catalog["error.LOGIN_LINK_REQUIRED"];
-      expect([locale, settings[locale].test(text)]).toEqual([locale, false]);
+      expect(text).toContain(
+        `${catalog["nav.personalSettings"]} > ${catalog["nav.loginMethods"]}`,
+      );
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
       expect(text.toLowerCase()).toContain(catalog["role.admin"].toLowerCase());
@@ -355,11 +360,11 @@ describe("i18n", () => {
 
   const ADMIN_ONLY_HINTS = [
     {
-      name: "audit retention says an admin changes it, in every locale",
+      name: "audit retention says the primary owner changes it, in every locale",
       key: "workspace.retentionFoot",
-      ko: "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
-      en: "At least 30 days. Only an admin can change this.",
-      ja: "最短 30 日です。変更できるのは管理者のみです。",
+      ko: "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
+      en: "At least 30 days. Only the primary owner can change this.",
+      ja: "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
     },
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
@@ -803,6 +808,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
@@ -873,6 +879,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
@@ -943,6 +950,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,

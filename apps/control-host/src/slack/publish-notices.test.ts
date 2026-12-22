@@ -31,6 +31,26 @@ test("a pass that sent notices says how many, and one that sent none says nothin
   expect(none.lines).toEqual([]);
 });
 
+test("the DM step logs under its own name, and its failure is logged and stops nothing", async () => {
+  const sent = loggerOf();
+  await slackPublishNoticeStep(
+    async () => ({ sent: 1, waiting: 0 }),
+    sent.logger,
+    "DMs",
+  );
+  await slackPublishNoticeStep(
+    async () => {
+      throw new Error("db down");
+    },
+    sent.logger,
+    "DMs",
+  );
+  expect(sent.lines).toEqual([
+    ["info", "Slack publish DMs pass", { sent: 1, waiting: 0 }],
+    ["warn", "Slack publish DMs pass failed", { error: "db down" }],
+  ]);
+});
+
 test("a pass that fails is logged and does not stop the pass it is a step of", async () => {
   const failed = loggerOf();
   await slackPublishNoticeStep(async () => {

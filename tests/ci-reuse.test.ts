@@ -431,6 +431,20 @@ describe("ci-reuse.sh", () => {
       expect(r.why).toContain('domains=["api","db"]');
     });
 
+    test("a run that ran only the files its changes reach passed no whole domain", () => {
+      const jobs = narrowedJobs();
+      jobs[0]?.steps.push({
+        name: "Domains narrowed to the files the changes reach",
+        conclusion: "success",
+      });
+      narrowed(jobs);
+      refused(
+        run({ SELECTED_DOMAINS: '["api","db"]' }),
+        "did not run and pass: whole domains",
+        true,
+      );
+    });
+
     test("same tree, another choice: runs everything", () => {
       narrowed(narrowedJobs());
       refused(

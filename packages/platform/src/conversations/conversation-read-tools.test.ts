@@ -21,6 +21,7 @@ import {
   TASK_PROGRESS_EVENT_COUNT,
 } from "./conversation-read-tools.ts";
 import type {
+  ConversationChannelBinding,
   ConversationOpenTask,
   ConversationReadToolStore,
   ConversationThreadRead,
@@ -93,6 +94,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       text: "repository",
     } as ConversationReadToolOutcome,
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
+    servers: [] as { serverId: string; name: string }[],
+    binding: null as ConversationChannelBinding | null,
   };
   const seen = {
     admitted: [] as unknown[],
@@ -119,6 +122,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async closeThreadReads(turnId) {
       seen.closed.push(turnId);
     },
+    async closeRepositoryReads() {},
+    async repositoryReadsClosed() {
+      return false;
+    },
     async addDirectSources(_turnId, keys) {
       seen.added.push([...keys]);
       return state.running;
@@ -144,7 +151,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       return [];
     },
     async channelBinding() {
-      throw new Error("The read tools ask of no binding themselves");
+      return state.binding;
     },
     async recordRepositoryRead() {
       throw new Error("The read tools keep no place themselves");
@@ -156,6 +163,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   const tools = createConversationReadTools({
     store,
     repositoriesOf: async () => state.usable,
+    serversOnOf: async () => state.servers,
     repositories: {
       async call(held, read) {
         seen.repositoryReads.push({ turn: held, read });
@@ -1286,6 +1294,122 @@ describe("the decision tools as the control host answers them", () => {
       expect(await s.decide(ALL[3] as ConversationDecision)).toEqual({
         outcome,
       });
+    }
+  });
+});
+
+describe("a routine drafted from a person's turn", () => {
+  const ROUTINE: Extract<ConversationDecision, { tool: "propose_routine" }> = {
+    tool: "propose_routine",
+    body: "Here is the routine you asked for.",
+    name: "Nightly report",
+    instructions: "Sum up the day's failed builds.",
+    schedule: { kind: "daily", time: "09:00" },
+    time_zone: "Asia/Seoul",
+    reason: "the person asked for a report every morning",
+  };
+
+  test("a person's turn in a Slack channel may draft one, written as the turn's record", async () => {
+    for (const kind of ["user", "slack_user"]) {
+      const s = setup(turnOf({ requester: { kind, id: "U1" } }));
+      expect(await s.decide(ROUTINE)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toMatchObject([
+        { turnId: s.turn.turnId, decision: ROUTINE },
+      ]);
+    }
+  });
+
+  test("a DM's turn, a web input's, the operator's test turn, another agent's and the agent's own are refused it", async () => {
+    for (const turn of [
+      turnOf({ place: { kind: "dm", personUserId: crypto.randomUUID() } }),
+      turnOf({ installationId: null }),
+      turnOf({ requester: { kind: "operator", id: "ops@host" } }),
+      turnOf({ requester: { kind: "slack_bot", id: "B1" } }),
+      turnOf({ requester: { kind: "agent", id: "agent-1" } }),
+    ]) {
+      const s = setup(turn);
+      expect(await s.decide(ROUTINE)).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+  });
+
+  test("one whose zone is not known here, whose day is not on the calendar, that can never run, or whose one run is past goes back to be asked again, unwritten", async () => {
+    for (const bad of [
+      { time_zone: "Mars/Olympus" },
+      { time_zone: "KST" },
+      { schedule: { kind: "once", date: "2026-02-30", time: "09:00" } },
+      { schedule: { kind: "monthly", day: 32, time: "09:00" } },
+      { schedule: { kind: "once", date: "2026-11-24", time: "09:00" } },
+    ] as const) {
+      const s = setup();
+      expect(await s.decide({ ...ROUTINE, ...bad })).toEqual({
+        outcome: "refused",
+        reason: "bad_schedule",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+    // The same once, still ahead, is a draft.
+    const ahead = setup();
+    expect(
+      await ahead.decide({
+        ...ROUTINE,
+        schedule: { kind: "once", date: "2026-11-26", time: "09:00" },
+      }),
+    ).toEqual({ outcome: "accepted" });
+  });
+
+  const LOOK_AROUND = {
+    ...ROUTINE,
+    sources: [
+      { kind: "issues", repository: "ACME/app" },
+      { kind: "connector", server: "sentry" },
+      { kind: "past_tasks" },
+    ],
+  } satisfies ConversationDecision;
+  const HERE: ConversationChannelBinding = {
+    channelId: "C1",
+    externalShared: false,
+    sharingObservedAt: null,
+  };
+  const lookAround = () => {
+    const s = setup();
+    s.state.binding = HERE;
+    s.state.usable = [{ id: "repo-1", repo: { owner: "acme", name: "app" } }];
+    s.state.servers = [{ serverId: "server-1", name: "sentry" }];
+    return s;
+  };
+
+  test("a look-around is written with its places as the agent's own, by their ids", async () => {
+    const s = lookAround();
+    expect(await s.decide(LOOK_AROUND)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      {
+        sources: [
+          { kind: "issues", repositoryId: "repo-1", name: "acme/app" },
+          { kind: "connector", serverId: "server-1", name: "sentry" },
+          { kind: "past_tasks" },
+        ],
+      },
+    ]);
+  });
+
+  test("a look-around of a place the agent does not have, or in a channel it is not bound to or another organization shares, is refused unwritten", async () => {
+    for (const [change, reason] of [
+      [{ usable: [] }, "unknown_repository"],
+      [{ servers: [] }, "unknown_server"],
+      [{ binding: null }, "look_around_not_here"],
+      [{ binding: { ...HERE, externalShared: true } }, "look_around_not_here"],
+    ] as const) {
+      const s = lookAround();
+      Object.assign(s.state, change);
+      expect(await s.decide(LOOK_AROUND)).toEqual({
+        outcome: "refused",
+        reason,
+      });
+      expect(s.seen.decisions).toEqual([]);
     }
   });
 });

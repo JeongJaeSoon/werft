@@ -69,11 +69,13 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
+import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 /**
@@ -533,6 +535,9 @@ export interface SlackInteractionsStageDeps {
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
+  lookAroundTargets: Parameters<
+    typeof slackTaskProposalStarter
+  >[0]["lookAroundTargets"];
   logger: StructuredLogger;
 }
 
@@ -551,6 +556,8 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     tasks: deps.tasks,
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
+    routineProposals: slackRoutineProposalStarter({ ...deps, links }),
+    listen: slackListenChanger({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
@@ -565,12 +572,9 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
  * Slack, and the console's route for a press there, both over the one
  * starter. The stores a press reads that only close over `db` are built here.
  */
-export function wireSlackPresses(
-  deps: Omit<SlackInteractionsStageDeps, "outbox">,
-) {
-  const stage = { ...deps, outbox: createPostgresSlackOutboxStore(deps.db) };
+export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
   const proposalStart = consoleTaskProposalStart({
-    ...stage,
+    ...deps,
     links: createPostgresLinkedAccountStore(deps.db),
     agentStore: createPostgresAgentStore(deps.db),
   });
@@ -579,7 +583,7 @@ export function wireSlackPresses(
     proposals: createPostgresTaskProposalStore(deps.db),
   });
   return {
-    interactions: wireSlackInteractions(stage),
+    interactions: wireSlackInteractions(deps),
     proposalStartRoutes: (router: ApiRouter) =>
       registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };

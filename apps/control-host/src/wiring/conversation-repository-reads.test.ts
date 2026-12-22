@@ -157,6 +157,8 @@ function wired() {
         places.push(place);
         return "recorded";
       },
+      closeRepositoryReads: async () => {},
+      repositoryReadsClosed: async () => false,
       tallyRepositoryRead: async () => {},
     },
     // The reader the API asks with: the agent's own app and bot token.
@@ -311,6 +313,81 @@ describe("wireConversationReads", () => {
     await client.close();
   });
 
+  test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses a shared one", async () => {
+    const stage = await proposalPressStage(db);
+    const asked: string[] = [];
+    const turn = {
+      turnId: stage.turnId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      requester: { kind: "slack_user", id: "U0ASKER" },
+      place: { kind: "channel" },
+    } as unknown as ConversationToolTurn;
+    const { followUpTool } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        channelBinding: async () => ({
+          channelId: "C1",
+          externalShared: false,
+          sharingObservedAt: null,
+        }),
+      },
+      sharing: {
+        sharingOf: async (_workspace: string, _agent: string, at: string) => {
+          asked.push(at);
+          return "external";
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    expect(
+      await followUpTool.call({
+        args: { action: "set", after_minutes: 60, note: "look again" },
+      } as unknown as Parameters<typeof followUpTool.call>[0]),
+    ).toEqual({ outcome: "refused", reason: "external_shared_channel" });
+    expect(asked).toEqual(["C1"]);
+  });
+
+  test("the follow-up tool's cancel says so in the turn's thread", async () => {
+    const stage = await proposalPressStage(db);
+    const id = crypto.randomUUID();
+    const { rows } = await client.query<{ topic_id: string }>(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, due_at, note, state)
+       SELECT $1, workspace_id, agent_id, conversation_id, topic_id, id,
+         'slack_user', 'U0ASKER', '1792800000.000200',
+         now() + interval '1 hour', 'look again', 'pending'
+       FROM conversation_turns WHERE id = $2
+       RETURNING topic_id`,
+      [id, stage.turnId],
+    );
+    const turn = {
+      turnId: stage.turnId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      topicId: rows[0]?.topic_id,
+      requester: { kind: "slack_user", id: "U0ASKER" },
+      place: { kind: "channel" },
+    } as unknown as ConversationToolTurn;
+    const { followUpTool } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: { admit: async () => ({ outcome: "admitted", turn }) },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    expect(
+      await followUpTool.call({
+        args: { action: "cancel" },
+      } as unknown as Parameters<typeof followUpTool.call>[0]),
+    ).toEqual({ outcome: "cancelled" });
+    const lines = await client.query(
+      "SELECT 1 FROM slack_outbox WHERE dedupe_key = $1",
+      [`mention_retry_notice:follow-up-cancelled:${id}`],
+    );
+    expect(lines.rows).toHaveLength(1);
+  });
+
   test("a task's drafted repository is judged by the agent's own list over the database: written as its id, or refused", async () => {
     const stage = await proposalPressStage(db);
     const recorded: unknown[] = [];
@@ -355,6 +432,76 @@ describe("wireConversationReads", () => {
     });
     expect(recorded).toEqual([
       expect.objectContaining({ repository: "sandbox" }),
+    ]);
+  });
+
+  test("a look-around's places are the repositories and the workspace MCP servers the agent has on, over the database", async () => {
+    const stage = await proposalPressStage(db);
+    const scope = { workspaceId: stage.workspaceId, agentId: stage.agentId };
+    const [on, off] = [crypto.randomUUID(), crypto.randomUUID()];
+    await db.insert(schema.workspaceMcpServers).values(
+      [on, off].map((id) => ({
+        id,
+        workspaceId: stage.workspaceId,
+        name: id === on ? "tracker" : "wiki",
+        url: "https://mcp.example.com",
+        authKind: "none" as const,
+      })),
+    );
+    await db
+      .insert(schema.agentWorkspaceMcpServersOff)
+      .values({ ...scope, serverId: off });
+    const recorded: unknown[] = [];
+    const turn = {
+      ...scope,
+      requester: { kind: "user", id: crypto.randomUUID() },
+      installationId: stage.installationId,
+      place: { kind: "channel" },
+      thread: null,
+    } as unknown as ConversationToolTurn;
+    const { readTools } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        channelBinding: async () => ({ externalShared: false }),
+        recordDecision: async ({ sources }: { sources: unknown }) => {
+          recorded.push(sources);
+          return { outcome: "recorded" };
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const watch = (server: string) =>
+      readTools.decide({
+        decision: {
+          tool: "propose_routine",
+          body: "b",
+          name: "n",
+          instructions: "i",
+          schedule: { kind: "daily", time: "09:00" },
+          time_zone: "Asia/Seoul",
+          sources: [
+            { kind: "code", repository: "acme/werft-sandbox" },
+            { kind: "connector", server },
+          ],
+          reason: "r",
+        },
+      } as unknown as Parameters<typeof readTools.decide>[0]);
+
+    expect(await watch("tracker")).toEqual({ outcome: "accepted" });
+    expect(await watch("wiki")).toEqual({
+      outcome: "refused",
+      reason: "unknown_server",
+    });
+    expect(recorded).toEqual([
+      [
+        {
+          kind: "code",
+          repositoryId: "sandbox",
+          name: "acme/werft-sandbox",
+        },
+        { kind: "connector", serverId: on, name: "tracker" },
+      ],
     ]);
   });
 });

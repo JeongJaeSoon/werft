@@ -158,6 +158,7 @@ export async function sessionNoticeThread(
       installationId: sessionLinks.installationId,
       channelId: sessionLinks.channelId,
       threadTs: sessionLinks.threadId,
+      muted: sessionLinks.muted,
       locale: sessionNoticeLocale(
         expression(sql`"session_links"."session_id"`),
         sql`${sessionLinks.createdBy}`,
