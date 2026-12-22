@@ -3354,6 +3354,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/shadow-day-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What new agents heard in their first day
+         * @description Up to three agents the caller may turn speaking first off for (`binding.manage`: every agent for a workspace admin, only their own for an agent's admin; a plain member of a managing team gets none), whose first day ended less than 7 days ago and that speak first now, the latest end first. The first day is the one the agent listened in before it turned itself on: it is kept only when that pass ended it, never when a person chose the conversation switch meanwhile. For each, `judged` is the messages its judgments read from `started_at` up to, not including, `ended_at` (a judgment can read several), `would_speak` how many it would have answered and `quiet` the rest, so `judged` is always their sum. A judgment a deleted message voided is not counted. `examples` are the latest two messages it would have answered, as links with no text; one in a private channel is listed only when the caller is in that channel now by the cached member list, and one whose channel cannot be told is left out. Answered for a web session only; an API key is refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listShadowDayResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/counts": {
         parameters: {
             query?: never;
@@ -13380,6 +13402,27 @@ export interface components {
         };
         SetAgentProactiveRequest: {
             enabled: boolean;
+        };
+        ShadowDayResults: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                name: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                ended_at: string;
+                judged: number;
+                would_speak: number;
+                quiet: number;
+                examples: {
+                    channel_id: string;
+                    /** Format: uri */
+                    url: string;
+                    /** Format: date-time */
+                    judged_at: string;
+                }[];
+            }[];
         };
         GetSlackAppBotsResponse: {
             items: {
@@ -43143,6 +43186,96 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listShadowDayResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agents' first days, possibly none. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "name": "Deploy keeper",
+                     *           "started_at": "2026-12-21T05:10:00Z",
+                     *           "ended_at": "2026-12-22T05:10:00Z",
+                     *           "judged": 212,
+                     *           "would_speak": 4,
+                     *           "quiet": 208,
+                     *           "examples": [
+                     *             {
+                     *               "channel_id": "C0PAYMENTS",
+                     *               "url": "https://slack.com/archives/C0PAYMENTS/p1766380320000100",
+                     *               "judged_at": "2026-12-21T06:12:00Z"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ShadowDayResults"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
                         };
                     };
                 };

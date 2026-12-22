@@ -231,6 +231,8 @@ export * from "./surface/ports/surface-binding-store.ts";
 export * from "./surface/ports/conversation-rollout-store.ts";
 export * from "./surface/ports/agent-proactive-store.ts";
 export * from "./surface/agent-proactive-service.ts";
+export * from "./surface/ports/shadow-day-result-store.ts";
+export * from "./surface/shadow-day-result-service.ts";
 export * from "./access-control/ports/team-store.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
