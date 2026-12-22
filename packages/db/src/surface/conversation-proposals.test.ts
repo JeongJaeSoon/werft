@@ -647,6 +647,7 @@ describe("an expired proposal's post", () => {
     await linkSlack(starter, TEAM, "U0STARTER");
 
     await messages().closeStarted({
+      proposalId: starting.proposalId,
       turnId: starting.turnId as ConversationTurnId,
       agentId: AGENT,
     });
@@ -669,6 +670,7 @@ describe("an expired proposal's post", () => {
     await linkSlack(starter, "T0ELSEWHERE", "U0ELSEWHERE2");
 
     await messages().closeStarted({
+      proposalId: starting.proposalId,
       turnId: starting.turnId as ConversationTurnId,
       agentId: AGENT,
     });
@@ -684,6 +686,7 @@ describe("an expired proposal's post", () => {
     await startedBy(waiting.proposalId);
     await expect(
       messages().closeStarted({
+        proposalId: waiting.proposalId,
         turnId: waiting.turnId as ConversationTurnId,
         agentId: AGENT,
       }),
