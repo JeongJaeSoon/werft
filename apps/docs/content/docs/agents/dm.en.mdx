@@ -12,7 +12,7 @@ On a narrow screen such as a phone, tap **Agents** in the tab line at the bottom
 ## Visibility and access
 
 - **Agents list**: Shows the switched-on agents that you manage or that your team is in charge of. An agent with one-to-one conversations disabled shows "Chat off" next to its name, and **Open conversation** in its details is blocked with the reason "This agent does not take personal conversations."
-- **Private to you**: Topics and messages are visible only to the signed-in user. Workspace admins cannot open another person's one-to-one conversations.
+- **Private to you**: Topics and messages are visible only to the signed-in user. Workspace admins cannot open another person's one-to-one conversations in the console. The primary owner can read one for an audit by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`), and each read is recorded in the audit log.
 - **Sending**: Users who do not have permission to use an agent cannot send it messages.
 
 ## Pick an agent on the Agents screen

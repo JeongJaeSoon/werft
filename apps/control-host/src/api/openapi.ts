@@ -55,6 +55,7 @@ import {
   applyCredentialLifetimesResponseSchema,
   assignOwnerlessAgentAdminResponseSchema,
   auditExportLineSchema,
+  auditedConversationParamsSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
   auditRetentionRequestSchema,
@@ -78,6 +79,7 @@ import {
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
   consoleEventSchema,
+  conversationAuditReadResponseSchema,
   conversationRuntimeTokenParamsSchema,
   conversationRuntimeTokensSchema,
   conversationTurnParamsSchema,
@@ -1113,6 +1115,7 @@ const responseComponents = {
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
+  ConversationAuditReadResponse: conversationAuditReadResponseSchema,
   ListFollowUpsResponse: listFollowUpsResponseSchema,
   CancelFollowUpResponse: cancelFollowUpResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
@@ -9148,6 +9151,39 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/conversations/{conversation_id}/audit-read",
+    operationId: "auditReadConversation",
+    screenPending: true,
+    tag: "Admin",
+    summary: "Read a DM or private channel conversation, with a reason",
+    description:
+      "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says `loading`, `unavailable` or `deleted` when it cannot be read. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.",
+    auth: "session",
+    body: "AuditReadRequest",
+    requestExample: {
+      justification_category: "security_incident",
+      justification: "Checking a leaked token",
+      justification_reference: "SEC-12",
+    },
+    success: {
+      status: 200,
+      schema: "ConversationAuditReadResponse",
+      description: "One page of the conversation's turns.",
+      example: {
+        conversation: {
+          id: "019a0000-0000-7000-8000-0000000000f1",
+          kind: "dm",
+          agent_id: EXAMPLE_AGENT_ID,
+        },
+        items: [],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/task-proposals",
     operationId: "listTaskProposals",
@@ -13695,6 +13731,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path.startsWith("/v1/conversation-runtime-tokens/{token_id}")) {
     return conversationRuntimeTokenParamsSchema;
+  }
+  if (path === "/v1/conversations/{conversation_id}/audit-read") {
+    return auditedConversationParamsSchema;
   }
   throw new Error(`No params schema registered for ${path}`);
 }

@@ -53,6 +53,7 @@ function service(allow = true, exists = true) {
         return { items: [], nextCursor: "next" };
       },
       turn: async () => null,
+      conversationPage: async () => null,
       texts: async () => ({ inputs: new Map(), answer: null }),
       repositoryReads: async () => [],
     },
@@ -221,6 +222,7 @@ function world() {
   const placeReads: ConversationTurnId[] = [];
   const recorded: { action: string; outcome: string }[] = [];
   const store: ConversationTurnListStore = {
+    conversationPage: async () => null,
     page: async () => ({
       items: [...rows.values()].map(
         ({ item, conversationId, closed }): StoredConversationTurn => ({

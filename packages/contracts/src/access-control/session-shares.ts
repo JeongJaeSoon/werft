@@ -266,6 +266,7 @@ export type SetSessionShareRequest = z.infer<
 export type SetSessionShareResponse = z.infer<
   typeof setSessionShareResponseSchema
 >;
+export type AuditReadRequest = z.infer<typeof auditReadRequestSchema>;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
 export type AuditTargetsQuery = z.infer<typeof auditTargetsQuerySchema>;
 export type AuditTarget = z.infer<typeof auditTargetSchema>;

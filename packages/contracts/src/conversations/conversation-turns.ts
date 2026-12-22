@@ -8,11 +8,14 @@ import {
   CONVERSATION_TURN_END_REASON_VALUES,
   CONVERSATION_TURN_LIMIT_SIDE_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
+  conversationIdSchema,
   conversationInputIdSchema,
+  conversationKindSchema,
 } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
+  opaqueCursorSchema,
   pageSchema,
   paginationQuerySchema,
   sessionIdSchema,
@@ -193,6 +196,10 @@ export const conversationTurnParamsSchema = z.object({
   turn_id: conversationTurnIdSchema,
 });
 
+export const auditedConversationParamsSchema = z.object({
+  conversation_id: conversationIdSchema,
+});
+
 /** Where a message was written. */
 export const CONVERSATION_TURN_MESSAGE_SOURCE_VALUES = [
   "web",
@@ -285,6 +292,57 @@ export const readConversationTurnResponseSchema = z
       .optional(),
   })
   .strict();
+
+/**
+ * One turn as an audit read shows it: the turn's own read, never withheld,
+ * with the sessions its thread opened.
+ */
+export const auditedConversationTurnSchema = readConversationTurnResponseSchema
+  .omit({ slack_only: true })
+  .extend({
+    /**
+     * A Slack message whose record Werft has let go, read from its place in
+     * Slack; null for any other turn.
+     */
+    slack_only: z
+      .object({
+        slack: z
+          .object({ ts: slackTsSchema, url: z.string().url() })
+          .strict()
+          .nullable(),
+        body: z.string().nullable(),
+        /** Null exactly when `body` is there. */
+        body_state: bodyStateSchema.nullable(),
+      })
+      .strict()
+      .nullable(),
+    session_ids: z.array(sessionIdSchema).meta({
+      description:
+        "The sessions this turn's thread opened or handed the message to. Read them with a session audit read.",
+    }),
+  })
+  .strict();
+
+export const conversationAuditReadResponseSchema = z
+  .object({
+    conversation: z
+      .object({
+        id: conversationIdSchema,
+        kind: conversationKindSchema,
+        agent_id: agentIdSchema,
+      })
+      .strict(),
+    items: z.array(auditedConversationTurnSchema),
+    next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+
+export type AuditedConversationTurn = z.infer<
+  typeof auditedConversationTurnSchema
+>;
+export type ConversationAuditReadResponse = z.infer<
+  typeof conversationAuditReadResponseSchema
+>;
 
 export type ConversationTurnPlace =
   (typeof CONVERSATION_TURN_PLACE_VALUES)[number];
