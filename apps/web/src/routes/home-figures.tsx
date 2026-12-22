@@ -6,7 +6,7 @@ import type {
   ListSessionsResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
-import { refetchWhilePending } from "@werft-ai/core";
+import { refetchWhilePending, waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   CostLine,
@@ -65,6 +65,8 @@ export function HomeNow({ now }: { readonly now: number }) {
     retry: false,
   });
   const waits = useWaits(now);
+  // The list `useWaits` starts from, read here for its failure.
+  const waiting = useQuery(waitingSessionsQuery(client));
   // Every owner's sessions for the installation's operator; anyone else, or an
   // older server, their own.
   const figures =
@@ -81,6 +83,9 @@ export function HomeNow({ now }: { readonly now: number }) {
   const first = running.isError ? undefined : running.data?.items[0];
   const slots = operator && !limits.isError ? limits.data : undefined;
   const line = slots?.usage.sessions_in_line;
+  // A failed read says so, with a retry, rather than leaving an unknown figure
+  // or a missing to-do to pass for nothing waiting.
+  const failed = [running, waiting, counts].filter((query) => query.isError);
   return (
     <Section className="@container min-w-0" title={t("home.now.title")}>
       <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @3xl:grid-cols-[repeat(auto-fit,minmax(--spacing(40),1fr))] @3xl:gap-3">
@@ -135,6 +140,14 @@ export function HomeNow({ now }: { readonly now: number }) {
           />
         ) : null}
       </ul>
+      {failed[0] ? (
+        <LoadFailure
+          error={failed[0].error}
+          onRetry={() => {
+            for (const query of failed) void query.refetch();
+          }}
+        />
+      ) : null}
     </Section>
   );
 }
