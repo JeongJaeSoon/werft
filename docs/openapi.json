@@ -185,6 +185,884 @@
       }
     },
     "schemas": {
+      "PermissionExportQuery": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "yaml"
+            ]
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "additionalProperties": false
+      },
+      "PermissionPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "number",
+                    "const": 1
+                  },
+                  "workspace_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                        },
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "workspace.read",
+                                  "workspace.manage",
+                                  "workspace.emergency_stop",
+                                  "audit_retention.manage",
+                                  "audit_log.read",
+                                  "member.manage",
+                                  "team.manage",
+                                  "api_key.manage",
+                                  "api_key.manage_own",
+                                  "account.link",
+                                  "agent.create",
+                                  "agent.read",
+                                  "agent.settings_read",
+                                  "agent.manage",
+                                  "agent.emergency_stop",
+                                  "agent.restore",
+                                  "agent.admin.manage",
+                                  "agent.ownerless.manage",
+                                  "agent.usage.manage",
+                                  "agent.budget_read",
+                                  "agent.budget.manage",
+                                  "credential.bind",
+                                  "variable.workspace.manage",
+                                  "api_connection.manage",
+                                  "variable.agent.manage",
+                                  "binding.manage",
+                                  "binding.approve",
+                                  "binding.reenable",
+                                  "routine.manage",
+                                  "session.read",
+                                  "session.submit",
+                                  "session.approve",
+                                  "session.control",
+                                  "session.recover",
+                                  "session.share",
+                                  "session.rename",
+                                  "session.audit_read",
+                                  "session.admin_list",
+                                  "session.cleanup_restore",
+                                  "session.execution_revoke",
+                                  "conversation.view",
+                                  "conversation.post",
+                                  "task.spawn",
+                                  "usage.installation_read",
+                                  "usage.agent_read",
+                                  "usage.people_read",
+                                  "judgment.read",
+                                  "conversation_turn.read",
+                                  "egress_denial.read",
+                                  "egress_access.read",
+                                  "launch_record.read",
+                                  "egress_destination.read",
+                                  "egress_request.create",
+                                  "installation.settings.manage",
+                                  "achievement_rule.manage",
+                                  "achievement.review",
+                                  "memory.read",
+                                  "memory.write",
+                                  "artifact.read",
+                                  "delivery.send",
+                                  "mcp.use"
+                                ]
+                              },
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "allow",
+                                  "deny"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "permissions"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                        },
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "workspace.read",
+                                  "workspace.manage",
+                                  "workspace.emergency_stop",
+                                  "audit_retention.manage",
+                                  "audit_log.read",
+                                  "member.manage",
+                                  "team.manage",
+                                  "api_key.manage",
+                                  "api_key.manage_own",
+                                  "account.link",
+                                  "agent.create",
+                                  "agent.read",
+                                  "agent.settings_read",
+                                  "agent.manage",
+                                  "agent.emergency_stop",
+                                  "agent.restore",
+                                  "agent.admin.manage",
+                                  "agent.ownerless.manage",
+                                  "agent.usage.manage",
+                                  "agent.budget_read",
+                                  "agent.budget.manage",
+                                  "credential.bind",
+                                  "variable.workspace.manage",
+                                  "api_connection.manage",
+                                  "variable.agent.manage",
+                                  "binding.manage",
+                                  "binding.approve",
+                                  "binding.reenable",
+                                  "routine.manage",
+                                  "session.read",
+                                  "session.submit",
+                                  "session.approve",
+                                  "session.control",
+                                  "session.recover",
+                                  "session.share",
+                                  "session.rename",
+                                  "session.audit_read",
+                                  "session.admin_list",
+                                  "session.cleanup_restore",
+                                  "session.execution_revoke",
+                                  "conversation.view",
+                                  "conversation.post",
+                                  "task.spawn",
+                                  "usage.installation_read",
+                                  "usage.agent_read",
+                                  "usage.people_read",
+                                  "judgment.read",
+                                  "conversation_turn.read",
+                                  "egress_denial.read",
+                                  "egress_access.read",
+                                  "launch_record.read",
+                                  "egress_destination.read",
+                                  "egress_request.create",
+                                  "installation.settings.manage",
+                                  "achievement_rule.manage",
+                                  "achievement.review",
+                                  "memory.read",
+                                  "memory.write",
+                                  "artifact.read",
+                                  "delivery.send",
+                                  "mcp.use"
+                                ]
+                              },
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "allow",
+                                  "deny"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "permissions",
+                        "groups"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "assignments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "user"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "id"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "team"
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "id"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "permissions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "workspace.read",
+                                  "workspace.manage",
+                                  "workspace.emergency_stop",
+                                  "audit_retention.manage",
+                                  "audit_log.read",
+                                  "member.manage",
+                                  "team.manage",
+                                  "api_key.manage",
+                                  "api_key.manage_own",
+                                  "account.link",
+                                  "agent.create",
+                                  "agent.read",
+                                  "agent.settings_read",
+                                  "agent.manage",
+                                  "agent.emergency_stop",
+                                  "agent.restore",
+                                  "agent.admin.manage",
+                                  "agent.ownerless.manage",
+                                  "agent.usage.manage",
+                                  "agent.budget_read",
+                                  "agent.budget.manage",
+                                  "credential.bind",
+                                  "variable.workspace.manage",
+                                  "api_connection.manage",
+                                  "variable.agent.manage",
+                                  "binding.manage",
+                                  "binding.approve",
+                                  "binding.reenable",
+                                  "routine.manage",
+                                  "session.read",
+                                  "session.submit",
+                                  "session.approve",
+                                  "session.control",
+                                  "session.recover",
+                                  "session.share",
+                                  "session.rename",
+                                  "session.audit_read",
+                                  "session.admin_list",
+                                  "session.cleanup_restore",
+                                  "session.execution_revoke",
+                                  "conversation.view",
+                                  "conversation.post",
+                                  "task.spawn",
+                                  "usage.installation_read",
+                                  "usage.agent_read",
+                                  "usage.people_read",
+                                  "judgment.read",
+                                  "conversation_turn.read",
+                                  "egress_denial.read",
+                                  "egress_access.read",
+                                  "launch_record.read",
+                                  "egress_destination.read",
+                                  "egress_request.create",
+                                  "installation.settings.manage",
+                                  "achievement_rule.manage",
+                                  "achievement.review",
+                                  "memory.read",
+                                  "memory.write",
+                                  "artifact.read",
+                                  "delivery.send",
+                                  "mcp.use"
+                                ]
+                              },
+                              "effect": {
+                                "type": "string",
+                                "enum": [
+                                  "allow",
+                                  "deny"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "action",
+                              "effect"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "roles",
+                        "groups",
+                        "permissions"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "version",
+                  "workspace_id",
+                  "groups",
+                  "roles",
+                  "assignments"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          }
+        },
+        "required": [
+          "revision",
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "ReplaceWorkspacePermissionsRequest": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "workspace_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions",
+                    "groups"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "assignments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "user"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "team"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "roles",
+                    "groups",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "version",
+              "workspace_id",
+              "groups",
+              "roles",
+              "assignments"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "revision",
+          "policy"
+        ],
+        "additionalProperties": false
+      },
       "CreateSessionRequest": {
         "type": "object",
         "properties": {
@@ -314,12 +1192,6 @@
               "false"
             ]
           },
-          "agent_id": {
-            "description": "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.",
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
           "status": {
             "description": "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
             "type": "string",
@@ -339,6 +1211,12 @@
               "shared",
               "administered"
             ]
+          },
+          "agent_id": {
+            "description": "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "q": {
             "description": "Matches a session whose title contains it, ignoring case, or whose id starts with it.",
@@ -900,6 +1778,12 @@
               "shared",
               "administered"
             ]
+          },
+          "agent_id": {
+            "description": "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "q": {
             "description": "Matches a session whose title contains it, ignoring case, or whose id starts with it.",
@@ -5486,6 +6370,1797 @@
         ],
         "additionalProperties": false
       },
+      "WorkspacePermissions": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "workspace_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions",
+                    "groups"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "assignments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "user"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "team"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "roles",
+                    "groups",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "version",
+              "workspace_id",
+              "groups",
+              "roles",
+              "assignments"
+            ],
+            "additionalProperties": false
+          },
+          "matrix": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "workspace.read",
+                    "workspace.manage",
+                    "workspace.emergency_stop",
+                    "audit_retention.manage",
+                    "audit_log.read",
+                    "member.manage",
+                    "team.manage",
+                    "api_key.manage",
+                    "api_key.manage_own",
+                    "account.link",
+                    "agent.create",
+                    "agent.read",
+                    "agent.settings_read",
+                    "agent.manage",
+                    "agent.emergency_stop",
+                    "agent.restore",
+                    "agent.admin.manage",
+                    "agent.ownerless.manage",
+                    "agent.usage.manage",
+                    "agent.budget_read",
+                    "agent.budget.manage",
+                    "credential.bind",
+                    "variable.workspace.manage",
+                    "api_connection.manage",
+                    "variable.agent.manage",
+                    "binding.manage",
+                    "binding.approve",
+                    "binding.reenable",
+                    "routine.manage",
+                    "session.read",
+                    "session.submit",
+                    "session.approve",
+                    "session.control",
+                    "session.recover",
+                    "session.share",
+                    "session.rename",
+                    "session.audit_read",
+                    "session.admin_list",
+                    "session.cleanup_restore",
+                    "session.execution_revoke",
+                    "conversation.view",
+                    "conversation.post",
+                    "task.spawn",
+                    "usage.installation_read",
+                    "usage.agent_read",
+                    "usage.people_read",
+                    "judgment.read",
+                    "conversation_turn.read",
+                    "egress_denial.read",
+                    "egress_access.read",
+                    "launch_record.read",
+                    "egress_destination.read",
+                    "egress_request.create",
+                    "installation.settings.manage",
+                    "achievement_rule.manage",
+                    "achievement.review",
+                    "memory.read",
+                    "memory.write",
+                    "artifact.read",
+                    "delivery.send",
+                    "mcp.use"
+                  ]
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "admin",
+                      "member"
+                    ]
+                  }
+                },
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "sessions:read",
+                        "sessions:write",
+                        "sessions:approve",
+                        "sessions:control",
+                        "sessions:recover"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "agent_admin": {
+                  "type": "boolean"
+                },
+                "primary_owner": {
+                  "type": "boolean"
+                },
+                "outside_share": {
+                  "type": "boolean"
+                },
+                "assignable": {
+                  "type": "boolean"
+                },
+                "check": {
+                  "type": "string",
+                  "enum": [
+                    "role",
+                    "scope",
+                    "resource",
+                    "unavailable"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "roles",
+                "scope",
+                "agent_admin",
+                "primary_owner",
+                "outside_share",
+                "assignable",
+                "check"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "member"
+                  ]
+                },
+                "primary_owner": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "role"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "policy",
+          "matrix",
+          "users",
+          "teams"
+        ],
+        "additionalProperties": false
+      },
+      "PermissionExport": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "PermissionPolicySnapshot": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "workspace_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions",
+                    "groups"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "assignments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "user"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "team"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "roles",
+                    "groups",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "version",
+              "workspace_id",
+              "groups",
+              "roles",
+              "assignments"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "revision",
+          "policy"
+        ],
+        "additionalProperties": false
+      },
+      "PermissionPreview": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "workspace_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "permissions",
+                    "groups"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "assignments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "user"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "team"
+                            },
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "workspace.read",
+                              "workspace.manage",
+                              "workspace.emergency_stop",
+                              "audit_retention.manage",
+                              "audit_log.read",
+                              "member.manage",
+                              "team.manage",
+                              "api_key.manage",
+                              "api_key.manage_own",
+                              "account.link",
+                              "agent.create",
+                              "agent.read",
+                              "agent.settings_read",
+                              "agent.manage",
+                              "agent.emergency_stop",
+                              "agent.restore",
+                              "agent.admin.manage",
+                              "agent.ownerless.manage",
+                              "agent.usage.manage",
+                              "agent.budget_read",
+                              "agent.budget.manage",
+                              "credential.bind",
+                              "variable.workspace.manage",
+                              "api_connection.manage",
+                              "variable.agent.manage",
+                              "binding.manage",
+                              "binding.approve",
+                              "binding.reenable",
+                              "routine.manage",
+                              "session.read",
+                              "session.submit",
+                              "session.approve",
+                              "session.control",
+                              "session.recover",
+                              "session.share",
+                              "session.rename",
+                              "session.audit_read",
+                              "session.admin_list",
+                              "session.cleanup_restore",
+                              "session.execution_revoke",
+                              "conversation.view",
+                              "conversation.post",
+                              "task.spawn",
+                              "usage.installation_read",
+                              "usage.agent_read",
+                              "usage.people_read",
+                              "judgment.read",
+                              "conversation_turn.read",
+                              "egress_denial.read",
+                              "egress_access.read",
+                              "launch_record.read",
+                              "egress_destination.read",
+                              "egress_request.create",
+                              "installation.settings.manage",
+                              "achievement_rule.manage",
+                              "achievement.review",
+                              "memory.read",
+                              "memory.write",
+                              "artifact.read",
+                              "delivery.send",
+                              "mcp.use"
+                            ]
+                          },
+                          "effect": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "effect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "roles",
+                    "groups",
+                    "permissions"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "version",
+              "workspace_id",
+              "groups",
+              "roles",
+              "assignments"
+            ],
+            "additionalProperties": false
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "enum": [
+                    "groups",
+                    "roles",
+                    "assignments"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "edit",
+                    "remove"
+                  ]
+                }
+              },
+              "required": [
+                "section",
+                "id",
+                "change"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "policy",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "EffectivePermissions": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "workspace.read",
+                    "workspace.manage",
+                    "workspace.emergency_stop",
+                    "audit_retention.manage",
+                    "audit_log.read",
+                    "member.manage",
+                    "team.manage",
+                    "api_key.manage",
+                    "api_key.manage_own",
+                    "account.link",
+                    "agent.create",
+                    "agent.read",
+                    "agent.settings_read",
+                    "agent.manage",
+                    "agent.emergency_stop",
+                    "agent.restore",
+                    "agent.admin.manage",
+                    "agent.ownerless.manage",
+                    "agent.usage.manage",
+                    "agent.budget_read",
+                    "agent.budget.manage",
+                    "credential.bind",
+                    "variable.workspace.manage",
+                    "api_connection.manage",
+                    "variable.agent.manage",
+                    "binding.manage",
+                    "binding.approve",
+                    "binding.reenable",
+                    "routine.manage",
+                    "session.read",
+                    "session.submit",
+                    "session.approve",
+                    "session.control",
+                    "session.recover",
+                    "session.share",
+                    "session.rename",
+                    "session.audit_read",
+                    "session.admin_list",
+                    "session.cleanup_restore",
+                    "session.execution_revoke",
+                    "conversation.view",
+                    "conversation.post",
+                    "task.spawn",
+                    "usage.installation_read",
+                    "usage.agent_read",
+                    "usage.people_read",
+                    "judgment.read",
+                    "conversation_turn.read",
+                    "egress_denial.read",
+                    "egress_access.read",
+                    "launch_record.read",
+                    "egress_destination.read",
+                    "egress_request.create",
+                    "installation.settings.manage",
+                    "achievement_rule.manage",
+                    "achievement.review",
+                    "memory.read",
+                    "memory.write",
+                    "artifact.read",
+                    "delivery.send",
+                    "mcp.use"
+                  ]
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny",
+                    "unset",
+                    "conditional",
+                    "unavailable"
+                  ]
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "workspace.read",
+                          "workspace.manage",
+                          "workspace.emergency_stop",
+                          "audit_retention.manage",
+                          "audit_log.read",
+                          "member.manage",
+                          "team.manage",
+                          "api_key.manage",
+                          "api_key.manage_own",
+                          "account.link",
+                          "agent.create",
+                          "agent.read",
+                          "agent.settings_read",
+                          "agent.manage",
+                          "agent.emergency_stop",
+                          "agent.restore",
+                          "agent.admin.manage",
+                          "agent.ownerless.manage",
+                          "agent.usage.manage",
+                          "agent.budget_read",
+                          "agent.budget.manage",
+                          "credential.bind",
+                          "variable.workspace.manage",
+                          "api_connection.manage",
+                          "variable.agent.manage",
+                          "binding.manage",
+                          "binding.approve",
+                          "binding.reenable",
+                          "routine.manage",
+                          "session.read",
+                          "session.submit",
+                          "session.approve",
+                          "session.control",
+                          "session.recover",
+                          "session.share",
+                          "session.rename",
+                          "session.audit_read",
+                          "session.admin_list",
+                          "session.cleanup_restore",
+                          "session.execution_revoke",
+                          "conversation.view",
+                          "conversation.post",
+                          "task.spawn",
+                          "usage.installation_read",
+                          "usage.agent_read",
+                          "usage.people_read",
+                          "judgment.read",
+                          "conversation_turn.read",
+                          "egress_denial.read",
+                          "egress_access.read",
+                          "launch_record.read",
+                          "egress_destination.read",
+                          "egress_request.create",
+                          "installation.settings.manage",
+                          "achievement_rule.manage",
+                          "achievement.review",
+                          "memory.read",
+                          "memory.write",
+                          "artifact.read",
+                          "delivery.send",
+                          "mcp.use"
+                        ]
+                      },
+                      "effect": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "deny"
+                        ]
+                      },
+                      "target": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "user"
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "team"
+                              },
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "id"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "role_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "group_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "effect",
+                      "target",
+                      "role_id",
+                      "group_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "action",
+                "result",
+                "sources"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "user_id",
+          "role",
+          "revision",
+          "permissions"
+        ],
+        "additionalProperties": false
+      },
       "ApiErrorResponse": {
         "type": "object",
         "properties": {
@@ -5879,7 +8554,60 @@
               "cut_off"
             ],
             "additionalProperties": false,
-            "description": "Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000."
+            "description": "Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000."
+          },
+          "out_of_view": {
+            "description": "For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field.",
+            "type": "object",
+            "properties": {
+              "queued": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "running": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "needs_input": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "idle": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stopped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cut_off": {
+                "default": 0,
+                "description": "How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "queued",
+              "running",
+              "needs_input",
+              "idle",
+              "failed",
+              "stopped",
+              "cut_off"
+            ],
+            "additionalProperties": false
           },
           "total": {
             "type": "integer",
@@ -8267,6 +10995,10 @@
           },
           "renamable": {
             "description": "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
+            "type": "boolean"
+          },
+          "reads_only": {
+            "description": "Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field.",
             "type": "boolean"
           }
         },
@@ -18257,6 +20989,7 @@
               "set_achievement_judge",
               "set_web_fetch_preflight",
               "set_personal_mcp_review_all",
+              "set_workspace_permissions",
               "set_agent_memory_access",
               "set_memory_ceiling",
               "set_agent_dm_enabled",
@@ -18345,7 +21078,8 @@
               "pause_routine",
               "resume_routine",
               "delete_routine",
-              "cancel_follow_up"
+              "cancel_follow_up",
+              "interject_look_around"
             ]
           },
           "target_ref": {
@@ -65938,8 +68672,8 @@
         "tags": [
           "Audit log"
         ],
-        "summary": "List or export the workspace's audit log (admin only)",
-        "description": "Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{\"kind\":\"end\",\"rows\":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{\"kind\":\"waiting\",\"ahead\":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "summary": "List or export the workspace's audit log",
+        "description": "Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{\"kind\":\"end\",\"rows\":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{\"kind\":\"waiting\",\"ahead\":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -66262,8 +68996,8 @@
         "tags": [
           "Audit log"
         ],
-        "summary": "Count the audit rows a list would return, per kind (admin only)",
-        "description": "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "summary": "Count matching audit events by kind",
+        "description": "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Requires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -85265,7 +87999,7 @@
           "Auth"
         ],
         "summary": "The authenticated principal, user and workspace",
-        "description": "Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. The web app boots from this. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -85282,7 +88016,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The authenticated principal; `scopes` is what it may do.",
+            "description": "The caller and the actions available before resource checks.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -88013,17 +90747,6 @@
             }
           },
           {
-            "name": "agent_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "description": "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.",
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -88056,6 +90779,17 @@
                 "shared",
                 "administered"
               ]
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
           {
@@ -88333,6 +91067,17 @@
                 "shared",
                 "administered"
               ]
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
           {
@@ -137488,7 +140233,7 @@
           "Agents"
         ],
         "summary": "The agent's routines",
-        "description": "The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. A `look_around` routine does not run yet and is not counted. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours, a `look_around` routine counted as a `task` one is. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -137705,7 +140450,7 @@
           "Agents"
         ],
         "summary": "Make a routine: the agent's task on a schedule in a channel",
-        "description": "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`; such runs do not start yet. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.",
+        "description": "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.",
         "security": [
           {
             "cookieSession": []
@@ -138105,7 +140850,7 @@
           "Agents"
         ],
         "summary": "The counts the agent would show with one more routine",
-        "description": "`on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in; a `look_around` routine is not counted. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "`on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in, whatever its `kind`. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -150866,6 +153611,1326 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/permissions": {
+      "get": {
+        "operationId": "getWorkspacePermissions",
+        "tags": [
+          "Members"
+        ],
+        "summary": "Read roles, groups, assignments and the permission matrix",
+        "description": "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The current policy, active directory and action matrix. This example shows one row.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "revision": 1,
+                  "policy": {
+                    "version": 1,
+                    "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                    "groups": [],
+                    "roles": [],
+                    "assignments": [
+                      {
+                        "target": {
+                          "kind": "user",
+                          "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                        },
+                        "roles": [],
+                        "groups": [],
+                        "permissions": [
+                          {
+                            "action": "agent.create",
+                            "effect": "deny"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "teams": [],
+                  "users": [
+                    {
+                      "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                      "name": "Ada",
+                      "role": "member"
+                    }
+                  ],
+                  "matrix": [
+                    {
+                      "action": "agent.create",
+                      "roles": [
+                        "admin",
+                        "member"
+                      ],
+                      "agent_admin": false,
+                      "scope": null,
+                      "primary_owner": false,
+                      "outside_share": false,
+                      "assignable": true,
+                      "check": "role"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePermissions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceWorkspacePermissions",
+        "tags": [
+          "Members"
+        ],
+        "summary": "Apply a reviewed permission policy",
+        "description": "Signed-in workspace admins (`member.manage`). Send the revision and policy from preview. Omitted entries are removed. The save rechecks the editor and live targets. On REVISION_CONFLICT, read and review the current policy again. A change records a set_workspace_permissions receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "revision": 0,
+                "policy": {
+                  "version": 1,
+                  "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                  "groups": [],
+                  "roles": [],
+                  "assignments": [
+                    {
+                      "target": {
+                        "kind": "user",
+                        "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                      },
+                      "roles": [],
+                      "groups": [],
+                      "permissions": [
+                        {
+                          "action": "agent.create",
+                          "effect": "deny"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceWorkspacePermissionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved document and revision. Saving identical content preserves the revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "revision": 1,
+                  "policy": {
+                    "version": 1,
+                    "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                    "groups": [],
+                    "roles": [],
+                    "assignments": [
+                      {
+                        "target": {
+                          "kind": "user",
+                          "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                        },
+                        "roles": [],
+                        "groups": [],
+                        "permissions": [
+                          {
+                            "action": "agent.create",
+                            "effect": "deny"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionPolicySnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/permissions/preview": {
+      "post": {
+        "operationId": "previewWorkspacePermissions",
+        "tags": [
+          "Members"
+        ],
+        "summary": "Review a proposed policy",
+        "description": "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "revision": 0,
+                "document": {
+                  "version": 1,
+                  "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                  "groups": [],
+                  "roles": [],
+                  "assignments": [
+                    {
+                      "target": {
+                        "kind": "user",
+                        "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                      },
+                      "roles": [],
+                      "groups": [],
+                      "permissions": [
+                        {
+                          "action": "agent.create",
+                          "effect": "deny"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PermissionPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The full proposed replacement and each added, modified or removed entry.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "revision": 0,
+                  "policy": {
+                    "version": 1,
+                    "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                    "groups": [],
+                    "roles": [],
+                    "assignments": [
+                      {
+                        "target": {
+                          "kind": "user",
+                          "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                        },
+                        "roles": [],
+                        "groups": [],
+                        "permissions": [
+                          {
+                            "action": "agent.create",
+                            "effect": "deny"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "changes": [
+                    {
+                      "section": "assignments",
+                      "id": "user:3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                      "change": "add"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/permissions/export": {
+      "get": {
+        "operationId": "exportWorkspacePermissions",
+        "tags": [
+          "Members"
+        ],
+        "summary": "Export the saved policy",
+        "description": "Signed-in workspace admins (`member.manage`). Choose json or yaml. The document contains workspace-local identifiers. It omits memberships, resource relationships, credentials and the revision.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "yaml"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current policy encoded as requested.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "document": "{\n  \"version\": 1,\n  \"workspace_id\": \"9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98\",\n  \"groups\": [],\n  \"roles\": [],\n  \"assignments\": [\n    {\n      \"target\": {\n        \"kind\": \"user\",\n        \"id\": \"3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35\"\n      },\n      \"roles\": [],\n      \"groups\": [],\n      \"permissions\": [\n        {\n          \"action\": \"agent.create\",\n          \"effect\": \"deny\"\n        }\n      ]\n    }\n  ]\n}"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/members/{user_id}/permissions": {
+      "get": {
+        "operationId": "getEffectivePermissions",
+        "tags": [
+          "Members"
+        ],
+        "summary": "Explain a member’s saved permissions",
+        "description": "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "description": "The member's user id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The base role and effective actions. This example shows one direct denial.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "revision": 1,
+                  "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                  "role": "member",
+                  "permissions": [
+                    {
+                      "action": "agent.create",
+                      "result": "deny",
+                      "sources": [
+                        {
+                          "target": {
+                            "kind": "user",
+                            "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                          },
+                          "action": "agent.create",
+                          "effect": "deny",
+                          "role_id": null,
+                          "group_id": null
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EffectivePermissions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
                               ]
                             }
                           }

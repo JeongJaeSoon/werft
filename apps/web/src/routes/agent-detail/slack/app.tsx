@@ -13,17 +13,15 @@ import {
   RelativeTime,
   RowAction,
   RowLines,
+  RowMenu,
+  RowMenuItem,
+  RowMenuLink,
   SettingsSection,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../../../auth/guard.tsx";
-import {
-  RowMenu,
-  RowMenuItem,
-  RowMenuLink,
-} from "../../../components/row-menu.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
 import type { RecheckSite, SlackActionSite, SlackApp } from "./actions.ts";
 import {

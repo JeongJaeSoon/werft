@@ -7,6 +7,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { installationConfig, receipts, workspaces } from "../schema.ts";
 import { fixtureEgressEntry } from "../testing/egress-entry.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { createPostgresInstallationConfigStore } from "./installation-config.ts";
 
 let client: PGlite;
@@ -15,6 +16,10 @@ let db: Database;
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+  await insertInstallationManager(db, workspaceId, userId);
 });
 
 afterEach(async () => {
@@ -39,10 +44,25 @@ const previousOf = async (): Promise<unknown[]> => {
   return rows.map((row) => (row.result as { previous: unknown }).previous);
 };
 
-test("the first save of conversation_cells names the conversation_slots value it replaces in the receipt's previous", async () => {
+test("a manager who lost the role cannot commit even part of a mixed save", async () => {
+  const other = crypto.randomUUID();
+  await insertInstallationManager(db, workspaceId, other);
   await db
-    .insert(workspaces)
-    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+    .update(schema.memberships)
+    .set({ role: "member" })
+    .where(eq(schema.memberships.userId, userId));
+  const store = createPostgresInstallationConfigStore(db);
+  await expect(
+    store.setValues({
+      values: { session_cleanup_after_days: 30, conversation_cells: 9 },
+      audit: audit(),
+    }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await store.readAll()).toEqual({});
+  expect(await previousOf()).toEqual([]);
+});
+
+test("the first save of conversation_cells names the conversation_slots value it replaces in the receipt's previous", async () => {
   await db
     .insert(installationConfig)
     .values({ key: "conversation_slots", value: 6 });
@@ -60,9 +80,6 @@ test("the first save of conversation_cells names the conversation_slots value it
 });
 
 test("turning the cleanup of unused sessions on, changing its period and turning it off each leave a receipt with the value and the one before", async () => {
-  await db
-    .insert(workspaces)
-    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
   const store = createPostgresInstallationConfigStore(db);
   const written: unknown[] = [];
   for (const days of [30, 90, 90, 0]) {
@@ -95,9 +112,6 @@ test("turning the cleanup of unused sessions on, changing its period and turning
 });
 
 test("turning trace content off and on again leaves a receipt naming the admin, the value and the one before, as any installation setting", async () => {
-  await db
-    .insert(workspaces)
-    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
   const store = createPostgresInstallationConfigStore(db);
   const written: unknown[] = [];
   for (const mode of ["metadata", "full"]) {
@@ -142,9 +156,6 @@ test("turning trace content off and on again leaves a receipt naming the admin, 
 });
 
 test("a save of conversation_cells with no row under either key has a previous of null", async () => {
-  await db
-    .insert(workspaces)
-    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
   const store = createPostgresInstallationConfigStore(db);
 
   await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
@@ -158,9 +169,6 @@ describe("package download hosts saved over allowed addresses that already overl
     "free.example.test:443",
   ];
   const overlapping = async () => {
-    await db
-      .insert(workspaces)
-      .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
     await fixtureEgressEntry(db, { workspaceId, host: "cdn.example.test" });
     await fixtureEgressEntry(db, { workspaceId, host: "fd00::15", port: 8443 });
     await fixtureEgressEntry(db, { workspaceId, host: "10.0.3.15" });

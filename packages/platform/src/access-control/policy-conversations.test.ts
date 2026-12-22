@@ -21,6 +21,7 @@ import type {
   ConversationPlaceFacts,
 } from "./ports/conversation-access.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
+import type { PermissionReader } from "./ports/permission-store.ts";
 
 // One row per permission: conversation.view, conversation.post,
 // session.submit (unchanged, see policy-shares.test.ts), task.spawn,
@@ -181,11 +182,13 @@ async function decide(
   options: {
     conversations?: ConversationAccess | null;
     identity?: IdentityReader;
+    permissions?: PermissionReader;
     recorded?: DecisionEntry[];
   } = {},
 ) {
   const policy = createAuthorizationPolicy({
     identity: options.identity ?? plain,
+    ...(options.permissions ? { permissions: options.permissions } : {}),
     agents,
     ...(options.conversations === null
       ? {}
@@ -388,6 +391,35 @@ describe("task.spawn", () => {
       ["member", MEMBERS_DM, "ok"],
       ["outsider", MEMBERS_DM, "not_found"],
     ]);
+  });
+
+  test("denying session submission blocks task starts on the web and linked Slack without blocking posts", async () => {
+    const permissions: PermissionReader = {
+      async sources(workspaceId, userId) {
+        expect([workspaceId, userId]).toEqual([WORKSPACE, USERS.member]);
+        return [
+          {
+            action: "session.submit",
+            effect: "deny",
+            target: { kind: "user", id: userId },
+            role_id: null,
+            group_id: null,
+          },
+        ];
+      },
+    };
+    const member = userSubject("member");
+    expect(
+      await decide(member, "conversation.post", PUBLIC, { permissions }),
+    ).toMatchObject({ outcome: "allow" });
+    expect(
+      await decide(member, "task.spawn", PUBLIC, { permissions }),
+    ).toMatchObject({ outcome: "deny", reason_code: "role" });
+    expect(
+      await slackDecide(slackSubject("member", PUBLIC), "task.spawn", PUBLIC, {
+        permissions,
+      }),
+    ).toMatchObject({ outcome: "deny", reason_code: "role" });
   });
 
   test("posting does not let anyone start a task", async () => {
