@@ -1,6 +1,7 @@
 import type {
   ApiErrorCode,
   AttemptState,
+  BootstrapClaimResponse,
   CheckpointBlockReason,
   CheckpointRef,
   CheckpointRequest,
@@ -156,6 +157,8 @@ export type WorkerBinding = {
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
   launchRuntime?: ImageRuntime | undefined;
+  // Only for a worker that announced `session_environment`.
+  sessionEnvironment?: BootstrapClaimResponse["session_environment"];
 };
 
 export type ClaimInput = {
@@ -232,6 +235,12 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The worker announced `session_environment`: its claim may carry the
+  // public values of its repositories' configuration files.
+  sessionEnvironment?: true;
+  // It also announced `werft_mcp`, so it can report how their commands went.
+  // A worker that cannot is never counted as silent.
+  reportsRepositoryCommands?: true;
   // The fingerprints of the authorities the claim hands the worker
   // (`egress_trust`), kept on the attempt as what it trusts; absent when it
   // hands none.

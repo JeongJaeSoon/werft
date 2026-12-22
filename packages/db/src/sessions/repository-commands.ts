@@ -9,8 +9,10 @@ import {
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
+import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentReleases,
   apiConnectionFields,
   attempts,
   sessionRepositoryCommands as commands,
@@ -33,7 +35,9 @@ export async function connectionEnvironmentNames(
   return new Set(rows.map((row) => row.name));
 }
 
-function currentAttempt(scope: WorkerScope) {
+type AttemptScope = Omit<WorkerScope, "turn_id">;
+
+function currentAttempt(scope: AttemptScope) {
   return and(
     eq(attempts.id, scope.attempt_id),
     eq(attempts.sessionId, scope.session_id),
@@ -59,10 +63,29 @@ async function sources(db: Database, sessionId: string) {
   );
 }
 
+/**
+ * A look-around run only reads, so it gets neither the repositories' commands
+ * nor their values. Both delivery paths ask here.
+ */
+async function isLookAroundTurn(
+  db: Database,
+  sessionId: string,
+  sequence: number,
+) {
+  const [session] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, sessionId));
+  if (!session) return false;
+  const cause = await causeOfTurn(db, { sessionId, turn: { sequence } });
+  return causeIsLookAround(db, cause, session.agentId);
+}
+
 /** The gate has already refreshed the branches. Keep only capability flags on the attempt. */
 export async function claimRepositoryEnvironment(
   db: Database,
-  scope: WorkerScope,
+  scope: AttemptScope,
   acceptsEnvironment: boolean,
   reportsResults: boolean,
 ) {
@@ -82,6 +105,17 @@ export async function claimRepositoryEnvironment(
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
+    // The turn this worker is about to be handed.
+    const [next] = await tx
+      .select({ sequence: turns.sequence })
+      .from(turns)
+      .where(
+        and(eq(turns.sessionId, scope.session_id), isNull(turns.endedAt)),
+      )
+      .orderBy(turns.sequence)
+      .limit(1);
+    if (next && (await isLookAroundTurn(tx, scope.session_id, next.sequence)))
+      return {};
     const configs = await sources(tx, scope.session_id);
     if (!configs.length) return {};
     const connectionNames = await connectionEnvironmentNames(
@@ -298,7 +332,7 @@ export async function finishRepositoryCommands(
 /** Called for a fenced delivery, never for the stored human message. */
 export async function repositoryTurnInstructions(
   db: Database,
-  scope: WorkerScope,
+  scope: AttemptScope,
   sequence: number,
   attachment?: string,
 ) {
@@ -329,7 +363,7 @@ export async function repositoryTurnInstructions(
       .for("update", { of: sessions });
     if (!current?.workspaceId) return null;
     const [previous] = await tx
-      .select({ attempt: turns.attemptId })
+      .select({ attempt: turns.attemptId, sequence: turns.sequence })
       .from(turns)
       .where(
         and(
@@ -340,7 +374,15 @@ export async function repositoryTurnInstructions(
       )
       .orderBy(desc(turns.sequence))
       .limit(1);
-    if (!attachment && previous?.attempt === scope.attempt_id) return null;
+    const sameWorker = !attachment && previous?.attempt === scope.attempt_id;
+    // A worker whose earlier turn was a look-around run's was handed nothing,
+    // so a person who steps into that session gets the commands and, as text,
+    // the values.
+    const skipped =
+      sameWorker &&
+      (await isLookAroundTurn(tx, sessionId, previous.sequence));
+    if (sameWorker && !skipped) return null;
+    if (await isLookAroundTurn(tx, sessionId, sequence)) return null;
     const configs = await sources(tx, sessionId);
     if (!configs.length) return null;
     const inputs: CommandSource[] = [];
@@ -366,10 +408,11 @@ export async function repositoryTurnInstructions(
         : {
             kind: "worker",
             attemptId: brandedAttemptIdSchema.parse(scope.attempt_id),
-            previousTurnAttemptId: previous?.attempt
-              ? brandedAttemptIdSchema.parse(previous.attempt)
-              : null,
-            acceptsEnvironment: current.acceptsEnvironment,
+            previousTurnAttemptId:
+              previous?.attempt && !skipped
+                ? brandedAttemptIdSchema.parse(previous.attempt)
+                : null,
+            acceptsEnvironment: current.acceptsEnvironment && !skipped,
             sessionHasSavedCopy: current.checkpoint !== null,
           },
       shell: Array.isArray(tools) && tools.includes("Bash"),

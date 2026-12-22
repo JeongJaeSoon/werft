@@ -260,6 +260,11 @@ import {
   recordStatus,
   streamClock,
 } from "./session-events.ts";
+import {
+  claimRepositoryEnvironment,
+  finishRepositoryCommands,
+  repositoryTurnInstructions,
+} from "./repository-commands.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
@@ -1516,6 +1521,28 @@ async function refuseWorkerImage(
     );
 }
 
+async function withSessionEnvironment(
+  tx: Database,
+  input: ClaimInput,
+  binding: WorkerBinding,
+): Promise<WorkerBinding> {
+  const { session_environment } = await claimRepositoryEnvironment(
+    tx,
+    {
+      session_id: binding.sessionId,
+      attempt_id: binding.attemptId,
+      lease_epoch: binding.leaseEpoch,
+      execution_generation: binding.executionGeneration,
+      auth_revision: binding.authRevision,
+    },
+    input.sessionEnvironment === true,
+    input.reportsRepositoryCommands === true,
+  );
+  return session_environment
+    ? { ...binding, sessionEnvironment: session_environment }
+    : binding;
+}
+
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
 
@@ -2077,7 +2104,11 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "replayed",
             binding: withLaunchRuntime(
-              await bindingOf(tx, session, attempt, at, undefined),
+              await withSessionEnvironment(
+                tx,
+                input,
+                await bindingOf(tx, session, attempt, at, undefined),
+              ),
               launch,
             ),
           };
@@ -2264,7 +2295,10 @@ export function createPostgresWorkerUnitOfWork(
         const claimedAt = claimed && new Date(Number(claimed.epochMs));
         return {
           outcome: "claimed",
-          binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
+          binding: withLaunchRuntime(
+            await withSessionEnvironment(tx, input, { ...binding, claimedAt }),
+            launch,
+          ),
         };
       });
     },
@@ -2491,6 +2525,23 @@ export function createPostgresWorkerUnitOfWork(
         if (handoff === "lease_expired") return { outcome: handoff };
         if (handoff === "revoked") return none;
         const { delivered, memoryAccess, preface } = handoff;
+        // Judged once the turn is this attempt's, so after the update below.
+        const handedOut = async () => {
+          const lines = await repositoryTurnInstructions(
+            tx,
+            {
+              session_id: fence.sessionId,
+              attempt_id: fence.attemptId,
+              lease_epoch: fence.leaseEpoch,
+              execution_generation: fence.executionGeneration,
+              auth_revision: fence.authRevision,
+            },
+            turn.sequence,
+          );
+          return lines
+            ? `${lines}\n\n${delivered.message}`
+            : delivered.message;
+        };
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
@@ -2556,7 +2607,7 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: delivered.message,
+            message: await handedOut(),
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
@@ -3045,6 +3096,23 @@ export function createPostgresWorkerUnitOfWork(
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
+        // A turn that carries on later, or whose input never reached the
+        // engine, says nothing about the commands.
+        if (
+          terminal &&
+          parked.length === 0 &&
+          !carriedOn &&
+          !(BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(
+            ended.reason,
+          )
+        ) {
+          await finishRepositoryCommands(tx, notices, {
+            sessionId: fence.sessionId,
+            turnId: terminal.id,
+            attemptId: fence.attemptId,
+            now,
+          });
+        }
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
         await tx

@@ -188,7 +188,6 @@ export function attachmentConfigurationDelivery(
           {
             session_id: sessionId,
             attempt_id: attemptId,
-            turn_id: String(active.sequence),
             lease_epoch: active.leaseEpoch,
             execution_generation: active.generation,
             auth_revision: active.authRevision,

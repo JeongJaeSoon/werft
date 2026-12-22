@@ -46,10 +46,18 @@ export function claimCapabilitiesOf(
   | "renamedExtensionPlugins"
   | "workspaceRestore"
   | "egressStartBind"
+  | "sessionEnvironment"
+  | "reportsRepositoryCommands"
 > {
   const on = <K extends string>(key: K, announced: true | undefined) =>
     announced === true ? ({ [key]: true } as { [P in K]: true }) : {};
   return {
+    ...on("sessionEnvironment", capabilities?.session_environment),
+    // The report tool is the built-in `werft` server's.
+    ...on(
+      "reportsRepositoryCommands",
+      capabilities?.session_environment && capabilities.werft_mcp,
+    ),
     ...on("workspaceMcp", capabilities?.workspace_mcp),
     ...on("workspaceMcpWide", capabilities?.workspace_mcp_wide),
     ...on("workspaceMcpOrdered", capabilities?.workspace_mcp_ordered),
