@@ -112,7 +112,7 @@ stdout の先頭語が `closing`（drain 中）、`closed`（終了）、`alread
 
 ### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
-緊急管理者がパスワードを知っていれば、コンソール `/login` の**緊急管理者ログイン**から入り、**設定 > ワークスペース > ログイン**で壊れたプロバイダーを無効化または修正します。緊急管理者も入れないか存在しない場合は、API コンテナで `login-recovery.ts` を実行します。
+緊急管理者が [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) でもあり、パスワードを知っていれば、コンソール `/login` の**緊急管理者ログイン**から入り、**設定 > ワークスペース > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは Primary Owner だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
 
 1. 現在のログイン状態（`password_login`、`emergency_admin.eligible`、`providers`）を確認します。
 
@@ -150,7 +150,7 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. ログイン後に IdP 設定を修正し、テストログインが通ったらプロバイダーを再びオンにします。パスワードログインを閉じ直す手順は [SSO ログイン設定](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) に従います。
+5. ログイン後に IdP 設定を修正し、テストログインが通ったらプロバイダーを再びオンにします。プロバイダーの修正と再有効化は Primary Owner だけができます。Primary Owner がログインできない場合は、下のコマンドで別の管理者を指定します。パスワードログインを閉じ直す手順は [SSO ログイン設定](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) に従います。
 
 #### Primary Owner がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 

@@ -15,7 +15,7 @@ import {
 } from "@werft-ai/testkit/fakes/oidc";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { type ProviderLogin, ProviderLoginError } from "./provider-login.ts";
-import { adminIsPrimaryOwner } from "./test-support/primary-owner.ts";
+import { primaryOwnerIs } from "./test-support/primary-owner.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
@@ -37,6 +37,12 @@ function caller(who: keyof typeof USERS): Caller {
     crypto.randomUUID(),
   );
 }
+
+const otherAdmin = callerFor(
+  userPrincipal("019a0000-0000-7000-8000-0000000000c2", WORKSPACE, "admin"),
+  { kind: "web" },
+  crypto.randomUUID(),
+);
 
 const apiKey = callerFor(
   {
@@ -136,7 +142,7 @@ function service(
   const started: Parameters<ProviderLogin["startTest"]>[0][] = [];
   const admin = createProviderAdmin({
     authorization: createAuthorizationPolicy({
-      identity: adminIsPrimaryOwner,
+      identity: primaryOwnerIs(USERS.admin),
       agents: { agentOf: async () => null, isAdmin: async () => false },
       decisions: { record: async () => {} },
     }),
@@ -179,6 +185,26 @@ describe("sign-in provider settings service", () => {
       for (const attempt of attempts) {
         expect((await refusal(attempt)).code).toBe("FORBIDDEN");
       }
+    }
+    expect(asked).toEqual([]);
+    expect(started).toEqual([]);
+  });
+
+  test("an admin who is not the primary owner writes to no provider, and reaches no store or sign-in", async () => {
+    const { admin, asked, started } = service();
+    const writes = [
+      () =>
+        admin.create(otherAdmin, { display_name: "Mock", issuer: idp.issuer }),
+      () => admin.update(otherAdmin, ID, "5", { display_name: "Renamed" }),
+      () => admin.refreshDiscovery(otherAdmin, ID),
+      () => admin.setClientSecret(otherAdmin, ID, "example-client-secret"),
+      () => admin.startTest(otherAdmin, ID, SESSION),
+      () => admin.enable(otherAdmin, ID),
+      () => admin.disable(otherAdmin, ID),
+      () => admin.remove(otherAdmin, ID),
+    ];
+    for (const write of writes) {
+      expect((await refusal(write())).code).toBe("FORBIDDEN");
     }
     expect(asked).toEqual([]);
     expect(started).toEqual([]);

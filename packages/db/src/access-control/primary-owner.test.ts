@@ -320,12 +320,17 @@ describe("member writes on the primary owner", () => {
     ).toEqual({ outcome: "withdrawn" });
     expect(await issue(randomBytes(32))).toEqual({ outcome: "primary_owner" });
     const kept = await db
-      .select({ status: receipts.status, result: receipts.result })
+      .select({
+        status: receipts.status,
+        result: receipts.result,
+        actor: receipts.actor,
+      })
       .from(receipts)
       .where(eq(receipts.operation, "issue_password_reset"));
     expect(kept).toContainEqual({
       status: "failed",
       result: { reason_code: "primary_owner" },
+      actor: expect.objectContaining({ actor_user_id: admin }),
     });
     await client.close();
   });

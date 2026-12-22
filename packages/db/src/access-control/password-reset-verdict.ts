@@ -36,9 +36,15 @@ export async function recordPrimaryOwnerReset(
     workspaceId: string;
     userId: string;
     requestId: string;
+    issuedBy: string;
   },
 ): Promise<void> {
   await receiptWrites.insertRequestReceipt(tx, {
+    actor: {
+      principal: { kind: "user", id: input.issuedBy },
+      actor_user_id: input.issuedBy,
+      agent_id: null,
+    },
     id: input.receiptId,
     ownerId: input.workspaceId,
     requestId: parseRequestId(input.requestId),
