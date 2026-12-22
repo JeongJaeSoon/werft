@@ -373,11 +373,12 @@ upgrade_control_host() {
 
 # The proxy and the control-host go up in the order CHANGELOG.md tells an
 # operator; with none told, the proxy first.
-order="$(bun tests/compat/upgrade-order.ts CHANGELOG.md | grep -E '^(control-host|egress-proxy)$' | tr '\n' ' ')"
-echo "== upgrade order: ${order:-none, so the proxy first}" >&2
-case "$order" in
-  "control-host egress-proxy ") upgrade_control_host; upgrade_proxy ;;
-  *) upgrade_proxy; upgrade_control_host ;;
+# upgrade-order.ts says which and why; no told order is no failure.
+first="$(bun tests/compat/upgrade-order.ts first CHANGELOG.md)"
+case "$first" in
+  control-host) upgrade_control_host; upgrade_proxy ;;
+  egress-proxy) upgrade_proxy; upgrade_control_host ;;
+  *) echo "compat: upgrade-order.ts named no first part ('${first}')" >&2; exit 1 ;;
 esac
 
 if [ "${COMPAT_RESUME:-0}" = 1 ]; then

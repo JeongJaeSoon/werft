@@ -8,10 +8,14 @@ import { readFileSync } from "node:fs";
  *
  *   bun tests/compat/upgrade-order.ts [CHANGELOG.md]
  *     prints the parts one per line, or nothing for no order
+ *   bun tests/compat/upgrade-order.ts first [CHANGELOG.md]
+ *     prints control-host or egress-proxy, the one run.sh brings up first,
+ *     and on stderr why
  *   bun tests/compat/upgrade-order.ts check <CHANGELOG.md> <applied>
  *     holds the parts run.sh wrote to <applied>, one per line as it brought
- *     each up, to that order; parts the order names and the run did not
- *     replace are left out of the comparison
+ *     each up, to that order; the control-host and the proxy, which every
+ *     run replaces, must both be there when the order names them; other
+ *     parts the run did not replace are left out of the comparison
  */
 
 export const PARTS = [
@@ -54,12 +58,47 @@ export function upgradeOrder(changelog: string): Part[] | undefined {
   return parts.length > 0 ? parts : undefined;
 }
 
+/** The parts every run.sh run replaces, whatever else it does. */
+const ALWAYS: readonly Part[] = ["control-host", "egress-proxy"];
+
+/**
+ * Which of the proxy and the control-host run.sh brings up first: the one the
+ * order names first when it names both, else the proxy, with why.
+ */
+export function firstUpgrade(order: readonly Part[] | undefined): {
+  first: "control-host" | "egress-proxy";
+  why: string;
+} {
+  const named = (order ?? []).filter((part) => ALWAYS.includes(part));
+  if (named.length === 2) {
+    return {
+      first: named[0] as "control-host" | "egress-proxy",
+      why: `CHANGELOG.md's order: ${named.join(", ")}`,
+    };
+  }
+  if (named.length === 1) {
+    return {
+      first: "egress-proxy",
+      why: `CHANGELOG.md's order names only ${named[0]}, so the proxy first`,
+    };
+  }
+  return { first: "egress-proxy", why: "none told, so the proxy first" };
+}
+
 /** Undefined when the run brought the parts up in the order, else why not. */
 export function orderBroken(
   order: readonly Part[] | undefined,
   applied: readonly string[],
 ): string | undefined {
   if (!order) return undefined;
+  // A part the order names and every run replaces must have been brought up:
+  // a run that skipped one would pass the comparison below unseen.
+  const missing = order.filter(
+    (part) => ALWAYS.includes(part) && !applied.includes(part),
+  );
+  if (missing.length > 0) {
+    return `the run never brought up ${missing.join(", ")}, which CHANGELOG.md's order names`;
+  }
   const ran = applied.filter((part): part is Part =>
     order.includes(part as Part),
   );
@@ -86,6 +125,13 @@ if (import.meta.main) {
       console.error(`compat: ${broken}`);
       process.exit(1);
     }
+  } else if (command === "first") {
+    const [changelog = "CHANGELOG.md"] = rest;
+    const { first, why } = firstUpgrade(
+      upgradeOrder(readFileSync(changelog, "utf8")),
+    );
+    console.error(`== upgrade order: ${why}`);
+    console.log(first);
   } else {
     const order = upgradeOrder(readFileSync(command ?? "CHANGELOG.md", "utf8"));
     if (order) console.log(order.join("\n"));

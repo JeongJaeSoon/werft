@@ -152,6 +152,12 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `main-failure.yml` | main의 CI나 Images push run이 실패하면 commit, 그 PR, 실패한 job을 댄다. 되돌리지는 않는다. 하루 한 번의 suite run(`daily-suites.yml`)이 실패해도 따로 이슈를 연다 | - | run이 끝날 때마다 | 이슈 `ci-main-failure`, `ci-conformance-daily-failure` |
 | `main-push-run.yml` | 최근 36시간의 main commit마다 CI push run이 있다(15분이 안 된 commit과, 다른 push에 실려 들어온 commit은 뺀다). 그 run의 `agent-sdk-compat`이 마지막 시도에서 실패했으면 이슈가 있다 | - | 매일 03:23, 15:23 | 이슈 `ci-missing-push-run`, `ci-agent-sdk-compat-failure` |
 
+`worker-compat.yml`(`tests/compat/run.sh`)이 proxy와 control-host를 올리는 순서는 `CHANGELOG.md`의 가장 새 `## vX.Y.Z` 절에 있는 문장에서 읽는다(`tests/compat/upgrade-order.ts`).
+- 문장 꼴은 `순서는 A, B, C이다.`이다. 항목은 괄호 밖의 쉼표로 나눈다. 괄호 안의 쉼표는 그 항목이 무엇을 담는지 적는 데 쓴다.
+- 항목마다 이름 규칙(`NAMES`)에서 처음 맞는 것이 그 부분이다. `migrate`; `egress proxy`·`egress-proxy` → egress-proxy; `control-host`·`api` → control-host; `worker`; `web` 순서로 본다.
+- 문장이 둘을 모두 이름 대면 앞의 것을 먼저 올린다. 문장이 없거나 둘 가운데 하나만 이름 대면 proxy를 먼저 올린다. 어느 쪽인지는 `== upgrade order: …` 줄로 로그에 남는다.
+- run이 끝나면 실제로 올린 순서(`$COMPAT_OUT/applied`)를 그 문장과 대조한다. 문장이 이름 댄 control-host나 proxy를 run이 올리지 않았으면 실패다.
+
 ### 시험 파일 선택 관찰 (`select-observe`)
 
 `ci.yml`의 `select-observe` job은 PR에서 integration이 끝난 뒤 돈다. PR에서 e2e가 돌지 않으므로 `e2e_failed`는 0이다. PR은 domain 단위로 고르므로 고른 domain의 파일이 모두 돈다. 이 job은 파일 단위로 고르면 돌릴 시험 파일(새 목록)과, 이 run에서 실제로 실패한 파일 가운데 그 목록에 없는 것을 센다. 어떤 gate도 이 job을 기다리지 않고, 실패해도 run을 빨강으로 만들지 않는다(빨간 PR run은 main이 재사용하지 못한다).
