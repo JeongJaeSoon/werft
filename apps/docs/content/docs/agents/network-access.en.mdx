@@ -253,7 +253,7 @@ This box is console-only and is not for API keys or scripts. Opening it only rea
 
 ## Manage API connections [#api-connections]
 
-An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the goal is that the stand-in is swapped for the stored key as the request leaves. This version only registers connections, stores keys, and switches them on and off. It does not swap values in requests yet.
+An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. This version does not yet put the stand-in in the session's environment variables.
 
 Registering a connection, storing a key, and switching a connection on or off need the `api_connection.manage` permission, which only workspace admins have. Agent admins, members, and API keys are refused. You must call it from a signed-in console session. There is no screen for this yet, so you use the API.
 
@@ -270,6 +270,19 @@ Each change leaves one receipt:
 | Register a connection | `create_api_connection` |
 | Store a key | `set_api_connection_key` |
 | Switch on or off for an agent | `set_agent_api_connection` |
+
+### When a request leaves [#api-connection-requests]
+
+The key is added only to requests whose [HTTPS the egress proxy inspects](#https-inspection). Plain HTTP and connections that are not inspected never get it.
+
+- **Address**: An agent with the connection switched on can reach its address without an allowed address entry. If an entry blocks or narrows that host and port, the entry applies.
+- **Place**: Only the stand-in in the place the connection names (after `Authorization: Bearer`, or in a named header) is swapped. A request with any other value there is refused. Credential headers the client adds itself, such as `Cookie`, are not sent.
+- **Which key**: The agent's key wins over the workspace key. If the agent's key exists but cannot be used, the request is refused. The workspace key is not used instead.
+- **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a channel shared with another organization, and wherever Werft cannot confirm who takes part.
+- **Look-around runs**: In the runs an agent starts on its own to look around, the key is added to `GET`, `HEAD`, and `OPTIONS` only.
+- **Responses**: If the real key comes back in a response, the proxy drops that header or cuts the response off. A compressed response cannot be checked, so it is not passed on.
+
+Each request leaves one row with the time, session, connection, method, path, and which level's key was used. Query values are masked as `***`, and so are webhook paths that contain a secret. If the row cannot be written, the request is not sent.
 
 ## Read next
 
