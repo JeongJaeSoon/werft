@@ -3522,6 +3522,13 @@
       "when": 1797917926695,
       "tag": "0677_publish_notice_carried",
       "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797922401265,
+      "tag": "0678_introduction_awaits_join",
+      "breakpoints": true
     }
   ]
 }
