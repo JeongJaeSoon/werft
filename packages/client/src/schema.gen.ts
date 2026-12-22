@@ -18753,6 +18753,13 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                listen_changed?: {
+                    /** Format: date-time */
+                    at: string;
+                    by_name: string | null;
+                    /** @enum {string} */
+                    via: "slack" | "web";
+                } | null;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -19877,6 +19884,13 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                listen_changed?: {
+                    /** Format: date-time */
+                    at: string;
+                    by_name: string | null;
+                    /** @enum {string} */
+                    via: "slack" | "web";
+                } | null;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -19933,6 +19947,13 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                listen_changed?: {
+                    /** Format: date-time */
+                    at: string;
+                    by_name: string | null;
+                    /** @enum {string} */
+                    via: "slack" | "web";
+                } | null;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -19986,6 +20007,13 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                listen_changed?: {
+                    /** Format: date-time */
+                    at: string;
+                    by_name: string | null;
+                    /** @enum {string} */
+                    via: "slack" | "web";
                 } | null;
                 revision: number;
                 /** Format: date-time */
