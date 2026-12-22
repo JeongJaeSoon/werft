@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  CONVERSATION_TURN_DECISION_VALUES,
+  type ConversationTurnId,
+} from "@werft-ai/contracts";
 import type { ConversationRoutineDraft } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -364,7 +367,8 @@ describe("conversation_turns' routine draft check", () => {
   });
 
   test("no other decision keeps one", async () => {
-    for (const decision of ["reply", "propose_task", "no_reply"]) {
+    for (const decision of CONVERSATION_TURN_DECISION_VALUES) {
+      if (decision === "propose_routine") continue;
       await insert(decision, null);
       await expect(insert(decision, DRAFT)).rejects.toThrow(
         "conversation_turns_routine_check",
