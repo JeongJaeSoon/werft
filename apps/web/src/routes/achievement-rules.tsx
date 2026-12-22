@@ -195,9 +195,8 @@ function useCatalog() {
 }
 
 /**
- * The workspace's figures for a period, or `readable: false` for a caller
- * who cannot read the whole installation: a caller's own sessions would pass
- * for the workspace's spend.
+ * The workspace's figures for a period, or `readable: false` for a caller who
+ * cannot read them: their own sessions would pass for the workspace's spend.
  */
 function useUsage(period: "1" | "30" | "month") {
   const { client } = useWerft();

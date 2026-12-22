@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { AnyRoute } from "@tanstack/react-router";
+import type { AuthMeResponse } from "@werft-ai/contracts";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { en } from "../i18n/en.ts";
 import { LOCALES } from "../i18n/i18n.tsx";
 import { ja } from "../i18n/ja.ts";
 import { ko } from "../i18n/ko.ts";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { coAdminMe, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within, waitFor } = await appHarness();
+const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
 const routerModule = await import("../router.tsx");
 
 afterEach(() => setViewport({ width: 1440, height: 900 }));
@@ -261,6 +262,80 @@ describe("settings in the app sidebar", () => {
       await waitFor(() => expect(history.location.href).toBe(href));
     }
   });
+});
+
+// Who a screen opens for, by its address: the menu's rows only hide links.
+// "open" is a screen that shows its content; the others are its refusal.
+describe("who each settings screen opens for", () => {
+  const administered = {
+    agent_id: "7f1d2c3b-4a59-4e68-9b7a-1c2d3e4f5a6b",
+    name: "배포 지기",
+  };
+  const adminOf = (self: AuthMeResponse): AuthMeResponse => ({
+    ...self,
+    permissions: [
+      ...self.permissions,
+      "session.admin_list",
+      "session.cleanup_restore",
+    ],
+  });
+  const people = {
+    "primary owner": [adminOf(me()), []],
+    admin: [adminOf(coAdminMe()), []],
+    "agent manager": [memberMe(), [administered]],
+    member: [memberMe(), []],
+  } as const;
+  const refused = (path: string) => [path, "open", "forbidden"] as const;
+  const missing = (path: string) => [path, "open", "not-found"] as const;
+  const everyone = (path: string) => [path, "open", "open"] as const;
+  const screens = [
+    refused(SETTINGS),
+    refused(`${SETTINGS}/login`),
+    missing(`${SETTINGS}/permissions`),
+    refused(`${SETTINGS}/api-keys`),
+    everyone(`${SETTINGS}/integrations/slack`),
+    everyone(`${SETTINGS}/integrations/github`),
+    everyone(`${SETTINGS}/mcp-servers`),
+    everyone(`${SETTINGS}/skills`),
+    refused(`${SETTINGS}/model-connections`),
+    refused(`${SETTINGS}/limits`),
+    everyone(`${SETTINGS}/runtime/packages`),
+    refused(`${SETTINGS}/network-access`),
+    missing("/audit-log"),
+    missing("/agents/ownerless"),
+    missing("/sessions/cleanups"),
+    everyone("/achievements/rules"),
+    everyone("/account"),
+  ];
+
+  for (const [name, [self, agents]] of Object.entries(people)) {
+    test(name, async () => {
+      const seen: [string, string][] = [];
+      for (const [path] of screens) {
+        renderAt(path, {
+          "GET /v1/auth/me": () => json(200, self),
+          "GET /v1/administered-agents": () => json(200, { items: agents }),
+        });
+        const refusal = () =>
+          document
+            .querySelector(
+              '[data-status="forbidden"], [data-status="not-found"]',
+            )
+            ?.getAttribute("data-status");
+        await waitFor(() =>
+          expect(
+            refusal() ??
+              // Opened, though this fake answers none of the screen's reads.
+              document.querySelector("main :is(h1, [role=alert])")?.textContent,
+          ).toBeTruthy(),
+        );
+        seen.push([path, refusal() ?? "open"]);
+        cleanup();
+      }
+      const at = self.principal.role === "admin" ? 1 : 2;
+      expect(seen).toEqual(screens.map((screen) => [screen[0], screen[at]]));
+    });
+  }
 });
 
 // Every address a screen had before it moved, with where it is now. A link
