@@ -1,13 +1,13 @@
 ---
 title: "Stop-means test record"
-description: "See in tables what each way of stopping a session halts at 0, 10, 30, 60, and 120 seconds, and which gaps remain open"
+description: "See what each way of stopping a session halts at 0, 10, 30, 60, and 120 seconds, the gaps the tests found, and the changes that followed"
 pageId: "P45"
 docType: "설명"
 audience: "Operators responsible for security incident response and session stops"
-outcome: "State what each stop means halts and what it leaves running, and adjust your procedures for the 4 known gaps"
+outcome: "State what each stop means halts and what it leaves running, and see how later changes address the gaps"
 ---
 
-This is the test record of what each way of stopping a suspicious session halts, and how fast. The order of steps is in [Security incident response](/run-server/self-hosting/incident-response); this page describes how those means actually behave. The places that are still not blocked are collected in [Known gaps](#gaps).
+This is the test record of what each way of stopping a suspicious session halts, and how fast. The order of steps is in [Security incident response](/run-server/self-hosting/incident-response); this page describes how those means actually behave. See [Gaps and follow-up changes](#gaps) for the findings and subsequent changes.
 
 ## How it was tested [#method]
 
@@ -125,15 +125,15 @@ Whether a program running inside the session can read tokens was also checked. V
 
 Where the repository route token is stored is described under "Engine and git delivery" in [Execution isolation](/run-server/self-hosting/explanation/isolation).
 
-## Known gaps [#gaps]
+## Gaps and follow-up changes [#gaps]
 
-These are the 4 gaps found in testing and not yet fixed. All four are waiting for a decision on whether to fix them (Backlog).
+This table describes the changes made in response to the gaps. The timelines above record the original test.
 
-| No. | Gap | Impact | What operators can do meanwhile |
-| --- | --- | --- | --- |
-| 1 | Push requests have no stop check | Even after termination, emergency stop, or execution revocation, a push request made with the personal key of the member who started the session is approved and reaches GitHub | Along with the stop, turn off the agent's repository switch or set the push policy to `deny` ([Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic)) |
-| 2 | A disabled member's worker credentials are not revoked | The attempt and the 7 kinds of credentials remain until the worker's idle time (120 seconds on this installation) runs out, and a program left in the worker can call the proxy with that egress credential (an actual call was not tested) | Along with disabling, stop that member's open sessions with [session termination and execution revocation](/run-server/self-hosting/incident-response) |
-| 3 | Tokens are readable in plain text through ptrace and the git config file | A tool command running as the same user reads the provider token in engine memory and the repository route token in `~/.config/git/config` | Set the host `kernel.yama.ptrace_scope` to `1` or higher. There is no way to block the git config file |
-| 4 | A GitHub App suspend event does not stop anything in Werft | Even after the App is suspended, Werft has no path that stops sessions, turns, or cached installation tokens (webhooks other than push are ignored, and the gate has no suspend check). Whether GitHub itself rejects the token was not tested with a real suspend | When suspending the App, also use an [agent emergency stop](/agents/create#emergency-stop), and do what gap 1 says (turn off the repository GitHub switch or set the push policy to `deny`) |
+| Area | Current behavior |
+| --- | --- |
+| Push after a stop | Push requests during session termination, an emergency stop, or execution revocation fail with `SESSION_STOPPED` and leave a receipt. Previously approved requests are also denied a GitHub push credential while the stop holds. |
+| Member deactivation | The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. A turn already running for another person finishes first. |
+| Engine memory and Git configuration | The Linux worker image marks the engine non-dumpable and verifies that state before sending model credentials. The repository route token stays in worker memory. Git uses a local relay, so the token stays out of the engine and tool environments and the Git configuration file. |
+| GitHub App installation stop | Signed `installation` events clear the token cache for the affected installation. Werft checks the current installation before issuing or reusing a GitHub credential and refuses GitHub writes for a suspended or deleted installation. |
 
 The test tooling has limits too. The fake GitHub returns a placeholder for the PR head, so the platform could not adopt the PR and the PR comment side was not seen, and the fake model server does not record dropped connections.

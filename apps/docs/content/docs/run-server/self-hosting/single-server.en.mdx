@@ -7,6 +7,8 @@ audience: "Linux installation operators"
 outcome: "Check readiness on a server using persistent S3"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 Linux installation operators install Werft with Docker Compose on one Linux server using published images pinned by digest, and verify `/readyz` and `/docs`. The default path installs without a checkout using the bundle attached to the `v*` release marked Latest on [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) ([Get the release bundle](#릴리스-번들로-받기)).

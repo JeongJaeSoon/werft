@@ -30,31 +30,21 @@ const positive = (value: unknown): number | null =>
     ? value
     : null;
 
-function pushOf(
-  body: Uint8Array,
-): Pick<GitHubPush, "installationId" | "repositoryId" | "ref"> | null {
-  let json: unknown;
-  try {
-    json = JSON.parse(new TextDecoder().decode(body));
-  } catch {
-    return null;
-  }
-  const push = (json ?? {}) as {
-    ref?: unknown;
-    repository?: { id?: unknown } | null;
-    installation?: { id?: unknown } | null;
-  };
-  const installationId = positive(push.installation?.id);
-  const repositoryId = positive(push.repository?.id);
-  if (
-    installationId === null ||
-    repositoryId === null ||
-    typeof push.ref !== "string"
-  ) {
-    return null;
-  }
-  return { installationId, repositoryId, ref: push.ref };
-}
+type InstallationAction = "suspend" | "unsuspend" | "deleted";
+
+export type GitHubInstallationChange = {
+  connectionIds: string[];
+  appId: number;
+  installationId: number;
+  action: InstallationAction;
+};
+
+type DeliveryPayload = {
+  action?: unknown;
+  ref?: unknown;
+  repository?: { id?: unknown } | null;
+  installation?: { id?: unknown } | null;
+};
 
 export type GitHubWebhookAdmission =
   | { ok: true }
@@ -85,6 +75,7 @@ export function createGitHubWebhookDeliveries(deps: {
   /** The connections of App `appId` with a webhook secret stored. */
   webhookSecrets: (appId: number) => Promise<GitHubWebhookSecret[]>;
   pushed: (push: GitHubPush) => Promise<void>;
+  installationChanged?: (change: GitHubInstallationChange) => void;
   gate: GitHubWebhookGate;
 }) {
   const known = new Set<number>();
@@ -113,12 +104,41 @@ export function createGitHubWebhookDeliveries(deps: {
       if (!admitted.ok) {
         return { kind: "rate_limited", retryAfter: admitted.retryAfter };
       }
-      if (input.event !== "push") return "accepted";
-      const push = pushOf(input.body);
-      if (push === null) return "accepted";
+      if (input.event !== "push" && input.event !== "installation")
+        return "accepted";
+      let payload: DeliveryPayload | null;
+      try {
+        payload = JSON.parse(new TextDecoder().decode(input.body));
+      } catch {
+        return "accepted";
+      }
+      const installationId = positive(payload?.installation?.id);
+      if (installationId === null) return "accepted";
+      const connectionIds = verified.map((one) => one.connectionId);
+      if (input.event === "installation") {
+        const action = payload?.action;
+        if (
+          action === "suspend" ||
+          action === "unsuspend" ||
+          action === "deleted"
+        ) {
+          deps.installationChanged?.({
+            appId,
+            installationId,
+            action,
+            connectionIds,
+          });
+        }
+        return "accepted";
+      }
+      const repositoryId = positive(payload?.repository?.id);
+      const ref = payload?.ref;
+      if (repositoryId === null || typeof ref !== "string") return "accepted";
       await deps.pushed({
-        ...push,
-        connectionIds: verified.map((one) => one.connectionId),
+        installationId,
+        repositoryId,
+        ref,
+        connectionIds,
         deliveryId: input.deliveryId,
       });
       return "accepted";

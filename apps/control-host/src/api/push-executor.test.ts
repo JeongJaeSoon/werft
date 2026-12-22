@@ -49,7 +49,11 @@ let chain: { base: GitBundleFixture; tip: GitBundleFixture };
 let tempRoot: string;
 
 beforeAll(async () => {
-  github = await startFakeGitHub({ appId: 101, publicKey });
+  github = await startFakeGitHub({
+    appId: 101,
+    installationId: 202,
+    publicKey,
+  });
   await github.createRepository("acme", "app", { "README.md": "hello\n" });
   await github.createRepository("acme", "other", { "README.md": "no\n" });
   chain = await createGitBundleChain();

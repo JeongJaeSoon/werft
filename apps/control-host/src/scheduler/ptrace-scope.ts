@@ -5,7 +5,7 @@ import type { SchedulerExecution } from "./config.ts";
 export const PTRACE_SCOPE_PATH = "/proc/sys/kernel/yama/ptrace_scope";
 
 const EXPOSED =
-  "a command an agent runs can read the memory of the engine that started it, model token included";
+  "older worker images without engine protection can expose model tokens to tool commands";
 
 /**
  * The startup warning for a kernel that lets a worker's tool commands attach
