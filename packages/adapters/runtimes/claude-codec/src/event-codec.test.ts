@@ -208,6 +208,19 @@ describe("claudeEventCodec", () => {
     });
   });
 
+  test("the lines about a repository's commands are the platform's", () => {
+    for (const subtype of [
+      "repository_commands",
+      "repository_command_result",
+      "repository_commands_stopped",
+    ]) {
+      expect(
+        neutral("system", { type: "system", subtype, repository: "web" })
+          .engine_event,
+      ).toBeUndefined();
+    }
+  });
+
   test("fields already there are kept and nothing more is added", () => {
     const event = sessionEventPayloadSchema.parse({
       event: "assistant",

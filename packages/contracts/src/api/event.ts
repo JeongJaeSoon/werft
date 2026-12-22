@@ -90,6 +90,10 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_limit_mode",
   "approval_checkpoint_failed",
   "repository_restore_failed",
+  // What a repository's configuration asked the agent to run, and how it went.
+  "repository_commands",
+  "repository_command_result",
+  "repository_commands_stopped",
   "catalog_mcp_skipped",
   "no_approver",
   // Written by a worker, not the control plane: background work it stopped
