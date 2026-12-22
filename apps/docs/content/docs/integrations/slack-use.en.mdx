@@ -18,6 +18,19 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
 - **Start a work session from chat**: Short chat turns do not load MCP servers or skills. Ask the agent to start a task when you need code edits or tools.
 
+## App Home tab
+
+Open the agent's app in Slack and its **Home** tab shows a fixed guide. It is a tab, not a message, so no DM is opened and no model is called.
+
+- **What it does**: The active release card's role, or the agent's description when there is none. If both are empty, this part is left out.
+- **How to call it**: Mention the agent in a channel post, or write to it in the Messages tab.
+- **Connected channels**: The public channels connected to this agent and turned on. The first 20 are shown; the rest are counted. Anyone in the workspace can open the tab, so private channels are not shown.
+- **Add to a channel**: Opens the agent's **Slack** tab in the web console. Someone with the right to connect channels does it there.
+
+The tab shows in the opener's Werft language. Someone who has not linked a Slack account sees the language the agent's release sets, or the server's default language.
+
+An existing Slack app shows the Home tab only after the API sends its app manifest again. On start, the API sends the manifest again on its own to every app whose event list changed (the workspace's Slack configuration token must still be active). Until then, the Home tab does not appear.
+
 ## Thread commands
 
 Mention the agent (or write directly in a DM) with a single `!` command to run it without creating a turn.

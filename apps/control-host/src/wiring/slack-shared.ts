@@ -7,6 +7,17 @@ export function slackAgentsUrl(consoleOrigin: string | null): string {
     : new URL("/agents", consoleOrigin).toString();
 }
 
+/** The console's Slack tab of one agent; null with no console. */
+export function slackAgentSettingsUrl(
+  consoleOrigin: string | null,
+  agentId: string,
+): string | null {
+  if (consoleOrigin === null) return null;
+  const url = new URL(`/agents/${encodeURIComponent(agentId)}`, consoleOrigin);
+  url.searchParams.set("tab", "slack");
+  return url.toString();
+}
+
 export function slackConnectUrl(consoleOrigin: string | null): string {
   return consoleOrigin === null
     ? ""
