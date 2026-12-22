@@ -14,7 +14,7 @@ on:
         default: all
         options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, otel-ingest, web-e2e, web-snapshots]
       update_snapshots:
-        description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a person commits them)'
+        description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a reviewer other than the worker checks them before they are committed)'
         type: boolean
         required: false
         default: false
@@ -1586,7 +1586,8 @@ jobs:
   # English and Japanese against tests/web-snapshots/baseline, with no
   # sideways scroll, one breadcrumb x across settings and the Slack tab of an
   # agent with no home channel. The same paths as web-e2e. A dispatch with
-  # update_snapshots uploads the taken images for a person to commit.
+  # update_snapshots uploads the taken images for a reviewer other than the
+  # worker to check before they are committed.
   web-snapshots:
     needs: [changes, main-push-delay]
     if: >-
