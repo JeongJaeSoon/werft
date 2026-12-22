@@ -491,7 +491,7 @@ describe("an expired proposal's post", () => {
     }
     const [row] = await proposalsOf(topic);
     if (row === undefined) throw new Error("no proposal");
-    return { topic, turnId, proposalId: row.id };
+    return { topic, turnId, proposalId: row.id as TaskProposalId };
   }
 
   const pastExpiry = (proposalId: string) =>

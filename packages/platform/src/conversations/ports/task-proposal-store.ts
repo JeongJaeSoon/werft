@@ -159,11 +159,10 @@ export type OpenTaskProposal = {
 /** A proposal as a press of its [Start] finds it. */
 export type StartableTaskProposal = Omit<
   StartedTaskProposal,
-  "topicId" | "turnId"
+  "conversationId"
 > & {
-  /** A conversation's proposal's topic and turn; null for a look-around's. */
-  topicId: ConversationTopicId | null;
-  turnId: ConversationTurnId | null;
+  /** The channel's conversation its task opens in; a look-around's too. */
+  conversationId: ConversationId;
   /**
    * A look-around run's proposal: its card's post, and the post its task
    * works under once a press on a card in a run's list put one up. Null for
@@ -237,9 +236,10 @@ export type TaskProposalStart =
 export type StartedTaskProposal = {
   proposalId: TaskProposalId;
   workspaceId: string;
-  conversationId: ConversationId;
-  topicId: ConversationTopicId;
-  turnId: ConversationTurnId;
+  // Null for a look-around proposal, which no conversation turn made.
+  conversationId: ConversationId | null;
+  topicId: ConversationTopicId | null;
+  turnId: ConversationTurnId | null;
   draft: ConversationTaskDraft;
 };
 

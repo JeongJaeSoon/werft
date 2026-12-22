@@ -77,7 +77,7 @@ let denials: DecisionEntry[];
 /** The starting reply's text as Slack gives it now; null when it cannot. */
 let replyNow: string | null;
 let reread: { slackUserId: string; ts: string }[];
-let closed: string[];
+let closed: (string | null)[];
 let closeError: Error | null;
 let warned: string[];
 let infos: { message: string; fields: Record<string, unknown> | undefined }[];
@@ -1111,7 +1111,7 @@ describe("a press of a look-around proposal's card", () => {
     card("alone");
     expect(await run(press({ threadTs: LIST }))).toBe("unavailable");
     card("listed");
-    spawn = deny("not_member");
+    spawn = deny("role");
     expect(await run(press({ threadTs: LIST }))).toBe("refused");
     expect(starts).toEqual([]);
     expect(putUp).toEqual([]);

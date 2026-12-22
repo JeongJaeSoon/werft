@@ -872,6 +872,7 @@ describe("task proposals", () => {
           threadTs: THREAD,
         },
         shareScope: "private_channel",
+        lookAround: null,
       });
       const starter = await newUser();
       await store().startAtomic({ proposalId: id, agentId, starter });

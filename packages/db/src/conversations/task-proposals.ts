@@ -258,7 +258,13 @@ export function createPostgresTaskProposalStore(
 
     startAtomic: (input) =>
       db.transaction(async (tx) => {
-        const [started] = rowsOf<ProposalRow>(
+        const [started] = rowsOf<
+          Omit<ProposalRow, "conversation_id" | "topic_id" | "turn_id"> & {
+            conversation_id: ConversationId | null;
+            topic_id: ConversationTopicId | null;
+            turn_id: ConversationTurnId | null;
+          }
+        >(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'started', started_by_user_id = ${input.starter}::uuid,

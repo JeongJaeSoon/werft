@@ -241,11 +241,6 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect((await rows()).map((row) => row.kind)).toEqual(["look_around_post"]);
   });
 
-  const sent = (key: string, ts: string) =>
-    client.query(
-      "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE dedupe_key = $1",
-      [key, ts],
-    );
   const channelConversation = async () =>
     (
       await createPostgresConversationStore(db).findOrCreateConversation({
