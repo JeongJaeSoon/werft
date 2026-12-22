@@ -13,18 +13,27 @@ import {
   priceVersionOf,
   storedModelRates,
 } from "./model-prices.ts";
-import { CLAUDE_CARDS, claudeCardsSchema } from "./model-prices-claude.ts";
 import {
-  LITELLM_DECISION_RATES,
-  LITELLM_TOKEN_RATES,
-} from "./model-prices-litellm.gen.ts";
+  CLAUDE_CACHE_WRITE_1H,
+  CLAUDE_CACHE_WRITE_5M,
+  CLAUDE_CARDS,
+  CLAUDE_GEO_PERCENT,
+  claudeCardsSchema,
+  WEB_SEARCH_MICRO_USD,
+} from "./model-prices-claude.ts";
 import {
+  OPENAI_CACHE_WRITE_12H,
+  OPENAI_CACHE_WRITE_30M,
   OPENAI_CARDS,
   openAiCardsSchema,
   openAiNames,
 } from "./model-prices-openai.ts";
-import { routeNames } from "./model-prices-route.ts";
-import { tieredNames } from "./model-prices-tiered.ts";
+import { ROUTE_ROWS } from "./model-prices-route.ts";
+import {
+  TIERED_CARDS,
+  tieredNames,
+  tieredRatesFor,
+} from "./model-prices-tiered.ts";
 
 const nothing = {
   inputTokens: 0,
@@ -302,7 +311,7 @@ describe("a model name with a provider prefix", () => {
     cacheReadInputTokens: 10_000,
   };
 
-  test("is priced as the name without it, from either table", () => {
+  test("anthropic/ before a Claude card's name, or openai/ before an OpenAI card's, is that card's own route", () => {
     for (const [prefixed, bare] of [
       ["anthropic/claude-sonnet-5-5", "claude-sonnet-5-5"],
       ["openai/gpt-5.5-2026-04-23", "gpt-5.5-2026-04-23"],
@@ -326,51 +335,72 @@ describe("a model name with a provider prefix", () => {
     );
   });
 
-  test("is priced from the snapshot when only the name without it is there", () => {
-    const names = new Set(LITELLM_TOKEN_RATES.map(([name]) => name));
-    const bare = LITELLM_TOKEN_RATES.map(([name]) => name).find(
-      (name) =>
-        !name.includes("/") &&
-        !names.has(`gateway/${name}`) &&
-        priceProviderUsage({ ...call, model: name }).pricedBy === "litellm",
-    );
-    if (bare === undefined) throw new Error("the snapshot has no bare name");
-    expect(priceProviderUsage({ ...call, model: `gateway/${bare}` })).toEqual(
-      priceProviderUsage({ ...call, model: bare }),
-    );
+  test("any other route never borrows a card or a tiered route's rates: its name is priced as it came", () => {
+    for (const model of [
+      "example_cloud/gpt-5.5",
+      "example_cloud/claude-opus-5-5",
+      "snowflake/claude-sonnet-5-5",
+      "github_copilot/gpt-5.5",
+      "gateway/claude-sonnet-5-5",
+      "litellm_proxy/xai/grok-4.7",
+      // Each provider's prefix is its own cards' route only.
+      "anthropic/gpt-5.5",
+      "openai/claude-sonnet-5-5",
+      "anthropic/anthropic/claude-sonnet-5-5",
+    ]) {
+      expect([model, priceProviderUsage({ ...call, model })]).toEqual([
+        model,
+        { costUsd: 0, pricedBy: "unknown" },
+      ]);
+    }
+    // The tiered route itself is priced, as its page gives it.
+    expect(
+      priceProviderUsage({ ...call, model: "xai/grok-4.7" }).pricedBy,
+    ).toBe("table");
   });
 
-  test("keeps the price the snapshot gives the name as it came", () => {
-    // A snapshot row under its own prefix, whose bare name costs otherwise.
-    // One prefix only, so that stripping first would land on the other price.
-    const own = LITELLM_TOKEN_RATES.find(([name, input = 0]) => {
-      const slash = name.indexOf("/");
-      if (slash < 0 || name.includes("/", slash + 1)) return false;
-      // A name a hand table prices as it came is not the snapshot's to price.
-      if (routeNames(name) || tieredNames(name)) return false;
-      const bare = priceProviderUsage({
-        ...nothing,
-        model: name.slice(slash + 1),
-        inputTokens: 1_000,
-      });
-      // Apart by more than float noise.
-      return (
-        bare.pricedBy !== "unknown" &&
-        Math.abs(bare.costUsd - input / 1_000) > 1e-9
-      );
-    });
-    if (own === undefined) throw new Error("no prefixed name differs");
-    const [model, input = 0] = own;
-    const priced = priceProviderUsage({
+  test("claude-opus-5-6 and claude-sonnet-5-6 are priced at the page's rates, as their Bedrock and Foundry names are", () => {
+    const call = {
       ...nothing,
-      model,
-      inputTokens: 1_000,
-    });
-    expect(priced.pricedBy).toBe("litellm");
-    expect(priced.costUsd).toBeCloseTo(input / 1_000, 12);
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+    };
+    // Opus 5.6: $4 in, $20 out; Sonnet 5.6: $2 in, $10 out.
+    for (const [model, cost] of [
+      ["claude-opus-5-6", 24],
+      ["claude-sonnet-5-6", 12],
+      ["azure_ai/claude-opus-5-6", 24],
+      ["azure_ai/claude-sonnet-5-6", 12],
+      ["bedrock/claude_platform/claude-opus-5-6", 24],
+      ["global.anthropic.claude-sonnet-5-6", 12],
+    ] as const) {
+      expect([model, priceProviderUsage({ ...call, model })]).toEqual([
+        model,
+        { costUsd: cost, pricedBy: "table" },
+      ]);
+    }
   });
 
-  test("stays unknown when the name without it gets no price either, and only the first prefix comes off", () => {
+  test("a name no hand table has a row for stays unknown: another region's id, a date no page confirmed, a changed case or an arbitrary prefix", () => {
+    for (const model of [
+      // Bedrock's page names no tier past 200K for sonnet-4-5, and the list has no row for the models before 4.1.
+      "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "us.anthropic.claude-opus-4-20250514-v1:0",
+      // A gateway's prefix in front of a Bedrock name is no route's own.
+      "bedrock/us.anthropic.claude-opus-5",
+      // Azure has no gpt-5.5 of 2026-04-23.
+      "azure/gpt-5.5-2026-04-23",
+      "Azure/gpt-5.1",
+      "mirror/azure/gpt-5.1",
+    ]) {
+      expect([
+        model,
+        priceProviderUsage({ ...nothing, model, inputTokens: 1_000_000 }),
+      ]).toEqual([model, { costUsd: 0, pricedBy: "unknown" }]);
+    }
+  });
+
+  test("stays unknown when the name past it is no card", () => {
     for (const model of [
       "openai/werft-test-model-nothing-prices",
       "gateway/anthropic-eu/claude-sonnet-5-5",
@@ -406,14 +436,14 @@ describe("a model name with a provider prefix", () => {
     });
   });
 
-  test("a judgment model's is priced as the name without it", () => {
+  test("a judgment model is priced by its name as it came only", () => {
     expect(
       priceJudgmentUsage({
         ...nothing,
         model: "openai/gpt-6-luna",
         inputTokens: 600,
       }),
-    ).toEqual({ costUsd: 0.00006, pricedBy: "table" });
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
   });
 });
 
@@ -994,107 +1024,65 @@ describe("an OpenAI model the table gained on 2026-12-15", () => {
 });
 
 // OpenAI ended gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro and o3-pro on
-// 2026-12-11 and the table dropped their cards. The LiteLLM snapshot still
-// lists all five at the same rates, so an old name is priced from it.
+// 2026-12-11 and the table dropped their cards. Without the LiteLLM
+// snapshot nothing prices them unless an operator sets their rates.
 describe("a model OpenAI ended on 2026-12-11", () => {
-  const openAi = { ...nothing, speed: "standard", inferenceGeo: "global" };
-  const million = {
-    inputTokens: 1_000_000,
-    cacheReadInputTokens: 1_000_000,
-    outputTokens: 1_000_000,
-  };
-  // [model, a million input, cached input and output tokens, the same at a
-  // geo the call does not name (a name the table does not list pays 1.1x), a
-  // million output tokens at `fast`]. The snapshot gives the Pro models no
-  // cached rate, so a cache read pays their input rate. A name no table
-  // names pays the dearest `fast` any card has, 2.5x, where the old cards
-  // charged gpt-5 and gpt-5-mini 2x and the other three, which list no fast
-  // tier, 6x.
-  const ENDED = [
-    ["gpt-5", 11.375, 12.5125, 25],
-    ["gpt-5-mini", 2.275, 2.5025, 5],
-    ["gpt-5-nano", 0.455, 0.5005, 1],
-    ["gpt-5-pro", 150, 165, 300],
-    ["o3-pro", 120, 132, 200],
-  ] as const;
+  const ENDED = ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "o3-pro"];
 
-  for (const [model, total, unknownGeoTotal, fastOutput] of ENDED) {
-    test(`${model} is no longer a card: the snapshot prices it, at $${total} for a million of each part`, () => {
-      expect(Object.hasOwn(OPENAI_CARDS, model)).toBe(false);
-      const settled = priceProviderUsage({ ...openAi, model, ...million });
-      expect(settled.pricedBy).toBe("litellm");
-      expect(settled.costUsd).toBeCloseTo(total, 9);
-      expect(
-        priceProviderUsage({
-          ...openAi,
-          model,
-          ...million,
-          inferenceGeo: "unknown",
-        }).costUsd,
-      ).toBeCloseTo(unknownGeoTotal, 9);
-      const fast = priceProviderUsage({
-        ...openAi,
+  test("is no card and has no price: refused on a public connection, free inside the operator's network", () => {
+    for (const model of ENDED) {
+      expect([model, Object.hasOwn(OPENAI_CARDS, model)]).toEqual([
         model,
-        speed: "fast",
-        outputTokens: 1_000_000,
+        false,
+      ]);
+      const call = { ...nothing, model, outputTokens: 1_000_000 };
+      expect(priceProviderUsage(call)).toEqual({
+        costUsd: 0,
+        pricedBy: "unknown",
       });
-      expect(fast.pricedBy).toBe("litellm");
-      expect(fast.costUsd).toBeCloseTo(fastOutput, 9);
-      // No long card is left to refuse a long prompt: it is priced as a short one.
-      expect(
-        priceProviderUsage({ ...openAi, model, inputTokens: 300_000 }).pricedBy,
-      ).toBe("litellm");
-    });
-
-    test(`a call naming ${model} is priced on a public connection, and on a private one`, () => {
-      const call = { ...openAi, model, ...million };
-      const priced = { pricedBy: "litellm" };
-      expect(priceSettledUsage(call, model, "public")).toMatchObject(priced);
-      expect(priceSettledUsage(call, model, "private")).toMatchObject(priced);
-      expect(priceSettledUsage(call, model, "public").costUsd).toBeCloseTo(
-        total,
-        9,
-      );
-      for (const network of ["public", "private"] as const) {
-        expect(modelBillingOf(model, { network })).toEqual({
-          billing: "per_token",
-          basis: "litellm",
-        });
-      }
-    });
-  }
+      expect(modelBillingOf(model, { network: "public" })).toEqual({
+        billing: "per_token",
+        basis: "unpriced",
+      });
+      expect(modelBillingOf(model, { network: "private" })).toEqual({
+        billing: "none",
+        basis: "private_unlisted",
+      });
+    }
+  });
 });
 
 describe("a model neither table names", () => {
-  // A snapshot entry the tables do not name, with no long-prompt tier: its
-  // row is input, output and at most the three cache rates.
-  const row = LITELLM_TOKEN_RATES.find(
-    ([name, ...rates]) =>
-      rates.length === 3 &&
-      !Object.hasOwn(CLAUDE_CARDS, name) &&
-      !Object.hasOwn(OPENAI_CARDS, name.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
-  );
-  if (row === undefined) throw new Error("the snapshot has no such entry");
-  const [listed, input = 0, output = 0, cacheRead = 0] = row;
-  const unknownModel = "no-table-and-no-snapshot-names-this";
+  const listed = "acme-chat-flat-rates";
+  const [input, output, cacheRead] = [3, 15, 0.3];
+  const rates = storedModelRates({
+    [listed]: {
+      billing: "per_token",
+      rates: { input: "3", output: "15", cache_read: "0.3" },
+      changed_at: "2026-12-15T10:00:00.000Z",
+    },
+  });
+  const unknownModel = "no-table-and-no-operator-names-this";
   const unpriced = { costUsd: 0, pricedBy: "unknown" } as const;
 
-  test("is priced from the LiteLLM snapshot when it lists the model", () => {
-    const priced = priceProviderUsage({
+  test("has no price but the rates an operator set for it on the call's connection", () => {
+    const call = {
       ...nothing,
       model: listed,
       inputTokens: 1_000_000,
       outputTokens: 1_000_000,
       cacheReadInputTokens: 1_000_000,
-    });
-    expect(priced.pricedBy).toBe("litellm");
+    };
+    expect(priceProviderUsage(call)).toEqual(unpriced);
+    const priced = priceProviderUsage(call, rates);
+    expect(priced.pricedBy).toBe("admin");
     expect(priced.costUsd).toBeCloseTo(input + output + cacheRead, 9);
   });
 
-  test("the snapshot's rates still pay the dearest multiple off the standard speed and the global geo", () => {
+  test("an operator's rates still pay the dearest multiple off the standard speed and the global geo", () => {
     const call = { ...nothing, model: listed, outputTokens: 1_000_000 };
     expect(
-      priceProviderUsage({ ...call, inferenceGeo: "unknown" }).costUsd,
+      priceProviderUsage({ ...call, inferenceGeo: "unknown" }, rates).costUsd,
     ).toBeCloseTo(output * 1.1, 9);
     // It may be an OpenAI call: fast is gpt-5.5's 2.5x, and a tier past fast
     // the highest multiple that table knows.
@@ -1104,28 +1092,31 @@ describe("a model neither table names", () => {
       ["turbo", 6],
       ["unknown", 6],
     ] as const) {
-      expect(priceProviderUsage({ ...call, speed }).costUsd).toBeCloseTo(
+      expect(priceProviderUsage({ ...call, speed }, rates).costUsd).toBeCloseTo(
         output * multiple,
         9,
       );
     }
   });
 
-  test("a cache write the snapshot does not price costs the dearer provider's multiple of the input rate", () => {
+  test("a cache write an operator's rates leave out costs the dearer provider's multiple of the input rate", () => {
     const written = (hourLong: number) =>
-      priceProviderUsage({
-        ...nothing,
-        model: listed,
-        cacheCreationInputTokens: 1_000_000,
-        cacheCreation1hInputTokens: hourLong,
-      }).costUsd;
+      priceProviderUsage(
+        {
+          ...nothing,
+          model: listed,
+          cacheCreationInputTokens: 1_000_000,
+          cacheCreation1hInputTokens: hourLong,
+        },
+        rates,
+      ).costUsd;
     // OpenAI's 30 minutes (1.25x) and 12 hours (2.5x).
     expect(written(0)).toBeCloseTo(input * 1.25, 9);
     expect(written(1_000_000)).toBeCloseTo(input * 2.5, 9);
   });
 
-  test("a model the tables name is never priced from the snapshot, even past its card", () => {
-    // gpt-5.4-mini has no long-context card; the snapshot may list it.
+  test("a model the tables name is never priced past its card", () => {
+    // gpt-5.4-mini has no long-context card.
     const past = priceProviderUsage({
       ...nothing,
       model: "gpt-5.4-mini",
@@ -1137,22 +1128,7 @@ describe("a model neither table names", () => {
     ).toBe("table");
   });
 
-  test("a judgment model goes to the snapshot's judgment entries, and has no amount in neither", () => {
-    const [judge, judgeInput, judgeOutput] = LITELLM_DECISION_RATES[0] ?? [];
-    if (judge === undefined) throw new Error("the snapshot has no judge");
-    expect(
-      priceJudgmentUsage({
-        ...nothing,
-        model: judge,
-        inputTokens: 500_000,
-        // A snapshot judge's cache write bills as plain input.
-        cacheCreationInputTokens: 500_000,
-        outputTokens: 1_000_000,
-      }),
-    ).toEqual({
-      costUsd: (judgeInput ?? 0) + (judgeOutput ?? 0),
-      pricedBy: "litellm",
-    });
+  test("a judgment model the table does not name has no amount", () => {
     expect(
       priceJudgmentUsage({
         ...nothing,
@@ -1179,24 +1155,22 @@ describe("what a call costs, whatever it used", () => {
     ...Object.keys(CLAUDE_CARDS),
     ...Object.keys(OPENAI_CARDS),
   ];
-  const SNAPSHOT_ROWS = new Map(
-    LITELLM_TOKEN_RATES.map((row) => [row[0], row]),
+  /** A route's own names, each priced by its page's tiers. */
+  const TIERED_NAMES = Object.keys(TIERED_CARDS).filter((name) =>
+    tieredNames(name),
   );
-  const SNAPSHOT_NAMES = [...SNAPSHOT_ROWS.keys()];
-  const JUDGES = new Set([
-    ...Object.keys(JUDGE_MODEL_PRICES),
-    ...LITELLM_DECISION_RATES.map(([name]) => name),
-  ]);
-  /** No table, snapshot or judgment entry starts so. */
+  const JUDGES = new Set(Object.keys(JUDGE_MODEL_PRICES));
+  /** No table or judgment entry starts so. */
   const NOTHING_PRICES = "werft-priced-by-nothing-";
-  /** A snapshot model no table names, with none of its own cache write rates. */
-  const SNAPSHOT_ONLY = SNAPSHOT_NAMES.find(
-    (name) =>
-      SNAPSHOT_ROWS.get(name)?.length === 4 &&
-      !Object.hasOwn(CLAUDE_CARDS, name) &&
-      !Object.hasOwn(OPENAI_CARDS, name.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
+  /** A tiered route whose page gives no cache write rate at any length. */
+  const TIERED_ONLY = TIERED_NAMES.find((name) =>
+    [TIERED_CARDS[name]?.base, ...(TIERED_CARDS[name]?.tiers ?? [])].every(
+      (rates) =>
+        rates?.cacheWrite === undefined && rates?.cacheWriteLong === undefined,
+    ),
   );
-  if (SNAPSHOT_ONLY === undefined) throw new Error("no snapshot-only model");
+  if (TIERED_ONLY === undefined)
+    throw new Error("no tiered route without writes");
 
   /** The speeds a model's own card lists; null for a model no card names. */
   function cardSpeeds(model: string): readonly string[] | null {
@@ -1291,7 +1265,7 @@ describe("what a call costs, whatever it used", () => {
   const priced = fc.oneof(
     fc.constantFrom(...CARD_NAMES),
     fc.constantFrom(...CARD_NAMES).map((name) => `${name}-2026-04-23`),
-    fc.constantFrom(...SNAPSHOT_NAMES),
+    fc.constantFrom(...TIERED_NAMES),
   );
   /** Names no table lists, one of them a property every object has. */
   const UNLISTED = ["litellm-alias", "constructor"];
@@ -1301,8 +1275,8 @@ describe("what a call costs, whatever it used", () => {
     fc.constantFrom(...CARD_NAMES).map((name) => name.toUpperCase()),
     fc
       .tuple(
-        fc.constantFrom("anthropic", "openai", "gateway", "a/b"),
-        fc.constantFrom(...CARD_NAMES, ...SNAPSHOT_NAMES),
+        fc.constantFrom("anthropic", "openai", "azure", "gateway", "a/b"),
+        fc.constantFrom(...CARD_NAMES, ...TIERED_NAMES),
       )
       .map(([prefix, name]) => `${prefix}/${name}`),
     fc
@@ -1319,9 +1293,17 @@ describe("what a call costs, whatever it used", () => {
       "claude-sonnet-5-5/",
     ),
   );
-  /** The name priced once more without what is before its first `/`. */
+  /** The name without what is before its first `/`. */
   const bare = (name: string) =>
     name.indexOf("/") > 0 ? name.slice(name.indexOf("/") + 1) : name;
+  /** `anthropic/` before a Claude card's name, `openai/` before an OpenAI one's. */
+  const cardRoute = (name: string) => {
+    const route = name.slice(0, Math.max(0, name.indexOf("/")));
+    return (
+      (route === "anthropic" && Object.hasOwn(CLAUDE_CARDS, bare(name))) ||
+      (route === "openai" && openAiNames(bare(name)))
+    );
+  };
   const call = (model: string, part: Partial<ProviderUsage> = {}) => ({
     ...nothing,
     model,
@@ -1373,6 +1355,19 @@ describe("what a call costs, whatever it used", () => {
           ) {
             expect(answered).toEqual(UNPRICED);
           }
+          // A route never borrows another's rates: only a card's own route
+          // is priced as the card.
+          if (
+            usage.model.indexOf("/") > 0 &&
+            !TIERED_NAMES.includes(usage.model)
+          ) {
+            expect([usage.model, answered]).toEqual([
+              usage.model,
+              cardRoute(usage.model)
+                ? priceProviderUsage({ ...usage, model: bare(usage.model) })
+                : UNPRICED,
+            ]);
+          }
 
           const grown = priceProviderUsage({
             ...usage,
@@ -1421,9 +1416,7 @@ describe("what a call costs, whatever it used", () => {
 
           const judged = priceJudgmentUsage(usage);
           if (judged.pricedBy === "unknown") expect(judged).toEqual(UNPRICED);
-          if (!JUDGES.has(usage.model) && !JUDGES.has(bare(usage.model))) {
-            expect(judged).toEqual(UNPRICED);
-          }
+          if (!JUDGES.has(usage.model)) expect(judged).toEqual(UNPRICED);
         },
       ),
       {
@@ -1451,14 +1444,20 @@ describe("what a call costs, whatever it used", () => {
             "gpt-6-luna",
           ],
           [
-            call(SNAPSHOT_ONLY, { outputTokens: 1_000_000 }),
+            call(TIERED_ONLY, { outputTokens: 1_000_000 }),
             none,
             "claude-sonnet-5",
           ],
+          [call(TIERED_ONLY, { outputTokens: 1_000_000 }), none, unknownModel],
           [
-            call(SNAPSHOT_ONLY, { outputTokens: 1_000_000 }),
+            call("github_copilot/gpt-5.5", { outputTokens: 1_000_000 }),
             none,
-            unknownModel,
+            null,
+          ],
+          [
+            call("anthropic/claude-sonnet-5", { outputTokens: 1_000_000 }),
+            none,
+            "claude-sonnet-5",
           ],
           [
             call(unknownModel, { outputTokens: 1_000_000 }),
@@ -1531,11 +1530,17 @@ describe("what a call costs, whatever it used", () => {
           same(geo.costUsd, us.costUsd);
         }
 
-        // A cache write the snapshot does not price, at the dearer
+        // A cache write a route's page does not price, at the dearer
         // provider's multiple of the input.
-        const row = SNAPSHOT_ROWS.get(usage.model);
-        if (own === null && row !== undefined && row.length <= 4) {
-          const written = Math.max(1, usage.cacheCreationInputTokens % 100_000);
+        const written = Math.max(1, usage.cacheCreationInputTokens % 100_000);
+        const tier = tieredRatesFor(usage.model, written);
+        if (
+          own === null &&
+          tier !== undefined &&
+          tier.cacheWrite === undefined &&
+          tier.cacheWriteLong === undefined &&
+          (tier.cacheRead ?? 0) <= tier.input
+        ) {
           const input = cost(usage.model, { inputTokens: written });
           same(
             cost(usage.model, { cacheCreationInputTokens: written }),
@@ -1562,9 +1567,9 @@ describe("what a call costs, whatever it used", () => {
               ["gpt-5.5", "ultrafast"],
               ["gpt-5.5", "constructor"],
               ["gpt-5.4-nano", "fast"],
-              [SNAPSHOT_ONLY, "fast"],
-              [SNAPSHOT_ONLY, "ultrafast"],
-              [SNAPSHOT_ONLY, "turbo"],
+              [TIERED_ONLY, "fast"],
+              [TIERED_ONLY, "ultrafast"],
+              [TIERED_ONLY, "turbo"],
             ] as const
           ).map(
             ([model, speed]) =>
@@ -1583,7 +1588,7 @@ describe("what a call costs, whatever it used", () => {
               ] as [ProviderUsage],
           ),
           [
-            call(SNAPSHOT_ONLY, {
+            call(TIERED_ONLY, {
               inferenceGeo: "unknown",
               cacheCreationInputTokens: 1_000_000,
             }),
@@ -1809,7 +1814,27 @@ describe("a settlement by the operator's own rates", () => {
         priceSettledUsage(call("claude-sonnet-5"), OWN, "public", rates),
       ),
     ).toBe(PRICE_VERSION);
-    expect(PRICE_VERSION.startsWith("litellm@")).toBe(true);
+  });
+
+  test("the tables' version is a digest of every table and multiple, so any rate moves it", () => {
+    const digest = new Bun.CryptoHasher("sha256")
+      .update(
+        JSON.stringify([
+          CLAUDE_CARDS,
+          CLAUDE_CACHE_WRITE_5M,
+          CLAUDE_CACHE_WRITE_1H,
+          CLAUDE_GEO_PERCENT,
+          WEB_SEARCH_MICRO_USD,
+          OPENAI_CARDS,
+          OPENAI_CACHE_WRITE_30M,
+          OPENAI_CACHE_WRITE_12H,
+          TIERED_CARDS,
+          ROUTE_ROWS,
+          JUDGE_MODEL_PRICES,
+        ]),
+      )
+      .digest("hex");
+    expect(PRICE_VERSION).toBe(`tables@${digest.slice(0, 12)}`);
   });
 
   test("a cache part left out is charged from input: a read at input, a write at 1.25 and 2.5 times it", () => {
@@ -1902,34 +1927,32 @@ describe("a settlement by the operator's own rates", () => {
       priceSettledUsage(call(answered), asked, "public", named(asked));
     const TABLE = { costUsd: 3, pricedBy: "table" } as const;
 
-    test("openrouter/anthropic/claude-sonnet-5, which no table or snapshot prices: the rates, else the table the answer names", () => {
+    test("openrouter/anthropic/claude-sonnet-5, which no table prices: the rates, else the table the answer names", () => {
       const asked = "openrouter/anthropic/claude-sonnet-5";
       expect(settled(asked, asked)).toEqual(byOwn);
       expect(settled(asked, "anthropic/claude-sonnet-5")).toEqual(TABLE);
       expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
     });
 
-    test("openrouter/anthropic/claude-fable-5.2, which the snapshot prices at $12: the rates in its place, the snapshot when the answer names it without the gateway", () => {
+    test("openrouter/anthropic/claude-fable-5.2, which nothing prices: unknown without the rates, the rates whatever the answer is named", () => {
       const asked = "openrouter/anthropic/claude-fable-5.2";
       expect(priceSettledUsage(call(asked), asked, "public")).toEqual({
-        costUsd: 12,
-        pricedBy: "litellm",
+        costUsd: 0,
+        pricedBy: "unknown",
       });
       expect(settled(asked, asked)).toEqual(byOwn);
-      expect(settled(asked, "anthropic/claude-fable-5.2")).toEqual({
-        costUsd: 12,
-        pricedBy: "litellm",
-      });
+      expect(settled(asked, "anthropic/claude-fable-5.2")).toEqual(byOwn);
       expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
     });
 
-    test("vertex_ai/claude-3-5-haiku, which the snapshot prices at $1.50: the rates in its place, the snapshot when the answer names it without the gateway", () => {
-      const asked = "vertex_ai/claude-3-5-haiku";
-      expect(settled(asked, asked)).toEqual(byOwn);
-      expect(settled(asked, "claude-3-5-haiku")).toEqual({
-        costUsd: 1.5,
-        pricedBy: "litellm",
+    test("snowflake/claude-opus-5-5, a card's name on another route: the rates may be set for it, and price it whatever the answer is named", () => {
+      const asked = "snowflake/claude-opus-5-5";
+      expect(priceSettledUsage(call(asked), asked, "public")).toEqual({
+        costUsd: 0,
+        pricedBy: "unknown",
       });
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "claude-3-5-haiku")).toEqual(byOwn);
     });
 
     test("a name that differs from a table's only by case or a leading space is another name: its rates, the table when the answer names the table's", () => {
