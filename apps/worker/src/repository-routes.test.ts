@@ -12,15 +12,19 @@ import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 import { gitEnvironment } from "@werft-ai/runtime-core";
 import {
+  createServedRepository,
+  startGitHttpServer,
+} from "@werft-ai/testkit/git-http";
+import { RepositoryRelay } from "./repository-relay.ts";
+import {
   goPrivateModules,
   REPOSITORY_ROUTES_FILE,
-  repositoryRouteHeader,
   repositoryRoutesConfig,
   writeRepositoryRoutes,
 } from "./repository-routes.ts";
 
 const ROUTE = "http://egress-proxy:3129";
-const TOKEN = "wek_repository_routes";
+const TOKEN = "wer_repository_routes_fixture";
 const access = { kind: "egress_token" as const, token: TOKEN };
 
 const workspace: WorkspaceDescriptor = {
@@ -91,12 +95,6 @@ describe("repositoryRoutesConfig", () => {
   });
 });
 
-test("a legacy claim without repository access carries no Git authorization header", () => {
-  expect(
-    repositoryRouteHeader(ROUTE, { workspace: { repository: null } }),
-  ).toBeUndefined();
-});
-
 describe("goPrivateModules", () => {
   test("names the routed github.com repositories as module paths", () => {
     expect(goPrivateModules(workspace)).toEqual([
@@ -161,6 +159,8 @@ describe("writeRepositoryRoutes", () => {
     type Asked = { path: string; authorization: string | null };
     let asked: Asked[];
     let server: ReturnType<typeof Bun.serve>;
+    let relay: RepositoryRelay;
+    let origin: string;
 
     beforeEach(async () => {
       asked = [];
@@ -176,23 +176,16 @@ describe("writeRepositoryRoutes", () => {
           return new Response("no such credential route\n", { status: 404 });
         },
       });
-      await writeRepositoryRoutes(
-        home,
-        `http://127.0.0.1:${server.port}`,
-        workspace,
-      );
+      relay = new RepositoryRelay(server.url.origin);
+      origin = relay.originFor(TOKEN);
+      await writeRepositoryRoutes(home, origin, workspace);
     });
     afterEach(() => {
-      server.stop(true);
+      relay.stop();
+      void server.stop(true);
     });
 
     async function git(...args: string[]): Promise<number> {
-      const header = repositoryRouteHeader(`http://127.0.0.1:${server.port}`, {
-        repository_access: access,
-        workspace: { repository: null },
-      });
-      if (header === undefined)
-        throw new Error("the claim has a repository token");
       const run = Bun.spawn(["git", ...args], {
         cwd: home,
         env: {
@@ -200,13 +193,17 @@ describe("writeRepositoryRoutes", () => {
           HOME: home,
           GIT_CONFIG_NOSYSTEM: "1",
           GIT_TERMINAL_PROMPT: "0",
-          ...gitEnvironment([header]),
         },
         stdout: "ignore",
         stderr: "ignore",
       });
       return run.exited;
     }
+
+    test("the relay never adds repository authorization outside the repository route", async () => {
+      expect((await fetch(`${origin}/provider`)).status).toBe(404);
+      expect(asked).toEqual([]);
+    });
 
     test("a fetch by either URL reaches its id's route with the token", async () => {
       expect(await git("ls-remote", "https://github.com/o/docs")).not.toBe(0);
@@ -279,4 +276,140 @@ describe("writeRepositoryRoutes", () => {
       ]);
     });
   });
+});
+
+test("Git clones and fetches through the relay without a token in the tool environment, engine environ, or Git config", async () => {
+  const home = await mkdtemp(join(tmpdir(), "repository-relay-tool-"));
+  const upstream = await startGitHttpServer({
+    authorization: `Bearer ${TOKEN}`,
+  });
+  const relay = new RepositoryRelay(upstream.origin);
+  try {
+    await createServedRepository(upstream, "repository/app/", {
+      "README.md": "fixture\n",
+    });
+    await writeRepositoryRoutes(home, relay.originFor(TOKEN), workspace);
+    const tool = `
+      const hasToken = (text) => /wer_repository_routes_fixture/.test(text);
+      const config = Bun.spawnSync(["git", "config", "--list"]);
+      const engineEnv = process.platform === "linux"
+        ? await Bun.file(\`/proc/\${process.ppid}/environ\`).text() : null;
+      const clone = Bun.spawnSync(["git", "clone", "https://github.com/o/app.git", "checkout"]);
+      const fetch = Bun.spawnSync(["git", "-C", "checkout", "fetch", "origin"]);
+      const push = Bun.spawnSync(["git", "-C", "checkout", "push", "origin", "HEAD:refs/heads/tool-write"]);
+      console.log(JSON.stringify({
+        toolToken: hasToken(JSON.stringify(process.env)),
+        engineToken: engineEnv === null ? null : hasToken(engineEnv),
+        gitConfigToken: hasToken(config.stdout.toString()),
+        clone: clone.exitCode,
+        fetch: fetch.exitCode,
+        pushRefused: push.exitCode !== 0,
+      }));
+    `;
+    const engine = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `const tool = Bun.spawn([process.execPath, "-e", ${JSON.stringify(tool)}], {
+        stdout: "inherit", stderr: "inherit"
+      }); process.exit(await tool.exited);`,
+      ],
+      {
+        cwd: home,
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: home,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_TERMINAL_PROMPT: "0",
+          ...gitEnvironment([{ key: "user.name", value: "Worker" }]),
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const output = await new Response(engine.stdout).json();
+    expect(await engine.exited).toBe(0);
+    expect(output).toEqual({
+      toolToken: false,
+      engineToken: process.platform === "linux" ? false : null,
+      gitConfigToken: false,
+      clone: 0,
+      fetch: 0,
+      pushRefused: true,
+    });
+    expect(
+      upstream.requests.every(
+        ({ authorization }) => authorization === `Bearer ${TOKEN}`,
+      ),
+    ).toBe(true);
+  } finally {
+    relay.stop();
+    await upstream.stop();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("LFS download URLs point to the bound relay rather than a tool-supplied Host", async () => {
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      return Response.json({
+        download: new URL(
+          "/repository/app/.git/info/lfs/objects/object",
+          request.url,
+        ).href,
+      });
+    },
+  });
+  const relay = new RepositoryRelay(upstream.url.origin);
+  try {
+    const origin = relay.originFor(TOKEN);
+    const response = await fetch(
+      `${origin}/repository/app/.git/info/lfs/objects/batch`,
+      {
+        method: "POST",
+        headers: { host: "wrong-host.invalid" },
+      },
+    );
+    expect(await response.json()).toEqual({
+      download: `${origin}/repository/app/.git/info/lfs/objects/object`,
+    });
+  } finally {
+    relay.stop();
+    void upstream.stop(true);
+  }
+});
+
+test("the repository relay refuses redirects and cannot be reopened after shutdown", async () => {
+  let redirected = false;
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request, server) {
+      if (new URL(request.url).pathname === "/redirected") {
+        redirected = true;
+        return new Response("unexpected");
+      }
+      return Response.redirect(new URL("/redirected", server.url));
+    },
+  });
+  const relay = new RepositoryRelay(upstream.url.origin);
+  try {
+    const origin = relay.originFor(TOKEN);
+    expect(new URL(origin).hostname).toBe("127.0.0.1");
+    expect(
+      (
+        await fetch(
+          `${origin}/repository/app/.git/info/refs?service=git-upload-pack`,
+        )
+      ).status,
+    ).toBe(502);
+    expect(redirected).toBe(false);
+    relay.stop();
+    expect(() => relay.originFor(TOKEN)).toThrow("relay has stopped");
+  } finally {
+    relay.stop();
+    void upstream.stop(true);
+  }
 });

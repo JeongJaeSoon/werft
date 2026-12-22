@@ -1,9 +1,6 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type {
-  BootstrapClaimResponse,
-  WorkspaceDescriptor,
-} from "@werft-ai/contracts";
+import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 
 /**
  * The engine's user-level git configuration (`$HOME/.config/git/config`).
@@ -13,7 +10,6 @@ import type {
  * with the next claim's routes.
  */
 export const REPOSITORY_ROUTES_FILE = ".config/git/config";
-const routeBase = (url: string) => `${new URL(url).origin}/repository` as const;
 const USER_GIT_CONFIG = ".gitconfig";
 // The one segment the proxy's repository route takes as an id.
 const ROUTE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -66,20 +62,19 @@ function quoted(value: string): string {
 /**
  * Sends every fetch of one of the session's repositories through the proxy's
  * repository route, so a submodule, a git URL dependency, a private Go module
- * and Git LFS reach it the way the worker's own clone does. The auth
- * header comes from the engine's Git environment.
+ * and Git LFS reach it through the worker-local relay, like its own clone.
  * Each URL maps two ways, `.git` and bare, both onto `<id>/.git`: Git LFS
  * then puts its endpoint under that path whatever the id ends in. A URL that
  * only starts like a bare one (`…/repo-x`) comes out as a path no route has,
  * rather than as another id. Null when there is nothing to route.
  */
 export function repositoryRoutesConfig(
-  credentialUrl: string,
+  relayOrigin: string,
   workspace: WorkspaceDescriptor,
 ): string | null {
   const routed = routedRepositories(workspace);
   if (routed.length === 0) return null;
-  const base = routeBase(credentialUrl);
+  const base = `${relayOrigin}/repository`;
   const lines: string[] = [];
   for (const { id, url } of routed) {
     const bare = bareUrl(url);
@@ -92,23 +87,6 @@ export function repositoryRoutesConfig(
     );
   }
   return [...lines, ""].join("\n");
-}
-
-export function repositoryRouteHeader(
-  credentialUrl: string,
-  claim: Pick<BootstrapClaimResponse, "repository_access" | "workspace">,
-) {
-  const token =
-    claim.repository_access?.token ??
-    [
-      claim.workspace.repository,
-      ...(claim.workspace.additional_repositories ?? []),
-    ].find((repository) => repository?.access !== undefined)?.access?.token;
-  if (token === undefined) return undefined;
-  return {
-    key: `http.${routeBase(credentialUrl)}/.extraHeader` as const,
-    value: `Authorization: Bearer ${token}`,
-  };
 }
 
 /**
@@ -130,11 +108,14 @@ export function goPrivateModules(workspace: WorkspaceDescriptor): string[] {
  */
 export async function writeRepositoryRoutes(
   home: string,
-  credentialUrl: string,
+  relayOrigin: string | null,
   workspace: WorkspaceDescriptor,
 ): Promise<boolean> {
   const path = join(home, REPOSITORY_ROUTES_FILE);
-  const content = repositoryRoutesConfig(credentialUrl, workspace);
+  const content =
+    relayOrigin === null
+      ? null
+      : repositoryRoutesConfig(relayOrigin, workspace);
   if (content === null) {
     await rm(path, { force: true });
     return false;

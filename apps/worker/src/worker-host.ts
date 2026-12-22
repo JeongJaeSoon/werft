@@ -2956,6 +2956,7 @@ export class WorkerHost {
    * lease is gone while shutdown waits on something else.
    */
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.options.closeRepositoryRelay?.();
     this.pending?.cancelAll(
       "shutdown",
       this.ownerLost

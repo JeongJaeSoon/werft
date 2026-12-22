@@ -133,7 +133,7 @@ This table describes the changes made in response to the gaps. The timelines abo
 | --- | --- |
 | Push after a stop | Push requests during session termination, an emergency stop, or execution revocation fail with `SESSION_STOPPED` and leave a receipt. Previously approved requests are also denied a GitHub push credential while the stop holds. |
 | Member deactivation | Deactivation ends any active worker attempt that ran a turn requested by the member and revokes all seven credential types for that attempt in the same transaction. The scheduler removes the worker. |
-| Engine memory and Git configuration | Linux workers require `kernel.yama.ptrace_scope` of 1 or higher at startup. The repository route token is passed as a header in Git's process environment. The Git configuration file holds the URL rewrites. |
+| Engine memory and Git configuration | Linux workers require `kernel.yama.ptrace_scope` of 1 or higher at startup. The repository route token stays in worker memory. Git uses a local relay, so the token stays out of the engine and tool environments and the Git configuration file. |
 | GitHub App installation stop | Signed `installation` events clear the token cache for the affected installation. Werft checks the current installation before issuing or reusing a GitHub credential and refuses GitHub writes for a suspended or deleted installation. |
 
 The test tooling has limits too. The fake GitHub returns a placeholder for the PR head, so the platform could not adopt the PR and the PR comment side was not seen, and the fake model server does not record dropped connections.

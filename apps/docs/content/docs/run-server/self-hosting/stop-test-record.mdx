@@ -133,7 +133,7 @@ attempt는 `running`으로 남는다. 쉬는 시간은 이 설치에서 120초�
 | --- | --- |
 | 정지 뒤 push | 세션 종료, 긴급 정지, 실행 권한 회수 중에는 push 요청을 `SESSION_STOPPED`로 거절하고 receipt를 남긴다. 먼저 승인된 요청도 정지 중 새 GitHub push 자격을 받을 수 없다. |
 | 구성원 비활성화 | 비활성화한 구성원의 턴을 실행했던 활성 worker attempt를 종료하고 같은 트랜잭션에서 그 attempt의 자격 7종을 회수한다. 스케줄러가 해당 worker를 내린다. |
-| 엔진 메모리와 Git 설정 | Linux worker는 `kernel.yama.ptrace_scope`가 1 이상일 때만 기동한다. 저장소 route token은 Git 프로세스 환경의 헤더로 전달하고 Git 설정 파일에는 URL 매핑을 쓴다. |
+| 엔진 메모리와 Git 설정 | Linux worker는 `kernel.yama.ptrace_scope`가 1 이상일 때만 기동한다. 저장소 route token은 worker 메모리에 둔다. Git은 로컬 중계를 거치며 엔진·도구 환경과 Git 설정 파일에는 token이 들어가지 않는다. |
 | GitHub App 설치 중단 | 서명된 `installation` 사건을 받아 해당 설치의 토큰 캐시를 비운다. GitHub 자격을 발급하거나 캐시에서 가져오기 전에 현재 설치 상태를 확인한다. 설치가 중단되거나 삭제되면 해당 설치의 GitHub 쓰기를 거절한다. |
 
 시험 도구의 한계도 있다. 가짜 GitHub가 PR의 head를 자리값으로 돌려줘 플랫폼이 PR을 채택하지 못해 PR 댓글 쪽은 보지 못했고, 가짜 모델 서버는 연결 끊김을 기록하지 않는다.

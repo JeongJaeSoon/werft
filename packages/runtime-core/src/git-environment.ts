@@ -13,12 +13,7 @@ const GIT_ENVIRONMENT_KEYS = [
   "user.email",
 ] as const;
 
-export type GitEnvironmentKey =
-  | (typeof GIT_ENVIRONMENT_KEYS)[number]
-  | `http.${string}/repository/.extraHeader`;
-
-const REPOSITORY_HEADER =
-  /^http\.https?:\/\/[^/\s@]+\/repository\/\.extraHeader$/;
+export type GitEnvironmentKey = (typeof GIT_ENVIRONMENT_KEYS)[number];
 
 const UNSAFE = /[\r\n\0]/;
 
@@ -49,9 +44,9 @@ export function assertGitEnvironment(
   if (
     !Number.isInteger(count) ||
     count < 1 ||
-    count > GIT_ENVIRONMENT_KEYS.length + 1
+    count > GIT_ENVIRONMENT_KEYS.length
   ) {
-    throw new Error("gitEnvironment needs GIT_CONFIG_COUNT of 1 to 4");
+    throw new Error("gitEnvironment needs GIT_CONFIG_COUNT of 1 to 3");
   }
   const expected = new Set(["GIT_CONFIG_COUNT"]);
   const seen = new Set<string>();
@@ -59,10 +54,7 @@ export function assertGitEnvironment(
     const key = environment[`GIT_CONFIG_KEY_${index}`];
     const value = environment[`GIT_CONFIG_VALUE_${index}`];
     expected.add(`GIT_CONFIG_KEY_${index}`).add(`GIT_CONFIG_VALUE_${index}`);
-    if (
-      !(GIT_ENVIRONMENT_KEYS as readonly string[]).includes(key ?? "") &&
-      !REPOSITORY_HEADER.test(key ?? "")
-    ) {
+    if (!(GIT_ENVIRONMENT_KEYS as readonly string[]).includes(key ?? "")) {
       throw new Error(
         `gitEnvironment sets ${key ?? "nothing"}, not a git setting it may set`,
       );
