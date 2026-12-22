@@ -7,7 +7,7 @@ import { apiError, json, me, RECEIPT_ID } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
 const { pendingCount } = await import("./github.tsx");
@@ -214,6 +214,7 @@ describe("에이전트 GitHub 탭", () => {
       > = routesFor(server, TAB);
       const key = `GET ${PATH}/${read}`;
       let failed = false;
+      const user = await setupUser();
       const { api } = renderAt(DETAIL, {
         ...base,
         [key]: (request: Request) => {
@@ -223,7 +224,6 @@ describe("에이전트 GitHub 탭", () => {
           return apiError(500, "INTERNAL_ERROR", "down");
         },
       });
-      const user = await setupUser();
       if (read === "github/activity") {
         await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
         await openSection(user, "최근 기록");
@@ -985,8 +985,10 @@ describe("에이전트 GitHub 탭", () => {
     }) as typeof window.scrollBy;
     try {
       // A change made while focus stays outside the tab: click() moves no focus.
-      outside.focus();
-      push.click();
+      act(() => {
+        outside.focus();
+        push.click();
+      });
       expect(document.activeElement === outside).toBe(true);
       await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
       await user.click(screen.getByRole("button", { name: "되돌리기" }));
@@ -997,7 +999,7 @@ describe("에이전트 GitHub 탭", () => {
 
       // A focused box taller than the room above the bar keeps its top.
       pushTop = 200;
-      push.focus();
+      act(() => push.focus());
       await user.keyboard(" ");
       await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
       expect(scrolled).toEqual([200]);

@@ -6,16 +6,13 @@ export type Secret = {
   username: string;
 };
 
-/** The egress proxy's repository route and the token it takes. */
-type Route = { token: string; url: string };
-
 export type Remote = {
   /**
    * Where the network calls go instead of `url` when the claim gave this
-   * attempt a repository token: the proxy puts the repository's
-   * own credential on each request, so none reaches this process.
+   * attempt a repository token. The worker's relay adds the token to each
+   * request to the egress proxy without handing it to Git.
    */
-  route?: Route;
+  route?: string;
   /** What git may store: the URL without userinfo. */
   url: string;
   /** The one transport the network calls may use. */

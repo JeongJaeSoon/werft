@@ -36,6 +36,7 @@ import type {
   SurfaceInboundFollower,
   SurfaceOutboxCards,
   TaskReplyRoute,
+  ThreadConversationReadable,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
 import {
@@ -70,6 +71,7 @@ import {
 import {
   agentForSlackEvent,
   authorizeSlackInput,
+  reasonCodeOf,
   type SlackInput,
   slackBatchCallerOf,
   slackCallerOf,
@@ -128,12 +130,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
 
-/** The refusal's machine-readable reason, when its details carry one. */
-function reasonCodeOf(details: unknown): string | undefined {
-  const reason = (details as { reason_code?: unknown } | null)?.reason_code;
-  return typeof reason === "string" ? reason : undefined;
-}
-
 const CALLER_LIMITED_NOTICE = {
   repository: "callerLimitedRepository",
   credential: "callerLimitedCredential",
@@ -171,8 +167,9 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn"
+    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf"
   >;
+  threadConversations: ThreadConversationReadable;
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
@@ -200,7 +197,10 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     ): Promise<MentionTurnStart>;
   };
   /** A mention resumes stopped work, a bare one goes on from a cut-off turn. */
-  sessions: Pick<SessionService, "resumeSession" | "continueTurn">;
+  sessions: Pick<
+    SessionService,
+    "resumeSession" | "continueTurn" | "getSession"
+  >;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
@@ -2530,7 +2530,7 @@ export function createSlackSessionHandler(
     }
     // After the channel checks, before the decision to submit: `!help` asks
     // for no linked account.
-    const asked = { ...agent, claim, event, user, threadTs, dm, ids };
+    const asked = { ...agent, claim, event, user, threadTs, dm, ids, route };
     if (await runThreadCommand(deps, command, asked)) return;
 
     let release: { id: string } | null = null;

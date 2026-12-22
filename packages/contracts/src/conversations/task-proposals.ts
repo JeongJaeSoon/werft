@@ -17,6 +17,17 @@ export const TASK_PROPOSAL_STATE_VALUES = [
 export type TaskProposalState = (typeof TASK_PROPOSAL_STATE_VALUES)[number];
 
 /**
+ * Where a proposal came from: a conversation turn in a thread, or a
+ * look-around routine's run about one target of a place it watches.
+ */
+export const TASK_PROPOSAL_SOURCE_KIND_VALUES = [
+  "conversation",
+  "look_around",
+] as const;
+export type TaskProposalSourceKind =
+  (typeof TASK_PROPOSAL_SOURCE_KIND_VALUES)[number];
+
+/**
  * Why a proposal was withdrawn: its source message was deleted, or work was
  * opened in its thread by another way than its [Start].
  */

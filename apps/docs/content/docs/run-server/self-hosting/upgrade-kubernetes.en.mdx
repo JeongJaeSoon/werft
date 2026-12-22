@@ -7,6 +7,8 @@ audience: "Cluster operators"
 outcome: "Replace the chart while preserving support windows and worker pins"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 Preserve the previous worker pin and support window, review pre-upgrade check results, and upgrade a published Helm chart deployment to a new version.
@@ -241,6 +243,15 @@ When the api stops with notice (an upgrade, a Pod replacement), a turn that make
 The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seconds, Helm `api.terminationGracePeriodSeconds` 55). If you set your own value, do not go below it.
 
 In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
+
+### Release where the conversation runtime enrols with a service account token [#대화-런타임이-서비스-계정-토큰으로-등록하는-릴리스]
+
+With `conversationRuntime.enabled: true`, this release's chart has the runtime enrol with the api as it starts and get a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). An installation that does not enable it sees no change. The step order above already upgrades the api (the control plane) before the runtime.
+
+- The chart newly creates a ServiceAccount of the runtime's own, `<release>-conversation-runtime`; a token volume on the runtime Pod (audience `werft-conversation-runtime`, expiry `3600` seconds, replaced by the kubelet); and a volume of the api's own account token and the cluster CA on the api Pod. Both Pods keep the default token mount off. The `<release>-worker` ServiceAccount that the runtime used in the release namespace is no longer created.
+- There is no new Role. The api reads the cluster's signing keys (`/openid/v1/jwks`) with its own token, so service accounts must be able to read that address, which the default setup allows. Kubernetes `1.21` or later is required.
+- Keep `CONVERSATION_RUNTIME_TOKEN` in the Secret in this release. The api opens the runtime routes only when it is set. The runtime Pod starts without it and uses it only when the api answers with neither its judgment (no such code) nor a temporary failure, such as an older api that does not know enrolment or a `403` from a device in between. It is removed in the next release.
+- There is nothing to delete when rolling back. The earlier chart's runtime runs on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 

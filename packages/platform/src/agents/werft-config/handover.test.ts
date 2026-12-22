@@ -1,0 +1,126 @@
+import { expect, test } from "bun:test";
+import { brandedAttemptIdSchema } from "@werft-ai/contracts";
+import { environmentHash } from "./environment-rule.ts";
+import { type CommandSource, repositoryHandover } from "./handover.ts";
+
+function source(repositoryId: string, handedOver = false): CommandSource {
+  return {
+    repositoryId,
+    handedOver,
+    runs: [],
+    commit: "abc",
+    config: {
+      version: 1,
+      tools: {},
+      docker: false,
+      env: { MODE: repositoryId, ACCESS_KEY: "from-file", PATH: "/tmp" },
+      setup: [{ run: `install-${repositoryId}`, when: ["session_start"] }],
+      start: [
+        { run: `restore-${repositoryId}`, when: ["resume"] },
+        { run: `serve-${repositoryId}`, when: "on_request" },
+      ],
+    },
+  };
+}
+const destination = {
+  kind: "worker" as const,
+  acceptsEnvironment: true,
+  attemptId: brandedAttemptIdSchema.parse("new"),
+  previousTurnAttemptId: brandedAttemptIdSchema.parse("old"),
+  sessionHasSavedCopy: true,
+};
+const options = {
+  destination,
+  connectionNames: new Set(["ACCESS_KEY"]),
+  shell: true,
+  reportsResults: true,
+};
+const web = source("web", true);
+const api = source("api");
+
+test("each repository gets its own moment; only public variables reach the engine or prompt", () => {
+  const handover = repositoryHandover([web, api], options);
+  expect(handover.environment).toEqual([
+    { name: "MODE", value: "web", source: "repository_file" },
+  ]);
+  expect(handover.skippedEnv).toContainEqual({
+    repositoryId: "api",
+    name: "ACCESS_KEY",
+    reason: "secret_name",
+  });
+  expect(handover.instructions).toContain('"MODE":"api"');
+  expect(handover.instructions).toContain("restore-web");
+  expect(handover.instructions).not.toContain("install-web");
+  expect(handover.instructions).toContain("install-api");
+  expect(handover.instructions).not.toContain("restore-api");
+  expect(handover.instructions).toContain("serve-api");
+  expect(handover.instructions).toContain("report_repository_commands");
+  expect(
+    handover.deliveries.map((d) => [d.repositoryId, d.commit, d.moment]),
+  ).toEqual([
+    ["web", "abc", "resume"],
+    ["api", "abc", "session_start"],
+  ]);
+  expect(JSON.stringify(handover.deliveries)).not.toContain("restore-web");
+  expect(JSON.stringify(handover)).not.toContain("from-file");
+  expect(JSON.stringify(handover)).not.toContain("/tmp");
+});
+
+test("the same attempt or a shell-less agent gets no commands", () => {
+  for (const input of [
+    { ...options, shell: false },
+    {
+      ...options,
+      destination: {
+        ...destination,
+        previousTurnAttemptId: destination.attemptId,
+      },
+    },
+  ]) {
+    expect(repositoryHandover([web, api], input)).toMatchObject({
+      instructions: null,
+      deliveries: [],
+    });
+  }
+});
+
+test("a legacy worker only receives filtered values in text and no result tool instruction", () => {
+  const handover = repositoryHandover([web], {
+    ...options,
+    destination: { ...destination, acceptsEnvironment: false },
+    reportsResults: false,
+  });
+  expect(handover.environment).toEqual([]);
+  expect(handover.instructions).toContain('"MODE":"web"');
+  expect(handover.instructions).not.toContain("report_repository_commands");
+  expect(handover.instructions).not.toContain("from-file");
+});
+
+test("the attachment only gets its own start commands and scoped values", () => {
+  const handover = repositoryHandover([web, api], {
+    ...options,
+    destination: { kind: "attachment", repositoryId: "api" },
+  });
+  expect(handover.instructions).toContain("install-api");
+  expect(handover.instructions).toContain('"MODE":"api"');
+  expect(handover.instructions).not.toContain("web");
+  expect(handover.instructions).not.toContain("from-file");
+  expect(handover.environment).toEqual([]);
+  expect(handover.deliveries).toHaveLength(1);
+});
+
+test("three equal failures suppress only that repository until the commands change", () => {
+  const run = {
+    environmentHash: environmentHash(web.config),
+    moment: "resume",
+    result: { ran: false, reason: "refused" },
+  } as const;
+  const stopped = { ...web, runs: [run, run, run] };
+  const handover = repositoryHandover([stopped, api], options);
+  expect(handover.deliveries.map((d) => d.repositoryId)).toEqual(["api"]);
+  expect(handover.instructions).not.toContain("restore-web");
+  const changed = { ...stopped, config: { ...web.config, setup: [] } };
+  expect(repositoryHandover([changed], options).instructions).toContain(
+    "restore-web",
+  );
+});

@@ -79,6 +79,7 @@ export const PURGED_BY = {
   session_event_archives: "session_id",
   session_title_requests: "session_id",
   session_repository_attachments: "session_id",
+  session_repository_commands: "session_id",
   session_repository_pins: "session_id",
   session_stops: "session_id",
   unassigned_sessions: "session_id",

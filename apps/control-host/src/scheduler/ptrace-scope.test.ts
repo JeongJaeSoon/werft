@@ -25,13 +25,13 @@ describe("ptraceScopeWarningFor", () => {
 
   test("ptrace_scope 0 names the exposure and the setting that ends it", () => {
     expect(ptraceScopeWarningFor(docker, "linux", reading("0\n"))).toBe(
-      "kernel.yama.ptrace_scope is 0 on this host: a command an agent runs can read the memory of the engine that started it, model token included. Set it to 1 or higher (sysctl kernel.yama.ptrace_scope=1)",
+      "kernel.yama.ptrace_scope is 0 on this host: older worker images without engine protection can expose model tokens to tool commands. Set it to 1 or higher (sysctl kernel.yama.ptrace_scope=1)",
     );
   });
 
   test("a kernel without Yama warns as unrestricted", () => {
     expect(ptraceScopeWarningFor(docker, "linux", reading(null))).toBe(
-      `Yama is not active on this host (no ${PTRACE_SCOPE_PATH}): a command an agent runs can read the memory of the engine that started it, model token included. Enable Yama with ptrace_scope 1 or higher`,
+      `Yama is not active on this host (no ${PTRACE_SCOPE_PATH}): older worker images without engine protection can expose model tokens to tool commands. Enable Yama with ptrace_scope 1 or higher`,
     );
   });
 
@@ -48,7 +48,7 @@ describe("ptraceScopeWarningFor", () => {
       throw new Error("EACCES: permission denied");
     });
     expect(warning).toBe(
-      `Could not read ${PTRACE_SCOPE_PATH} (EACCES: permission denied): if ptrace is unrestricted on this host, a command an agent runs can read the memory of the engine that started it, model token included`,
+      `Could not read ${PTRACE_SCOPE_PATH} (EACCES: permission denied): if ptrace is unrestricted on this host, older worker images without engine protection can expose model tokens to tool commands`,
     );
   });
 

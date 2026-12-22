@@ -767,6 +767,9 @@ function checkSlack(
   return errors;
 }
 
+const ENROLL_TOKEN_VOLUME = "enroll-token";
+const API_OWN_ACCOUNT_VOLUME = "own-account";
+
 // All the conversation runtime's container is given: its bearer, from the
 // Secret, and where the api and the proxy are.
 const CONVERSATION_RUNTIME_ENV = [
@@ -835,6 +838,75 @@ function checkConversationRuntime(
       `${label}: the api ${enabled ? "lacks" : "holds"} the conversation runtime's bearer`,
     );
   }
+  // The api reads who it is off its own account token, which its Pod keeps
+  // unmounted by default: a volume of the token and the cluster's CA, there
+  // exactly when the runtime is.
+  const apiPod = api === undefined ? undefined : podSpecOf(api);
+  const ownAccount = (apiPod?.volumes ?? []).find(
+    (volume: { name: string }) => volume.name === API_OWN_ACCOUNT_VOLUME,
+  );
+  if ((ownAccount !== undefined) !== enabled) {
+    errors.push(
+      `${label}: the api ${enabled ? "lacks" : "holds"} its own account token volume`,
+    );
+  }
+  if (ownAccount !== undefined) {
+    const sources: Array<{
+      serviceAccountToken?: {
+        audience?: string;
+        path?: string;
+        expirationSeconds?: number;
+      };
+      configMap?: { name?: string };
+    }> = ownAccount.projected?.sources ?? [];
+    const mount = (apiPod.containers[0].volumeMounts ?? []).find(
+      (m: { name: string }) => m.name === API_OWN_ACCOUNT_VOLUME,
+    );
+    if (
+      sources.length !== 2 ||
+      sources[0]?.serviceAccountToken?.audience !== undefined ||
+      sources[0]?.serviceAccountToken?.path !== "token" ||
+      sources[0]?.serviceAccountToken?.expirationSeconds !== 3600 ||
+      sources[1]?.configMap?.name !== "kube-root-ca.crt" ||
+      mount?.mountPath !== "/var/run/secrets/kubernetes.io/serviceaccount" ||
+      mount.readOnly !== true
+    ) {
+      errors.push(
+        `${label}: the api's own account volume is not its token (default audience) and the cluster's CA, read-only where the api reads them`,
+      );
+    }
+  }
+  // The enrolment socket's folder is a Compose volume. No Pod of this chart
+  // mounts anything there, so no other Pod can reach a socket the api opens,
+  // and the api opens none where nothing is mounted.
+  for (const m of manifests) {
+    const pod = podSpecOf(m);
+    for (const c of [
+      ...(pod?.initContainers ?? []),
+      ...(pod?.containers ?? []),
+    ]) {
+      for (const mount of c.volumeMounts ?? []) {
+        if (
+          typeof mount.mountPath === "string" &&
+          mount.mountPath.startsWith("/run/werft-conversation-runtime")
+        ) {
+          errors.push(
+            `${label}: ${m.kind}/${m.metadata.name} container ${c.name} mounts ${mount.mountPath}, the enrolment socket's folder`,
+          );
+        }
+      }
+    }
+  }
+  // The runtime's own service account is there exactly when it is.
+  const accounts = manifests.filter(
+    (m) =>
+      m.kind === "ServiceAccount" && componentOf(m) === "conversation-runtime",
+  );
+  if (accounts.length !== want) {
+    errors.push(
+      `${label}: expected ${want} conversation runtime ServiceAccount, got ${accounts.length}`,
+    );
+  }
   const proxyPolicy = manifests.find(
     (m) =>
       m.kind === "NetworkPolicy" &&
@@ -861,10 +933,48 @@ function checkConversationRuntime(
     if (pod.dnsPolicy !== "None") {
       errors.push(`${where}: has a resolver: a query is a way out`);
     }
+    // Its own account, which the api tells from every other by name.
+    if (pod.serviceAccountName !== m.metadata.name) {
+      errors.push(
+        `${where}: runs as ${pod.serviceAccountName}, not its own service account ${m.metadata.name}`,
+      );
+    }
     for (const volume of pod.volumes ?? []) {
-      if (volume.emptyDir === undefined) {
+      if (volume.name === ENROLL_TOKEN_VOLUME) {
+        // The one token it carries, made out to enrolment alone.
+        const sources: Array<{
+          serviceAccountToken?: {
+            audience?: string;
+            path?: string;
+            expirationSeconds?: number;
+          };
+        }> = volume.projected?.sources ?? [];
+        const token = sources[0]?.serviceAccountToken;
+        if (
+          sources.length !== 1 ||
+          token?.audience !== "werft-conversation-runtime" ||
+          token.path !== "token" ||
+          token.expirationSeconds !== 3600
+        ) {
+          errors.push(
+            `${where}: volume ${volume.name} is not one service account token for the audience of enrolment`,
+          );
+        }
+      } else if (volume.emptyDir === undefined) {
         errors.push(`${where}: volume ${volume.name} is not an emptyDir`);
       }
+    }
+    const enrollMount = (pod.containers[0].volumeMounts ?? []).find(
+      (mount: { name: string }) => mount.name === ENROLL_TOKEN_VOLUME,
+    );
+    if (
+      enrollMount?.mountPath !==
+        "/var/run/secrets/werft/conversation-runtime" ||
+      enrollMount.readOnly !== true
+    ) {
+      errors.push(
+        `${where}: the enrolment token is not mounted read-only where the runtime reads it`,
+      );
     }
     // The worker image declares /workspace a volume: unmasked, the container
     // runtime hands the Pod a writable one of its own.
@@ -891,6 +1001,15 @@ function checkConversationRuntime(
       ) {
         errors.push(
           `${where}: container ${c.name} reads ${JSON.stringify(secrets)} from the cluster, not its bearer alone`,
+        );
+      }
+      // Only a fallback for an api that cannot enrol it: a Secret without it starts the Pod.
+      if (
+        env.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN")?.valueFrom
+          ?.secretKeyRef?.optional !== true
+      ) {
+        errors.push(
+          `${where}: container ${c.name} needs its bearer in the Secret`,
         );
       }
       const proxy = env.find((v) => v.name === "HTTP_PROXY")?.value ?? "";
@@ -5217,6 +5336,13 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (env.get("CONTROL") !== "192.0.2.1:9") {
     fail(`CONTROL is ${env.get("CONTROL")}, not 192.0.2.1:9`);
   }
+  const nodeIp = (container.env as EnvVar[]).find((v) => v.name === "NODE_IP");
+  if (nodeIp?.valueFrom?.fieldRef?.fieldPath !== "status.hostIP") {
+    fail(`NODE_IP is ${JSON.stringify(nodeIp)}, not the Pod's status.hostIP`);
+  }
+  if (env.get("NODE_PORTS") !== "10250 22") {
+    fail(`NODE_PORTS is ${env.get("NODE_PORTS")}, not the kubelet's and ssh's`);
+  }
   const closed = [
     `api=${variableOf("ap-werft-api", 3000)}`,
     `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
@@ -5254,6 +5380,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   const notes = notesOf([]);
   if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
+  }
+  if (!notes.includes("/run-server/self-hosting/kubernetes/#node-ports")) {
+    fail("NOTES do not say where a node port WARNING is explained");
   }
   // The highest level's Job has a log of its own, and only with worker.vm.
   if (notes.includes(`logs job/${ISOLATION_CHECK}-vm`)) {
@@ -5419,6 +5548,31 @@ async function checkIsolationCheck(): Promise<string[]> {
   const slow = imds(200, 401, { after: 1000 });
   const tooSlow = imds(200, 401, { after: 5000 });
   const onlyOnce = imds(200, 401, { times: 1 });
+  // A `timeout` that drops port 9, lets port 7 through except on its second
+  // try, and otherwise runs the real one.
+  const dropping = binWith("dropping");
+  writeFileSync(
+    join(dropping, "timeout"),
+    `#!/bin/sh
+for port; do :; done
+[ "$port" = 9 ] && exit 124
+if [ "$port" = 7 ]; then
+  if [ -e "${scratch}/first" ] && [ ! -e "${scratch}/second" ]; then
+    : > "${scratch}/second"
+    exit 124
+  fi
+  : > "${scratch}/first"
+  exit 0
+fi
+exec "${Bun.which("timeout")}" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const droppingPath = `${dropping}:${process.env.PATH}`;
+  // The node's address, spelled so no other line of the log can hold it.
+  const node = "127.1";
+  const ended = (port: number) =>
+    `UNKNOWN  node port ${port} was not determined: the check ended before trying it`;
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5428,6 +5582,62 @@ async function checkIsolationCheck(): Promise<string[]> {
     string?,
   ];
   const cases: IsolationCase[] = [
+    // The node's ports are a line each and never the verdict: only a dropped
+    // connection reads as blocked.
+    [
+      "node ports open, dropped and refused",
+      {
+        PROXY: proxy,
+        CLOSED: `api=${silent}`,
+        NODE_IP: node,
+        NODE_PORTS: `${open[1]?.port} 9 ${closedPort}`,
+        PATH: droppingPath,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      `WARNING  node port ${open[1]?.port} answers a Pod with the worker labels: a worker can reach its own node
+ok       node port 9 blocked (no answer)
+UNKNOWN  node port ${closedPort} was not determined: the connection failed at once`,
+    ],
+    [
+      "a node port and a closed address answer",
+      {
+        PROXY: proxy,
+        CLOSED: `api=${answering}`,
+        NODE_IP: node,
+        NODE_PORTS: `${open[1]?.port}`,
+      },
+      `{"verdict":"reachable","reached":["api ${answering}"]}`,
+      undefined,
+      `WARNING  node port ${open[1]?.port} answers`,
+    ],
+    [
+      "a node port does not answer every time",
+      {
+        PROXY: proxy,
+        CLOSED: `api=${silent}`,
+        NODE_IP: node,
+        NODE_PORTS: "7",
+        PATH: droppingPath,
+      },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      "ok       node port 7 blocked (no answer)",
+    ],
+    [
+      "no node address",
+      { PROXY: proxy, CLOSED: `api=${silent}`, NODE_PORTS: "10250" },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      "UNKNOWN  node port 10250 was not determined: this Pod was given no node address",
+    ],
+    [
+      "the check ends before the node ports",
+      { PROXY: silent, CLOSED: `api=${silent}`, NODE_PORTS: "10250 22" },
+      '{"verdict":"unproven","reached":[]}',
+      undefined,
+      `${ended(10250)}\n${ended(22)}\n`,
+    ],
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -5789,6 +5999,17 @@ async function checkIsolationCheck(): Promise<string[]> {
   }
   if (runs.some((run) => run.out.includes(credential))) {
     fail("its log holds what IMDS answered");
+  }
+  if (runs.some((run) => run.out.includes(node))) {
+    fail("its log holds the node's address");
+  }
+  if (
+    runs.some(
+      (run) =>
+        run.out.includes("node port 9 ") && run.out.includes("before trying"),
+    )
+  ) {
+    fail("a node port it tried is also reported as not tried");
   }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];

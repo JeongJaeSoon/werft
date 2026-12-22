@@ -332,6 +332,26 @@ describe("agent service", () => {
     expect((await service.getAgent(owner, AGENT)).agent.id).toBe(AGENT);
   });
 
+  test("only a settings reader reaches the agent's repository status and missing Docker support defaults off", async () => {
+    const calls: string[][] = [];
+    const service = serviceOver({
+      ...memoryStore().store,
+      repositoryConfigs: async (workspaceId, agentId) => {
+        calls.push([workspaceId, agentId]);
+        return [{ repository: "acme/web", read: null }];
+      },
+    });
+    expect(await codeOf(service.getAgent(person("member"), AGENT))).toBe(
+      "NOT_FOUND",
+    );
+    expect(calls).toHaveLength(0);
+    expect(await service.getAgent(owner, AGENT)).toMatchObject({
+      docker_available: false,
+      repository_configs: [{ repository: "acme/web", read: null }],
+    });
+    expect(calls).toEqual([[WORKSPACE, AGENT]]);
+  });
+
   test("a member outside the agent's managing team cannot turn its package switch on, and nothing is saved", async () => {
     const { store } = memoryStore();
     const saved: unknown[] = [];

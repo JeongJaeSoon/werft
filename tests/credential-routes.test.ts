@@ -29,6 +29,8 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { ClaudeSdkRuntime, runtimeEnvironment } from "@werft-ai/runtime-claude";
 import {
   type FakeAnthropicServer,
+  type RecordedRequest,
+  type ReplyScript,
   startFakeAnthropicServer,
   textReply,
   toolReply,
@@ -76,6 +78,7 @@ import type { EgressResolver } from "../apps/egress-proxy/src/policy.ts";
 import { startEgressProxy } from "../apps/egress-proxy/src/proxy.ts";
 import { testAuthority } from "../apps/egress-proxy/src/test-support/test-authority.ts";
 import { engineProfile } from "../apps/worker/src/composition.ts";
+import { RepositoryRelay } from "../apps/worker/src/repository-relay.ts";
 import { writeRepositoryRoutes } from "../apps/worker/src/repository-routes.ts";
 import {
   claimSecrets,
@@ -102,16 +105,21 @@ let messages: FakeAnthropicServer | undefined;
 let repository: GitHttpServer | undefined;
 let authorizer: ReturnType<typeof Bun.serve> | undefined;
 let proxy: CredentialProxyServer | undefined;
+let repositoryRelay: RepositoryRelay | undefined;
 let isolated: IsolatedWorkspace | undefined;
 let scratch: string | undefined;
 // The repositories the gateway asked the gate for, one entry per grant.
 let granted: Array<string | undefined> = [];
+/** What the Messages server answers; absent, one text reply. */
+let script: ReplyScript | undefined;
 
 beforeEach(async () => {
   client = await migratedPGlite();
 });
 
 afterEach(async () => {
+  repositoryRelay?.stop();
+  repositoryRelay = undefined;
   proxy?.stop();
   for (const relay of relays.splice(0)) relay.stop(true);
   relayed = [];
@@ -130,6 +138,7 @@ afterEach(async () => {
   isolated = undefined;
   scratch = undefined;
   granted = [];
+  script = undefined;
 });
 
 type Topology = {
@@ -137,6 +146,7 @@ type Topology = {
   gateway: WorkerGateway;
   bootstrapNonce: string;
   credentialUrl: string;
+  repositoryRelay: RepositoryRelay;
   providerValue: string;
   repositoryPassword: string;
   repositoryUrl: string;
@@ -207,7 +217,7 @@ async function topology(
   const basic = `Basic ${Buffer.from(`x-access-token:${repositoryPassword}`).toString("base64")}`;
 
   messages = startFakeAnthropicServer(
-    textReply("through the credential route"),
+    script ?? textReply("through the credential route"),
   );
   repository = await startGitHttpServer({ authorization: basic });
   await createServedRepository(repository, "app", {
@@ -364,11 +374,14 @@ async function topology(
       credential: { kind: "launch_nonce", nonce: launch.nonce },
     },
   );
+  const credentialUrl = `http://127.0.0.1:${proxy.port}`;
+  repositoryRelay = new RepositoryRelay(credentialUrl);
   return {
     claim,
     gateway,
     bootstrapNonce: launch.nonce,
-    credentialUrl: `http://127.0.0.1:${proxy.port}`,
+    credentialUrl,
+    repositoryRelay,
     providerValue,
     repositoryPassword,
     repositoryUrl,
@@ -379,6 +392,11 @@ async function topology(
 async function engineTurn(
   claim: BootstrapClaimResponse,
   credentialUrl: string,
+  turn: { tools: string[]; maxTurns: number; message: string } = {
+    tools: [],
+    maxTurns: 1,
+    message: "hello through the route",
+  },
 ) {
   isolated = await createIsolatedWorkspace({ prefix: "94s-252-" });
   const profile = engineProfile(
@@ -391,21 +409,24 @@ async function engineTurn(
     correlationId: "94s-252",
     cwd: isolated.workspace,
     home: isolated.home,
-    maxTurns: 1,
+    maxTurns: turn.maxTurns,
     mode: "new" as const,
     model: claim.runtime_config.model,
     profile,
     settingSources: [] as [],
-    tools: [],
+    tools: turn.tools,
   };
   const environment = runtimeEnvironment(config, { PATH: process.env.PATH });
   const run = new ClaudeSdkRuntime({
     endpoints: [claim.runtime_config.provider.endpoint],
     models: [claim.runtime_config.model],
   }).start(config, {
-    onPermission: async () => ({ behavior: "deny", message: "no tools" }),
+    onPermission: async () =>
+      turn.tools.length === 0
+        ? { behavior: "deny", message: "no tools" }
+        : { behavior: "allow" },
   });
-  run.send({ message: "hello through the route", uuid: crypto.randomUUID() });
+  run.send({ message: turn.message, uuid: crypto.randomUUID() });
   run.finishInput();
   const results: Array<Record<string, unknown>> = [];
   for await (const frame of run) {
@@ -454,7 +475,34 @@ describe("credential routes end to end", () => {
     expect(JSON.stringify(claim)).not.toContain(providerValue);
     expect(claim.runtime_config.provider.auth.kind).toBe("egress_token");
 
-    const { environment, results } = await engineTurn(claim, credentialUrl);
+    const prior = process.env.WERFT_ENGINE_GUARD;
+    let run: Awaited<ReturnType<typeof engineTurn>>;
+    try {
+      if (process.platform === "linux" && process.getuid?.() !== 0) {
+        scratch = await mkdtemp(join(tmpdir(), "engine-guard-turn-"));
+        const guardPath = join(scratch, "guard.so");
+        const source = new URL(
+          "../apps/worker/engine-guard.c",
+          import.meta.url,
+        );
+        const compile = Bun.spawnSync([
+          "cc",
+          "-shared",
+          "-fPIC",
+          "-o",
+          guardPath,
+          source.pathname,
+        ]);
+        expect(compile.stderr.toString()).toBe("");
+        expect(compile.exitCode).toBe(0);
+        process.env.WERFT_ENGINE_GUARD = guardPath;
+      }
+      run = await engineTurn(claim, credentialUrl);
+    } finally {
+      if (prior === undefined) delete process.env.WERFT_ENGINE_GUARD;
+      else process.env.WERFT_ENGINE_GUARD = prior;
+    }
+    const { environment, results } = run;
     expect(JSON.stringify(environment)).not.toContain(providerValue);
     expect(environment.ANTHROPIC_BASE_URL).toBe(`${credentialUrl}/provider`);
     expect(results).toHaveLength(1);
@@ -470,11 +518,16 @@ describe("credential routes end to end", () => {
   }, 60_000);
 
   test("AC2: the repository is cloned through the route and stored without userinfo", async () => {
-    const { claim, credentialUrl, repositoryPassword, repositoryUrl } =
-      await topology();
+    const {
+      claim,
+      credentialUrl,
+      repositoryRelay,
+      repositoryPassword,
+      repositoryUrl,
+    } = await topology();
     if (repository === undefined) throw new Error("no repository server");
     expect(JSON.stringify(claim)).not.toContain(repositoryPassword);
-    const access = claim.workspace.repository.access;
+    const access = claim.workspace.repository?.access;
     if (access === undefined) throw new Error("no repository token");
 
     scratch = await mkdtemp(join(tmpdir(), "94s-252-clone-"));
@@ -482,7 +535,7 @@ describe("credential routes end to end", () => {
     const action = await new GitWorkspace(
       root,
       ["CLAUDE.md"],
-      credentialUrl,
+      repositoryRelay.originFor,
     ).prepare({
       descriptor: claim.workspace,
       restore: null,
@@ -517,23 +570,38 @@ describe("credential routes end to end", () => {
       bootstrapNonce,
       credentialUrl,
       providerValue,
+      repositoryRelay,
       repositoryPassword,
     } = await topology();
+    const token = claim.workspace.repository?.access?.token;
+    if (token === undefined) throw new Error("no repository token");
     scratch = await mkdtemp(join(tmpdir(), "94s-252-dump-"));
     const root = join(scratch, "workspace");
-    await new GitWorkspace(root, ["CLAUDE.md"], credentialUrl).prepare({
+    const home = join(scratch, "home");
+    await new GitWorkspace(
+      root,
+      ["CLAUDE.md"],
+      repositoryRelay.originFor,
+    ).prepare({
       descriptor: claim.workspace,
       restore: null,
       signal: AbortSignal.timeout(60_000),
     });
+    expect(
+      await writeRepositoryRoutes(
+        home,
+        repositoryRelay.originFor(token),
+        claim.workspace,
+      ),
+    ).toBe(true);
     // What a Bash tool call in the engine sees: the engine's own
     // environment, in the checkout the worker prepared.
     const environment = runtimeEnvironment(
       {
-        claudeConfigDir: join(scratch, "home"),
+        claudeConfigDir: home,
         correlationId: "94s-252",
         cwd: root,
-        home: join(scratch, "home"),
+        home,
         maxTurns: 1,
         mode: "new",
         model: claim.runtime_config.model,
@@ -559,6 +627,7 @@ describe("credential routes end to end", () => {
     // The catalog's credentials are not there to print at all.
     expect(printed).not.toContain(providerValue);
     expect(printed).not.toContain(repositoryPassword);
+    expect(printed).not.toContain(token);
     // Nor is the engine's own token: it goes down a descriptor the engine
     // closes. Whatever else of the attempt's a tool finds, the
     // scrubber the worker puts in front of its events removes.
@@ -913,7 +982,7 @@ describe("credential routes end to end", () => {
       token: string,
       sandbox: { cwd: string; env: Record<string, string> },
     ) {
-      const { credentialUrl, gateway } = topology;
+      const { credentialUrl, gateway, repositoryRelay } = topology;
       if (repository === undefined || messages === undefined) {
         throw new Error("no topology");
       }
@@ -946,9 +1015,8 @@ describe("credential routes end to end", () => {
         expect(push.stderr).toContain(PUSH_NOTICE);
       }
 
-      // Another catalog repository, through the same route and header git
-      // sends anywhere under it: the gate is asked and refuses.
-      const route = `${credentialUrl}/repository/other/.git`;
+      // The same relay goes through the gate for another catalog repository.
+      const route = `${repositoryRelay.originFor(token)}/repository/other/.git`;
       const other = await git(["ls-remote", route], sandbox.cwd, sandbox.env);
       expect(other.status).not.toBe(0);
       expect(other.stdout).toBe("");
@@ -1089,16 +1157,23 @@ describe("credential routes end to end", () => {
       }
     }
 
-    test("as the engine's git reads it from its user-level config", async () => {
+    test("the engine's Git config routes to the relay without carrying the token", async () => {
       const shape = await topology();
-      const { claim, credentialUrl, repositoryUrl } = shape;
+      const { claim, repositoryRelay, repositoryUrl } = shape;
       const token = claim.workspace.repository?.access?.token;
       if (token === undefined) throw new Error("no repository token");
       scratch = await mkdtemp(join(tmpdir(), "sandbox-token-"));
       const home = join(scratch, "home");
       expect(
-        await writeRepositoryRoutes(home, credentialUrl, claim.workspace),
+        await writeRepositoryRoutes(
+          home,
+          repositoryRelay.originFor(token),
+          claim.workspace,
+        ),
       ).toBe(true);
+      expect(
+        await Bun.file(join(home, ".config/git/config")).text(),
+      ).not.toContain(token);
       // What a Bash tool call's git has: HOME and PATH, no system config.
       const env = {
         PATH: process.env.PATH ?? "",
@@ -1120,9 +1195,9 @@ describe("credential routes end to end", () => {
       await onlyFetches(shape, token, { cwd: checkout, env });
     }, 60_000);
 
-    test("as the worker's own git children carry it in their environment", async () => {
+    test("the worker's Git children use the relay without carrying an attempt token", async () => {
       const shape = await topology();
-      const { claim, bootstrapNonce, credentialUrl } = shape;
+      const { claim, bootstrapNonce, repositoryRelay } = shape;
       const token = claim.workspace.repository?.access?.token;
       if (token === undefined) throw new Error("no repository token");
       scratch = await mkdtemp(join(tmpdir(), "worker-git-env-"));
@@ -1149,7 +1224,11 @@ describe("credential routes end to end", () => {
       const path = process.env.PATH;
       process.env.PATH = `${shims}:${path ?? ""}`;
       try {
-        await new GitWorkspace(root, ["CLAUDE.md"], credentialUrl).prepare({
+        await new GitWorkspace(
+          root,
+          ["CLAUDE.md"],
+          repositoryRelay.originFor,
+        ).prepare({
           descriptor: claim.workspace,
           restore: null,
           signal: AbortSignal.timeout(60_000),
@@ -1178,17 +1257,6 @@ describe("credential routes end to end", () => {
       );
       // The fixture's own `git http-backend` is not the worker's.
       const worker = children.filter(({ args }) => args[0] !== "http-backend");
-      const headers = ({ environment }: (typeof worker)[number]) =>
-        Array.from(
-          { length: Number(environment.GIT_CONFIG_COUNT ?? "0") },
-          (_, index) =>
-            [
-              environment[`GIT_CONFIG_KEY_${index}`],
-              environment[`GIT_CONFIG_VALUE_${index}`],
-            ] as const,
-        ).filter(([, value]) => /^\s*authorization\s*:/i.test(value ?? ""));
-      // Which children talk to a remote is read from their arguments, not
-      // from whether they were handed a header.
       const subcommand = (args: string[]) => {
         for (let index = 0; index < args.length; index += 1) {
           const arg = args[index] ?? "";
@@ -1201,54 +1269,28 @@ describe("credential routes end to end", () => {
       const network = worker.filter(({ args }) =>
         NETWORK.has(subcommand(args) ?? ""),
       );
-      expect(network.map(({ args }) => subcommand(args))).toContain("clone");
-      // Each network child is given the claim's repository token, in one
-      // header scoped to the repository route and nowhere else on the proxy.
-      for (const child of network) {
-        expect(headers(child)).toEqual([
-          [
-            `http.${credentialUrl}/repository.extraHeader`,
-            `Authorization: Bearer ${token}`,
-          ],
-        ]);
-        expect(child.environment.GIT_ALLOW_PROTOCOL).toBe("http");
-      }
-      // The local ones get no token at all, and no child gets any other
-      // secret of the attempt.
       expect(worker.length).toBeGreaterThan(network.length);
-      for (const child of worker) {
-        if (!network.includes(child)) {
-          expect({ args: child.args, headers: headers(child) }).toEqual({
-            args: child.args,
-            headers: [],
-          });
+      for (const { args, dump } of worker) {
+        for (const value of claimSecrets(claim, bootstrapNonce)) {
+          if (value === undefined) continue;
+          expect(args.join("\n")).not.toContain(value);
+          expect(dump).not.toContain(value);
         }
-      }
-      const others = claimSecrets(claim, bootstrapNonce).filter(
-        (value): value is string => value !== undefined && value !== token,
-      );
-      expect(others.length).toBeGreaterThan(0);
-      for (const { dump } of worker) {
-        if (!network.some((child) => child.dump === dump)) {
-          expect(dump).not.toContain(token);
-        }
-        for (const value of others) expect(dump).not.toContain(value);
       }
 
       // The worker's clone child's environment, as it was, from the
       // sandbox's side: what it fetched it fetches again, and nothing more.
       const cloned = network.find(({ args }) => subcommand(args) === "clone");
       if (cloned === undefined) throw new Error("no clone child");
+      const route = `${repositoryRelay.originFor(token)}/repository`;
+      expect(cloned.args).toContain(route);
+      expect(cloned.environment.GIT_ALLOW_PROTOCOL).toBe("http");
       const env = {
         ...cloned.environment,
         PATH: process.env.PATH ?? "",
         HOME: join(scratch, "home"),
       };
-      const clone = await git(
-        ["clone", `${credentialUrl}/repository`, "checkout"],
-        scratch,
-        env,
-      );
+      const clone = await git(["clone", route, "checkout"], scratch, env);
       expect(clone.status).toBe(0);
       expect(
         await readFile(join(scratch, "checkout", "README.md"), "utf8"),
@@ -1601,6 +1643,177 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(relay.grants).toHaveLength(1);
     expect(await refusals()).toEqual(["workspace_server_unavailable"]);
   }, 30_000);
+});
+
+describe("web search through the provider route", () => {
+  const ADMIN_DOMAINS = ["docs.example.com", "werft.example.net"];
+  const RESULT_URL = "https://docs.example.com/guide";
+
+  /** A search the provider ran: its tool call, its results and a line of text. */
+  function searchAnswer(model: string): Response {
+    const id = "srvtoolu_probe";
+    const events = [
+      {
+        type: "message_start",
+        message: {
+          id: `msg_${crypto.randomUUID()}`,
+          type: "message",
+          role: "assistant",
+          model,
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "server_tool_use",
+          id,
+          name: "web_search",
+          input: {},
+        },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify({ query: "werft guide" }),
+        },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "content_block_start",
+        index: 1,
+        content_block: {
+          type: "web_search_tool_result",
+          tool_use_id: id,
+          content: [
+            {
+              type: "web_search_result",
+              url: RESULT_URL,
+              title: "Guide",
+              encrypted_content: "opaque",
+              page_age: null,
+            },
+          ],
+        },
+      },
+      { type: "content_block_stop", index: 1 },
+      {
+        type: "content_block_start",
+        index: 2,
+        content_block: { type: "text", text: "" },
+      },
+      {
+        type: "content_block_delta",
+        index: 2,
+        delta: { type: "text_delta", text: "The guide is there." },
+      },
+      { type: "content_block_stop", index: 2 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: {
+          output_tokens: 8,
+          server_tool_use: { web_search_requests: 1 },
+        },
+      },
+      { type: "message_stop" },
+    ];
+    return new Response(
+      events
+        .map(
+          (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+        )
+        .join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
+
+  const searchTool = (request: RecordedRequest) =>
+    (request.body.tools ?? []).find((tool) =>
+      String((tool as { type?: unknown }).type).startsWith("web_search_"),
+    ) as Record<string, unknown> | undefined;
+
+  function toolResultText(request: RecordedRequest): string | undefined {
+    for (const message of (request.body.messages ?? []) as Array<{
+      content?: unknown;
+    }>) {
+      if (!Array.isArray(message.content)) continue;
+      for (const block of message.content as Array<Record<string, unknown>>) {
+        if (block.type === "tool_result") return JSON.stringify(block.content);
+      }
+    }
+    return undefined;
+  }
+
+  test("the proxy narrows the engine's search to the admin's allow list, and the turn runs to its end", async () => {
+    if (client === undefined) throw new Error("no database");
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name, settings) VALUES ($1, $2, 'test', $3)",
+      [
+        TEST_OWNER,
+        `ws-${TEST_OWNER}`,
+        JSON.stringify({
+          web_search: true,
+          web_search_domains: { kind: "allow", domains: ADMIN_DOMAINS },
+        }),
+      ],
+    );
+    const searches: Array<Record<string, unknown>> = [];
+    const carried: string[] = [];
+    script = (request) => {
+      const tool = searchTool(request);
+      if (tool !== undefined) {
+        searches.push(tool);
+        return searchAnswer(String(request.body.model));
+      }
+      const first = JSON.stringify(
+        (request.body.messages as Array<{ content?: unknown }>)?.[0]?.content ??
+          "",
+      );
+      if (!first.includes("SEARCH_PROBE")) return textReply("auxiliary");
+      const result = toolResultText(request);
+      if (result === undefined) {
+        // The model's own list: one domain on the admin's, one not.
+        return toolReply(
+          "WebSearch",
+          {
+            query: "werft guide",
+            allowed_domains: ["docs.example.com", "news.example.org"],
+          },
+          "toolu_search_probe",
+        );
+      }
+      carried.push(result);
+      return textReply("searched");
+    };
+    const { claim, credentialUrl } = await topology();
+    // A session started by a member is the workspace's; each grant reads it.
+    await client.query("UPDATE sessions SET workspace_id = $1 WHERE id = $2", [
+      TEST_OWNER,
+      claim.session_id,
+    ]);
+    const { results } = await engineTurn(claim, credentialUrl, {
+      tools: ["WebSearch"],
+      maxTurns: 3,
+      message: "SEARCH_PROBE: search once",
+    });
+
+    // One search reached the provider, narrowed to where both lists meet.
+    expect(searches).toHaveLength(1);
+    expect(searches[0]?.allowed_domains).toEqual(["docs.example.com"]);
+    expect(searches[0]).not.toHaveProperty("blocked_domains");
+    // Its result, inside the list, went back to the model, and the turn ended.
+    expect(carried).toHaveLength(1);
+    expect(carried[0]).toContain(RESULT_URL);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.subtype).toBe("success");
+  }, 90_000);
 });
 
 describe("WebFetch on an address the proxy reads request by request", () => {

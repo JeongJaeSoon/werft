@@ -38,6 +38,7 @@ import {
   MemoryCeilingSetting,
   MemoryCeilingValue,
 } from "./workspace-memory-ceiling.tsx";
+import { WebSearchSetting, WebSearchValue } from "./workspace-web-search.tsx";
 
 // The server's bounds; the web takes contracts as types only, so a test
 // keeps these equal to the contract's values.
@@ -83,6 +84,7 @@ export function WorkspaceSettingsScreen() {
         <>
           <AuditRetention onOutcome={setOutcome} />
           <WebFetchPreflight onOutcome={setOutcome} />
+          <WebSearchSetting onOutcome={setOutcome} />
           <PersonalMcpReview onOutcome={setOutcome} />
           <MemoryCeilingSetting onOutcome={setOutcome} />
         </>
@@ -191,6 +193,7 @@ function ReadOnlySettings() {
           )}
         </div>
       </SettingsSection>
+      <WebSearchValue />
       <SettingsSection
         title={t("workspace.personalReview")}
         description={t("workspace.personalReviewHint")}

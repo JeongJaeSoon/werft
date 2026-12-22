@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   egressDenials,
+  providerConnections,
   sessions,
   turns,
   workerCredentials,
@@ -49,7 +50,10 @@ export function storedEgressHost(host: string): {
 }
 
 export type EgressDenialReport = {
-  /** sha256 of the `egress_report` token the proxy read off the request. */
+  /**
+   * sha256 of the `egress_report` token the proxy read off the request; of
+   * the attempt's `provider` token for a `web_search_off` refusal.
+   */
   tokenHash: Uint8Array;
   host: string;
   port: number;
@@ -70,7 +74,12 @@ export type EgressDenialOutcome =
   /** Unknown, revoked, expired, or a token of another purpose. */
   | { outcome: "invalid_token" }
   /** The attempt ended, lost its lease, or no longer owns its session. */
-  | { outcome: "stale" };
+  | { outcome: "stale" }
+  /**
+   * A web search refusal of a session whose provider connection names no
+   * endpoint that can be read: there is no host to keep it under.
+   */
+  | { outcome: "unbound" };
 
 /**
  * Keeps one refusal: a row of its own the first time, and from then on the
@@ -143,9 +152,15 @@ export function recordEgressDenial(
     // A report waits on the rows a heartbeat or a release holds; it is not
     // worth a proxy's slot for longer than one heartbeat waits.
     await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+    // A model call refused for its web search tool is reported with the
+    // attempt's provider token, the only one the proxy holds for it; no
+    // other refusal is taken on that token.
     const byToken = and(
       eq(workerCredentials.tokenHash, report.tokenHash),
-      eq(workerCredentials.purpose, "egress_report"),
+      eq(
+        workerCredentials.purpose,
+        report.reason === "web_search_off" ? "provider" : "egress_report",
+      ),
     );
     const [token] = await tx
       .select({
@@ -193,18 +208,54 @@ export function recordEgressDenial(
       .orderBy(desc(turns.id))
       .limit(1);
     const turnId = turn?.id ?? null;
+    // A web search refusal is kept under the session's own provider
+    // connection, whatever host the report names.
+    const where =
+      report.reason === "web_search_off"
+        ? await providerHostOf(tx, token.sessionId)
+        : { host: report.host, port: report.port };
+    if (where === null) return { outcome: "unbound" };
     const outcome = await keepEgressDenial(tx, {
       sessionId: token.sessionId,
       attemptId: token.attemptId,
       turnId,
-      host: report.host,
-      port: report.port,
+      host: where.host,
+      port: where.port,
       reason: report.reason,
       method: report.method,
       hint: report.hint,
     });
     return { outcome, sessionId: token.sessionId, turnId };
   });
+}
+
+/** The host and port of the endpoint the session's provider connection names. */
+async function providerHostOf(
+  tx: Database,
+  sessionId: string,
+): Promise<{ host: string; port: number } | null> {
+  const [row] = await tx
+    .select({
+      endpoint: sql<unknown>`${providerConnections.definition} ->> 'endpoint'`,
+    })
+    .from(sessions)
+    .innerJoin(
+      providerConnections,
+      eq(
+        providerConnections.id,
+        sql`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
+      ),
+    )
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (typeof row?.endpoint !== "string" || !URL.canParse(row.endpoint)) {
+    return null;
+  }
+  const url = new URL(row.endpoint);
+  return {
+    host: url.hostname.replace(/^\[|\]$/g, "").toLowerCase(),
+    port: Number(url.port) || (url.protocol === "http:" ? 80 : 443),
+  };
 }
 
 /** The agent of the session's release; null for a session without one. */

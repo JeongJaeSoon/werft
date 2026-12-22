@@ -39,6 +39,7 @@ export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
   approvalWaitRecipientHolds,
+  repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";
 export {
@@ -82,6 +83,7 @@ export {
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
+  sessionAudienceCount,
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
