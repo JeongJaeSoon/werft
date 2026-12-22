@@ -1,0 +1,48 @@
+# A plain worker: the Pod and container security settings the scheduler gives
+# every worker (packages/adapters/execution/kubernetes/src/specs.ts), and no
+# more, under one runtime. run.sh names it plain-<kind> and sets or drops the
+# RuntimeClass.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: plain
+  namespace: werft-workers
+  labels:
+    app.kubernetes.io/part-of: werft
+    app.kubernetes.io/component: worker
+    werft.installation: "local"
+spec:
+  runtimeClassName: __RUNTIME__
+  serviceAccountName: werft-worker
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: None
+  dnsConfig:
+    nameservers: ["127.0.0.1"]
+  restartPolicy: Never
+  securityContext:
+    fsGroup: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: worker
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["sleep", "infinity"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        privileged: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumeMounts:
+        - mountPath: /tmp
+          name: tmp
+  volumes:
+    - name: tmp
+      emptyDir: {}

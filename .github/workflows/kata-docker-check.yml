@@ -29,6 +29,10 @@ on:
           - loop
           - direct
         default: loop
+      workers:
+        description: "Worker kinds to try, any of: docker-kata kata runc gvisor"
+        type: string
+        default: docker-kata kata runc gvisor
 
 permissions:
   contents: read
@@ -49,6 +53,7 @@ jobs:
         env:
           HYPERVISOR: ${{ inputs.hypervisor }}
           DOCKER_DISK: ${{ inputs.docker_disk }}
+          WORKER_KINDS: ${{ inputs.workers }}
           OUT_DIR: ${{ runner.temp }}/kata-check
         run: deploy/kata-check/run.sh
       - if: always()
