@@ -37,6 +37,7 @@ import {
   releaseLabelSchema,
   unreadableReleaseSchema,
 } from "./release.ts";
+import { SECRET_LINES_MAX } from "./release-instructions.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
@@ -311,7 +312,15 @@ export const saveAgentResponseSchema = agentDetailSchema
       .min(1)
       .optional()
       .meta({
-        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. Absent from a server older than the field.`,
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
+      }),
+    agents_md_secret_lines: z
+      .array(z.number().int().positive())
+      .min(1)
+      .max(SECRET_LINES_MAX)
+      .optional()
+      .meta({
+        description: `The line numbers (counting from 1) of the card's \`agents_md\` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first ${SECRET_LINES_MAX} are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when \`warnings\` holds \`agents_md_secret_lines\`.`,
       }),
   })
   .strict();

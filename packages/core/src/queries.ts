@@ -20,6 +20,7 @@ import type {
   ListApiKeysResponse,
   ListConnectionOptionsResponse,
   ListInvitesResponse,
+  ListLaunchRecordsResponse,
   ListLinkedAccountsResponse,
   ListMembersResponse,
   ListMyTeamsResponse,
@@ -288,6 +289,8 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "checkpoints"] as const,
     sessionEgressDenials: (id: string) =>
       [s, "sessions", id, "egress-denials"] as const,
+    sessionLaunchRecords: (id: string) =>
+      [s, "sessions", id, "launch-records"] as const,
     /** A session's push requests and intents, as the web's GitHub work list. */
     sessionGithubWork: (id: string) =>
       [s, "sessions", id, "github-work"] as const,
@@ -990,6 +993,22 @@ export function sessionEgressDenialsQuery(client: ApiClient, id: string) {
               params: { path: { id }, query },
             }),
           ) as Promise<ListSessionEgressDenialsResponse>,
+      ),
+  );
+}
+
+/** How the session's workers were launched, newest first. */
+export function sessionLaunchRecordsQuery(client: ApiClient, id: string) {
+  return queryOptions(
+    queryKeysOf(client).sessionLaunchRecords(id),
+    (): Promise<ListLaunchRecordsResponse> =>
+      readEveryPage(
+        (query) =>
+          unwrap(
+            client.GET("/v1/sessions/{id}/launch-records", {
+              params: { path: { id }, query },
+            }),
+          ) as Promise<ListLaunchRecordsResponse>,
       ),
   );
 }
