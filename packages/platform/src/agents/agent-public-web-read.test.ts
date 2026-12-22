@@ -3,6 +3,7 @@ import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
   type AgentAuthority,
+  type AuthorizationPolicy,
   callerFor,
   createAuthorizationPolicy,
 } from "../access-control/policy.ts";
@@ -145,6 +146,18 @@ describe("one agent's public web read", () => {
     expect(answers[2]).toMatch(/^FORBIDDEN/);
     expect(read).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  test("[보안] a key is refused even by a policy that allows it", async () => {
+    const service = createAgentPublicWebReadService({
+      authorization: {
+        authorize: async () => ({ outcome: "allow", reason_code: "role" }),
+      } as unknown as AuthorizationPolicy,
+      store: {} as AgentPublicWebReadStore,
+    });
+    expect(
+      await outcome(service.putAgentPublicWebRead(adminKey, AGENT, on)),
+    ).toBe('FORBIDDEN {"reason_code":"person_required"}');
   });
 
   test("the agent's admin reads the value; a member who does not manage it does not", async () => {
