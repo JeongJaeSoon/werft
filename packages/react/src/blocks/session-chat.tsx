@@ -631,6 +631,19 @@ export function StreamRestMark({
   );
 }
 
+const REMINDER_PAUSED_MESSAGES = {
+  idle_exit: "session.chat.reminder.paused.idle_exit",
+  drained: "session.chat.reminder.paused.drained",
+  parked: "session.chat.reminder.paused.parked",
+  turn_stopped: "session.chat.reminder.paused.turn_stopped",
+  budget: "session.chat.reminder.paused.budget",
+  repeated: "session.chat.reminder.paused.repeated",
+  turned_off: "session.chat.reminder.paused.turned_off",
+  paused: "session.chat.reminder.paused.paused",
+  failed: "session.chat.reminder.paused.failed",
+  ended: "session.chat.reminder.paused.ended",
+} as const;
+
 /**
  * A wakeup's grey line: when it comes, with the way to turn it off on the
  * newest still set, or why it went without firing.
@@ -650,7 +663,7 @@ function ReminderLine({
     return (
       <Text variant="meta" className="text-center">
         {t("session.chat.reminder.paused")} ·{" "}
-        {t(`session.chat.reminder.paused.${item.state}`, { time: due })}
+        {t(REMINDER_PAUSED_MESSAGES[item.state], { time: due })}
       </Text>
     );
   }

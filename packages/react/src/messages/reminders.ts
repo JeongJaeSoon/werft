@@ -20,7 +20,7 @@ export const remindersKo = {
   "session.chat.reminder.paused.turned_off":
     "리마인드를 꺼서 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.paused":
-    "작업이 일시 중지되어 {time}의 다시 확인을 하지 못했습니다.",
+    "작업이 일시 정지되어 {time}의 다시 확인을 하지 못했습니다.",
   "session.chat.reminder.paused.failed":
     "작업에 실패해 {time}의 다시 확인을 하지 못했습니다.",
   "session.chat.reminder.paused.ended":
