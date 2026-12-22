@@ -360,12 +360,10 @@ function costedAgents() {
       role: null,
       instructions: null,
       mcp_servers: [],
-      credential_refs: [],
     },
     connection_id: CONNECTION,
     release_label: "2026-12-02_09:30:00",
     release_model: "claude-sonnet-5-5",
-    bound_credential_refs: [],
     admins: [],
     needs_input_count: 1,
     running_count: 2,
@@ -1356,12 +1354,10 @@ describe("에이전트 목록 탭과 검색", () => {
           role: null,
           instructions: null,
           mcp_servers: [],
-          credential_refs: [],
         },
         connection_id: CONNECTION,
         release_label: "2026-12-02_09:30:00",
         release_model: model,
-        bound_credential_refs: [],
         admins: [],
         needs_input_count: 0,
         parked_wait_count: 0,
@@ -1742,12 +1738,10 @@ describe("Slack 조치 링크", () => {
           role: null,
           instructions: null,
           mcp_servers: [],
-          credential_refs: [],
         },
         connection_id: null,
         release_label: null,
         release_model: null,
-        bound_credential_refs: [],
         admins: [],
         needs_input_count: 0,
         running_count: 0,
@@ -4336,7 +4330,7 @@ describe("에이전트 상세", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(table.querySelector('[data-kind="access"]')).toBeNull();
   });
-  test("릴리스마다 직전 릴리스 대비 바뀐 것을 보이고, 자격 증명은 값 없이 변경됨으로만 보이며 카드의 이름은 싣지 않는다", async () => {
+  test("릴리스마다 직전 릴리스 대비 바뀐 것을 보이고, 자격 증명은 값 없이 변경됨으로만 보인다", async () => {
     const user = await setupUser();
     const server = agentServer();
     await seedRelease(server);
@@ -4346,13 +4340,8 @@ describe("에이전트 상세", () => {
       id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
       version_no: 2,
       content_sha256: "f".repeat(64),
-      card: {
-        ...first.card,
-        capabilities: {
-          ...first.card.capabilities,
-          credential_refs: ["github-token"],
-        },
-      },
+      // A field no release change shows, so the second save makes a release.
+      card: { ...first.card, instructions: "환불도 맡는다." },
     });
     await seedRelease(server);
     const [older, newer] = server.releases as [
@@ -4401,9 +4390,8 @@ describe("에이전트 상세", () => {
     expect(within(repositories).getByText("+ agent-skills")).toBeTruthy();
     const secrets = within(dialog).getByRole("region", { name: "자격 증명" });
     expect(within(secrets).getAllByText("변경됨")).toHaveLength(1);
-    for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME", "github-token"])
+    for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME"])
       expect(dialog.textContent).not.toContain(value);
-    expect(within(dialog).queryByText("자격 증명 이름")).toBeNull();
     expect(dialog.textContent).toContain(`직전 설정 ${older.label}와 비교`);
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

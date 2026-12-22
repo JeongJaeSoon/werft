@@ -8758,7 +8758,6 @@ export interface components {
                             [key: string]: "allow" | "ask" | "deny";
                         };
                     };
-                    credential_refs?: string[];
                     env?: {
                         name: string;
                     }[];
@@ -8804,7 +8803,6 @@ export interface components {
                             [key: string]: "allow" | "ask" | "deny";
                         };
                     };
-                    credential_refs?: string[];
                     env?: {
                         name: string;
                     }[];
@@ -15219,12 +15217,10 @@ export interface components {
                         role: string | null;
                         instructions: string | null;
                         mcp_servers: string[];
-                        credential_refs: string[];
                     };
                     connection_id: string | null;
                     release_label: string | null;
                     release_model: string | null;
-                    bound_credential_refs: string[];
                     admins: string[];
                     needs_input_count: number;
                     running_count: number;
@@ -15702,7 +15698,6 @@ export interface components {
                                 [key: string]: "allow" | "ask" | "deny";
                             };
                         };
-                        credential_refs?: string[];
                         env?: {
                             name: string;
                         }[];
@@ -16010,7 +16005,6 @@ export interface components {
                                 [key: string]: "allow" | "ask" | "deny";
                             };
                         };
-                        credential_refs?: string[];
                         env?: {
                             name: string;
                         }[];

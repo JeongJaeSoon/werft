@@ -5297,14 +5297,6 @@
                     ],
                     "additionalProperties": false
                   },
-                  "credential_refs": {
-                    "maxItems": 32,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
-                    }
-                  },
                   "env": {
                     "type": "array",
                     "items": {
@@ -5511,14 +5503,6 @@
                       "per_tool"
                     ],
                     "additionalProperties": false
-                  },
-                  "credential_refs": {
-                    "maxItems": 32,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
-                    }
                   },
                   "env": {
                     "type": "array",
@@ -37842,21 +37826,13 @@
                             "type": "string",
                             "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
                           }
-                        },
-                        "credential_refs": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
-                          }
                         }
                       },
                       "required": [
                         "version_no",
                         "role",
                         "instructions",
-                        "mcp_servers",
-                        "credential_refs"
+                        "mcp_servers"
                       ],
                       "additionalProperties": false
                     },
@@ -37893,13 +37869,6 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "bound_credential_refs": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
-                      }
                     },
                     "admins": {
                       "type": "array",
@@ -38046,7 +38015,6 @@
                     "connection_id",
                     "release_label",
                     "release_model",
-                    "bound_credential_refs",
                     "admins",
                     "needs_input_count",
                     "running_count",
@@ -40248,14 +40216,6 @@
                           ],
                           "additionalProperties": false
                         },
-                        "credential_refs": {
-                          "maxItems": 32,
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
-                          }
-                        },
                         "env": {
                           "type": "array",
                           "items": {
@@ -41881,14 +41841,6 @@
                             "per_tool"
                           ],
                           "additionalProperties": false
-                        },
-                        "credential_refs": {
-                          "maxItems": 32,
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
-                          }
                         },
                         "env": {
                           "type": "array",

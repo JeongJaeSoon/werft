@@ -13,10 +13,7 @@ const FEATURES = {
 const card = (over: Partial<AgentCard> = {}): AgentCard => ({
   language: "ko",
   model: "claude-sonnet-5",
-  capabilities: {
-    mcp: null,
-    credential_refs: ["github-token"],
-  },
+  capabilities: { mcp: null },
   rules: [],
   ...over,
 });
@@ -90,16 +87,7 @@ const after = release({
 });
 const cards = new Map([
   ["v1", card()],
-  [
-    "v2",
-    card({
-      model: "claude-opus-5",
-      capabilities: {
-        mcp: null,
-        credential_refs: ["github-token", "slack-bot"],
-      },
-    }),
-  ],
+  ["v2", card({ model: "claude-opus-5" })],
 ]);
 
 describe("releaseChanges", () => {
@@ -151,8 +139,8 @@ describe("releaseChanges", () => {
     ]);
   });
 
-  test("the MCP server, its tools and the credential names are agent settings, so a release does not list them", () => {
-    const side = (id: string, server: string, refs: string[]) => ({
+  test("the MCP server and its tools are agent settings, so a release does not list them", () => {
+    const side = (id: string, server: string) => ({
       release: release({
         id,
         version_id: id,
@@ -161,15 +149,10 @@ describe("releaseChanges", () => {
           mcp: [`mcp__${server}__read`],
         },
       }),
-      card: card({
-        capabilities: {
-          mcp: [{ server }],
-          credential_refs: refs,
-        },
-      }),
+      card: card({ capabilities: { mcp: [{ server }] } }),
     });
-    const a = side("ra", "docs", ["docs-key"]);
-    const b = side("rb", "wiki", ["wiki-key", "extra"]);
+    const a = side("ra", "docs");
+    const b = side("rb", "wiki");
     const cardsById = new Map([
       ["ra", a.card],
       ["rb", b.card],
@@ -180,23 +163,18 @@ describe("releaseChanges", () => {
     const keys = changes.map((change) =>
       "key" in change.field ? change.field.key : change.field.path,
     );
-    for (const gone of ["mcpServers", "mcpTools", "credentials"])
+    for (const gone of ["mcpServers", "mcpTools"])
       expect(keys).not.toContain(gone);
     expect(changes.filter((change) => change.area === "secrets")).toEqual([]);
   });
 
-  test("a credential shows as changed with neither its reference nor its names", () => {
+  test("a credential shows as changed without its reference", () => {
     const shown = JSON.stringify(
       releaseChanges(before, after, (id) => cards.get(id)).filter(
         (change) => change.area === "secrets",
       ),
     );
-    for (const value of [
-      "OLD_KEY_NAME",
-      "NEW_KEY_NAME",
-      "github-token",
-      "slack-bot",
-    ])
+    for (const value of ["OLD_KEY_NAME", "NEW_KEY_NAME"])
       expect(shown).not.toContain(value);
   });
 

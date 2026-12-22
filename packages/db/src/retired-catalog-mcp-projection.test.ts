@@ -9,7 +9,6 @@ import {
   sessionReach,
   startReach,
 } from "./access-control/agent-caller-limits.ts";
-import { agentSummaries } from "./agents/agent-summaries.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
@@ -265,22 +264,5 @@ describe("a release that named a retired catalog server", () => {
         ),
       );
     expect(usable.map((row) => row.id)).toEqual([followsRelease]);
-  });
-
-  test("an agent summary shows neither the retired server nor its name", async () => {
-    const summaries = await agentSummaries(
-      db,
-      workspaceId,
-      [followsRelease, unrecorded],
-      { userId: ownerId, apiKeyId: null },
-    );
-    expect(summaries.get(followsRelease)?.version).toMatchObject({
-      mcp_servers: [],
-      credential_refs: ["other-ref"],
-    });
-    expect(summaries.get(unrecorded)?.version).toMatchObject({
-      mcp_servers: [],
-      credential_refs: ["gone-ref", "other-ref"],
-    });
   });
 });
