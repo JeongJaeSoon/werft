@@ -233,7 +233,7 @@ describe("app Dockerfiles", () => {
     ]);
     expect(source.match(/^COPY .*$/gm)).toEqual([
       "COPY apps/egress-proxy/package.json ./",
-      "COPY THIRD_PARTY_NOTICES.md ./",
+      "COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
@@ -247,6 +247,12 @@ describe("app Dockerfiles", () => {
       /^COPY (?:[^\n]* )?THIRD_PARTY_NOTICES\.md \.\/$/m,
     );
     expect(basePins[app].source).toMatch(/^WORKDIR \/app$/m);
+  });
+
+  test.each(apps)("%s copies Werft's two license files into /app", (app) => {
+    expect(basePins[app].source).toMatch(
+      /^COPY LICENSE LICENSE-FREEE\.md (?:[^\n]* )?\.\/$/m,
+    );
   });
 
   // The Bun pin freezes Debian too, so the stage that ships upgrades it,

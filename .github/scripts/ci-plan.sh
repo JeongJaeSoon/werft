@@ -120,7 +120,7 @@ is_helm_path() {
       packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
       packages/testkit/src/fakes/kube-api.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
-      infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
+      infra/localstack/init/* | deploy/kind/deps.yaml | LICENSE-FREEE.md) return 0 ;;
     *) return 1 ;;
   esac
 }
