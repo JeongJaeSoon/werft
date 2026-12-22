@@ -237,6 +237,8 @@ const written = (
   body: SkillRepositoryDetail,
   check: "checked" | "queued" | "running" | null = "checked",
 ) => json(200, { ...body, receipt_id: RECEIPT_ID, check });
+const removedAnswer = (repository: SkillRepositoryView) =>
+  json(200, { repository, receipt_id: RECEIPT_ID });
 
 const asOwner = { [ME]: () => json(200, me()) };
 const writes = (calls: readonly Recorded[]) =>
@@ -2340,10 +2342,7 @@ describe("저장소 제거", () => {
       [`GET ${ONE}`]: () => json(200, current()),
       [`DELETE ${ONE}`]: () => {
         state = "removed";
-        return json(200, {
-          repository: current().repository,
-          receipt_id: RECEIPT_ID,
-        });
+        return removedAnswer(current().repository);
       },
     });
     const user = await setupUser();
@@ -3752,10 +3751,7 @@ describe("저장소가 제거되거나 화면을 떠난 뒤", () => {
         }),
       [`DELETE ${ONE}`]: () => {
         state = "removed";
-        return json(200, {
-          repository: current().repository,
-          receipt_id: RECEIPT_ID,
-        });
+        return removedAnswer(current().repository);
       },
     });
     const user = await setupUser();
@@ -4767,10 +4763,7 @@ describe("응답이 오는 순서", () => {
       [`GET ${ONE}`]: () => json(200, current()),
       [`DELETE ${ONE}`]: () => {
         state = "removed";
-        return json(200, {
-          repository: current().repository,
-          receipt_id: RECEIPT_ID,
-        });
+        return removedAnswer(current().repository);
       },
       [`POST ${ONE}/check`]: () =>
         json(200, { ...current(), outcome: "checked" }),
@@ -4852,14 +4845,13 @@ describe("다시 읽는 사이의 답", () => {
         new Promise<Response>((resolve) => {
           held.answer = () =>
             resolve(
-              json(200, {
-                repository: repository({
+              removedAnswer(
+                repository({
                   state: "removed",
                   removed_by: USER_ID,
                   removed_at: AT,
                 }),
-                receipt_id: RECEIPT_ID,
-              }),
+              ),
             );
         }),
       [`POST ${ONE}/check`]: () =>
@@ -4935,12 +4927,7 @@ describe("제거와 다시 읽기가 겹칠 때", () => {
       [`DELETE ${ONE}`]: () =>
         new Promise<Response>((resolve) => {
           held.answer = () =>
-            resolve(
-              json(200, {
-                repository: repository(removedOr("removed")),
-                receipt_id: RECEIPT_ID,
-              }),
-            );
+            resolve(removedAnswer(repository(removedOr("removed"))));
         }),
       [`POST ${ONE}/check`]: () =>
         json(200, { ...detail([on(1, "pdf")]), outcome: "checked" }),
@@ -5138,12 +5125,7 @@ describe("제거의 답 앞뒤로 걸친 읽기", () => {
         new Promise<Response>((resolve) => {
           heldRemoval.answer = () => {
             state = "removed";
-            resolve(
-              json(200, {
-                repository: current().repository,
-                receipt_id: RECEIPT_ID,
-              }),
-            );
+            resolve(removedAnswer(current().repository));
           };
         }),
     });
@@ -5199,10 +5181,7 @@ describe("제거 뒤 읽기의 실패", () => {
       [`DELETE ${ONE}`]: () => {
         state = "removed";
         failNext = true;
-        return json(200, {
-          repository: current().repository,
-          receipt_id: RECEIPT_ID,
-        });
+        return removedAnswer(current().repository);
       },
     });
     const user = await setupUser();
@@ -5946,8 +5925,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
             if (!numbered)
               delete (repository as { generation?: unknown }).generation;
             return new Promise<Response>((resolve) => {
-              held.answer = () =>
-                resolve(json(200, { repository, receipt_id: RECEIPT_ID }));
+              held.answer = () => resolve(removedAnswer(repository));
             });
           },
         },
@@ -5992,12 +5970,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
           held.answer = () => {
             state = "removed";
             generation = skillRepositoryGenerationSchema.parse(6);
-            resolve(
-              json(200, {
-                repository: current().repository,
-                receipt_id: RECEIPT_ID,
-              }),
-            );
+            resolve(removedAnswer(current().repository));
           };
         }),
     });
@@ -6061,10 +6034,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         generation = skillRepositoryGenerationSchema.parse(
           removals === 1 ? 4 : 6,
         );
-        const answer = json(200, {
-          repository: current().repository,
-          receipt_id: RECEIPT_ID,
-        });
+        const answer = removedAnswer(current().repository);
         if (removals > 1) return answer;
         return new Promise<Response>((resolve) => {
           held.answer = () => resolve(answer);
@@ -6647,10 +6617,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         state = "removed";
         generation = skillRepositoryGenerationSchema.parse(4);
         holdLibrary = true;
-        return json(200, {
-          repository: current().repository,
-          receipt_id: RECEIPT_ID,
-        });
+        return removedAnswer(current().repository);
       },
       [`POST ${ONE}/check`]: () =>
         json(200, {
@@ -6740,7 +6707,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
                         "Ran out of time",
                         true,
                       )
-                    : json(200, { repository, receipt_id: RECEIPT_ID }),
+                    : removedAnswer(repository),
                 );
             });
           },
@@ -7799,13 +7766,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
           const body = detail(ANTHROPIC, read);
           delete (body.repository as { generation?: unknown }).generation;
           return new Promise<Response>((resolve) => {
-            held.done = () =>
-              resolve(
-                json(200, {
-                  repository: body.repository,
-                  receipt_id: RECEIPT_ID,
-                }),
-              );
+            held.done = () => resolve(removedAnswer(body.repository));
           });
         },
       },
@@ -7958,15 +7919,14 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
         new Promise<Response>((resolve) => {
           held.removed = () =>
             resolve(
-              json(200, {
-                repository: detail(ANTHROPIC, {
+              removedAnswer(
+                detail(ANTHROPIC, {
                   state: "removed",
                   removed_by: USER_ID,
                   removed_at: AT,
                   generation: skillRepositoryGenerationSchema.parse(4),
                 }).repository,
-                receipt_id: RECEIPT_ID,
-              }),
+              ),
             );
         }),
     });
