@@ -1474,6 +1474,15 @@ export function createSlackSessionHandler(
         throw new SlackInboundDropped("installation_revoked");
       }
       await stopIfLeft();
+      const here = {
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        installationId: agent.installationId,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+      };
       // Input queued until now is cancelled: the thread's earlier posts are
       // in, and its later ones wait for this event's lease.
       let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
@@ -1502,13 +1511,7 @@ export function createSlackSessionHandler(
           });
         }
         await deps.notices.record({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
+          ...here,
           slackUserId: event.user,
           reason: "stop_failed",
           notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
@@ -1532,13 +1535,7 @@ export function createSlackSessionHandler(
         stopped.outcome === "restricted"
       ) {
         await deps.notices.record({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
+          ...here,
           slackUserId: event.user,
           reason: "stop_not_permitted",
           notice: {
@@ -1556,13 +1553,7 @@ export function createSlackSessionHandler(
         // Nothing to stop: the word is no input, and only whoever wrote it is
         // told, once per post.
         await deps.notices.record({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
+          ...here,
           slackUserId: event.user,
           reason: "nothing_to_stop",
           notice: { message: "nothingToStop" },
@@ -1571,13 +1562,7 @@ export function createSlackSessionHandler(
         return true;
       }
       const line = {
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
+        ...here,
         sessionId,
         sessionLinkId: link.id,
         onceKey: `${agent.installationId}:${surfaceRef}:stop:${event.ts}`,

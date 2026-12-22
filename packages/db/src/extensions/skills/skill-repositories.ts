@@ -589,9 +589,8 @@ async function managerOf(
   input: Parameters<SkillRepositoryStore["remove"]>[0],
 ): Promise<{ userId: string } | { outcome: "actor_inactive" | "outranked" }> {
   const userId = input.principal.actor?.userId;
-  if (!userId) return { outcome: "actor_inactive" };
-  const role = await lockedRole(tx, input.workspaceId, userId);
-  if (role === null) return { outcome: "actor_inactive" };
+  const role = userId && (await lockedRole(tx, input.workspaceId, userId));
+  if (!userId || !role) return { outcome: "actor_inactive" };
   if (!roleHolds(role, "workspace.manage")) return { outcome: "outranked" };
   return { userId };
 }

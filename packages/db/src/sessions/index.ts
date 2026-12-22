@@ -85,10 +85,7 @@ export {
   sessionNeedsInput,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
-export {
-  lockConversationTurnInput,
-  receiptFromRow,
-} from "./postgres-unit-of-work.ts";
+export { lockConversationTurnInput } from "./postgres-unit-of-work.ts";
 export {
   lockSessionsOf,
   moveSessionShare,
@@ -107,6 +104,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { receiptFromRow } from "./receipt-reads.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,

@@ -34,7 +34,7 @@ import {
   users,
   workspaces,
 } from "../../schema.ts";
-import { receiptFromRow } from "../../sessions/postgres-unit-of-work.ts";
+import { receiptFromRow } from "../../sessions/receipt-reads.ts";
 import { fixtureRelease } from "../../testing/spec-pins.ts";
 import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
 import { createPostgresSkillGitSourceStore } from "./skill-git-sources.ts";

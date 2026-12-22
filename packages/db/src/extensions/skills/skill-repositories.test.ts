@@ -27,7 +27,7 @@ import {
   users,
   workspaces,
 } from "../../schema.ts";
-import { receiptFromRow } from "../../sessions/postgres-unit-of-work.ts";
+import { receiptFromRow } from "../../sessions/receipt-reads.ts";
 import { createPostgresSkillRepositoryStore } from "./skill-repositories.ts";
 
 // One connection: what two replicas do to each other's locks is in
