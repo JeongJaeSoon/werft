@@ -886,7 +886,9 @@ describe("a turn its worker stopped because the worker was told to stop", () => 
           )[0]?.revision ?? null;
         let gone = false;
         let replaced = false;
-        for (const action of actions) {
+        // Every run ends on the case that matters: replaced, then a commit.
+        const ending = ["is_gone", "is_replaced", "commits_late"] as const;
+        for (const action of [...actions, ...ending]) {
           const before = await pointer();
           if (action === "asks_for_input") {
             const handed = await gateway
