@@ -69,7 +69,7 @@ import { type CheckpointSpan, NO_TURN_SPANS } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
-import { isActivity, watchStall } from "./turn-stall.ts";
+import { isActivity, toolWorking, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
 import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
@@ -1749,9 +1749,12 @@ export class WorkerHost {
   private armStall(run: AgentRun, turn: Turn): void {
     const afterSec = turn.stallAfterSec;
     if (afterSec === undefined) return;
+    const afterMs = afterSec * 1000;
+    const until = performance.now() + this.options.timeouts.maxTurnMs;
     turn.stall = watchStall({
-      afterMs: afterSec * 1000,
+      afterMs,
       waiting: () => (this.pending?.outstanding ?? 0) > 0,
+      working: () => toolWorking(this.options.engines, run, afterMs, until),
       onStall: () => {
         if (this.turn !== turn || !cuttable(turn) || this.ownerLost) return;
         this.logger.warn("worker.turn.stalled", {

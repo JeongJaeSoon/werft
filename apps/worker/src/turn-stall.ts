@@ -1,5 +1,11 @@
 import { eventEngineEvent } from "@werft-ai/contracts";
-import type { EventCodec, RuntimeEvent } from "@werft-ai/runtime-core";
+import type {
+  AgentRun,
+  EventCodec,
+  RuntimeEvent,
+} from "@werft-ai/runtime-core";
+import type { EngineExitWatch, ProcessUsage } from "./engine-processes.ts";
+import { parkReadinessOf } from "./park-readiness.ts";
 
 /**
  * While something waits on a person the clock cannot run out, and it is
@@ -14,16 +20,60 @@ export type StallWatch = {
 };
 
 /**
+ * A silent tool's processes are at work when, over one sample, they used
+ * this much CPU time (ticks of 10 ms) or passed this many bytes. A poll that
+ * only sleeps and looks stays well under both.
+ */
+export const WORK_SAMPLE_MS = 60_000;
+export const WORKING_CPU_TICKS = 100;
+export const WORKING_IO_BYTES = 1024 * 1024;
+
+/**
+ * Whether a tool the engine is running still moves, judged by what the
+ * processes under the engine use over a sample. With no tool running, or
+ * nothing to read, the answer is no. So it is past `until`, the end of the
+ * turn's time: that limit lets a running tool finish, and one that spins
+ * would otherwise never end.
+ */
+export async function toolWorking(
+  engines: Pick<EngineExitWatch, "descendants" | "usage"> | undefined,
+  run: AgentRun,
+  stallAfterMs: number,
+  until: number,
+): Promise<boolean> {
+  const readiness = parkReadinessOf(run);
+  if (readiness.ok || readiness.reason !== "tool_executing") return false;
+  if (performance.now() >= until) return false;
+  const sample = async () =>
+    (await engines?.usage?.((await engines.descendants?.()) ?? [])) ??
+    new Map<number, ProcessUsage>();
+  const before = await sample();
+  await new Promise((resolve) =>
+    setTimeout(resolve, Math.min(stallAfterMs, WORK_SAMPLE_MS)),
+  );
+  let cpuTicks = 0;
+  let ioBytes = 0;
+  for (const [pid, used] of await sample()) {
+    cpuTicks += used.cpuTicks - (before.get(pid)?.cpuTicks ?? 0);
+    ioBytes += used.ioBytes - (before.get(pid)?.ioBytes ?? 0);
+  }
+  return cpuTicks >= WORKING_CPU_TICKS || ioBytes >= WORKING_IO_BYTES;
+}
+
+/**
  * Calls `onStall` once `afterMs` passes with no `touch`. While `waiting`
  * holds, the time does not run out: it starts over from when the wait ends.
+ * It starts over too when `working` answers yes as the time runs out.
  */
 export function watchStall(options: {
   afterMs: number;
   waiting: () => boolean;
+  working?: () => Promise<boolean>;
   onStall: () => void;
 }): StallWatch {
   let lastActivity = performance.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
   const arm = (ms: number) => {
     timer = setTimeout(check, ms);
   };
@@ -40,6 +90,16 @@ export function watchStall(options: {
       return;
     }
     timer = undefined;
+    if (options.working === undefined) return options.onStall();
+    void judge(options.working);
+  };
+  const judge = async (working: () => Promise<boolean>) => {
+    const silentSince = lastActivity;
+    const moving = await working().catch(() => false);
+    // The turn may have ended, spoken or begun to wait while it was looked at.
+    if (stopped) return;
+    if (moving) lastActivity = performance.now();
+    if (lastActivity !== silentSince || options.waiting()) return check();
     options.onStall();
   };
   arm(options.afterMs);
@@ -48,6 +108,7 @@ export function watchStall(options: {
       lastActivity = performance.now();
     },
     stop: () => {
+      stopped = true;
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     },
