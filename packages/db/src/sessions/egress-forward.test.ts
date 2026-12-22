@@ -228,6 +228,144 @@ describe("the proxy's question about a destination", () => {
     expect(await find("other.example.com")).toEqual({ outcome: "unlisted" });
   });
 
+  test("[보안] a wildcard row opens every name under it at the same port, not the name itself nor a look-alike, and says it did", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId, host: "*.example.com" });
+    for (const entryRules of [false, true]) {
+      for (const host of ["a.example.com", "a.b.example.com"]) {
+        expect([host, await find(host, 443, undefined, entryRules)]).toEqual([
+          host,
+          {
+            outcome: "listed",
+            workspaceId,
+            network: "public",
+            allowedBy: "*.example.com",
+          },
+        ]);
+      }
+      for (const [host, port] of [
+        ["example.com", 443],
+        ["badexample.com", 443],
+        ["a.badexample.com", 443],
+        ["a.example.com", 8443],
+      ] as const) {
+        expect([
+          host,
+          port,
+          await find(host, port, undefined, entryRules),
+        ]).toEqual([host, port, { outcome: "unlisted" }]);
+      }
+    }
+  });
+
+  test("[보안] a row for the exact host is told before a wildcard above it, and a block of either shuts the name", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId, host: "*.example.com" });
+    await row({ workspaceId, host: "api.example.com" });
+    expect(await find()).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
+    await row({ workspaceId, host: "*.example.com", kind: "block" });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("[보안] a wildcard narrowed to read only goes to a proxy keeping entry rules with the exact row's rules, and passes when either allows", async () => {
+    const { workspaceId, find } = await asking();
+    const bundleId = await placedBundle(db, workspaceId, null);
+    await db.insert(schema.egressBundleEntries).values([
+      {
+        id: crypto.randomUUID(),
+        bundleId,
+        workspaceId,
+        host: "*.example.com",
+        port: 443,
+        network: "public" as const,
+        methods: ["GET", "HEAD", "OPTIONS"],
+      },
+      {
+        id: crypto.randomUUID(),
+        bundleId,
+        workspaceId,
+        host: "api.example.com",
+        port: 443,
+        network: "public" as const,
+        methods: ["POST"],
+      },
+    ]);
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "allow", methods: ["POST"], pathPatterns: [] },
+      ],
+    });
+    expect(
+      sortedRules(await find("docs.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      allowedBy: "*.example.com",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+      ],
+    });
+  });
+
+  test("[보안] the table refuses a wildcard anywhere but a leading *. over two labels, and a private wildcard", async () => {
+    const { workspaceId } = await asking();
+    const bundleId = await placedBundle(db, workspaceId, null);
+    const insert = (host: string, network: "public" | "private" = "public") =>
+      db.insert(schema.egressBundleEntries).values({
+        id: crypto.randomUUID(),
+        bundleId,
+        workspaceId,
+        host,
+        port: 443,
+        network,
+      });
+    for (const host of [
+      "*",
+      "*.com",
+      "docs.*.com",
+      "example.*",
+      "cdn*.example.com",
+      "*.*.example.com",
+    ]) {
+      expect([
+        host,
+        await insert(host).then(
+          () => "kept",
+          () => "refused",
+        ),
+      ]).toEqual([host, "refused"]);
+    }
+    expect(
+      await insert("*.corp.example", "private").then(
+        () => "kept",
+        () => "refused",
+      ),
+    ).toBe("refused");
+    await insert("*.docs.example.com");
+  });
+
   test("the agent's own row is read before the workspace's", async () => {
     const { workspaceId, agentId, find } = await asking();
     await row({ workspaceId, network: "public" });

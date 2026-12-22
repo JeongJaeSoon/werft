@@ -159,8 +159,17 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
 
 test("the baseline ratchet gates pull requests in a job of its own, and both jobs read only", () => {
   const job = workflow.jobs.static;
+  const typecheck = {
+    "bun scripts/changed.ts typecheck --base HEAD^1":
+      "github.event_name == 'pull_request'",
+    "bun run typecheck": "github.event_name != 'pull_request'",
+  };
+  for (const [command, condition] of Object.entries(typecheck)) {
+    const steps = job?.steps.filter((step) => step.run === command);
+    expect(steps).toHaveLength(1);
+    expect(steps?.[0]?.if).toBe(condition);
+  }
   for (const command of [
-    "bun run typecheck",
     "bun run lint",
     "bun scripts/third-party-notices.ts --check",
     "bun .github/scripts/vendor-names.ts",
@@ -169,9 +178,7 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     const steps = job?.steps.filter((step) => step.run === command);
     expect(steps).toHaveLength(1);
     expect(steps?.[0]?.if).toBe(
-      command === "bun run typecheck"
-        ? undefined
-        : "!cancelled() && steps.install.outcome == 'success'",
+      "!cancelled() && steps.install.outcome == 'success'",
     );
   }
   expect(job?.permissions).toBeUndefined();
@@ -696,7 +703,13 @@ const plannedConsumers = [
 ] as const;
 
 // The heavy jobs `integration` holds to the plan; `check` does not wait for them.
-const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
+const heavyConsumers = [
+  "k8s-smoke",
+  "sdk-pack-smoke",
+  "ui-pack",
+  "compose-scenes",
+  "otel-ingest",
+] as const;
 
 function productNeeds() {
   return {
@@ -926,6 +939,8 @@ test("required integration never treats an unplanned skip as success", () => {
     "k8s-smoke",
     "sdk-pack-smoke",
     "ui-pack",
+    "compose-scenes",
+    "otel-ingest",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -976,6 +991,8 @@ const planKey = {
   "k8s-smoke": "k8s",
   "sdk-pack-smoke": "sdk_pack",
   "ui-pack": "ui_pack",
+  "compose-scenes": "compose_scenes",
+  "otel-ingest": "otel",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1000,12 +1017,16 @@ test.each(heavyConsumers)(
           k8s: "false",
           sdk_pack: "false",
           ui_pack: "false",
+          compose_scenes: "false",
+          otel: "false",
           [flag]: plan,
         },
       },
       "k8s-smoke": { result: "skipped" },
       "sdk-pack-smoke": { result: "skipped" },
       "ui-pack": { result: "skipped" },
+      "compose-scenes": { result: "skipped" },
+      "otel-ingest": { result: "skipped" },
       [job]: result === undefined ? undefined : { result },
     });
     expect(heavyVerdict(needs("true", "success"))).toBe(0);
@@ -2569,7 +2590,7 @@ describe("scripts/changed.ts changedFiles", () => {
     expect(files).toEqual(["a.ts", "new.ts"]);
     expect(calls).toEqual([
       "merge-base origin/main HEAD",
-      "diff --name-only abc123",
+      "diff --name-only --no-renames abc123",
       "ls-files --others --exclude-standard",
     ]);
   });
@@ -2654,7 +2675,7 @@ describe("scripts/changed.ts plan", () => {
     const made = plan("typecheck", ["bun.lock"], packages, targets, suite);
     expect(names(made)).toEqual(targets.map(({ name }) => name));
     expect(made.run === "typecheck" && made.label).toBe(
-      "a root config changed, 6 typecheck targets",
+      "a root config changed, 6 typecheck targets: packages/core packages/db apps/web apps/docs root tests",
     );
   });
 
@@ -2730,6 +2751,22 @@ describe("scripts/changed.ts as a command", () => {
     const result = changed("nope");
     expect(result.exitCode).toBe(2);
     expect(result.stderr.toString()).toContain("usage:");
+  });
+
+  test("--base without a commit, or a second mode, exits 2", () => {
+    expect(changed("typecheck", "--base").exitCode).toBe(2);
+    const empty = changed("typecheck", "--base", "");
+    expect(empty.exitCode).toBe(2);
+    expect(empty.stderr.toString()).toContain("--base needs a commit");
+    expect(changed("typecheck", "test").exitCode).toBe(2);
+  });
+
+  test("--base an unknown commit names it and exits 2", () => {
+    const result = changed("typecheck", "--base", "no-such-commit-zz");
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain(
+      "cannot compare with no-such-commit-zz",
+    );
   });
 
   test("without origin/main it asks for a fetch and exits 2", () => {
