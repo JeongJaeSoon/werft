@@ -1190,7 +1190,9 @@
         "fspick",
         "pivot_root",
         "sethostname",
-        "setdomainname"
+        "setdomainname",
+        "keyctl",
+        "add_key"
       ],
       "action": "SCMP_ACT_ALLOW",
       "comment": "kata-check: user, mount and network namespaces for rootless docker"
