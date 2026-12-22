@@ -351,6 +351,70 @@ describe("WorkerHost ready report", () => {
     );
   });
 
+  test("a replaced base is reported and told, a workspace brought back alone and an older gateway included", async () => {
+    const replaced = {
+      revision: 4,
+      conflicts: 1,
+      kept: ["image.bin"],
+      commits: ["fix the thing"],
+      branches: [],
+      stashes: 0,
+    };
+    class OldGateway extends FakeWorkerGateway {
+      override async ready(request: Parameters<FakeWorkerGateway["ready"]>[0]) {
+        if (request.replaced_base !== undefined) {
+          this.readies.push(request);
+          throw new WorkerGatewayRequestError(
+            400,
+            "BAD_REQUEST",
+            "Request body is invalid",
+            false,
+          );
+        }
+        return super.ready(request);
+      }
+    }
+    // No `restore` on the claim: only the workspace comes back.
+    const gateway = new OldGateway();
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      {
+        checkpoints: {
+          ...committedOn(gateway),
+          restorePlan: async () => ({ mode: "new", replacedBase: replaced }),
+        },
+        gateway,
+      },
+    );
+    gateway.enqueue("go on");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the first turn");
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(gateway.readies.map((ready) => ready.replaced_base)).toEqual([
+      {
+        revision: 4,
+        conflicts: 1,
+        kept: 1,
+        commits: 1,
+        branches: 0,
+        stashes: 0,
+      },
+      undefined,
+    ]);
+    const first = runtime.inputs[0]?.message;
+    expect(first).toContain("1 conflicts are marked in the files");
+    expect(first).toContain("image.bin");
+    expect(first).toContain("fix the thing");
+    expect(first).toEndWith("\n\ngo on");
+  });
+
   test("a restore that left stash entries out reports them at ready and says so before the first input only", async () => {
     const gateway = restoredGateway();
     const { host, runtime } = harness(
