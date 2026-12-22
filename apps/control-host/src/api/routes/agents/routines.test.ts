@@ -332,6 +332,9 @@ describe("the other routine routes", () => {
       "thread_work_stopped",
       "budget_refused",
       "membership_unconfirmed",
+      "unchanged",
+      "source_unreadable",
+      "awaited_input",
     ];
     const read = await detailOf(reasons);
     expect(read.status).toBe(200);

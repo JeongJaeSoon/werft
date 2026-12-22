@@ -15,6 +15,10 @@ import { createUnlisted } from "../apps/egress-proxy/src/unlisted.ts";
 import * as schema from "../packages/db/src/schema.ts";
 import { recordEgressDenial } from "../packages/db/src/sessions/egress-denials.ts";
 import {
+  insertEgressBundleEntries,
+  placedBundle,
+} from "../packages/db/src/sessions/egress-destinations.ts";
+import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "../packages/db/src/sessions/egress-forward.ts";
@@ -71,7 +75,10 @@ afterEach(async () => {
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
-async function scene(refusalMemoryMs?: number) {
+async function scene(
+  refusalMemoryMs?: number,
+  resolve: (host: string) => Promise<string[]> = async () => [],
+) {
   const db = drizzle(client, { schema });
   const worker = await claimedSession(
     db,
@@ -92,11 +99,16 @@ async function scene(refusalMemoryMs?: number) {
     [hashToken(WORKER_TOKEN), attemptId],
   );
 
+  /** Each address the API let through: the host and the wildcard that did. */
+  const accesses: [string, string | undefined][] = [];
   const forward = createEgressForwardHandler({
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
       mark: createPostgresEgressForwardMark(db),
+      recordAccess: async (access) => {
+        accesses.push([access.host, access.allowedBy]);
+      },
       revoked: () => {},
       credentialRoute: async () => false,
       credentialHosts: async () => [],
@@ -133,13 +145,13 @@ async function scene(refusalMemoryMs?: number) {
       installationRefusal,
       privateRefusal,
     },
-    resolve: async () => [],
+    resolve,
     now: () => clock,
     ...(refusalMemoryMs === undefined ? {} : { refusalMemoryMs }),
   });
   const unlisted = createUnlisted({
     logger: silent,
-    resolve: async () => [],
+    resolve,
     reportDenial: () => {},
     forwardAllow,
   });
@@ -240,9 +252,54 @@ async function scene(refusalMemoryMs?: number) {
     );
   };
 
+  /** One refused request to `host`, by CONNECT or as a forwarded URL. */
+  const ask = (kind: "connect" | "forward", host: string) =>
+    unlisted(
+      {
+        kind,
+        host,
+        port: PORT,
+        proxyAuthorization: () => undefined,
+        ...(kind === "forward" ? { methods: ["GET"], path: "/" } : {}),
+      },
+      {
+        allowed: false,
+        failure: "denied",
+        reason: "destination is not allowlisted",
+      },
+      WORKER_TOKEN,
+      `egress denied: destination is not allowlisted (${host}:${PORT})`,
+      PEER,
+      () => 5_000,
+    );
+
+  /** An allowed address of the session's whole workspace, every method. */
+  async function allow(host: string): Promise<void> {
+    const { rows } = await client.query<{ workspace_id: string }>(
+      "SELECT workspace_id FROM sessions WHERE id = $1",
+      [sessionId],
+    );
+    const workspaceId = rows[0]?.workspace_id;
+    if (workspaceId === undefined) throw new Error("no workspace");
+    await insertEgressBundleEntries(db, [
+      {
+        id: crypto.randomUUID(),
+        bundleId: await placedBundle(db, workspaceId, null),
+        workspaceId,
+        host,
+        port: PORT,
+        network: "public",
+        methods: null,
+      },
+    ]);
+  }
+
   return {
     attemptId,
     knock,
+    ask,
+    accesses,
+    allow,
     nextTurn,
     anotherAttempt,
     rowsOf,
@@ -292,4 +349,43 @@ describe("a refusal the proxy remembers", () => {
     expect(s.asks()).toBe(2);
     expect(await s.rowsOf(s.attemptId, other)).toEqual([1, 1]);
   });
+});
+
+// The API's answer through the proxy's own CONNECT and forwarded-URL paths,
+// not the lookup alone: a `*.example.com` row opens the names under it.
+describe("a wildcard row, asked about on each of the proxy's paths", () => {
+  for (const kind of ["connect", "forward"] as const) {
+    test(`[보안] ${kind}: *.example.com opens the names under it, not example.com itself nor a name that only ends the same`, async () => {
+      const s = await scene(0, async () => ["93.184.216.34"]);
+      await s.allow("*.example.com");
+      await s.nextTurn();
+      const outcomes: [string, string, number | undefined][] = [];
+      for (const host of [
+        "docs.example.com",
+        "a.b.example.com",
+        "example.com",
+        "badexample.com",
+        "example.com.evil.test",
+      ]) {
+        const answer = await s.ask(kind, host);
+        outcomes.push([
+          host,
+          answer.kind,
+          answer.kind === "reply" ? answer.status : undefined,
+        ]);
+      }
+      expect(outcomes).toEqual([
+        ["docs.example.com", "open", undefined],
+        ["a.b.example.com", "open", undefined],
+        ["example.com", "reply", 403],
+        ["badexample.com", "reply", 403],
+        ["example.com.evil.test", "reply", 403],
+      ]);
+      // The access record names the wildcard row that let each through.
+      expect(s.accesses).toEqual([
+        ["docs.example.com", "*.example.com"],
+        ["a.b.example.com", "*.example.com"],
+      ]);
+    });
+  }
 });
