@@ -67,4 +67,5 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // composition.ts hands `runtime_config.agents_md` to the runtime, and
   // worker-host.ts puts a turn's `preface` ahead of its input.
   agents_md: true,
+  session_environment: true,
 };

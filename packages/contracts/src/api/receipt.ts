@@ -222,6 +222,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's WebSearch switch or its domain list changed.
+  "set_web_search",
+  // One agent's WebSearch turned off or back on; the result holds the value
+  // before and after.
+  "set_agent_web_search",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   "set_workspace_permissions",
@@ -306,6 +311,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // Installation settings by key: each changed key's value and the one
   // before it.
   "update_installation_config",
+  // A conversation runtime's bearer taken back by an admin: the token's id
+  // and seat and the turns it held. Never its text or its hash.
+  "revoke_conversation_runtime_token",
+  // A token taken back and now forgotten: its id and seat.
+  "delete_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",

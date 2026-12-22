@@ -18,6 +18,7 @@ import type {
   AgentPullRequestService,
   AgentService,
   AgentUsageService,
+  AgentWebSearchService,
   AgentWorkspaceMcpService,
   ApiConnectionService,
   ApiKeyService,
@@ -79,6 +80,7 @@ import type {
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
+import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
@@ -122,6 +124,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
+import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
@@ -139,6 +142,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -283,6 +287,7 @@ function apiApp() {
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
@@ -345,6 +350,10 @@ function apiApp() {
         {} as LostCheckpointNoticesAdmin,
       );
       registerInstallationStatusRoutes(router, {} as InstallationStatusReader);
+      registerConversationRuntimeTokenRoutes(
+        router,
+        {} as ConversationRuntimeTokensAdmin,
+      );
       registerWorkspaceRoutes(router, {} as WorkspaceRouteDeps);
       registerAuditLogRoutes(router, {} as AuditLogService);
       registerAchievementRoutes(router, {} as AchievementRuleService);

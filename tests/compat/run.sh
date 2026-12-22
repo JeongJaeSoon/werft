@@ -4,8 +4,13 @@
 #
 #   1  the old release, from its own checkout and its own images
 #   2  this checkout's migrate (the new schema) under the old control-host
-#   3  this checkout's proxy, image and settings, under the old control-host
+#   3  this checkout's proxy, image and settings
 #   4  this checkout's control-host in every role, the old worker image
+#
+# 3 and 4 run in the order CHANGELOG.md's newest release tells an operator
+# (tests/compat/upgrade-order.ts), the proxy first where it tells none; each
+# stage writes the part it brought up to $COMPAT_OUT/applied, and the run
+# fails unless that is the told order.
 #
 # and with COMPAT_RESUME=1, the scene a release's restorableRuntimes rests on:
 #
@@ -13,10 +18,9 @@
 #   6  the new worker image for every launch, its runtime naming the old
 #      image's build as one it resumes: that session resumes on it
 #
-# The proxy goes before the control-host and never after it: the new API
-# grants no private upstream while a proxy that does not report its own
-# addresses is still running, so the two images are upgraded together or the
-# proxy first.
+# The new API grants no private upstream while a proxy that does not report
+# its own addresses is still running: with the control-host first, stage 4's
+# turns reach only what needs no such grant until stage 3.
 #
 # One compose project lives through all four, so the database, object
 # store, installation id and secrets stay, except the catalog MCP's.
@@ -95,12 +99,15 @@ done
 # own compose files: a role the release has and this checkout lacks (or the
 # reverse) is named only where it exists. Arguments after the checkout are more
 # `-f` pairs, read on top of `files`.
-roles() {
+config_json() {
   local dir="$1"
   shift
   (cd "$dir" && API_IMAGE=compat-control-host WORKER_IMAGE=compat-worker \
     EGRESS_PROXY_IMAGE=compat-egress-proxy \
-    docker compose "${files[@]}" "$@" --profile apps config --format json) |
+    docker compose "${files[@]}" "$@" --profile apps config --format json)
+}
+roles() {
+  config_json "$@" |
     jq -r '.services | to_entries[]
       | (.value.build.dockerfile // "") as $file
       | if .key == "fake-git" or (.key == "fake-mcp" and $file != "") then "fake-build \(.key)"
@@ -130,12 +137,18 @@ export EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST="fake-git:3000,fake-messages:4010,fak
 # build; the fakes run from this checkout. A role given no image keeps the
 # build of its own compose files. The API signs for `store`, which it adds.
 overlay() {
-  local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
+  local dir="$1" control_host="$2" egress_proxy="$3" path="$4" own
   shift 4
+  # A fake runs this checkout's code, so it starts the way this checkout's
+  # files start it: a release names the paths its own testkit had.
+  own="$(config_json "$root")"
+  own_field() {
+    jq -c --arg s "$1" --arg f "$2" '.services[$s][$f] // empty' <<<"$own"
+  }
   {
     echo "services:"
     roles "$dir" "$@" | while read -r role service; do
-      local image=""
+      local image="" command dockerfile
       case "$role" in
         control-host) image="$control_host" ;;
         worker) image="$worker_image" ;;
@@ -143,11 +156,21 @@ overlay() {
       esac
       echo "  ${service}:"
       case "$role" in
-        fake-build)
-          printf '    build:\n      context: %s\n' "$root"
-          continue ;;
-        fake)
-          printf '    volumes: !override\n      - %s:/app:ro\n' "$root"
+        fake-build | fake)
+          if [ "$role" = fake-build ]; then
+            printf '    build:\n      context: %s\n' "$root"
+            dockerfile="$(jq -r --arg s "$service" '.services[$s].build | "\(.dockerfile // "")\t\(.target // "")"' <<<"$own")"
+            [ -z "${dockerfile%%$'\t'*}" ] || printf '      dockerfile: %s\n' "${dockerfile%%$'\t'*}"
+            [ -z "${dockerfile#*$'\t'}" ] || printf '      target: %s\n' "${dockerfile#*$'\t'}"
+          else
+            printf '    volumes: !override\n      - %s:/app:ro\n' "$root"
+          fi
+          command="$(own_field "$service" command)"
+          if [ -n "$command" ]; then
+            printf '    command: !override %s\n' "$command"
+          else
+            printf '    command: !reset null\n'
+          fi
           continue ;;
       esac
       if [ -n "$image" ]; then
@@ -309,6 +332,7 @@ built=()
   { tail -50 "$out/build.log" >&2; exit 1; }
 dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
   { tail -50 "$out/migrate.log" >&2; exit 1; }
+echo migrate >>"$out/applied"
 # A release that still has the owner role reads the first owner as an admin
 # now and refuses its owner-only settings writes until stage 4 replaces it: a
 # connection's key, not a repository's, which it lets an admin write. A
@@ -327,19 +351,35 @@ answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
   { echo "compat: the old release answered $answered, not $expected, to the first admin's settings write after the migrate" >&2; exit 1; }
 drive 2
 
-begin 3 "the proxy of ${new_egress_proxy:-this checkout}"
-# An upgrade applies the release's deployment config as a whole, so the proxy
-# takes this checkout's settings with its image.
-dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
-  { tail -50 "$out/up-proxy.log" >&2; exit 1; }
-drive 3
+upgrade_proxy() {
+  begin 3 "the proxy of ${new_egress_proxy:-this checkout}"
+  # An upgrade applies the release's deployment config as a whole, so the
+  # proxy takes this checkout's settings with its image.
+  dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
+    { tail -50 "$out/up-proxy.log" >&2; exit 1; }
+  echo egress-proxy >>"$out/applied"
+  drive 3
+}
 
-begin 4 "every control-host role of ${new_control_host:-this checkout}"
-dc up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-new.log" 2>&1 ||
-  { tail -50 "$out/up-new.log" >&2; exit 1; }
-# The recreated api has a new ephemeral port.
-export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
-drive 4
+upgrade_control_host() {
+  begin 4 "every control-host role of ${new_control_host:-this checkout}"
+  dc up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-new.log" 2>&1 ||
+    { tail -50 "$out/up-new.log" >&2; exit 1; }
+  echo control-host >>"$out/applied"
+  # The recreated api has a new ephemeral port.
+  export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
+  drive 4
+}
+
+# The proxy and the control-host go up in the order CHANGELOG.md tells an
+# operator; with none told, the proxy first.
+# upgrade-order.ts says which and why; no told order is no failure.
+first="$(bun tests/compat/upgrade-order.ts first CHANGELOG.md)"
+case "$first" in
+  control-host) upgrade_control_host; upgrade_proxy ;;
+  egress-proxy) upgrade_proxy; upgrade_control_host ;;
+  *) echo "compat: upgrade-order.ts named no first part ('${first}')" >&2; exit 1 ;;
+esac
 
 if [ "${COMPAT_RESUME:-0}" = 1 ]; then
   begin 5 "a checkpoint that thinks and runs a tool, on the old worker"
@@ -382,8 +422,11 @@ if [ "${COMPAT_RESUME:-0}" = 1 ]; then
   docker compose -p "$project" "${files[@]}" -f "$out/overlay-resume.yml" --profile apps \
     up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-resume.log" 2>&1 ||
     { tail -50 "$out/up-resume.log" >&2; exit 1; }
+  echo worker >>"$out/applied"
   export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
   drive 6
 fi
 
+# What the run brought up, as it did, against what CHANGELOG.md tells.
+bun tests/compat/upgrade-order.ts check CHANGELOG.md "$out/applied" >&2
 echo "compat: passed in $((SECONDS - started))s" >&2

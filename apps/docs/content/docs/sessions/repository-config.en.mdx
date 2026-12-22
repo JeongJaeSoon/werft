@@ -7,7 +7,7 @@ description: "A design for declaring the tools, docker, environment variables an
 This page describes a feature that is still to be built. Werft does not read `.werft/config.yaml` today, and not all of the settings and notifications described here exist yet. Details may change during implementation.
 </Callout>
 
-You declare what a repository's code needs to run in a single file, `.werft/config.yaml`, at the repository root. It is the only file Werft reads in `.werft/`. Werft reads the version committed on the branch the session uses. It does not read edits made on the agent's work branch or in its working directory.
+You declare what a repository's code needs to run in a single file, `.werft/config.yaml`, at the repository root. It is the only file Werft reads in `.werft/`. Werft reads the latest commit on the branch registered in the catalog. Changes confined to the session's working branch or working directory have no effect.
 
 ## Decisions
 
@@ -97,7 +97,8 @@ The session is never blocked.
 | The file is invalid, or its `version` is unknown to this installation | Last successfully read configuration, or the default environment if there is none | Yes |
 
 - An error in any single known field makes the whole file invalid, so that a typo such as `docker: ture` does not silently become `false`.
-- An unknown field is ignored on its own, and you are told.
+- The file can contain up to 64 KiB, 20 tools and 100 environment variables. Each of `setup` and `start` can contain up to 50 commands. Each command, tool value and environment variable value can be up to 4 KiB. Exceeding any limit invalidates the whole file.
+- Werft ignores unknown fields and tells you their names. It discards `preview` without notifying you.
 - Administrator permissions (blocking docker, allowed hosts, secret keys) are not remembered. Werft checks the current settings every time it starts a worker.
 
 ## Four repository cases

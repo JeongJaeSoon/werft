@@ -15,6 +15,7 @@ import {
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
+  turnsForStatus,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
@@ -279,6 +280,23 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
                 // A row from before its language reads English.
                 locale: userLocaleSchema.safeParse(posted.locale).data ?? "en",
               },
+      };
+    },
+
+    async statusOf(link) {
+      const [row] = await db
+        .select({ muted: t.muted })
+        .from(t)
+        .where(
+          and(
+            eq(t.id, link.id.toLowerCase()),
+            eq(t.sessionId, link.sessionId.toLowerCase()),
+          ),
+        )
+        .limit(1);
+      return {
+        muted: row?.muted ?? false,
+        ...(await turnsForStatus(db, link.sessionId)),
       };
     },
 

@@ -25,6 +25,7 @@ import { AgentBudget } from "./budget.tsx";
 import { CardEditor } from "./card-editor.tsx";
 import { CredentialUnbound, unboundRefs } from "./credentials.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
+import { AgentDocker } from "./docker.tsx";
 import { EffectiveBehavior } from "./effective-behavior.tsx";
 import { AgentInstructions } from "./instructions.tsx";
 import { CardSummary } from "./overview.tsx";
@@ -258,6 +259,7 @@ export function SettingsTab({
         onOutcome={outcomeAt("skills")}
       />
       <AgentPackages detail={detail} />
+      <AgentDocker detail={detail} />
       <TabSection
         anchor="set-release"
         ref={releaseSection}

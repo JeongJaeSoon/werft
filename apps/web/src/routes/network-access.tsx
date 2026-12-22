@@ -40,7 +40,7 @@ import {
 import { Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
@@ -49,6 +49,11 @@ import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { InspectedHttps } from "./network-access-ca.tsx";
+import {
+  ImportPresets,
+  type PendingRow,
+  PendingRows,
+} from "./network-access-presets.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
 import {
   DenialLines,
@@ -148,6 +153,9 @@ function NetworkAccess() {
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [filter, setFilter] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [pending, setPending] = useState<PendingRow[]>([]);
+  const role = useRole();
   const names = new Map(
     (agents.data?.items ?? []).map((agent) => [agent.id, agent.name]),
   );
@@ -162,18 +170,31 @@ function NetworkAccess() {
       title={t("networkAccess.title")}
       description={t("networkAccess.description")}
       actions={
-        <Button
-          type="button"
-          variant="outline"
-          onClick={(event) => {
-            setOutcome(null);
-            setOpener(event.currentTarget);
-            setAdding(true);
-          }}
-        >
-          <Plus aria-hidden="true" />
-          {t("networkAccess.add")}
-        </Button>
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={(event) => {
+              setOutcome(null);
+              setOpener(event.currentTarget);
+              setImporting(true);
+            }}
+          >
+            {t("networkAccess.preset.open")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={(event) => {
+              setOutcome(null);
+              setOpener(event.currentTarget);
+              setAdding(true);
+            }}
+          >
+            <Plus aria-hidden="true" />
+            {t("networkAccess.add")}
+          </Button>
+        </>
       }
     >
       <Tabs defaultValue="allowed">
@@ -195,6 +216,17 @@ function NetworkAccess() {
           <div className="flex flex-col gap-[var(--werft-space-block)]">
             <Text variant="sub">{t("networkAccess.otherPaths")}</Text>
             <OutcomeLine outcome={outcome} live />
+            <PendingRows
+              rows={pending}
+              onRows={setPending}
+              saved={items}
+              agents={agents.data?.items ?? []}
+              refusalOf={(error) =>
+                reasonRefusal(t, error, REFUSALS, "workspace.manage", role)
+              }
+              onOutcome={setOutcome}
+              queryKey={networkAccessKey(client)}
+            />
             {destinations.isPending ? (
               <Skeleton width="60%" label={t("status.loading.title")} />
             ) : destinations.isError ? (
@@ -255,6 +287,13 @@ function NetworkAccess() {
         opener={opener}
         agents={agents.data?.items ?? []}
         onOutcome={setOutcome}
+      />
+      <ImportPresets
+        open={importing}
+        onOpenChange={setImporting}
+        opener={opener}
+        agents={agents.data?.items ?? []}
+        onImport={(rows) => setPending((now) => [...now, ...rows])}
       />
     </Page>
   );

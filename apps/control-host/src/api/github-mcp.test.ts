@@ -9,14 +9,13 @@ import type {
 import * as schema from "@werft-ai/db";
 import {
   createPostgresGitHubMcpStore,
+  createPostgresLookAroundProposals,
   createPostgresMcpEgressStore,
   createPostgresPullRequests,
   createPostgresPushIntents,
   createPostgresPushRequests,
   createPostgresSessionUnitOfWork,
-  createPostgresWerftStatusStore,
   createPostgresWorkerUnitOfWork,
-  sessionResponseLanguage,
   settleTurnPushIntents,
   turnRowPlace,
 } from "@werft-ai/db";
@@ -43,6 +42,7 @@ import {
   type SessionCatalog,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
+  WERFT_PROPOSE_TASK_TOOL,
   type WerftMcpPart,
   werftMcpBinding,
   werftMcpToolNames,
@@ -54,6 +54,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { errorOf } from "../testing/api-error.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { authorizerError } from "../testing/listener-refusal.ts";
+import { wireWerftMcpStores } from "../wiring/werft-mcp.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
@@ -130,12 +131,14 @@ beforeEach(async () => {
   werftParts = werftMcpParts(
     { version: WERFT_VERSION },
     {
-      statusStore: createPostgresWerftStatusStore(db),
-      responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
+      ...wireWerftMcpStores(db),
       authorization: createAuthorizationPolicy({
         identity: schema.createDatabaseIdentityReader(db),
         agents: schema.createDatabaseAgentAuthority(db),
         sessions: schema.createPostgresSessionShareStore(db),
+      }),
+      lookAroundProposals: createPostgresLookAroundProposals(db, {
+        openForMs: async () => 86_400_000,
       }),
     },
   );
@@ -740,7 +743,7 @@ describe("the built-in werft MCP server on stored rows", () => {
     });
   });
 
-  test("a release that denies it still reaches it, and it lists what its parts serve", async () => {
+  test("a release that denies it still reaches it, and it lists what its parts serve but a look-around run's tool, which it refuses by name", async () => {
     const { token } = await seeded({
       github: null,
       denyWerft: true,
@@ -756,7 +759,75 @@ describe("the built-in werft MCP server on stored rows", () => {
       (
         listed.body as { result: { tools: Array<{ name: string }> } }
       ).result.tools.map((tool) => tool.name),
-    ).toEqual(werftMcpToolNames(werftParts));
+    ).toEqual(
+      werftMcpToolNames(werftParts).filter(
+        (name) =>
+          name !== WERFT_PROPOSE_TASK_TOOL &&
+          name !== "report_repository_commands",
+      ),
+    );
+    const called = await relay(
+      token,
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: WERFT_PROPOSE_TASK_TOOL, arguments: {} },
+      },
+      "werft",
+    );
+    expect(called.body).toMatchObject({
+      error: { code: -32602, message: "Unknown tool" },
+    });
+    expect(
+      await db
+        .select({ id: schema.taskProposals.id })
+        .from(schema.taskProposals),
+    ).toEqual([]);
+  });
+
+  test("the signed werft grant can report only commands delivered on its running turn", async () => {
+    const { token, claim } = await seeded({ github: null, werft: true });
+    const report = (args: unknown) =>
+      relay(
+        token,
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "report_repository_commands", arguments: args },
+        },
+        "werft",
+      );
+    const args = { repository: "web", outcome: "refused" };
+    expect((await report(args)).body).toMatchObject({
+      error: { message: "Unknown tool" },
+    });
+    const [turn] = await db
+      .select()
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, claim.session_id));
+    if (!turn) throw new Error("missing turn");
+    await db
+      .update(schema.attempts)
+      .set({ reportsRepositoryCommands: true })
+      .where(eq(schema.attempts.id, claim.attempt_id));
+    await db.insert(schema.sessionRepositoryCommands).values({
+      sessionId: claim.session_id,
+      turnId: turn.id,
+      attemptId: claim.attempt_id,
+      repositoryId: "web",
+      configCommit: "abc",
+      configHash: "a",
+      moment: "session_start",
+      canReport: true,
+    });
+    expect((await report({ ...args, repository: "other" })).body).toMatchObject(
+      { result: { isError: true } },
+    );
+    expect((await report(args)).body).toMatchObject({
+      result: { structuredContent: { outcome: "refused" } },
+    });
   });
 
   test("a grant for one built-in server does not open the other", async () => {

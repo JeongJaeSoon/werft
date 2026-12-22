@@ -31,7 +31,6 @@ import {
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
-  createPostgresGitHubGateStore,
   createPostgresGitHubInstallationStore,
   createPostgresGitHubMcpStore,
   createPostgresGitHubOAuthStore,
@@ -84,7 +83,6 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
-  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -107,7 +105,6 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
-  sessionResponseLanguage,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -142,8 +139,6 @@ import {
   createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
-  createGitHubConnectionResolver,
-  createGitHubGate,
   createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
@@ -201,6 +196,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
+import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
@@ -214,7 +210,7 @@ import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
-  wireGitHubConnections,
+  wireGitHubGate,
   wireGitHubManifestConverter,
   wireGitHubRegistry,
   wireGitHubSkillReader,
@@ -242,6 +238,8 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { startConfigReads } from "../wiring/werft-config-pass.ts";
+import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -289,10 +287,10 @@ import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   conversationRuntimeConfigFromEnv,
-  conversationRuntimeRoutes,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
+import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
@@ -439,6 +437,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -1512,26 +1511,19 @@ const githubApps = createGitHubAppService({
       logger.warn("GitHub installation state refused", { check }),
   },
 });
-// Every GitHub token (clone, push, pull requests, Actions) is issued here,
-// from one connection per repository and so one token cache.
-const githubGateStore = createPostgresGitHubGateStore(db);
-const githubConnections = wireGitHubConnections({
-  catalog,
-  registry: registeredGitHub,
-  logger,
-  ...outbound.github,
-});
-const githubResolver = createGitHubConnectionResolver({
-  connections: githubConnections,
-  pins: githubPins,
-});
-const github = createGitHubGate({
-  store: githubGateStore,
-  catalog,
-  connections: githubConnections,
-  resolver: githubResolver,
-  agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
-});
+const { github, githubGateStore, githubConnections, githubResolver } =
+  wireGitHubGate({
+    db,
+    catalog,
+    registry: registeredGitHub,
+    logger,
+    pins: githubPins,
+    agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
+    ...outbound.github,
+  });
+const installed = installedAgentDeps(process.env).installedIsolation();
+const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
+startConfigReads(repositoryConfigDeps);
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,
@@ -1614,6 +1606,7 @@ const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
 const repositoryAttachments = createRepositoryAttachmentService({
+  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
@@ -1746,11 +1739,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-    authorization,
-  },
+  { ...werftMcpStores(db, installationConfig), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2195,6 +2184,14 @@ const slackPresses = wireSlackPresses({
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };
+const runtimeEnrollment = startConversationRuntimeEnrollment({
+  db,
+  queue: conversationTurnQueue,
+  config: conversationRuntime,
+  authorization,
+  guard: ambiguousPaths,
+  listener,
+});
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
@@ -2294,6 +2291,7 @@ const app = createApiApp({
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);
     registerInstallationConfigRoutes(router, installationConfigAdmin);
+    registerConversationRuntimeTokenRoutes(router, runtimeEnrollment.admin);
     registerLostCheckpointNoticeRoutes(router, lostCheckpointNoticesAdmin);
     registerInstallationStatusRoutes(router, installationStatusReader);
     registerAchievementRoutes(router, achievementRules);
@@ -2426,11 +2424,7 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () =>
-    conversationRuntimeRoutes(db, conversationRuntime, logger, {
-      turns: conversationTurns,
-      readTools: conversationReads.readTools,
-    }),
+  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
 // Workers and the conversation runtime call /internal here, through the
@@ -2474,6 +2468,7 @@ const operatorTurns =
           catalog,
           runtimeKinds: installedRuntimeKinds,
         }),
+        runtimeTokens: runtimeEnrollment.operator,
         logger,
         guard: ambiguousPaths,
       });
@@ -2482,7 +2477,7 @@ const operatorTurns =
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
   installationConfig,
-  { db, logger, guard: ambiguousPaths, conversationRuntime },
+  { db, logger, guard: ambiguousPaths, conversationRuntime, runtimeEnrollment },
 );
 
 // Pools close last: requests still draining hold their clients until then.
@@ -2521,14 +2516,7 @@ onStopSignals(
                 close: () => conversationTurnNotifier.close(),
               },
             ]),
-        ...(operatorTurns === undefined
-          ? []
-          : [
-              {
-                name: "operator-conversation-turns",
-                close: () => operatorTurns.stop(),
-              },
-            ]),
+        ...runtimeEnrollment.closers(operatorTurns),
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []

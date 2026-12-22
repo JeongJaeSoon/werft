@@ -105,7 +105,7 @@ export async function main(
 }
 
 /** The OS user running the command, by number where the runtime gives no name. */
-function operatorUser(): string {
+export function operatorUser(): string {
   let name = "";
   try {
     name = userInfo().username;

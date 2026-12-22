@@ -61,6 +61,31 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 
 The public package registries, GitHub Packages and the object store are saved. Werft already opens and handles them through their own routes, so the entry shows "This address is already open and Werft handles it. This entry does nothing on its own." (the API returns `notice: "credential_route"`). Requests to them keep their route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; the object store through its credential route. No direct path without the credential opens.
 
+### Import an address set [#import-sets]
+
+Common addresses can be brought into the table together with **Import a set**. Sets ship with the Werft release, and choosing one opens nothing.
+
+1. Click **Import a set**, choose the sets and the scope (the whole workspace or one agent), then click **Add to the table**.
+2. The sets' addresses enter above the table as "Unsaved" entries, each showing the set it came from. Nothing is saved on the server yet.
+3. Adjust entries with **Edit** (address, port, methods, scope) or **Drop**. An entry the table already has shows "Already there" and is not saved.
+4. Click **Save** to save the remaining entries one by one as ordinary allowed addresses. An entry that cannot be saved (a metadata or installation address, a credential route address and the like) stays with its reason, without stopping the others. Leaving the page without saving drops the unsaved entries and opens nothing.
+
+- A saved entry is the same as one typed in. It keeps no link to its set, so a later release that changes the set leaves saved entries as they are.
+- Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`npm`, `pypi` and so on). The API takes `preset` in the body too.
+- An address Werft already opens, such as a public package registry, is saved and shows the "already open" notice above.
+- Only workspace admins import and save. Agent managers get no button.
+
+The first release's sets (all on port `443`, read only):
+
+| Set | Addresses |
+| --- | --- |
+| npm | `registry.npmjs.org` |
+| PyPI | `pypi.org`, `files.pythonhosted.org` |
+| Go modules | `proxy.golang.org`, `sum.golang.org` |
+| crates.io | `index.crates.io`, `static.crates.io` |
+| Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
+| GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
+
 ## Narrow by method and path [#methods-and-paths]
 
 For an address with at least one entry that picks methods or sets path patterns (a narrowed entry), the egress proxy opens HTTPS and judges each request ([HTTPS inspection](#https-inspection)). An address with no narrowed entry is not opened and is judged only when the connection starts, as before.
@@ -105,6 +130,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `rule_error` | An entry's rules could not be read |
 | `websocket` | Asked for a connection upgrade such as websocket at an address Werft opens |
 | `tls_handshake_failed` | The tool did not finish TLS with Werft's certificate (it may not trust the certificate) |
+| `web_search_off` | A model call carried the web search tool while web search is off for the agent. The host is the model connection's |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
@@ -169,6 +195,30 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
 | `409 request_closed` | Request was already allowed or returned |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
+
+## Web search [#web-search]
+
+Web search (WebSearch) is a path of its own, apart from allowed addresses. Queries pass Werft's egress proxy and go to the model provider's search behind the model connection. Allowed addresses and public web reads neither block nor open web search; only the switches below turn it on or off.
+
+| Scope | Default | Where | Who changes it |
+| --- | --- | --- | --- |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › General › Web search (WebSearch)** | Workspace admins |
+| One agent | Follows the workspace | Agent detail **Permissions** tab › **Web search** | Workspace admins (agent admins only read it) |
+
+- A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
+- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refused addresses** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
+- Each change leaves a receipt (`set_web_search`, and `set_agent_web_search` for an agent).
+- Reading a result page needs its address among the allowed addresses.
+
+### Search domain list [#web-search-domains]
+
+In the same section a workspace admin can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.
+
+- Write domains without a scheme, such as `example.com` or `example.com/docs`. Subdomains are included. At most 100.
+- **Allow list**: the egress proxy sets `allowed_domains` on the model call's web search tool. It keeps the domains the model chose that are on the list, and uses the whole list when none is. It drops the model's `blocked_domains` (the API takes only one of the two).
+- **Block list**: adds the list to the model's `blocked_domains` and drops the model's `allowed_domains`.
+- **No list**: the call is not changed; the model chooses.
+- A change leaves the list before and after in the `set_web_search` receipt.
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
