@@ -107,6 +107,18 @@ export function handoverCandidates<W extends BackgroundWorker>(
 }
 
 /**
+ * The warm seats a store said, as a count of seats: none for a value that is
+ * not a finite number of zero or more, and whole seats only. A NaN or
+ * negative count would leave the seats on their way back uncounted and ask
+ * workers anyway, and an infinite one would seat every person and ask none.
+ */
+function warmSeats(warm: number | undefined): number {
+  return warm !== undefined && Number.isFinite(warm) && warm > 0
+    ? Math.floor(warm)
+    : 0;
+}
+
+/**
  * Which idle workers are asked to stop their background work and give
  * their slot up. Only once no slot is free, and only for a session a person
  * waits on (`WaitingSession.awaitedByPerson`): the slots already on their way
@@ -135,7 +147,7 @@ export function seatHandoversWanted<
     takers,
   });
   if (facts.slotLimit === 0 || facts.free > 0) return none();
-  const warm = facts.warm ?? 0;
+  const warm = warmSeats(facts.warm);
   const { launches: ahead } = planLaunches({
     seats: facts.returning + warm,
     slotLimit: facts.slotLimit,

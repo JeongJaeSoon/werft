@@ -5,14 +5,28 @@
 # It builds the three images, so it is heavier than the `k8s-smoke` job in
 # ci.yml and stays off that path.
 #
-# Runs nightly and on demand. A failure opens or updates an issue.
+# With FROM_RELEASE it installs a published release instead and upgrades it
+# to this checkout by the docs' procedure.
+#
+# Runs nightly both ways (from the release before, and on one build), on
+# demand, and on the main push of a release heading from the release before:
+# release-auto.sh k8s-upgrade holds the release to that pass. A failure opens
+# or updates an issue.
 name: K8s upgrade
 
 on:
   schedule:
     # 04:37 KST, off the hour and apart from the other nightly checks.
     - cron: '37 19 * * *'
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
   workflow_dispatch:
+    inputs:
+      from_release:
+        description: 'vX.Y.Z to upgrade from; previous: the newest release this commit comes after; none: this checkout on both sides (the rollback and list steps)'
+        required: false
+        default: previous
 
 permissions:
   contents: read
@@ -22,7 +36,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The release each upgrade job starts from; none is no FROM_RELEASE. A main
+  # push that is no release runs nothing.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      from: ${{ steps.from.outputs.from }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: github.event_name == 'push'
+        id: detect
+        env:
+          EVENT: push
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh detect
+      - id: from
+        env:
+          EVENT: ${{ github.event_name }}
+          WANT: ${{ inputs.from_release || 'previous' }}
+          RELEASING: ${{ steps.detect.outputs.tag }}
+        run: |
+          previous="$(git tag --list 'v*' --sort=-v:refname --no-contains HEAD |
+            awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { print; exit }')"
+          case "$EVENT:$WANT" in
+            push:*) from="$([ -z "$RELEASING" ] || jq -cn --arg p "$previous" '[$p]')" ;;
+            schedule:*) from="$(jq -cn --arg p "$previous" '[$p, "none"]')" ;;
+            *:previous) from="$(jq -cn --arg p "$previous" '[$p]')" ;;
+            *) from="$(jq -cn --arg p "$WANT" '[$p]')" ;;
+          esac
+          if [ -n "$from" ] && jq -e 'any(.[]; . == "")' <<<"$from" >/dev/null; then
+            echo "::error::no release tag comes before $(git rev-parse HEAD)"
+            exit 1
+          fi
+          echo "from: ${from:-nothing to run}"
+          echo "from=${from}" >>"$GITHUB_OUTPUT"
+
   upgrade:
+    needs: plan
+    if: needs.plan.outputs.from != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(needs.plan.outputs.from) }}
+    # release-auto.sh k8s-upgrade reads the pass by this name.
+    name: ${{ matrix.from == 'none' && 'upgrade' || format('upgrade from {0}', matrix.from) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -58,6 +122,7 @@ jobs:
           REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
           BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+          FROM_RELEASE: ${{ matrix.from != 'none' && matrix.from || '' }}
         # The stand-ins come from the same mirror as the bun base.
         run: KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/upgrade.sh
       - if: '!cancelled()'
@@ -68,8 +133,9 @@ jobs:
   # in that job, so only another job still sees a run that hung. One open
   # issue per signal: repeats append to it.
   report-failure:
-    needs: upgrade
-    if: always() && needs.upgrade.result != 'success'
+    needs: [plan, upgrade]
+    # A main push that is no release skips upgrade, and that is no failure.
+    if: always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -82,7 +148,7 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.upgrade.result }}
+          RESULT: ${{ needs.plan.result != 'success' && format('plan {0}', needs.plan.result) || needs.upgrade.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {

@@ -67,6 +67,14 @@ describe("kata-docker-check workflow", () => {
     }
   });
 
+  test("installs kata-deploy with the default shim set to the one shim it enables", () => {
+    // kata-deploy 4.5.0 defaults to qemu-runtime-rs and refuses to install
+    // when the default is not among the enabled shims.
+    const runSh = read("deploy/kata-check/run.sh");
+    expect(runSh).toContain('--set "shims.${HYPERVISOR}.enabled=true"');
+    expect(runSh).toContain('--set "defaultShim.amd64=${HYPERVISOR}"');
+  });
+
   test("is listed among the non-required gates", () => {
     expect(read("docs/ci/checks.md")).toContain("| `kata-docker-check.yml` |");
   });
