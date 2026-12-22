@@ -744,6 +744,8 @@ export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
       .object({
         outcome: z.literal("refused"),
         reason: z.string().regex(/^[a-z_]{1,64}$/),
+        /** With `too_far`: the latest time one may be set for now. */
+        latest_at: timestampSchema.optional(),
       })
       .strict(),
   ],

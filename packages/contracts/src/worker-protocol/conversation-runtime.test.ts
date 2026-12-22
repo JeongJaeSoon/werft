@@ -493,6 +493,7 @@ describe("the follow-up tool", () => {
       { outcome: "refused", reason: "thread_quiet" },
       // A later control host's word is no error to this runtime.
       { outcome: "refused", reason: "later_reason" },
+      { outcome: "refused", reason: "too_far", latest_at: at },
     ]) {
       expect<unknown>(
         conversationFollowUpToolResponseSchema.parse(answer),

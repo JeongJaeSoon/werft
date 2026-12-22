@@ -8,6 +8,7 @@ import type {
   SlackUserKind,
 } from "@werft-ai/contracts";
 import {
+  FOLLOW_UP_LATEST_MINUTES,
   FOLLOW_UP_TOOL,
   type FollowUpSetRefusal,
   type FollowUpToolArgs,
@@ -170,6 +171,14 @@ export function createFollowUpTool(deps: {
       // A call with no post to rest on, or no one who asked, is no person's.
       if (askedBy === null || arming.sourceTs === null) {
         return refused("tool_not_allowed");
+      }
+      // Refused, never cut to fit: the agent says when it will look.
+      if (args.after_minutes > FOLLOW_UP_LATEST_MINUTES) {
+        const latest = now().getTime() + FOLLOW_UP_LATEST_MINUTES * 60_000;
+        return {
+          ...refused("too_far"),
+          latest_at: new Date(latest).toISOString(),
+        };
       }
       const armed = await deps.followUps.armAtomic({
         id: crypto.randomUUID(),

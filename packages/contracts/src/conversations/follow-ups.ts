@@ -30,11 +30,16 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
   // A person cancelled the follow-up that woke the turn: their cancel ends
   // the chain.
   "cancelled_by_person",
+  // Asked past `FOLLOW_UP_LATEST_MINUTES`.
+  "too_far",
 ] as const;
 export type FollowUpSetRefusal = (typeof FOLLOW_UP_SET_REFUSAL_VALUES)[number];
 
 /** The earliest a follow-up wakes, in minutes from when it is set. */
 export const FOLLOW_UP_EARLIEST_MINUTES = 1;
+
+/** The farthest ahead a follow-up is set: 365 days, in minutes. */
+export const FOLLOW_UP_LATEST_MINUTES = 365 * 24 * 60;
 
 /** The latest time a JavaScript Date holds, in epoch ms. */
 const LATEST_DATE_MS = 8.64e15;

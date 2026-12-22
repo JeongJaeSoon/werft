@@ -189,6 +189,21 @@ describe("a person's call in a channel's thread", () => {
     });
   });
 
+  test("365 days ahead is set; a minute past it is refused with the latest time, and nothing is written", async () => {
+    const year = 365 * 24 * 60;
+    const within = rig(person());
+    expect((await within.call({ ...SET, after_minutes: year })).outcome).toBe(
+      "set",
+    );
+    const past = rig(person());
+    expect(await past.call({ ...SET, after_minutes: year + 1 })).toEqual({
+      outcome: "refused",
+      reason: "too_far",
+      latest_at: new Date(NOW + year * 60_000).toISOString(),
+    });
+    expect(past.seen.armed).toEqual([]);
+  });
+
   test("cancels the thread's open follow-up as the agent, and says when none was set", async () => {
     const turn = person();
     const open = rig(turn, { open: true });
