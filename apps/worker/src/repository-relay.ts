@@ -43,7 +43,14 @@ export class RepositoryRelay {
       // back here with the bound address, independent of the caller's Host.
       host: origin.host,
     });
-    for (const name of ["accept", "content-type", "git-protocol"]) {
+    for (const name of [
+      "accept",
+      "content-encoding",
+      "content-length",
+      "content-type",
+      "git-protocol",
+      "range",
+    ]) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
@@ -56,7 +63,13 @@ export class RepositoryRelay {
         signal: request.signal,
       });
       const answer = new Headers();
-      for (const name of ["cache-control", "content-type"]) {
+      for (const name of [
+        "accept-ranges",
+        "cache-control",
+        "content-range",
+        "content-type",
+        "retry-after",
+      ]) {
         const value = response.headers.get(name);
         if (value !== null) answer.set(name, value);
       }

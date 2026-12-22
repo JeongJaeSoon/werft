@@ -13,6 +13,7 @@ import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 import { gitEnvironment } from "@werft-ai/runtime-core";
 import {
   createServedRepository,
+  serveGitHttp,
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { RepositoryRelay } from "./repository-relay.ts";
@@ -349,17 +350,120 @@ test("Git clones and fetches through the relay without a token in the tool envir
   }
 });
 
+test("clone and fetch forward large compressed Git requests with their length", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repository-relay-large-"));
+  const gzipBodies: number[] = [];
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.headers.get("content-encoding") === "gzip") {
+        const wire = new Uint8Array(await request.clone().arrayBuffer());
+        if (Number(request.headers.get("content-length")) === wire.length) {
+          gzipBodies.push(Bun.gunzipSync(wire).length);
+        }
+      }
+      return serveGitHttp(root, request, new URL(request.url));
+    },
+  });
+  const relay = new RepositoryRelay(upstream.url.origin);
+  const git = async (cwd: string, ...args: string[]) => {
+    const child = Bun.spawn(
+      [
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "protocol.version=2",
+        ...args,
+      ],
+      { cwd, stdout: "pipe", stderr: "pipe" },
+    );
+    const [output, error, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (code !== 0) throw new Error(error);
+    return output.trim();
+  };
+  try {
+    const bare = await createServedRepository({ root }, "repository/app/", {
+      "README.md": "fixture\n",
+    });
+    const tree = await git(bare, "rev-parse", "HEAD^{tree}");
+    const base = await git(bare, "rev-parse", "HEAD");
+    for (let i = 0; i < 40; i++) {
+      const ref = await git(
+        bare,
+        "commit-tree",
+        tree,
+        "-p",
+        base,
+        "-m",
+        `branch ${i}`,
+      );
+      await git(bare, "update-ref", `refs/heads/branch-${i}`, ref);
+    }
+    const origin = relay.originFor(TOKEN);
+    await git(root, "clone", `${origin}/repository/app/.git`, "checkout");
+    expect(gzipBodies.some((size) => size > 1024)).toBe(true);
+    gzipBodies.length = 0;
+    const checkout = join(root, "checkout");
+    for (let i = 0; i < 40; i++) {
+      await git(checkout, "commit", "--allow-empty", "-qm", `local ${i}`);
+    }
+    const remote = await git(
+      bare,
+      "commit-tree",
+      tree,
+      "-p",
+      base,
+      "-m",
+      "remote",
+    );
+    await git(bare, "update-ref", "refs/heads/main", remote);
+    for (let i = 0; i < 40; i++) {
+      const ref = await git(
+        bare,
+        "commit-tree",
+        tree,
+        "-p",
+        remote,
+        "-m",
+        `updated branch ${i}`,
+      );
+      await git(bare, "update-ref", `refs/heads/branch-${i}`, ref);
+    }
+    await git(checkout, "fetch", "--negotiation-tip=HEAD", "origin");
+    expect(await git(checkout, "rev-parse", "origin/main")).toBe(remote);
+    expect(gzipBodies.some((size) => size > 1024)).toBe(true);
+  } finally {
+    relay.stop();
+    void upstream.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+}, 20_000);
+
 test("LFS download URLs point to the bound relay rather than a tool-supplied Host", async () => {
   const upstream = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
-      return Response.json({
-        download: new URL(
-          "/repository/app/.git/info/lfs/objects/object",
-          request.url,
-        ).href,
-      });
+      return Response.json(
+        {
+          authorization: request.headers.get("authorization"),
+          cookie: request.headers.get("cookie"),
+          range: request.headers.get("range"),
+          download: new URL(
+            "/repository/app/.git/info/lfs/objects/object",
+            request.url,
+          ).href,
+        },
+        { headers: { "set-cookie": "upstream=fixture", "retry-after": "1" } },
+      );
     },
   });
   const relay = new RepositoryRelay(upstream.url.origin);
@@ -369,12 +473,22 @@ test("LFS download URLs point to the bound relay rather than a tool-supplied Hos
       `${origin}/repository/app/.git/info/lfs/objects/batch`,
       {
         method: "POST",
-        headers: { host: "wrong-host.invalid" },
+        headers: {
+          host: "wrong-host.invalid",
+          authorization: "Bearer tool-fixture",
+          cookie: "tool=fixture",
+          range: "bytes=1-",
+        },
       },
     );
     expect(await response.json()).toEqual({
+      authorization: `Bearer ${TOKEN}`,
+      cookie: null,
+      range: "bytes=1-",
       download: `${origin}/repository/app/.git/info/lfs/objects/object`,
     });
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(response.headers.get("retry-after")).toBe("1");
   } finally {
     relay.stop();
     void upstream.stop(true);
@@ -406,7 +520,9 @@ test("the repository relay refuses redirects and cannot be reopened after shutdo
       ).status,
     ).toBe(502);
     expect(redirected).toBe(false);
+    expect((await fetch(`${origin}/repository-other`)).status).toBe(404);
     relay.stop();
+    await expect(fetch(`${origin}/repository`)).rejects.toThrow();
     expect(() => relay.originFor(TOKEN)).toThrow("relay has stopped");
   } finally {
     relay.stop();

@@ -597,6 +597,7 @@ describe("session writes under a stopped installation", () => {
         };
         const refusals: PushRefusalRecord[] = [];
         let created = 0;
+        const approved = { state: "approved" } as PushRequest;
         const push = createPushRequestService({
           authorization: createAuthorizationPolicy(),
           catalog,
@@ -620,7 +621,14 @@ describe("session writes under a stopped installation", () => {
               },
               push: "allow",
             }),
-            replayCreate: async () => null,
+            replayCreate: async ({
+              idempotencyKey,
+            }: {
+              idempotencyKey: string;
+            }) =>
+              created > 0 && idempotencyKey === "before"
+                ? { outcome: "replayed", request: approved }
+                : null,
             recordRefusal: async (record: PushRefusalRecord) => {
               refusals.push(record);
               return "refusal-receipt";
@@ -629,7 +637,7 @@ describe("session writes under a stopped installation", () => {
               created++;
               return {
                 outcome: "written",
-                request: { state: "approved" } as PushRequest,
+                request: approved,
               };
             },
           } as unknown as PushRequestStore,
@@ -720,13 +728,19 @@ describe("session writes under a stopped installation", () => {
         const tokenCount = fake.tokenRequests.length;
 
         await changeInstallation(action);
-        await expect(
-          push.create(actor, sessionId, { idempotencyKey: "stopped" }),
-        ).rejects.toMatchObject({
-          code: "GITHUB_REFUSED",
-          details: { refusal: "github_refused", receipt_id: "refusal-receipt" },
-        });
+        for (const idempotencyKey of ["before", "stopped"]) {
+          await expect(
+            push.create(actor, sessionId, { idempotencyKey }),
+          ).rejects.toMatchObject({
+            code: "GITHUB_REFUSED",
+            details: {
+              refusal: "github_refused",
+              receipt_id: "refusal-receipt",
+            },
+          });
+        }
         expect(refusals).toMatchObject([
+          { sessionId, operation: "request_push", refusal: "github_refused" },
           { sessionId, operation: "request_push", refusal: "github_refused" },
         ]);
         for (const purpose of ["push", "pull_request"] as const) {
