@@ -114,7 +114,7 @@ jobs:
               case "$path" in
                 Dockerfile* | */Dockerfile* | .dockerignore | \
                   package.json | */package.json | bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
-                  THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
+                  LICENSE | LICENSE-FREEE.md | THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
                   scripts/fetch-pinned.ts | packages/adapters/runtimes/registry/* | \
                   apps/worker/git-hooks/* | apps/worker/src/image-runtime.ts | apps/worker/managed-settings.json | \
                   scripts/test-ops.sh | scripts/prepare-xfs.sh | infra/test-ops.env.example | tests/fixtures/test-ops-release-manifest.json | \
@@ -925,6 +925,11 @@ jobs:
           path: published
       - name: Package the chart with this run's images
         run: bun .github/scripts/chart-package.ts published chart-out
+      - name: The chart carries the license files
+        run: |
+          for file in LICENSE LICENSE-FREEE.md; do
+            tar -xzOf chart-out/werft-*.tgz "werft/${file}" | cmp - "$file"
+          done
       # The chart runs no worker on an empty install, so kind alone would not
       # notice a worker digest nobody can pull. No job here has logged in.
       - name: Every image reads without a login

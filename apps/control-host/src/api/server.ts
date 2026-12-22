@@ -917,7 +917,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
-  runtimeReport: () => conversationTurns.runtimeReport(),
+  liveRuntimes: () => runtimeEnrollment.live(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -2426,8 +2426,7 @@ const runtimeRoutes = await startupWait(
   () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
-// Workers and the conversation runtime call /internal here, through the
-// egress proxy; the public listener above has no /internal route at all.
+// /internal, which the public listener above does not serve at all.
 const internalApp = createInternalApiApp({
   ...listener,
   registerInternalRoutes: (router) =>
@@ -2466,6 +2465,7 @@ const operatorTurns =
           agents: agentStore,
           catalog,
           runtimeKinds: installedRuntimeKinds,
+          liveRuntimes: () => runtimeEnrollment.live(),
         }),
         runtimeTokens: runtimeEnrollment.operator,
         logger,

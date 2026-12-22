@@ -879,7 +879,7 @@ rides in ap.workerRuntimeEnv, so only single-image settings render here.
 
 {{/*
 The image the conversation runtime runs: the newest Claude worker image that
-is not retracted.
+is not retracted, and nothing when there is none.
 */}}
 {{- define "ap.conversationRuntimeImage" -}}
 {{- if .Values.images.workers -}}
@@ -890,18 +890,23 @@ is not retracted.
 {{- $image = include "ap.imageRef" (dict "root" $ "label" (printf "images.workers[%d]" $index) "image" $entry) -}}
 {{- end -}}
 {{- end -}}
-{{- if not $image -}}
-{{- fail "conversationRuntime.enabled needs a Claude worker image: images.workers lists none that is not retracted" -}}
-{{- end -}}
 {{- $image -}}
 {{- else -}}
 {{- include "ap.noCodexSingleImages" . -}}
 {{- $runtime := .Values.images.worker.runtime -}}
-{{- if and $runtime (ne (toString $runtime.engine) "claude") -}}
-{{- fail "conversationRuntime.enabled needs a Claude worker image: images.worker.runtime.engine is not claude" -}}
-{{- end -}}
+{{- if or (not $runtime) (eq (toString $runtime.engine) "claude") -}}
 {{- include "ap.image" (dict "root" . "name" "worker") -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the release runs the conversation runtime: it is enabled and there
+is a Claude worker image for it. Everything the chart adds for the runtime
+follows this, so a release without that image renders none of it.
+*/}}
+{{- define "ap.conversationRuntimeOn" -}}
+{{- if and .Values.conversationRuntime.enabled (include "ap.conversationRuntimeImage" .) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "ap.apiHost" -}}{{ include "ap.fullname" . }}-api{{- end -}}
@@ -969,7 +974,7 @@ is what no range holds.
 {{- $hosts := list $api (printf "%s-authorizer" $api) (include "ap.apiInternalHost" .) (printf "%s-pods" $api) $proxy (include "ap.proxyPodsHost" .) -}}
 {{- if .Values.api.metrics.enabled }}{{- $hosts = append $hosts (printf "%s-metrics" $api) }}{{- end -}}
 {{- if .Values.metrics.enabled }}{{- $hosts = concat $hosts (list (printf "%s-metrics" (include "ap.fullname" .)) (printf "%s-metrics-pods" (include "ap.fullname" .))) }}{{- end -}}
-{{- if .Values.conversationRuntime.enabled }}{{- $hosts = append $hosts (printf "%s-conversation-runtime" (include "ap.fullname" .)) }}{{- end -}}
+{{- if include "ap.conversationRuntimeOn" . }}{{- $hosts = append $hosts (printf "%s-conversation-runtime" (include "ap.fullname" .)) }}{{- end -}}
 {{- join "," $hosts -}}
 {{- end -}}
 {{- /* The peers of the proxy's egress: every address of both families but exceptCidrs. Nothing when none is named: a rule with no `to` is every peer. */}}

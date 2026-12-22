@@ -16,6 +16,9 @@ image="$2"
 docker run --rm --entrypoint bun -v "$PWD:/repo:ro" "$image" \
   /repo/scripts/third-party-notices.ts --verify "$app" /app
 
+docker run --rm --entrypoint sh -v "$PWD:/repo:ro" "$image" -c \
+  'cmp /repo/LICENSE /app/LICENSE && cmp /repo/LICENSE-FREEE.md /app/LICENSE-FREEE.md'
+
 # The corresponding-source list this build shipped, for the log.
 echo "::group::${app}: /app/DEBIAN_SOURCES.md"
 docker run --rm --entrypoint cat "$image" /app/DEBIAN_SOURCES.md

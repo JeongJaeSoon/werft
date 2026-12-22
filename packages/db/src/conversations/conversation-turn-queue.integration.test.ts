@@ -8,6 +8,7 @@ import {
 import {
   createM1Judge,
   fitContext,
+  liveRuntimes,
   type M1Subject,
   SecretKey,
 } from "@werft-ai/platform";
@@ -111,6 +112,38 @@ if (testDatabaseUrl()) {
 }
 
 integration("the conversation turn queue across API processes (0355)", () => {
+  test("two API processes agree a runtime is there, whichever one it asked", async () => {
+    const [asked, other] = [await apiProcess(), await apiProcess()];
+    await asked.pool.query("DELETE FROM conversation_turn_queue");
+    await asked.pool.query("DELETE FROM conversation_runtime_tokens");
+    const of = ({ db }: { db: Database }) => {
+      const queue = createPostgresConversationTurnQueue(db, key);
+      return {
+        queue,
+        rows: createPostgresConversationRuntimeTokenStore(db, queue),
+      };
+    };
+    const first = of(asked);
+    const second = of(other);
+    const enrolled = await first.rows.enroll({
+      tokenHash: randomBytes(32),
+      seat: "runtime-a",
+      runtimeId: runtime(),
+      via: { kind: "socket" },
+      now,
+    });
+    if (enrolled.outcome !== "enrolled") throw new Error(enrolled.outcome);
+    expect((await liveRuntimes({ ...second, now })).runtimes).toBe(0);
+
+    await first.rows.used({ id: enrolled.token.id, now, turnsAtOnce: 8 });
+
+    expect(await liveRuntimes({ ...second, now })).toEqual({
+      runtimes: 1,
+      turnsAtOnce: 8,
+      reportedAt: now,
+    });
+  });
+
   test("two API processes answer the same runtime report, whichever one the runtime asked", async () => {
     const asked = await apiProcess();
     await asked.pool.query("DELETE FROM conversation_runtime_reports");
