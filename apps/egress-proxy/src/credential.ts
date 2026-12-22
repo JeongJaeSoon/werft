@@ -1746,13 +1746,16 @@ export function startCredentialProxy(
           authorized.grant.providerLine,
           authorized.grant.reservedCall,
         );
-        const held = await grantedCall(authorized.grant, route, whole, token);
+        const held = await grantedCall(
+          authorized.grant,
+          route,
+          whole,
+          token,
+          request.headers.get("content-encoding"),
+        );
         if (held !== null && !(held instanceof Uint8Array)) {
           release();
-          logger.warn(held.because, {
-            ...authorized.grant.logFields,
-            path: route.path,
-          });
+          logger.warn(held.because, held.fields);
           if (held.denial) options.reportDenial?.(held.denial);
           return reply(403, held.reply, route.purpose);
         }

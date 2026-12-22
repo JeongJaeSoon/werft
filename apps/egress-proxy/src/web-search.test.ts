@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { heldWebSearch, webSearchHoldOf } from "./web-search.ts";
+import { gzipSync } from "node:zlib";
+import {
+  grantedCall,
+  heldWebSearch,
+  WEB_SEARCH_OFF_REPLY,
+  webSearchHoldOf,
+} from "./web-search.ts";
 
 const call = (tools: unknown[]) =>
   new TextEncoder().encode(
@@ -34,17 +40,98 @@ describe("[보안] web search off", () => {
     }
   });
 
-  test("a call with other tools, none, or a body that is no JSON goes on unchanged", () => {
+  test("a JSON call with other tools, none, or no body goes on unchanged", () => {
     const bash = { name: "Bash", input_schema: { type: "object" } };
     for (const body of [
       call([bash]),
       call([]),
       new TextEncoder().encode('{"messages":[]}'),
-      new TextEncoder().encode("not json"),
-      new TextEncoder().encode("[1,2]"),
+      new Uint8Array(0),
     ]) {
       expect(heldWebSearch({ off: true }, body)).toBe("unchanged");
+      expect(heldWebSearch({ off: true }, body, "identity")).toBe("unchanged");
     }
+  });
+
+  test("a body that cannot be read as a JSON object is refused", () => {
+    for (const body of [
+      new TextEncoder().encode("not json"),
+      new TextEncoder().encode("[1,2]"),
+      new TextEncoder().encode("null"),
+      new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]),
+    ]) {
+      expect(heldWebSearch({ off: true }, body)).toBe("refused");
+    }
+  });
+
+  test("an encoded body is refused, even one that hides no tool", () => {
+    for (const encoding of ["gzip", "br", "deflate", " GZIP "]) {
+      expect(
+        heldWebSearch({ off: true }, gzipSync(call([search()])), encoding),
+      ).toBe("refused");
+      expect(heldWebSearch({ off: true }, call([]), encoding)).toBe("refused");
+    }
+  });
+
+  test("with web search on under a list, an unread body goes on unchanged", () => {
+    const allow = { allowedDomains: ["docs.example.com"] };
+    expect(heldWebSearch(allow, gzipSync(call([search()])), "gzip")).toBe(
+      "unchanged",
+    );
+    expect(heldWebSearch(allow, new TextEncoder().encode("not json"))).toBe(
+      "unchanged",
+    );
+  });
+});
+
+describe("[보안] a provider call while web search is off", () => {
+  const grant = {
+    reservedCall: false,
+    upstream: new URL("https://LiteLLM.invalid:8443/v1"),
+    webSearch: { off: true } as const,
+    logFields: { session: "s-1" },
+  };
+  const route = { path: "/v1/messages", search: "", purpose: "provider" };
+  const token = `wed_${crypto.randomUUID()}`;
+
+  test("an encoded or broken body is refused, and the refusal is reported", async () => {
+    for (const [body, encoding] of [
+      [gzipSync(call([])), "gzip"],
+      [new TextEncoder().encode("{broken"), null],
+    ] as const) {
+      expect(
+        await grantedCall(grant, route, Promise.resolve(body), token, encoding),
+      ).toEqual({
+        reply: WEB_SEARCH_OFF_REPLY,
+        because: "Provider call refused: web search is off",
+        fields: { session: "s-1", path: "/v1/messages" },
+        denial: {
+          token,
+          host: "litellm.invalid",
+          port: 8443,
+          reason: "web_search_off",
+        },
+      });
+    }
+  });
+
+  test("a plain JSON call goes on as it came", async () => {
+    expect(
+      await grantedCall(grant, route, Promise.resolve(call([])), token, null),
+    ).toBeNull();
+  });
+
+  test("another route's body is not held", async () => {
+    const body = Promise.resolve(gzipSync(call([search()])));
+    expect(
+      await grantedCall(
+        grant,
+        { ...route, purpose: "judgment" },
+        body,
+        token,
+        "gzip",
+      ),
+    ).toBeNull();
   });
 });
 

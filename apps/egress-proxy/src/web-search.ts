@@ -74,20 +74,29 @@ function stringsOf(value: unknown): string[] {
 /**
  * What a model call's body becomes under the hold: `refused` when it carries
  * the tool while web search is off, the rewritten bytes when a domain list
- * changes it, and `unchanged` otherwise. A body that is no JSON object, or
- * carries no web search tool, is unchanged: only the tool reaches the search.
+ * changes it, and `unchanged` otherwise. A body that carries no web search
+ * tool is unchanged: only the tool reaches the search. While web search is
+ * off, a body that cannot be read as a JSON object, or one sent encoded, is
+ * refused: what it carries cannot be told.
  */
 export function heldWebSearch(
   hold: WebSearchHold,
   body: Uint8Array,
+  contentEncoding: string | null = null,
 ): "refused" | "unchanged" | Uint8Array {
+  if (body.length === 0) return "unchanged";
+  const unread = "off" in hold ? "refused" : "unchanged";
+  const encoding = contentEncoding?.trim().toLowerCase() ?? "";
+  if (encoding !== "" && encoding !== "identity") return unread;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder().decode(body));
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
   } catch {
-    return "unchanged";
+    return unread;
   }
-  if (typeof parsed !== "object" || parsed === null) return "unchanged";
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return unread;
+  }
   const tools = (parsed as { tools?: unknown }).tools;
   if (!Array.isArray(tools) || !tools.some(isWebSearchTool)) {
     return "unchanged";
@@ -141,6 +150,7 @@ export async function heldCall(
   grant: { webSearch?: WebSearchHold },
   purpose: string,
   whole: Promise<unknown> | null,
+  contentEncoding: string | null = null,
 ): Promise<"refused" | Uint8Array | null> {
   const hold = grant.webSearch;
   if (hold === undefined || purpose !== "provider" || whole === null) {
@@ -148,7 +158,7 @@ export async function heldCall(
   }
   const read = await whole;
   if (!(read instanceof Uint8Array)) return null;
-  const held = heldWebSearch(hold, read);
+  const held = heldWebSearch(hold, read, contentEncoding);
   return held === "unchanged" ? null : held;
 }
 
@@ -156,6 +166,7 @@ export async function heldCall(
 export type GrantRefusal = {
   reply: string;
   because: string;
+  fields: Record<string, string>;
   denial?: EgressDenial;
 };
 
@@ -170,11 +181,14 @@ export async function grantedCall(
     reservedCall: boolean;
     upstream: URL;
     webSearch?: WebSearchHold;
+    logFields: Readonly<Record<string, string>>;
   },
   route: { path: string; search: string; purpose: string },
   whole: Promise<unknown> | null,
   token: string,
+  contentEncoding: string | null = null,
 ): Promise<GrantRefusal | Uint8Array | null> {
+  const fields = { ...grant.logFields, path: route.path };
   const limits = grant.requestLimits;
   if (limits !== undefined) {
     const read = whole === null ? null : await whole;
@@ -188,14 +202,16 @@ export async function grantedCall(
       return {
         reply: outside,
         because: "Provider call refused: outside its grant's limits",
+        fields,
       };
     }
   }
-  const held = await heldCall(grant, route.purpose, whole);
+  const held = await heldCall(grant, route.purpose, whole, contentEncoding);
   if (held !== "refused") return held;
   return {
     reply: WEB_SEARCH_OFF_REPLY,
     because: "Provider call refused: web search is off",
+    fields,
     denial: webSearchDenial(token, grant.upstream),
   };
 }

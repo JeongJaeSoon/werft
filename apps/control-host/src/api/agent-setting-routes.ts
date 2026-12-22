@@ -1,8 +1,8 @@
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
-  createPostgresAgentWebSearchStore,
   createPostgresAgentGitHubStore,
+  createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,

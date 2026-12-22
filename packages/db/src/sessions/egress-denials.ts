@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   egressDenials,
+  providerConnections,
   sessions,
   turns,
   workerCredentials,
@@ -73,7 +74,12 @@ export type EgressDenialOutcome =
   /** Unknown, revoked, expired, or a token of another purpose. */
   | { outcome: "invalid_token" }
   /** The attempt ended, lost its lease, or no longer owns its session. */
-  | { outcome: "stale" };
+  | { outcome: "stale" }
+  /**
+   * A web search refusal of a session whose provider connection names no
+   * endpoint that can be read: there is no host to keep it under.
+   */
+  | { outcome: "unbound" };
 
 /**
  * Keeps one refusal: a row of its own the first time, and from then on the
@@ -202,18 +208,54 @@ export function recordEgressDenial(
       .orderBy(desc(turns.id))
       .limit(1);
     const turnId = turn?.id ?? null;
+    // A web search refusal is kept under the session's own provider
+    // connection, whatever host the report names.
+    const where =
+      report.reason === "web_search_off"
+        ? await providerHostOf(tx, token.sessionId)
+        : { host: report.host, port: report.port };
+    if (where === null) return { outcome: "unbound" };
     const outcome = await keepEgressDenial(tx, {
       sessionId: token.sessionId,
       attemptId: token.attemptId,
       turnId,
-      host: report.host,
-      port: report.port,
+      host: where.host,
+      port: where.port,
       reason: report.reason,
       method: report.method,
       hint: report.hint,
     });
     return { outcome, sessionId: token.sessionId, turnId };
   });
+}
+
+/** The host and port of the endpoint the session's provider connection names. */
+async function providerHostOf(
+  tx: Database,
+  sessionId: string,
+): Promise<{ host: string; port: number } | null> {
+  const [row] = await tx
+    .select({
+      endpoint: sql<unknown>`${providerConnections.definition} ->> 'endpoint'`,
+    })
+    .from(sessions)
+    .innerJoin(
+      providerConnections,
+      eq(
+        providerConnections.id,
+        sql`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
+      ),
+    )
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (typeof row?.endpoint !== "string" || !URL.canParse(row.endpoint)) {
+    return null;
+  }
+  const url = new URL(row.endpoint);
+  return {
+    host: url.hostname.replace(/^\[|\]$/g, "").toLowerCase(),
+    port: Number(url.port) || (url.protocol === "http:" ? 80 : 443),
+  };
 }
 
 /** The agent of the session's release; null for a session without one. */
