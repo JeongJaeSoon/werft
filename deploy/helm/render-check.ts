@@ -6365,6 +6365,14 @@ function checkWorkerLowestIsolation(): string[] {
   if (!plain.ok || !reduced.ok || plain.out !== reduced.out) {
     fail("reduced renders other than leaving it unset");
   }
+  const empty = helmTemplate([
+    ...base,
+    "--set-string",
+    "worker.lowestIsolation=",
+  ]);
+  if (!empty.ok || empty.out !== plain.out) {
+    fail("an empty value renders other than leaving it unset");
+  }
   if (plain.out.includes(NAME)) fail(`unset, the render names ${NAME}`);
   for (const level of ["standard", "highest"]) {
     const carriers = render([
