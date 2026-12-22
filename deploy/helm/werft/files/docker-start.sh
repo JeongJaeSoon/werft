@@ -12,7 +12,7 @@
 # loop-mounted where dockerd keeps its data (overlay2 cannot sit on the
 # volume's own file system).
 #
-# The WERFT_DOCKER_*_DIR paths exist for tests/docker-slot.test.ts; the rules
+# The WERFT_DOCKER_*_DIR paths exist for the script's own test; the rules
 # refuse them on a Pod.
 set -eu
 
