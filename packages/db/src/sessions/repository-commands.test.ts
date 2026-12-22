@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { GITHUB_CEILING_DEFAULT, isRecord } from "@werft-ai/contracts";
+import {
+  BEFORE_INPUT_TURN_REASONS,
+  GITHUB_CEILING_DEFAULT,
+  isRecord,
+} from "@werft-ai/contracts";
 import {
   createWerftMcpServer,
   environmentStopped,
@@ -25,6 +29,7 @@ import {
   commandHistory,
   createPostgresRepositoryCommandStore,
   finishRepositoryCommands,
+  finishTurnRepositoryCommands,
   repositoryTurnInstructions,
 } from "./repository-commands.ts";
 
@@ -304,6 +309,29 @@ test("a new worker still gets the setup of a delivery whose turn was cut before 
   );
   expect(line).toContain("prepare");
   expect(line).not.toContain("restart");
+});
+
+test("a turn whose input never reached the engine records no judgment", async () => {
+  await deliver(1);
+  const fence = {
+    sessionId: id,
+    attemptId: scope.attempt_id,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 0,
+  } as Parameters<typeof finishTurnRepositoryCommands>[2];
+  const [turn] = await db.select().from(schema.turns);
+  const finish = (reason: string | null) =>
+    finishTurnRepositoryCommands(db, slackSessionThreadNotices, fence, turn, {
+      reason,
+      now: new Date(),
+    });
+  const outcome = async () =>
+    (await db.select().from(schema.sessionRepositoryCommands))[0]?.outcome;
+  await finish(BEFORE_INPUT_TURN_REASONS[0] ?? null);
+  expect(await outcome()).toBeNull();
+  await finish(null);
+  expect(await outcome()).toBe("no_result");
 });
 
 test("an attempt that supports reporting cannot report a delivery that does not", async () => {
