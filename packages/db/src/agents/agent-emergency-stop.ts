@@ -205,7 +205,7 @@ export async function sessionAgentStopOf(
   if (!UUID.test(sessionId)) return null;
   const result = await db.execute(sql`
     WITH s AS (
-      SELECT s.owner_id, s.created_at, ar.agent_id
+      SELECT s.owner_id, s.workspace_id, s.created_at, ar.agent_id
       FROM sessions s JOIN agent_releases ar ON ar.id = s.agent_release_id
       WHERE s.id = ${sessionId}::uuid AND s.pause_reason = 'emergency_stopped'
     ), held AS (
@@ -216,7 +216,9 @@ export async function sessionAgentStopOf(
       SELECT (r.result->'emergency_stop_ended'->>'stopped_at')::timestamptz AS at,
         (r.result->'emergency_stop_ended'->>'stopped_by_user_id')::uuid AS by,
         r.result->'emergency_stop_ended'->>'reason' AS reason
-      FROM s JOIN receipts r ON r.owner_id = s.owner_id
+      -- A person's receipt is owned by the workspace (ownerScopeOf), which
+      -- reaches receipts_owner_created_at_idx.
+      FROM s JOIN receipts r ON r.owner_id = s.workspace_id::text
         AND r.created_at >= s.created_at
         AND r.operation = 'reenable_agent' AND r.status = 'succeeded'
         AND r.target_ref->'resource'->>'id' = s.agent_id::text

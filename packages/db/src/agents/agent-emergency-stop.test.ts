@@ -497,6 +497,51 @@ describe("an admin of the agent stops it", () => {
     });
   });
 
+  test("the session it paused says who stopped it, when and why, after the agent is on again and to a person only", async () => {
+    const s = await stage();
+    const read = (apiKeyId: string | null = null) =>
+      createPostgresSessionReader(db)
+        .getSession(OWNER.ownerId, s.worker.sessionId, {
+          userId: apiKeyId === null ? s.member.userId : null,
+          apiKeyId,
+        })
+        .then((detail) => {
+          if (!detail) throw new Error("session not read");
+          return detail.agent_emergency_stop;
+        });
+    expect(await read()).toBeNull();
+    const stopped = await stop(s, s.agentAdmin);
+    if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
+    const { stoppedAt } = await agentRow(s.agentId);
+    if (!stoppedAt) throw new Error("not stopped");
+    const held = {
+      stopped_at: stoppedAt.toISOString(),
+      stopped_by: { user_id: s.agentAdmin.userId, name: "the member" },
+      reason: "a leak suspected",
+    };
+    expect(await read()).toEqual(held);
+    expect(await read(randomUUID())).toEqual({ ...held, stopped_by: null });
+    // A session that began after the stop was not paused by it.
+    const begunAt = async (at: Date) => {
+      await db
+        .update(sessions)
+        .set({ createdAt: at })
+        .where(eq(sessions.id, s.worker.sessionId));
+    };
+    const [{ createdAt } = { createdAt: new Date(0) }] = await db
+      .select({ createdAt: sessions.createdAt })
+      .from(sessions)
+      .where(eq(sessions.id, s.worker.sessionId));
+    await begunAt(new Date(stoppedAt.getTime() + 1));
+    expect(await read()).toBeNull();
+    await begunAt(createdAt);
+    // The agent's row forgets the stop; the re-enable's receipt keeps it.
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    expect(await read()).toEqual(held);
+    await begunAt(new Date(Date.now() + 60_000));
+    expect(await read()).toBeNull();
+  });
+
   test("its read and its list row say who stopped it, when and why while it holds, and nothing once it is on", async () => {
     const s = await stage();
     // GET /v1/agents/{id} is read over the real stores in the route's test.
