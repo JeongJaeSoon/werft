@@ -150,6 +150,16 @@ You can also start it from the console. Open a turn on the agent's **Conversatio
 - Workspace admins and agent admins can see turn details.
 - A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.
 
+### Scheduled run drafts [#routine-drafts]
+
+When you mention the agent in a channel and ask for something to repeat at set times, such as "every weekday at 9 sum up yesterday's failed builds", the agent reads the name, task, schedule and time zone and posts a **draft card** in that thread.
+
+- The card turns nothing on. The run never happens until a person presses **Start** on the card.
+- The card shows the name, the schedule and time zone, the next run, where the results will go and the task, and the per-run token maximum if you named one.
+- If you did not say the time zone, the agent posts no card and asks again in the same thread. If the time zone is not known, a one-time schedule is already past, or the schedule never runs again, it answers asking you to request it again instead of posting a card.
+- It works in channels only. In a DM, from a web input or on the console's test turn, no draft card is posted.
+- Like a task proposal, a draft stays open for the installation setting `task_proposal_open_sec`.
+
 ### Mentions from other bots
 
 All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
