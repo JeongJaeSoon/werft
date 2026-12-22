@@ -612,7 +612,7 @@ describe("an agent's conversation turns, for its admins", () => {
     ).toEqual([first]);
   });
 
-  test("a mention's turn keeps the trace context it was issued with, a try again the one of the try it follows; a turn issued with none keeps null", async () => {
+  test("a mention cannot be retried after its answer is in the outbox; a retry inherits the trace of the attempt it follows", async () => {
     const teamId = randomUUID();
     await db
       .insert(memberTeams)
@@ -636,6 +636,7 @@ describe("an agent's conversation turns, for its admins", () => {
     const issue = async (
       place: { id: ConversationTopicId; ts: string | null },
       options: { traceContext?: string; retryOf?: ConversationTurnId },
+      expected: "issued" | "channel_stopped" = "issued",
     ) => {
       const turnId = conversationTurnIdSchema.parse(randomUUID());
       const issued = await createPostgresConversationCalls(
@@ -660,7 +661,7 @@ describe("an agent's conversation turns, for its admins", () => {
         ttlMs: 180_000,
         ...options,
       });
-      expect(issued.outcome).toBe("issued");
+      expect(issued.outcome).toBe(expected);
       return turnId;
     };
     const traceOf = async (turnId: ConversationTurnId) =>
@@ -682,6 +683,21 @@ describe("an agent's conversation turns, for its admins", () => {
        SELECT id, gen_random_uuid(), 1, topic_id, 'ended', now(), 0,
          '{}'::jsonb, now()
        FROM conversation_turns WHERE id = $1`,
+      [first],
+    );
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+         conversation_turn_id)
+       SELECT gen_random_uuid(), workspace_id, agent_id, gen_random_uuid(),
+         slack_installation_id, 'conversation_reply', $2, $3, '{}',
+         'conversation_reply:' || id::text, id
+       FROM conversation_turns WHERE id = $1`,
+      [first, PUBLIC, mentioned.ts],
+    );
+    await issue(mentioned, { retryOf: first }, "channel_stopped");
+    await client.query(
+      "DELETE FROM slack_outbox WHERE conversation_turn_id = $1",
       [first],
     );
     // A try again carries the first's, whatever its request says.
