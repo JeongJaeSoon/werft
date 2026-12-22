@@ -123,6 +123,19 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
 );
 
 describe("runtime profiles", () => {
+  test("session values reach the engine while platform values take precedence", () => {
+    const environment = runtimeEnvironment({
+      ...baseConfig,
+      sessionEnvironment: {
+        NODE_ENV: "development",
+        HOME: "ignored",
+        ANTHROPIC_BASE_URL: "ignored",
+      },
+    });
+    expect(environment.NODE_ENV).toBe("development");
+    expect(environment.HOME).toBe(baseConfig.home);
+    expect(environment.ANTHROPIC_BASE_URL).not.toBe("ignored");
+  });
   test("refuses to resume against a mirror that is not revision-scoped", () => {
     // The live mirror still holds whatever was written after the checkpoint
     // being resumed; replaying that is a different conversation.

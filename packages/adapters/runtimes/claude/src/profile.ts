@@ -180,6 +180,7 @@ export function runtimeEnvironment(
     | "compactionOff"
     | "egressReportToken"
     | "gitEnvironment"
+    | "sessionEnvironment"
     | "home"
     | "maxOutputTokens"
     | "memoryDirectory"
@@ -191,6 +192,7 @@ export function runtimeEnvironment(
   host: NodeJS.ProcessEnv = process.env,
 ): Record<string, string | undefined> {
   const environment: Record<string, string | undefined> = {
+    ...config.sessionEnvironment,
     ANTHROPIC_BASE_URL: normalizeEndpoint(config.profile.endpoint),
     // Off unless the platform names the folder it keeps (memoryDirectory):
     // left to itself the engine keeps its memory beside the transcripts,

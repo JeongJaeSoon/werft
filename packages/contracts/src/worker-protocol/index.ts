@@ -619,6 +619,17 @@ export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
 }
 
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
+  session_environment: z
+    .array(
+      z
+        .object({
+          name: z.string(),
+          value: z.string(),
+          source: z.enum(["repository_file", "api_connection"]),
+        })
+        .strict(),
+    )
+    .optional(),
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),

@@ -382,6 +382,9 @@ export function runtimeStart(
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
+      ...(launch.sessionEnvironment === undefined
+        ? {}
+        : { sessionEnvironment: launch.sessionEnvironment }),
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),

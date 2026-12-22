@@ -103,6 +103,7 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   classifierApproval?: true;
   /** Put into the engine's environment as it is; never into its arguments. */
   gitEnvironment?: GitEnvironment;
+  sessionEnvironment?: Readonly<Record<string, string>>;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */
   egressReportToken?: string;
   /**

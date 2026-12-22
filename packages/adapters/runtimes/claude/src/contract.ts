@@ -280,6 +280,9 @@ export function claudeStartConfig(
     ...(config.gitEnvironment === undefined
       ? {}
       : { gitEnvironment: config.gitEnvironment }),
+    ...(config.sessionEnvironment === undefined
+      ? {}
+      : { sessionEnvironment: config.sessionEnvironment }),
     // Same reason: a token is the attempt's.
     ...(config.egressReportToken === undefined
       ? {}

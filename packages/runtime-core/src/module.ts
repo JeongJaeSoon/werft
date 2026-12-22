@@ -20,6 +20,7 @@ export type RuntimeProfileInput = {
     | "correlationId"
     | "disallowedTools"
     | "gitEnvironment"
+    | "sessionEnvironment"
     | "localTranscriptResume"
     | "maxBudgetUsd"
     | "mode"
