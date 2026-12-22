@@ -3480,6 +3480,13 @@
       "when": 1797896480897,
       "tag": "0671_workspace_primary_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 672,
+      "version": "7",
+      "when": 1797904322018,
+      "tag": "0672_turn_permit_repository_reads_closed",
+      "breakpoints": true
     }
   ]
 }

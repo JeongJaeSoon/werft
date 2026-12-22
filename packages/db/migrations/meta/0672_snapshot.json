@@ -1,6 +1,6 @@
 {
-  "id": "27962270-281a-4d81-9d0b-bfa05de4e5ac",
-  "prevId": "6797647b-a474-4887-8766-4eb9c87dca54",
+  "id": "3c04841e-f3f6-4041-9dc8-6221ac2e5aba",
+  "prevId": "27962270-281a-4d81-9d0b-bfa05de4e5ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7401,6 +7401,12 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'{}'::text[]"
+        },
+        "repository_reads_closed_at": {
+          "name": "repository_reads_closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "expires_at": {
           "name": "expires_at",
@@ -30848,7 +30854,7 @@
       "checkConstraints": {
         "conversation_repository_read_tallies_tool_check": {
           "name": "conversation_repository_read_tallies_tool_check",
-          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
         },
         "conversation_repository_read_tallies_outcome_check": {
           "name": "conversation_repository_read_tallies_outcome_check",
