@@ -72,19 +72,19 @@ Each setting lives in one place only. There is rarely a question of which of two
 | Where | What | Who decides |
 | --- | --- | --- |
 | Repository file | Tools, whether docker is needed, non-secret values, setup and start commands and when they run | Whoever commits to the repository |
-| Console | Secret keys (API connections), allowed hosts, the package switch, the security level, blocking docker | Workspace administrators and agent administrators |
+| Console | Secret keys (API connections), allowed hosts, the package switch, the execution isolation level, blocking docker | Workspace administrators and agent administrators |
 
 - Never put a secret key in the file, neither its value nor its name. In an API connection in the console you enter the environment variable name, the key and the destination address. The session receives only a placeholder under that name, and the real key is attached only to requests sent to that address.
 - If a key with the same name exists for both the workspace and the agent, the agent key is used.
 - If a name in the file's `env` matches a secret key name, the secret key is used, the line in the file is left out, and you are told.
-- The file cannot lower the security level.
+- The file cannot lower the execution isolation level.
 
 ### docker
 
 - It is off by default. The only place that turns it on is `docker: true` in the repository file. An installation whose operator has not enabled docker cannot provide it.
 - When a file turns docker on, the agent administrator receives a notification with a **Block** button.
 - A block by the administrator overrides the file. The session starts without docker and you are told.
-- A session with docker starts in a microVM (the "highest" security level).
+- A session with docker starts in a microVM (the "Dedicated VM" execution isolation level).
 
 ## When the configuration cannot be read
 
@@ -132,13 +132,13 @@ This applies when the payment repository needs no tool or docker that the curren
 
 ## Switching the environment
 
-The image and security level of a running worker cannot be changed in place. If an attached repository needs a tool or docker that the current worker lacks, Werft moves the work as follows.
+The image and execution isolation level of a running worker cannot be changed in place. If an attached repository needs a tool or docker that the current worker lacks, Werft moves the work as follows.
 
 1. It saves the work **before the agent's next tool call**.
 2. It starts a new worker with the right environment and restores the saved conversation and files.
 3. The agent **continues on its own.** The user does not need to say anything again. The console and Slack show one line saying the environment is being switched.
 
-For example, a session started without a repository at the standard security level attaches the web repository, which has `docker: true`. It moves to a new worker with a microVM and the web tool image, then carries on with `npm ci` and the tests.
+For example, a session started without a repository at the standard execution isolation level attaches the web repository, which has `docker: true`. It moves to a new worker with a microVM and the web tool image, then carries on with `npm ci` and the tests.
 
 - The conversation, commits and files that git does not ignore are kept. Ignored files such as `node_modules` and running servers are lost, and the repository's commands recreate them.
 - If the turn cannot be cut before a tool call, for example while it waits for a person's answer or a background task is running, the switch happens after the turn ends. If saving fails, the current worker carries on.

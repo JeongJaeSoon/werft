@@ -61,6 +61,31 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 
 The public package registries, GitHub Packages and the object store are saved. Werft already opens and handles them through their own routes, so the entry shows "This address is already open and Werft handles it. This entry does nothing on its own." (the API returns `notice: "credential_route"`). Requests to them keep their route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; the object store through its credential route. No direct path without the credential opens.
 
+### Import an address set [#import-sets]
+
+Common addresses can be brought into the table together with **Import a set**. Sets ship with the Werft release, and choosing one opens nothing.
+
+1. Click **Import a set**, choose the sets and the scope (the whole workspace or one agent), then click **Add to the table**.
+2. The sets' addresses enter above the table as "Unsaved" entries, each showing the set it came from. Nothing is saved on the server yet.
+3. Adjust entries with **Edit** (address, port, methods, scope) or **Drop**. An entry the table already has shows "Already there" and is not saved.
+4. Click **Save** to save the remaining entries one by one as ordinary allowed addresses. An entry that cannot be saved (a metadata or installation address, a credential route address and the like) stays with its reason, without stopping the others. Leaving the page without saving drops the unsaved entries and opens nothing.
+
+- A saved entry is the same as one typed in. It keeps no link to its set, so a later release that changes the set leaves saved entries as they are.
+- Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`npm`, `pypi` and so on). The API takes `preset` in the body too.
+- An address Werft already opens, such as a public package registry, is saved and shows the "already open" notice above.
+- Only workspace admins import and save. Agent managers get no button.
+
+The first release's sets (all on port `443`, read only):
+
+| Set | Addresses |
+| --- | --- |
+| npm | `registry.npmjs.org` |
+| PyPI | `pypi.org`, `files.pythonhosted.org` |
+| Go modules | `proxy.golang.org`, `sum.golang.org` |
+| crates.io | `index.crates.io`, `static.crates.io` |
+| Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
+| GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
+
 ## Narrow by method and path [#methods-and-paths]
 
 For an address with at least one entry that picks methods or sets path patterns (a narrowed entry), the egress proxy opens HTTPS and judges each request ([HTTPS inspection](#https-inspection)). An address with no narrowed entry is not opened and is judged only when the connection starts, as before.

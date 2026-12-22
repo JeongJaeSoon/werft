@@ -132,6 +132,7 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
   egressAllowRequestSchema,
   egressCaStatusSchema,
@@ -256,6 +257,7 @@ import {
   listSessionsQuerySchema,
   listSessionsResponseSchema,
   listSettingsConnectionsResponseSchema,
+  listSettingsModelPricesResponseSchema,
   listSlackBindingsResponseSchema,
   listTakeoversQuerySchema,
   listTakeoversResponseSchema,
@@ -294,6 +296,11 @@ import {
   passwordResetResponseSchema,
   patchGitHubRepositoryRequestSchema,
   pauseSessionRequestSchema,
+  permissionExportQuerySchema,
+  permissionExportSchema,
+  permissionPolicySnapshotSchema,
+  permissionPreviewRequestSchema,
+  permissionPreviewSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   pickAgentGitHubRepositoryRequestSchema,
@@ -559,6 +566,7 @@ import {
   workspaceMcpServerParamsSchema,
   workspaceMcpServerSchema,
   workspaceParamsSchema,
+  workspacePermissionsSchema,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_WINDOW_SEC,
@@ -595,6 +603,9 @@ const openApiDocumentResponseSchema = z.looseObject({
 
 // Request schemas are rendered as input (defaults optional); responses as output.
 const requestComponents = {
+  PermissionExportQuery: permissionExportQuerySchema,
+  PermissionPreviewRequest: permissionPreviewRequestSchema,
+  ReplaceWorkspacePermissionsRequest: permissionPolicySnapshotSchema,
   CreateSessionRequest: createSessionRequestSchema,
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
@@ -746,6 +757,11 @@ const requestComponents = {
   PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
+  WorkspacePermissions: workspacePermissionsSchema,
+  PermissionExport: permissionExportSchema,
+  PermissionPolicySnapshot: permissionPolicySnapshotSchema,
+  PermissionPreview: permissionPreviewSchema,
+  EffectivePermissions: effectivePermissionsSchema,
   ApiErrorResponse: apiErrorResponseSchema,
   ApiRootResponse: apiRootResponseSchema,
   HealthResponse: healthResponseSchema,
@@ -946,6 +962,7 @@ const responseComponents = {
   ImportSettingsQuery: importSettingsQuerySchema,
   ImportSettingsResponse: importSettingsResponseSchema,
   ListSettingsConnectionsResponse: listSettingsConnectionsResponseSchema,
+  ListSettingsModelPricesResponse: listSettingsModelPricesResponseSchema,
   CreateSettingsConnectionRequest: createSettingsConnectionRequestSchema,
   SetConnectionModelsRequest: setConnectionModelsRequestSchema,
   SetConnectionModelBillingRequest: setConnectionModelBillingRequestSchema,
@@ -1834,6 +1851,20 @@ const ALL_SCOPES = [
   "sessions:control",
   "sessions:recover",
 ];
+const EXAMPLE_POLICY = {
+  version: 1,
+  workspace_id: EXAMPLE_WORKSPACE.id,
+  groups: [],
+  roles: [],
+  assignments: [
+    {
+      target: { kind: "user", id: EXAMPLE_USER_ID },
+      roles: [],
+      groups: [],
+      permissions: [{ action: "agent.create", effect: "deny" }],
+    },
+  ],
+};
 const EXAMPLE_TEAM_ID = "019a0000-0000-7000-8000-00000000b0a1";
 const EXAMPLE_TEAM_MEMBER_ID = "5b9e2d7c-1a4f-4c3b-9e8d-7f6a5b4c3d21";
 const EXAMPLE_TEAM = {
@@ -2585,9 +2616,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/audit/events",
     operationId: "listAuditEvents",
     tag: "Audit log",
-    summary: "List or export the workspace's audit log (admin only)",
+    summary: "List or export the workspace's audit log",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
     scope: "read",
     auth: "session",
     query: "ListAuditEventsQuery",
@@ -2632,9 +2663,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/audit/events/counts",
     operationId: "countAuditEvents",
     tag: "Audit log",
-    summary: "Count the audit rows a list would return, per kind (admin only)",
+    summary: "Count matching audit events by kind",
     description:
-      "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.",
+      "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Requires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.",
     scope: "read",
     auth: "session",
     query: "CountAuditEventsQuery",
@@ -4610,12 +4641,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "The authenticated principal, user and workspace",
     description:
-      "Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. The web app boots from this. It changes nothing.",
+      "Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace.",
     scope: "read",
     success: {
       status: 200,
       schema: "AuthMeResponse",
-      description: "The authenticated principal; `scopes` is what it may do.",
+      description:
+        "The caller and the actions available before resource checks.",
       example: {
         principal: {
           kind: "user",
@@ -7673,7 +7705,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createEgressDestination",
     tag: "Workspace settings",
     summary: "Network access: add an allowed address",
-    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address, or \`*.\` and a name of two labels or more (\`*.example.com\`): every name under that name at any depth, not the name itself. \`*\` alone, a name of one label after \`*.\` (\`*.com\`), a \`*\` anywhere else (\`docs.*.com\`, \`cdn*.example.com\`, \`*.*.example.com\`), a scheme, path, port or zone id is 400 \`host_invalid\`. A wildcard is saved as \`public\` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in \`allowed_by\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 \`credential_route_host\`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with \`notice\` \`credential_route\`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (\`packages_redirect_hosts\`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 \`packages_redirect_host\`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An IP address on the internal network is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`; \`acknowledge_private\` applies to IP addresses alone. A name that resolves to a private address is 400 \`resolves_to_private\`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 \`credential_route_host\`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. \`methods\` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and \`path_patterns\` (regular expressions matched anywhere in the path, so anchor with \`^\`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 \`path_pattern_invalid\` with \`index\`, \`problem\` (\`syntax\`, \`too_long\`, \`repeat_too_large\`, \`too_complex\`) and \`at\` in \`details\`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 \`path_patterns_too_long\`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network, \`private_acknowledged\`, \`methods\` and \`path_patterns\`.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address, or \`*.\` and a name of two labels or more (\`*.example.com\`): every name under that name at any depth, not the name itself. \`*\` alone, a name of one label after \`*.\` (\`*.com\`), a \`*\` anywhere else (\`docs.*.com\`, \`cdn*.example.com\`, \`*.*.example.com\`), a scheme, path, port or zone id is 400 \`host_invalid\`. A wildcard is saved as \`public\` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in \`allowed_by\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 \`credential_route_host\`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with \`notice\` \`credential_route\`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (\`packages_redirect_hosts\`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 \`packages_redirect_host\`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An IP address on the internal network is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`; \`acknowledge_private\` applies to IP addresses alone. A name that resolves to a private address is 400 \`resolves_to_private\`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 \`credential_route_host\`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. \`methods\` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and \`path_patterns\` (regular expressions matched anywhere in the path, so anchor with \`^\`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 \`path_pattern_invalid\` with \`index\`, \`problem\` (\`syntax\`, \`too_long\`, \`repeat_too_large\`, \`too_complex\`) and \`at\` in \`details\`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 \`path_patterns_too_long\`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network, \`private_acknowledged\`, \`methods\` and \`path_patterns\`, and \`preset\` when the body names one: the address set (\`npm\`, \`pypi\`, \`go\`, \`crates\`, \`maven\`, \`github_content\`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.`,
     auth: "session",
     body: "CreateEgressDestinationRequest",
     requestExample: { host: "api.example.com" },
@@ -10840,6 +10872,150 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/workspace/permissions",
+    operationId: "getWorkspacePermissions",
+    tag: "Members",
+    summary: "Read roles, groups, assignments and the permission matrix",
+    description:
+      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "WorkspacePermissions",
+      description:
+        "The current policy, active directory and action matrix. This example shows one row.",
+      example: {
+        revision: 1,
+        policy: EXAMPLE_POLICY,
+        teams: [],
+        users: [{ id: EXAMPLE_USER_ID, name: "Ada", role: "member" }],
+        matrix: [
+          {
+            action: "agent.create",
+            roles: ["admin", "member"],
+            agent_admin: false,
+            scope: null,
+            primary_owner: false,
+            outside_share: false,
+            assignable: true,
+            check: "role",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/permissions/preview",
+    operationId: "previewWorkspacePermissions",
+    tag: "Members",
+    summary: "Review a proposed policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.",
+    auth: "session",
+    body: "PermissionPreviewRequest",
+    requestExample: { revision: 0, document: EXAMPLE_POLICY },
+    success: {
+      status: 200,
+      schema: "PermissionPreview",
+      description:
+        "The full proposed replacement and each added, modified or removed entry.",
+      example: {
+        revision: 0,
+        policy: EXAMPLE_POLICY,
+        changes: [
+          {
+            section: "assignments",
+            id: `user:${EXAMPLE_USER_ID}`,
+            change: "add",
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/permissions",
+    operationId: "replaceWorkspacePermissions",
+    tag: "Members",
+    summary: "Apply a reviewed permission policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Send the revision and policy from preview. Omitted entries are removed. The save rechecks the editor and live targets. On REVISION_CONFLICT, read and review the current policy again. A change records a set_workspace_permissions receipt.",
+    auth: "session",
+    body: "ReplaceWorkspacePermissionsRequest",
+    requestExample: { revision: 0, policy: EXAMPLE_POLICY },
+    success: {
+      status: 200,
+      schema: "PermissionPolicySnapshot",
+      description:
+        "The saved document and revision. Saving identical content preserves the revision.",
+      example: { revision: 1, policy: EXAMPLE_POLICY },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/permissions/export",
+    operationId: "exportWorkspacePermissions",
+    tag: "Members",
+    summary: "Export the saved policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Choose json or yaml. The document contains workspace-local identifiers. It omits memberships, resource relationships, credentials and the revision.",
+    auth: "session",
+    query: "PermissionExportQuery",
+    success: {
+      status: 200,
+      schema: "PermissionExport",
+      description: "The current policy encoded as requested.",
+      example: { document: JSON.stringify(EXAMPLE_POLICY, null, 2) },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/permissions",
+    operationId: "getEffectivePermissions",
+    tag: "Members",
+    summary: "Explain a member’s saved permissions",
+    description:
+      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EffectivePermissions",
+      description:
+        "The base role and effective actions. This example shows one direct denial.",
+      example: {
+        revision: 1,
+        user_id: EXAMPLE_USER_ID,
+        role: "member",
+        permissions: [
+          {
+            action: "agent.create",
+            result: "deny",
+            sources: [
+              {
+                target: { kind: "user", id: EXAMPLE_USER_ID },
+                action: "agent.create",
+                effect: "deny",
+                role_id: null,
+                group_id: null,
+              },
+            ],
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/teams",
     operationId: "createTeam",
@@ -11986,6 +12162,39 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 409, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/installation/settings/model-prices",
+    operationId: "listSettingsModelPrices",
+    tag: "Installation settings",
+    summary: "The price tables this release charges by",
+    description: `${SETTINGS_MANAGERS} Every name the platform's Claude, OpenAI, length-tier and route price tables price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListSettingsModelPricesResponse",
+      description: "The names and their rates.",
+      example: {
+        items: [
+          {
+            model: "claude-sonnet-5-5",
+            input: 2,
+            output: 10,
+            cache_read: 0.1,
+            cache_write: 2.5,
+            cache_write_long: 4,
+            operator_connection: null,
+            long_context: [],
+            speeds: { fast: 6 },
+            us_multiplier: 1.1,
+            max_prompt_tokens: null,
+          },
+        ],
+        web_search_usd: 0.01,
+      },
+    },
+    errors: [401, 403, 503],
   },
   {
     method: "get",

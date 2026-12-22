@@ -17,11 +17,11 @@ export function isolationLoweredDmKey(
 
 const COPY: Record<UserLocale, (agent: string) => string> = {
   ko: (agent) =>
-    `에이전트 ${agent}의 보안 수준은 '최고'인데 이 설치에 '최고'가 준비되어 있지 않아 '표준'으로 실행했습니다. 설치 운영자에게 확인을 요청하거나 에이전트 설정에서 수준을 바꿔 주세요.`,
+    `에이전트 ${agent}의 실행 격리 수준은 '전용 VM · Kata'인데 전용 VM을 쓸 수 없어 표준으로 띄웠습니다. 설치 운영자에게 확인을 요청하거나 에이전트 설정에서 수준을 바꿔 주세요.`,
   ja: (agent) =>
-    `エージェント ${agent} のセキュリティレベルは「最高」ですが、この環境には「最高」が用意されていないため、「標準」で実行しました。環境の運用者に確認を依頼するか、エージェントの設定でレベルを変更してください。`,
+    `エージェント ${agent} の実行の分離レベルは「専用VM · Kata」ですが、専用VMを使えないため、標準で起動しました。環境の運用者に確認を依頼するか、エージェントの設定でレベルを変更してください。`,
   en: (agent) =>
-    `Agent ${agent} is set to the Highest security level, but this installation has no Highest level set up, so its session ran at Standard. Ask the installation's operator to check, or change the level in the agent's settings.`,
+    `Agent ${agent} has its execution isolation level set to Dedicated VM · Kata, but a dedicated VM was not available, so its session started at Standard. Ask the installation's operator to check, or change the level in the agent's settings.`,
 };
 
 /** The session link goes in the row's `link_url`; the outbox escapes the name. */
