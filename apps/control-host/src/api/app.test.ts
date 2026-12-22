@@ -492,8 +492,11 @@ describe("API authentication", () => {
       fields: {
         method: "GET",
         path: "/v1",
+        route_template: "/v1",
         cause: "connection_lost",
         sqlstate: null,
+        metric: "storage_unavailable_total",
+        value: 1,
       },
     });
     expect(sink.records.some((record) => record.level === "error")).toBe(false);
@@ -671,6 +674,7 @@ describe("API authentication", () => {
       expect(line?.fields).toEqual({
         method: "GET",
         path: "/v1",
+        route_template: "/v1",
         cause,
         sqlstate,
         // Who holds the key is not known before its lookup.
@@ -679,6 +683,8 @@ describe("API authentication", () => {
         pool_total: 8,
         pool_idle: 0,
         heartbeat_waiting: 5,
+        metric: "storage_unavailable_total",
+        value: 1,
       });
       expect(JSON.stringify(sink.records)).not.toContain(leak);
     },

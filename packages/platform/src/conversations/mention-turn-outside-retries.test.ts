@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
@@ -349,13 +349,14 @@ describe("a turn a new runtime's first poll ended, its own runtime gone", () => 
 
   test("decided, its answer goes and no try follows; a mention undecided has its second try 10 s after its end, the retry line said; an unasked one ends with nothing said and no try", async () => {
     const decided = dueOf();
+    const attemptOfDecided = mock(() => ({}));
     const answered = pass({
       due: [decided],
       at: T0,
       queued: expired,
       state: "decided",
       posts: true,
-      attempt: () => ({}),
+      attempt: attemptOfDecided,
     });
     expect(await answered.run()).toMatchObject({
       ended: 1,
@@ -363,6 +364,7 @@ describe("a turn a new runtime's first poll ended, its own runtime gone", () => 
       retried: 0,
       gaveUp: 0,
     });
+    expect(attemptOfDecided).not.toHaveBeenCalled();
     expect(
       answered.calls.filter((call) => /^(retry|tell|gaveUp)/.test(call)),
     ).toEqual([]);
