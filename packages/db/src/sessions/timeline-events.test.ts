@@ -509,7 +509,7 @@ describe("the home timeline's events", () => {
 
     await db
       .update(turns)
-      .set({ sources: { direct: [source] } })
+      .set({ sources: { direct: [source], inherited: [] } })
       .where(eq(turns.id, Number(turnId.done)));
     await db.insert(deletedSources).values({
       workspaceId: ws,

@@ -553,10 +553,7 @@ describe("menu search: a server that answers as the real one", () => {
     expect(read.administered).toBe(0);
     await openByRow();
     await waitFor(() =>
-      expect([...asked].sort()).toEqual([
-        "/v1/agents",
-        "/v1/sessions?limit=4",
-      ]),
+      expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
     );
     await waitFor(() => expect(read.administered).toBe(1));
   });
