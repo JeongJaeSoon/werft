@@ -51,7 +51,6 @@ import {
   createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
   createPostgresPushRequests,
@@ -251,7 +250,6 @@ async function agentInSlack({
     }),
     store: createPostgresAgentStore(db),
     catalog: await settingsCatalog(db),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const managingTeamId = randomUUID();

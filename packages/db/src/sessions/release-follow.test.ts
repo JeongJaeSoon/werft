@@ -1064,7 +1064,7 @@ describe("a session that cannot run its agent's active release", () => {
     });
   });
 
-  test("keeps its release when the active one's card names a credential not bound to the agent", async () => {
+  test("follows a release whose stored card still names a credential", async () => {
     const relA = await makeFixtureRelease(db);
     const sessionId = await queuedSession(relA);
     const { worker } = await claim(sessionId);
@@ -1086,11 +1086,11 @@ describe("a session that cannot run its agent's active release", () => {
     const relB = await activated(relA, { model: OPUS }, { versionId });
     await send(sessionId, "second input");
 
-    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await poll(worker)).toMatchObject(DRAINING);
     expect(await pinned(sessionId)).toMatchObject({
-      release: relA,
-      unapplied: relB,
-      reason: "credential_unbound",
+      release: relB,
+      unapplied: null,
+      reason: null,
     });
   });
 

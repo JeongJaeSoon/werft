@@ -22,7 +22,6 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -138,7 +137,6 @@ for (const engine of ENGINES) {
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
-        credentials: createPostgresCredentialBindingStore(db),
         sessions: createPostgresSessionShareStore(db),
         decisions: createPostgresDecisionLog(db),
       });

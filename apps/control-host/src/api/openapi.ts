@@ -17,7 +17,6 @@ import {
   achievementTypeParamsSchema,
   activateAgentRequestSchema,
   activateAgentResponseSchema,
-  activationCredentialUnboundDetailsSchema,
   addAgentAdminRequestSchema,
   addTeamMemberRequestSchema,
   adminRestoreSessionExecutionResponseSchema,
@@ -94,8 +93,6 @@ import {
   createApiConnectionResponseSchema,
   createApiKeyRequestSchema,
   createApiKeyResponseSchema,
-  createCredentialBindingRequestSchema,
-  createCredentialBindingResponseSchema,
   createEgressAllowRequestResponseSchema,
   createEgressAllowRequestSchema,
   createEgressDestinationRequestSchema,
@@ -111,7 +108,6 @@ import {
   createSlackAppResponseSchema,
   createTeamRequestSchema,
   createWorkspaceMcpServerRequestSchema,
-  credentialBindingParamsSchema,
   credentialLifetimeApplyPreviewSchema,
   credentialLifetimesResponseSchema,
   decideEgressAllowRequestSchema,
@@ -215,7 +211,6 @@ import {
   listConnectionOptionsResponseSchema,
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
-  listCredentialBindingsResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
@@ -420,7 +415,6 @@ import {
   revokeAgentIdentityResponseSchema,
   revokeApiKeyResponseSchema,
   revokeConversationRuntimeTokenResponseSchema,
-  revokeCredentialBindingResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
   rotateEgressCaRequestSchema,
   rotateEgressCaResponseSchema,
@@ -434,7 +428,6 @@ import {
   scheduledPullRequestResponseSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
-  sessionCredentialUnboundDetailsSchema,
   sessionDurabilitySchema,
   sessionGitHubAttributionSchema,
   sessionIdParamsSchema,
@@ -481,6 +474,7 @@ import {
   slackAppParamsSchema,
   slackAppSecretParamsSchema,
   slackAppSettingsSchema,
+  slackBindingParamsSchema,
   slackConfigTokenSummarySchema,
   slackEventEnvelopeSchema,
   slackEventsParamsSchema,
@@ -988,9 +982,7 @@ const responseComponents = {
   DeleteAgentResponse: deleteAgentResponseSchema,
   CreateAgentReleaseResponse: createAgentReleaseResponseSchema,
   ActivateAgentResponse: activateAgentResponseSchema,
-  SessionCredentialUnboundDetails: sessionCredentialUnboundDetailsSchema,
   RequestBodyInvalidDetails: requestBodyInvalidDetailsSchema,
-  ActivationCredentialUnboundDetails: activationCredentialUnboundDetailsSchema,
   CreateApiKeyResponse: createApiKeyResponseSchema,
   ListApiKeysResponse: listApiKeysResponseSchema,
   RevokeApiKeyResponse: revokeApiKeyResponseSchema,
@@ -1015,10 +1007,6 @@ const responseComponents = {
   ListConnectionOptionsResponse: listConnectionOptionsResponseSchema,
   ListUsableAgentsResponse: listUsableAgentsResponseSchema,
   ListMyTeamsResponse: listMyTeamsResponseSchema,
-  CreateCredentialBindingRequest: createCredentialBindingRequestSchema,
-  CreateCredentialBindingResponse: createCredentialBindingResponseSchema,
-  ListCredentialBindingsResponse: listCredentialBindingsResponseSchema,
-  RevokeCredentialBindingResponse: revokeCredentialBindingResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
@@ -5016,7 +5004,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
-      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
+      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
     scope: "write",
     body: "CreateSessionRequest",
     requestExample: {
@@ -5045,7 +5033,6 @@ export const API_ROUTE_DECLARATIONS = [
         "IDEMPOTENCY_CONFLICT",
         "RELEASE_SPEC_UNAVAILABLE",
         "AGENT_NOT_RUNNABLE",
-        "CREDENTIAL_UNBOUND",
       ],
       413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
     },
@@ -7460,58 +7447,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Point the agent at a release (compare-and-swap)",
     description:
-      "`expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again, and so does one a runtime this release no longer runs made (`details.reason_code` `connection_missing`, even when a connection of a current kind took its id since); a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). Sessions already pinned keep their release.",
+      "`expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again, and so does one a runtime this release no longer runs made (`details.reason_code` `connection_missing`, even when a connection of a current kind took its id since); a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). Sessions already pinned keep their release.",
     auth: "session",
     body: "ActivateAgentRequest",
     success: { status: 200, schema: "ActivateAgentResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
-      409: [
-        "REVISION_CONFLICT",
-        "RELEASE_SPEC_UNAVAILABLE",
-        "CREDENTIAL_UNBOUND",
-      ],
+      409: ["REVISION_CONFLICT", "RELEASE_SPEC_UNAVAILABLE"],
     },
-    idempotent: false,
-  },
-  {
-    method: "get",
-    path: "/v1/agents/{id}/credential-bindings",
-    operationId: "listCredentialBindings",
-    tag: "Agents",
-    summary: "The credential names bound to an agent",
-    description:
-      "Admins and those inside the agent: its admins and the live members of its managing team, who read it without binding. Each binding carries `running_sessions`, the sessions of this agent that name it and have not closed, with the `revoke_notice` the unbind screen shows: unbinding stops the next session and the next message of a running one, and cuts its remote MCP calls within 30 seconds. Names only; no value is ever stored.",
-    auth: "session",
-    success: { status: 200, schema: "ListCredentialBindingsResponse" },
-    errors: [401, 403, 404, 503],
-  },
-  {
-    method: "post",
-    path: "/v1/agents/{id}/credential-bindings",
-    operationId: "createCredentialBinding",
-    tag: "Agents",
-    summary: "Bind a credential name to an agent",
-    description:
-      "Admins and the agent's admins; never an API key. `credential_ref` names a credential held outside Werft (a secret store entry, a remote MCP server connection). Binding a name already bound answers `created: false` and a null `receipt_id`; otherwise writes a `bind_credential` receipt. A name an agent identity holds answers 409 CREDENTIAL_REF_IN_USE.",
-    auth: "session",
-    body: "CreateCredentialBindingRequest",
-    success: { status: 200, schema: "CreateCredentialBindingResponse" },
-    errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["CREDENTIAL_REF_IN_USE"] },
-    idempotent: false,
-  },
-  {
-    method: "delete",
-    path: "/v1/agents/{id}/credential-bindings/{binding_id}",
-    operationId: "revokeCredentialBinding",
-    tag: "Agents",
-    summary: "Unbind a credential name from an agent",
-    description:
-      "Takes what binding takes. The next session of a release naming it, and the next message to a running one, is refused 409 CREDENTIAL_UNBOUND with a failed receipt; a running session's remote MCP calls are refused from the next exchange and an open one is cut within 30 seconds, while a call already sent finishes. The answer's `binding.running_sessions` and `revoke_notice` say so. Writes an `unbind_credential` receipt; a binding already revoked is not found.",
-    auth: "session",
-    success: { status: 200, schema: "RevokeCredentialBindingResponse" },
-    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -13353,7 +13296,6 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "app-pins/{role}": "The GitHub App role the pin is for.",
   "apps/{app_id}": "The Slack app's id.",
   "connections/{id}": "The model connection's id.",
-  "credential-bindings/{binding_id}": "The credential binding's id.",
   "events/{agent_id}": "The agent whose Slack app sends the events.",
   "github-apps/{connectionId}": "The GitHub App connection's id.",
   "github-apps/{role}":
@@ -13493,7 +13435,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/admin/session-cleanups/"))
     return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
-  if (path.includes("{binding_id}")) return credentialBindingParamsSchema;
+  if (path.includes("{binding_id}")) return slackBindingParamsSchema;
   if (path.startsWith("/v1/workspace/mcp-servers/{id}"))
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))

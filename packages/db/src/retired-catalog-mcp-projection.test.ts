@@ -9,7 +9,6 @@ import {
   sessionReach,
   startReach,
 } from "./access-control/agent-caller-limits.ts";
-import { lockUnboundRefs } from "./access-control/credential-bindings.ts";
 import { agentSummaries } from "./agents/agent-summaries.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
@@ -178,27 +177,11 @@ describe("a release that named a retired catalog server", () => {
     rmSync(before, { recursive: true, force: true });
   });
 
-  test("a session start needs the card's other names bound, not the retired server's", async () => {
-    expect(
-      await lockUnboundRefs(db, {
-        workspaceId,
-        releaseId: releaseOf(followsRelease),
-      }),
-    ).toEqual(["other-ref"]);
-    // A server 0304 did not record keeps its name counted.
-    expect(
-      await lockUnboundRefs(db, {
-        workspaceId,
-        releaseId: releaseOf(unrecorded),
-      }),
-    ).toEqual(["gone-ref", "other-ref"]);
-  });
-
   test.each([
     ["the card's server", "docs"],
     ["another catalog server", "search"],
   ])(
-    "a running session started on a narrower selection of %s still needs only the names it started with, less that server's",
+    "a running session started on a narrower selection of %s reaches none of that server's names",
     async (_, server) => {
       const sessionId = randomUUID();
       const mcpStart = {
@@ -218,13 +201,6 @@ describe("a release that named a retired catalog server", () => {
         mcpStart,
         ...sessionPinColumns(),
       });
-      expect(
-        await lockUnboundRefs(db, {
-          workspaceId,
-          releaseId: releaseOf(followsRelease),
-          sessionId,
-        }),
-      ).toEqual([]);
       const reach = await sessionReach(db, {
         agentReleaseId: releaseOf(followsRelease),
         repositoryId: null,

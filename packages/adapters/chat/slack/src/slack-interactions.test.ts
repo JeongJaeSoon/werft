@@ -260,7 +260,6 @@ function deps(): SlackInteractionDeps {
   const authorization = createAuthorizationPolicy({
     identity,
     slackGuests: { enabled: async () => false },
-    credentials: { unboundRefs: async () => [] },
     sessions: {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),

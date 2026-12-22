@@ -128,7 +128,6 @@ function setup(options: {
   const policy = createAuthorizationPolicy({
     // The caller is on the agent's managing team.
     agents: { ...noAgentAuthority, isInside: async () => true },
-    credentials: { unboundRefs: async () => [] },
   });
   const service = createSessionService({
     place: { observe: async () => {} },

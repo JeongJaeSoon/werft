@@ -65,7 +65,6 @@ import {
   createPostgresConversationReadToolStore,
   createPostgresConversationStore,
   createPostgresConversationTurnQueue,
-  createPostgresCredentialBindingStore,
   createPostgresGitHubMcpStore,
   createPostgresM1JudgmentStore,
   createPostgresMentionTurnStatuses,
@@ -318,7 +317,6 @@ async function agentInSlack(
     catalog: (options.releasedUnder ?? ((same) => same))(
       await settingsCatalog(db),
     ),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
   const managingTeamId = randomUUID();

@@ -30,7 +30,6 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
-import { createPostgresCredentialBindingStore } from "../access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -152,7 +151,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog,
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
   }
@@ -1370,7 +1368,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       installedIsolation: () => ({ standard: true, highest: true }),
       runtimes: TEST_RUNTIMES,
     });
@@ -1464,7 +1461,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       installedIsolation: () => ({ standard: true, highest: false }),
       runtimes: TEST_RUNTIMES,
     });

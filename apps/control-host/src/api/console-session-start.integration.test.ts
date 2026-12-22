@@ -12,7 +12,6 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentStore,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresSessionShareStore,
   createPostgresWorkspaceKeyStore,
@@ -117,11 +116,9 @@ integration("starting an agent's session from the console", () => {
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
     ({ send } = testApiApp(db, ({ db }) => {
-      const credentials = createPostgresCredentialBindingStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
-        credentials,
         decisions: createPostgresDecisionLog(db),
         sessions: createPostgresSessionShareStore(db),
       });
@@ -129,7 +126,6 @@ integration("starting an agent's session from the console", () => {
         authorization,
         store: createPostgresAgentStore(db),
         catalog,
-        credentials,
         runtimes: TEST_RUNTIMES,
       });
       const service = createSessionService({
@@ -137,7 +133,6 @@ integration("starting an agent's session from the console", () => {
         authorization,
         catalog,
         releases: { ...agents, ...newSessionGitHubReaders(db) },
-        credentials,
       });
       const keys = createApiKeyService({
         authorization,

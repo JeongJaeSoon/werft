@@ -22,7 +22,6 @@ import {
   callerLimitsOf,
   createPostgresAgentCallerLimitsStore,
 } from "./access-control/agent-caller-limits.ts";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
@@ -87,7 +86,6 @@ integration("agent caller limits on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
 
