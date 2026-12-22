@@ -8,7 +8,10 @@ import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { credentialBindings, receipts, users, workspaces } from "../schema.ts";
-import { bindCredentialRef } from "./credential-bindings.ts";
+import {
+  bindCredentialRef,
+  releaseCredentialRefs,
+} from "./credential-bindings.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -125,4 +128,13 @@ test("an identity takes a name an agent of its workspace still holds, and the re
       },
     },
   ]);
+
+  const release = (identity: string) =>
+    db.transaction((tx) =>
+      releaseCredentialRefs(tx, { workspaceId: here, identityId: identity }),
+    );
+  await release(randomUUID());
+  expect(await bind(randomUUID())).toBe("ref_in_use");
+  await release(identityId);
+  expect(await bind(randomUUID())).toBe("bound");
 });
