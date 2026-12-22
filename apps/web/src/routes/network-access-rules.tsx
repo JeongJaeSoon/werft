@@ -79,8 +79,8 @@ const asciiUpper = (text: string) =>
 
 /**
  * The body's `methods` and `path_patterns`, or null when custom picks no
- * method. All methods and no pattern sends neither, as the form before them
- * did, so an api without them takes the address too.
+ * method. All methods names all seven: the api opens read only when
+ * `methods` is left out.
  */
 export function rulesBody(draft: RulesDraft): {
   methods?: EgressEntryMethod[];
@@ -88,11 +88,12 @@ export function rulesBody(draft: RulesDraft): {
 } | null {
   const patterns = patternsOf(draft.patterns);
   const paths = patterns.length === 0 ? {} : { path_patterns: patterns };
-  if (draft.choice === "all") return paths;
   const methods =
-    draft.choice === "read_only"
-      ? [...READ_ONLY]
-      : ENTRY_METHODS.filter((method) => draft.custom.includes(method));
+    draft.choice === "all"
+      ? [...ENTRY_METHODS]
+      : draft.choice === "read_only"
+        ? [...READ_ONLY]
+        : ENTRY_METHODS.filter((method) => draft.custom.includes(method));
   return methods.length === 0 ? null : { methods, ...paths };
 }
 
