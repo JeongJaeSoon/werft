@@ -212,6 +212,34 @@ describe("허용 주소 [묶음 가져오기]", () => {
     );
   });
 
+  test("Werft가 이미 여는 레지스트리 줄은 저장되고, 표의 그 줄에 '이미 열려 있음' 안내가 보인다", async () => {
+    const saved: EgressDestination[] = [];
+    renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: saved }),
+      [`POST ${LIST}`]: async (request: Request) => {
+        const body = (await request.clone().json()) as { host: string };
+        const row = destination({
+          host: body.host,
+          notice: "credential_route",
+        });
+        saved.push(row);
+        return json(201, row);
+      },
+    } as never);
+    const user = await importSets(["npm"]);
+    await user.click(await screen.findByRole("button", { name: "저장 (1줄)" }));
+    await screen.findByText(
+      "1줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+    );
+    expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
+    expect(
+      await screen.findByText(
+        "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("표에 이미 있는 같은 줄은 '이미 있음'으로 보이고 저장하지 않는다", async () => {
     const { api } = renderAt(PAGE, routes([destination({ host: "pypi.org" })]));
     const user = await importSets(["PyPI"]);
