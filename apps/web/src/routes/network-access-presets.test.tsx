@@ -241,8 +241,12 @@ describe("허용 주소 [묶음 가져오기]", () => {
     const { api } = renderAt(PAGE, routes([destination({ host: "pypi.org" })]));
     const user = await importSets(["PyPI"]);
     const rows = within(await pendingList()).getAllByRole("listitem");
-    expect(rows[0]?.textContent).toContain("이미 있음");
-    expect(rows[1]?.textContent).toContain("저장 전");
+    const status = (row: HTMLElement | undefined) => {
+      const text = row?.querySelector("[data-slot=status-text]");
+      return [text?.textContent, text?.getAttribute("data-status")];
+    };
+    expect(status(rows[0])).toEqual(["이미 있음", "done"]);
+    expect(status(rows[1])).toEqual(["저장 전", "wait"]);
     await user.click(screen.getByRole("button", { name: "저장 (1줄)" }));
     await screen.findByText(
       "1줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
@@ -288,6 +292,16 @@ describe("저장 전 줄의 '이미 있음'은 범위·주소·규칙이 모두 
     expect(savedTwin({ ...pypi(null), host: " PyPI.ORG " }, [saved])).toBe(
       saved,
     );
+  });
+
+  test("일곱 메서드 전부로 고친 줄은 메서드를 걸지 않은 저장 줄과 같다", () => {
+    const open = destination({ host: "pypi.org", methods: null });
+    const all = {
+      ...pypi(null),
+      rules: { choice: "all", custom: [], patterns: "" },
+    } as const;
+    expect(savedTwin(all, [open])).toBe(open);
+    expect(savedTwin(all, [saved])).toBe(undefined);
   });
 
   test("[보안] 워크스페이스 줄이 있어도 에이전트 범위로 가져온 같은 주소는 이미 있음이 아니다", () => {

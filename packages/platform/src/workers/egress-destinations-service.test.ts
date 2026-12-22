@@ -4,6 +4,7 @@ import {
   createEgressDestinationRequestSchema,
   EGRESS_PRESETS,
 } from "@werft-ai/contracts";
+import { isMetadataName } from "@werft-ai/system";
 import {
   addedRedirectHostOverlaps,
   type EgressAddressRules,
@@ -313,19 +314,23 @@ describe("the address sets the console brings in", () => {
     }
   });
 
-  test("every address in every set is read-only and a name, never an IP address", () => {
+  test("every address in every set is read-only and a public name: no IP address, metadata name or local name", () => {
     for (const preset of EGRESS_PRESETS) {
       for (const entry of preset.entries) {
+        const name = entry.host.replace(/^\*\./, "");
         expect([entry.host, [...entry.methods].sort()]).toEqual([
           entry.host,
           ["GET", "HEAD", "OPTIONS"],
         ]);
-        // A literal passes the refusal above as written and is judged only
-        // by the save's network lookup, which the set must not lean on.
-        expect([entry.host, isIP(entry.host.replace(/^\*\./, ""))]).toEqual([
+        // These pass the refusal above as written and are judged only by the
+        // save's network lookup, which the set must not lean on.
+        expect([
           entry.host,
-          0,
-        ]);
+          isIP(name),
+          isMetadataName(name),
+          name.includes("."),
+          /\.(localhost|local|internal)\.?$/i.test(name),
+        ]).toEqual([entry.host, 0, false, true, false]);
       }
     }
   });
