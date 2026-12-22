@@ -36,12 +36,6 @@ import { providerOf, seriesOf } from "./model-price-names.ts";
 const PAGE_SIZE = 25;
 
 const COLUMNS = "minmax(0,5fr) repeat(5,minmax(0,1fr))";
-// A phone's card: the name across, the rates three to a line under labels.
-const CARD_ROW = "@max-2xl:grid @max-2xl:grid-cols-3";
-const CARD_NAME = "@max-2xl:col-span-3";
-const CARD_RATE = "@max-2xl:flex-col @max-2xl:items-start @max-2xl:gap-0";
-const CARD_LABEL = "hidden text-caption text-subtle-foreground @max-2xl:block";
-
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],
   ["output", "settings.prices.output"],
@@ -197,9 +191,8 @@ export function ModelPrices() {
                 {shown.map(({ price, provider }) => (
                   <GridTableRow
                     key={`${price.operator_connection ?? ""}:${price.model}`}
-                    className={CARD_ROW}
                   >
-                    <GridTableCell className={CARD_NAME}>
+                    <GridTableCell>
                       <GridTableRowOpener
                         aria-label={t("settings.prices.open", {
                           model: price.model,
@@ -216,15 +209,9 @@ export function ModelPrices() {
                       {price.operator_connection === null ? null : (
                         <Badge>{t("settings.prices.operator")}</Badge>
                       )}
-                      {price.judge_only ? (
-                        <Badge>{t("settings.prices.judgeOnly")}</Badge>
-                      ) : null}
                     </GridTableCell>
                     {RATE_COLUMNS.map(([part, label]) => (
-                      <GridTableCell key={part} className={CARD_RATE}>
-                        <span aria-hidden="true" className={CARD_LABEL}>
-                          {t(label)}
-                        </span>
+                      <GridTableCell key={part} cardLabel={t(label)}>
                         {perMtok(price[part])}
                       </GridTableCell>
                     ))}
@@ -299,7 +286,6 @@ function PriceDetail({
           {t("settings.prices.operatorOf", { id: price.operator_connection })}
         </Text>
       )}
-      {price.judge_only ? <Text>{t("settings.prices.judgeNote")}</Text> : null}
       <KeyValueList items={rateItems(price, t)} />
       {price.long_context.map((tier) => (
         <div key={tier.above_tokens} className="flex flex-col gap-1">
@@ -331,13 +317,11 @@ function PriceDetail({
           {t("settings.prices.us", { multiple: price.us_multiplier })}
         </Text>
       )}
-      {price.judge_only ? null : (
-        <Text>
-          {t("settings.prices.webSearch", {
-            price: `$${USD.format(webSearchUsd)}`,
-          })}
-        </Text>
-      )}
+      <Text>
+        {t("settings.prices.webSearch", {
+          price: `$${USD.format(webSearchUsd)}`,
+        })}
+      </Text>
     </div>
   );
 }

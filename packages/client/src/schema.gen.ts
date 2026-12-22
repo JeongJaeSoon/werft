@@ -6783,7 +6783,7 @@ export interface paths {
         };
         /**
          * The price tables this release charges by
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every name the platform's tables and the LiteLLM snapshot price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every name the platform's Claude, OpenAI, length-tier and route price tables price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -14813,7 +14813,6 @@ export interface components {
                 cache_read: number | null;
                 cache_write: number | null;
                 cache_write_long: number | null;
-                judge_only: boolean;
                 operator_connection: string | null;
                 long_context: {
                     above_tokens: number;
@@ -69353,7 +69352,6 @@ export interface operations {
                      *           "cache_read": 0.1,
                      *           "cache_write": 2.5,
                      *           "cache_write_long": 4,
-                     *           "judge_only": false,
                      *           "operator_connection": null,
                      *           "long_context": [],
                      *           "speeds": {

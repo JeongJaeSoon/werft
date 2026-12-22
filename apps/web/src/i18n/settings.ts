@@ -88,7 +88,6 @@ export const settingsKo = {
   "settings.prices.cacheWrite": "단기 쓰기",
   "settings.prices.cacheWriteLong": "장기 쓰기",
   "settings.prices.operator": "운영자 단가",
-  "settings.prices.judgeOnly": "판정 전용",
   "settings.prices.empty": "조건에 맞는 모델이 없습니다.",
   "settings.prices.range": "전체 {total}개 중 {from}–{to}",
   "settings.prices.pages": "단가 표 페이지",
@@ -98,8 +97,6 @@ export const settingsKo = {
   "settings.prices.open": "{model} 요금 상세 열기",
   "settings.prices.close": "요금 상세 닫기",
   "settings.prices.operatorOf": "연결 {id}에 운영자가 넣은 단가입니다.",
-  "settings.prices.judgeNote":
-    "성취 판정에만 쓰는 단가입니다. 세션 요금에는 쓰지 않습니다.",
   "settings.prices.aboveTokens": "입력이 {tokens} 토큰을 넘을 때",
   "settings.prices.fromTokens": "입력이 {tokens} 토큰 이상일 때",
   "settings.prices.noRateAbove":
@@ -316,7 +313,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.cacheWrite": "Short write",
   "settings.prices.cacheWriteLong": "Long write",
   "settings.prices.operator": "Operator rate",
-  "settings.prices.judgeOnly": "Judge only",
   "settings.prices.empty": "No model matches.",
   "settings.prices.range": "{from}–{to} of {total}",
   "settings.prices.pages": "Price table pages",
@@ -326,8 +322,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.open": "Open the price details of {model}",
   "settings.prices.close": "Close price details",
   "settings.prices.operatorOf": "Rates the operator set on connection {id}.",
-  "settings.prices.judgeNote":
-    "A rate for the achievement judge only. No session is charged by it.",
   "settings.prices.aboveTokens": "Input above {tokens} tokens",
   "settings.prices.fromTokens": "Input of {tokens} tokens or more",
   "settings.prices.noRateAbove":
@@ -546,7 +540,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.cacheWrite": "短期書き込み",
   "settings.prices.cacheWriteLong": "長期書き込み",
   "settings.prices.operator": "運用者の単価",
-  "settings.prices.judgeOnly": "判定専用",
   "settings.prices.empty": "条件に合うモデルがありません。",
   "settings.prices.range": "全{total}件中 {from}–{to}",
   "settings.prices.pages": "単価表のページ",
@@ -556,8 +549,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.open": "{model} の料金の詳細を開く",
   "settings.prices.close": "料金の詳細を閉じる",
   "settings.prices.operatorOf": "運用者が接続 {id} に設定した単価です。",
-  "settings.prices.judgeNote":
-    "達成判定専用の単価です。セッションの料金には使いません。",
   "settings.prices.aboveTokens": "入力が {tokens} トークンを超える場合",
   "settings.prices.fromTokens": "入力が {tokens} トークン以上の場合",
   "settings.prices.noRateAbove":

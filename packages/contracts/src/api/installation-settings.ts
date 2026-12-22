@@ -226,8 +226,6 @@ export const modelPriceSchema = z
   .object({
     model: z.string(),
     ...modelPriceRatesShape,
-    /** Priced for the achievement judge only, never for a session. */
-    judge_only: z.boolean(),
     /** The connection whose operator set these rates; null for the tables'. */
     operator_connection: z.string().nullable(),
     /** Rates for a longer prompt, shortest first. */

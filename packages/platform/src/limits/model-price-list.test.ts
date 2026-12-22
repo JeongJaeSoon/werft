@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { ModelPrice } from "@werft-ai/contracts";
 import { listModelPrices } from "./model-price-list.ts";
 import { priceProviderUsage } from "./model-prices.ts";
@@ -38,7 +38,7 @@ describe("listModelPrices", () => {
     listed.flatMap((price) =>
       PARTS.filter(([part, tokens]) => {
         const rate = price[part];
-        if (price.judge_only || rate === null) return false;
+        if (rate === null) return false;
         const charged = priceProviderUsage(
           { ...call, ...tokens, model: price.model },
           book,
@@ -75,7 +75,6 @@ describe("listModelPrices", () => {
       cache_read: 0.2,
       cache_write: 5,
       cache_write_long: 8,
-      judge_only: false,
       long_context: [],
       speeds: { fast: 2 },
       us_multiplier: 1.1,
@@ -114,10 +113,25 @@ describe("listModelPrices", () => {
           "claude-opus-5-5": own,
           "anthropic/claude-opus-5-5": own,
           "zerogpu/gpt-5.6-luna": own,
+          "gpt-5.5": own,
+          "anthropic.claude-haiku-5-5": own,
         },
       },
     ]);
     expect(listed).toEqual(rows);
+  });
+
+  test("a tiered card past its last day is not listed", () => {
+    const listed = () =>
+      listModelPrices().some(({ model }) => model === "gpt-6-astra-law");
+    try {
+      setSystemTime(new Date("2026-12-31T12:00:00Z"));
+      expect(listed()).toBe(true);
+      setSystemTime(new Date("2027-01-01T00:00:00Z"));
+      expect(listed()).toBe(false);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("a part a route page has no rate for is null", () => {

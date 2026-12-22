@@ -16,7 +16,6 @@ const price = (model: string, over: Partial<ModelPrice> = {}): ModelPrice => ({
   cache_read: 0.2,
   cache_write: 2.5,
   cache_write_long: 4,
-  judge_only: false,
   operator_connection: null,
   long_context: [],
   speeds: {},

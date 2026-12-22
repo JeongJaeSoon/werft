@@ -83,7 +83,6 @@ export type ConnectionRates = {
 
 /** What a model no card names is charged with, past its rates. */
 const unnamed = () => ({
-  judge_only: false,
   speeds: { fast: openAiTierMultiplier("fast") },
   us_multiplier: US_MULTIPLIER,
   max_prompt_tokens: null,
@@ -110,7 +109,6 @@ export function listModelPrices(
   const claude = Object.entries(CLAUDE_CARDS).map(([model, card]) => ({
     model,
     ...claudeRates(card.standard),
-    judge_only: false,
     long_context:
       card.long === undefined
         ? []
@@ -128,7 +126,6 @@ export function listModelPrices(
   const openAi = Object.entries(OPENAI_CARDS).map(([model, card]) => ({
     model,
     ...openAiRates(card.short),
-    judge_only: false,
     long_context:
       card.long === undefined
         ? []

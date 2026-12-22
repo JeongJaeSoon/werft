@@ -482,7 +482,6 @@ describe("the price list an admin reads", () => {
       input: 0,
       output: 6,
       cache_read: null,
-      judge_only: false,
       us_multiplier: 1.1,
     });
     expect(
