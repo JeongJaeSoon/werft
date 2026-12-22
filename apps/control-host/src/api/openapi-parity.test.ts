@@ -15,6 +15,7 @@ import type {
   AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
+  AgentProactiveService,
   AgentPullRequestService,
   AgentService,
   AgentUsageService,
@@ -164,6 +165,7 @@ import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
 import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
@@ -277,6 +279,7 @@ function apiApp() {
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
