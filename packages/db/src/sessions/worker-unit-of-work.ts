@@ -160,11 +160,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { claimedColumns } from "./attempt-claim-columns.ts";
-import {
-  carryStoppedTurnOn,
-  endedAtBoundary,
-  recordYieldResumed,
-} from "./boundary-stop.ts";
+import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -243,7 +239,7 @@ import {
   extensionPluginNamesOf,
   pinnedExtensionsOf,
 } from "./legacy-configs.ts";
-import { recordLookAroundInterjected } from "./look-around-interjection.ts";
+import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
@@ -2560,8 +2556,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
-          await recordYieldResumed(tx, fence.sessionId, turn, now);
-          await recordLookAroundInterjected(tx, fence.sessionId, turn, now);
+          await recordTurnStart(tx, fence.sessionId, turn, now);
           expectFenced(
             await tx
               .update(attempts)

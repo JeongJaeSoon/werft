@@ -3,6 +3,7 @@ import { and, eq, lt, ne, sql } from "drizzle-orm";
 import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, sessions, turns } from "../schema.ts";
+import { recordYieldResumed } from "./boundary-stop.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { recordEvent } from "./session-events.ts";
 
@@ -85,4 +86,20 @@ export async function recordLookAroundInterjected(
       requester_kind: turn.requesterKind,
     },
   });
+}
+
+/** What the next-input that starts a turn records about it. */
+export async function recordTurnStart(
+  tx: Database,
+  sessionId: string,
+  turn: {
+    id: number;
+    sequence: number;
+    requesterKind: string | null;
+    requesterAuth: unknown;
+  },
+  now: Date,
+): Promise<void> {
+  await recordYieldResumed(tx, sessionId, turn, now);
+  await recordLookAroundInterjected(tx, sessionId, turn, now);
 }

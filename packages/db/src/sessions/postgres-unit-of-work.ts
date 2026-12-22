@@ -132,12 +132,8 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import { captureGitHubPolicyStart, sessionReadsOnly } from "../github/index.ts";
-import {
-  budgetAccountRefused,
-  readWorkspaceLimitMode,
-  sessionLimitRefused,
-} from "../limits/index.ts";
+import { captureGitHubPolicyStart } from "../github/index.ts";
+import { readWorkspaceLimitMode } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -202,6 +198,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -337,20 +334,6 @@ function callerRecord(
     callerChannel: subject?.surface.channel_id ?? null,
     callerLimitDigest: limit === null ? null : callerLimitDigest(limit),
   };
-}
-
-async function detailReadsOnly(
-  tx: Database,
-  session: { id: string; agentReleaseId: string | null },
-): Promise<boolean> {
-  const agentId =
-    session.agentReleaseId === null
-      ? null
-      : await agentOfRelease(tx, session.agentReleaseId);
-  return (
-    agentId !== null &&
-    (await sessionReadsOnly(tx, { sessionId: session.id, agentId }))
-  );
 }
 
 async function agentOfRelease(
@@ -1965,9 +1948,7 @@ export function createPostgresSessionReader(
             ...summary,
             running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
-            budget_account_refused: await budgetAccountRefused(tx, sessionId),
-            session_limit_refused: await sessionLimitRefused(tx, sessionId),
-            reads_only: await detailReadsOnly(tx, row),
+            ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined
               ? {}
               : { workspace_limit_mode: workspaceLimitMode }),
