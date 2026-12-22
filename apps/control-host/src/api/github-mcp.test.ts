@@ -667,7 +667,11 @@ describe("the built-in github MCP server on stored rows", () => {
            * Parked on a turn and attempt long over, then carried on by the
            * running turn: its grant is the running turn's, under this attempt.
            */
-          moved?: { toAnotherAttempt?: true; consumed?: true };
+          moved?: {
+            toAnotherAttempt?: true;
+            toAnotherTurn?: true;
+            consumed?: true;
+          };
         } = {},
       ) => {
         const requestId = `req-${randomUUID()}`;
@@ -759,7 +763,7 @@ describe("the built-in github MCP server on stored rows", () => {
           await db.insert(schema.permissionGrants).values({
             requestId,
             sessionId: seed.claim.session_id,
-            turnId: turn?.id ?? 0,
+            turnId: overrides.moved?.toAnotherTurn ? asked : (turn?.id ?? 0),
             ...(overrides.moved === undefined
               ? {}
               : {
@@ -938,10 +942,11 @@ describe("the built-in github MCP server on stored rows", () => {
       expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
     });
 
-    test("an allow whose grant went to another attempt, or whose call differs, lets nothing run", async () => {
+    test("an allow whose grant went to another attempt or turn, or whose call differs, lets nothing run", async () => {
       const { token, allow } = await asking();
       const id = randomUUID();
       await allow(id, { moved: { toAnotherAttempt: true } });
+      await allow(id, { moved: { toAnotherTurn: true } });
       await allow(randomUUID(), { moved: {} });
       await allow(id, { moved: {}, tool: "mcp__github__submit_review" });
       expect(outcome(await merge(token, id))).toBe("approval_missing");
@@ -1010,6 +1015,27 @@ describe("the built-in github MCP server on stored rows", () => {
         });
       }
     }
+
+    test("an allow given after the turn parked runs nothing once a caller limit refuses the turn's requester", async () => {
+      const { token, allow, userId, agentId } = await asking();
+      const id = randomUUID();
+      await allow(id, { moved: {} });
+      const [member] = await db
+        .select({ workspaceId: schema.memberships.workspaceId })
+        .from(schema.memberships)
+        .where(eq(schema.memberships.userId, userId));
+      await db
+        .insert(schema.agentUsage)
+        .values({ agentId, workspaceId: member?.workspaceId ?? "" })
+        .onConflictDoNothing();
+      await db.insert(schema.agentCallerLimits).values({
+        agentId,
+        workspaceId: member?.workspaceId ?? "",
+        toolsDeny: ["Read"],
+        targetKind: "workspace",
+      });
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
 
     test("an allow kept for the session, given in a turn of another requester, lets nothing run", async () => {
       const { token, allow, userId } = await asking();
