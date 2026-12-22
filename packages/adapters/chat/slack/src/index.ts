@@ -22,6 +22,11 @@ export * from "./slack-inbox.ts";
 export * from "./slack-install-service.ts";
 export * from "./slack-interactions.ts";
 export * from "./slack-link-app-service.ts";
+export type {
+  ListenChanger,
+  ListenPress,
+  ListenPressResult,
+} from "./slack-listen-press.ts";
 export * from "./slack-manifest.ts";
 export * from "./slack-mrkdwn.ts";
 export * from "./slack-notice-sink.ts";

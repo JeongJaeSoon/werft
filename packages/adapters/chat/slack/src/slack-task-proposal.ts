@@ -23,7 +23,8 @@ const PROPOSAL_STARTED: Readonly<Record<UserLocale, string>> = {
 /**
  * A task the agent proposes in a thread on its own: its words as plain text,
  * escaped in the notification text too, so they mention no one, and the
- * [Start] button whoever presses asks for it.
+ * [Start] button whoever presses asks for it, beside the one that asks the
+ * channel to answer only when mentioned.
  */
 export function slackTaskProposalMessage(input: {
   locale: UserLocale;
@@ -44,6 +45,11 @@ export function slackTaskProposalMessage(input: {
             SLACK_INTERACTION_ACTIONS.proposalStart,
             JSON.stringify(value),
             "primary",
+          ),
+          button(
+            SLACK_NOTICE_MESSAGES[input.locale].listenMentionOnly,
+            SLACK_INTERACTION_ACTIONS.listenMentionOnly,
+            JSON.stringify(value),
           ),
         ],
       },

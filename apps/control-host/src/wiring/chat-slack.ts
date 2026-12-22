@@ -45,6 +45,7 @@ export {
   drainSlackOutbox,
   exchangeSlackCode,
   forgettingChannelsOnBindingPut,
+  type ListenChanger,
   PROPOSAL_NOTICES,
   type RoutinePauser,
   readChannelMemberPages,
