@@ -135,13 +135,16 @@ is_ui_pack_path() {
     *) return 1 ;;
   esac
 }
-# compose-scenes: the worker and egress-proxy on the compose stack, the
+# compose-scenes: the worker and egress-proxy on the compose stack, what pauses,
+# resumes and runs them (scheduler, worker gateway, execution backends), the
 # stack's files and teardown, and the scenes with the e2e driver they run on.
 is_compose_scenes_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
     apps/worker/* | apps/egress-proxy/* | apps/control-host/Dockerfile | \
-      scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
+      apps/control-host/src/scheduler/* | packages/platform/src/scheduler/* | \
+      packages/platform/src/workers/* | packages/db/src/scheduler/* | \
+      packages/adapters/execution/* | scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
       tests/e2e/run.sh | tests/e2e/client.ts | tests/e2e/compose*.yml) return 0 ;;
     *) return 1 ;;
   esac
@@ -163,6 +166,9 @@ is_otel_path() {
   case "$1" in
     apps/control-host/src/ingest/* | packages/observability/* | \
       apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
+      apps/worker/src/conversation/* | \
+      apps/control-host/src/api/conversation-runtime* | \
+      apps/control-host/src/api/routes/workers/conversation-runtime* | \
       packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
       packages/db/src/conversations/runtime-tokens* | \
       packages/db/src/conversations/schema-runtime-tokens.ts | \

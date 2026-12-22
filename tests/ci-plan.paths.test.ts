@@ -74,9 +74,9 @@ const ROWS: [path: string, accepted: string][] = [
   ["deploy/kind/smoke.sh", "k8s"],
   ["deploy/helm/werft/templates/api.yaml", "k8s helm"],
   ["deploy/helm/werft/values.yaml", "k8s helm"],
-  ["packages/adapters/execution/kubernetes/src/backend.ts", "k8s"],
-  ["apps/control-host/src/scheduler/launch.ts", "k8s"],
-  ["packages/platform/src/scheduler/index.ts", "k8s"],
+  ["packages/adapters/execution/kubernetes/src/backend.ts", "k8s compose_scenes"],
+  ["apps/control-host/src/scheduler/launch.ts", "k8s compose_scenes"],
+  ["packages/platform/src/scheduler/index.ts", "k8s compose_scenes"],
   ["packages/testkit/src/fakes/github-main.ts", "k8s"],
   ["packages/testkit/src/fakes/anthropic-main.ts", "k8s"],
   ["infra/localstack/init/10-create-resources.sh", "k8s helm"],
@@ -173,6 +173,10 @@ const ROWS: [path: string, accepted: string][] = [
   ["tests/web-snapshots/shell.spec.ts", "web"],
   ["packages/observability/src/trace.ts", "otel"],
   ["tests/otel-ingest/scene.ts", "otel"],
+  ["packages/db/src/scheduler/scheduler-store.ts", "compose_scenes"],
+  ["packages/platform/src/workers/worker-gateway.ts", "compose_scenes otel"],
+  ["apps/worker/src/conversation/enrollment.ts", "compose_scenes otel"],
+  ["apps/control-host/src/api/conversation-runtime-enrollment.ts", "otel"],
 ];
 
 const FUNCTIONS = [
