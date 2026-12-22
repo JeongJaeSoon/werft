@@ -540,7 +540,8 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     docs_only: "true",
     docs_pages: "false",
     helm: "false",
-    k8s: "false",
+    // Every main push of ci.yml runs the kind jobs.
+    k8s: "true",
     domains: "[]",
     ui_pack: "false",
   };
@@ -781,7 +782,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.dropped).toBe("");
-    expect(result.output).toEqual(docsPush);
+    expect(result.output).toEqual({ ...docsPush, k8s: "false" });
   });
 
   test("only ci.yml's plan step sets PLAN_DROPPED", () => {
@@ -863,19 +864,28 @@ describe("compose-scenes", () => {
     expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
   });
 
-  test("a main push plans it only where a release needs the commit", () => {
-    const changelog = (...versions: string[]) =>
-      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
-    const push = (gh: Parameters<typeof fakeGh>[0]) => {
-      const f = fixture();
-      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
-      const base = commit(f.repo);
-      put(f.repo, "apps/worker/src/a.ts", "after\n");
-      commit(f.repo);
-      return plan(f, "push", base, "main", gh).composeScenes;
+  test("ci.yml's main push plans it, the trace, browser and kind jobs for a change that reaches none of them", () => {
+    const push = (env: Record<string, string>) => {
+      const result = plan(
+        fixture(undefined, ["docs/a.md"]),
+        "push",
+        undefined,
+        "main",
+        "tagged",
+        "",
+        env,
+      );
+      return {
+        composeScenes: result.composeScenes,
+        otel: result.otel,
+        webE2e: result.webE2e,
+        k8s: result.output.k8s,
+      };
     };
-    expect(push("untagged")).toBe("true");
-    expect(push("tagged")).toBe("false");
+    const five = { composeScenes: "true", otel: "true", webE2e: "true" };
+    expect(push({ PLAN_DROPPED: "true" })).toEqual({ ...five, k8s: "true" });
+    // images.yml plans the chart publish from k8s, so it stays by path there.
+    expect(push({})).toEqual({ ...five, k8s: "false" });
   });
 
   test("a manual run plans it", () => {
@@ -904,19 +914,6 @@ describe("web-e2e", () => {
     ["docs/a.md", "false"],
   ])("a pull request of %s plans it: %s", (path, planned) => {
     expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
-  });
-
-  test("a main push plans it only where a release needs the commit", () => {
-    const push = (gh: Parameters<typeof fakeGh>[0]) => {
-      const f = fixture();
-      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
-      const base = commit(f.repo);
-      put(f.repo, "apps/web/src/a.ts", "after\n");
-      commit(f.repo);
-      return plan(f, "push", base, "main", gh).webE2e;
-    };
-    expect(push("untagged")).toBe("true");
-    expect(push("tagged")).toBe("false");
   });
 
   test("a manual run plans it", () => {
@@ -954,21 +951,6 @@ describe("otel-ingest", () => {
     ["docs/a.md", "false"],
   ])("a pull request of %s plans it: %s", (path, planned) => {
     expect(plan(fixture(undefined, [path])).otel).toBe(planned);
-  });
-
-  test("a main push plans it only where a release needs the commit", () => {
-    const changelog = (...versions: string[]) =>
-      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
-    const push = (gh: Parameters<typeof fakeGh>[0]) => {
-      const f = fixture();
-      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
-      const base = commit(f.repo);
-      put(f.repo, "apps/control-host/src/ingest/listener.ts", "after\n");
-      commit(f.repo);
-      return plan(f, "push", base, "main", gh).otel;
-    };
-    expect(push("untagged")).toBe("true");
-    expect(push("tagged")).toBe("false");
   });
 
   test("a manual run plans it", () => {

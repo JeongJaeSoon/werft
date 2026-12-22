@@ -70,7 +70,7 @@ jobs:
       # Judged one by one on a reused run, like helm: a PR plan may leave it
       # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
-      # A main push plans it only for a commit a release needs, which runs it
+      # A main push plans this and the two below on every commit, and runs them
       # whatever a reused PR run did.
       compose_scenes: ${{ steps.plan.outputs.compose_scenes }}
       otel: ${{ steps.plan.outputs.otel }}
@@ -1505,7 +1505,7 @@ jobs:
   # (tests/compose-scenes): pause and resume against the database, private
   # egress refused and the allowlisted host reached, nothing left after the
   # stack goes down. A pull request runs it for its own paths (ci-plan.sh
-  # is_compose_scenes_path), a main push only for a commit a release needs;
+  # is_compose_scenes_path), a main push always;
   # `integration` holds the result to that plan.
   compose-scenes:
     needs: [changes, main-push-delay]
@@ -1544,8 +1544,7 @@ jobs:
   # turn's lease (403 for another lease) and a live runtime token (401 once it
   # is rotated out), and a refused span never reaches the collector. A pull
   # request runs it for its own paths (ci-plan.sh is_otel_path), a main push
-  # only for a commit a release needs; `integration` holds the result to that
-  # plan.
+  # always; `integration` holds the result to that plan.
   otel-ingest:
     needs: [changes, main-push-delay]
     if: >-
@@ -1580,8 +1579,8 @@ jobs:
   # The built console in a real browser against the demo fixtures
   # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
   # connection and a double press. A pull request runs it for the console's
-  # paths (ci-plan.sh is_web_path), a main push only for a commit a release
-  # needs; `integration` holds the result to that plan.
+  # paths (ci-plan.sh is_web_path), a main push always; `integration` holds the
+  # result to that plan.
   web-e2e:
     needs: [changes, main-push-delay]
     if: >-
@@ -1661,7 +1660,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3
       - name: Build the console
         run: bun run --cwd apps/web build
-      - name: Screens against the baseline
+      # A run that only takes a new baseline compares nothing, so it goes by
+      # another name: a release passes on the comparing one.
+      - name: ${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}
         env:
           WEB_SNAPSHOTS_OUT: ${{ runner.temp }}/web-snapshots
         run: |

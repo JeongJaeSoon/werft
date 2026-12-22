@@ -443,9 +443,9 @@ if [ -n "$base" ]; then
 fi
 
 # ci.yml's main group cancels a push run, waiting or going, for a newer push.
-# The jobs a main push plans by path (the kind jobs, a publish path included,
-# the chart checks, the packed UI library and SDK, the SDK
-# compatibility probe) then never saw what the dropped commits changed, so
+# The jobs a main push plans by path (the chart checks, the packed UI library
+# and SDK, the SDK compatibility probe) then never saw what the dropped commits
+# changed, so
 # ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier
 # commit whose push run passed: a cancelled, failed or unfinished run, or none
@@ -498,14 +498,12 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   dropped_code=false
   if [ "$dropped" = unknown ]; then
     echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
-    k8s=true
     helm=true
     ui_pack=true
     dropped_code=true
   elif [ -n "$dropped" ]; then
     echo "No push run passed after ${dropped}; planning the jobs a main push plans by path for the changes since"
     while IFS= read -r -d '' path; do
-      if is_k8s_path "$path" || is_publish_path "$path"; then k8s=true; fi
       if is_helm_path "$path"; then helm=true; fi
       if is_ui_pack_path "$path"; then ui_pack=true; fi
       is_doc_path "$path" || dropped_code=true
@@ -526,19 +524,14 @@ if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
   echo "A release needs this commit; running the kind jobs"
   k8s=true
 fi
-# compose-scenes and otel-ingest run on a pull request by path and by hand; on a main push
-# only for a commit a release needs.
+# A main push runs the kind, compose, trace and browser jobs on every commit,
+# whatever its paths, and a release holds its commit to their pass. images.yml
+# reads only k8s, to plan the chart publish, so that one stays by path there.
 if [ "$event" = push ]; then
-  if release_pending; then
-    compose_scenes=true
-    web_e2e=true
-    otel=true
-    echo "A release needs this commit; running compose-scenes, web-e2e and otel-ingest"
-  else
-    compose_scenes=false
-    web_e2e=false
-    otel=false
-  fi
+  compose_scenes=true
+  web_e2e=true
+  otel=true
+  [ "${PLAN_DROPPED:-}" != true ] || k8s=true
 fi
 
 # Site builds and deploys belong to pages.yml on release tags; CI verifies the site on PRs and by hand.
