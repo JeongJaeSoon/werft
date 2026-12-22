@@ -85,6 +85,7 @@ export const KEEP_NODE_ANNOTATIONS = {
  */
 export const MESH_EXCLUDED_LABELS = {
   "istio.io/dataplane-mode": "none",
+  "sidecar.istio.io/inject": "false",
 } as const;
 
 export { ENV } from "@werft-ai/contracts/execution";
