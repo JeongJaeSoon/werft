@@ -15616,6 +15616,7 @@
                 "reason_code": {
                   "type": "string",
                   "enum": [
+                    "session_stopped",
                     "github_disabled",
                     "repository_not_allowed",
                     "feature_off",
