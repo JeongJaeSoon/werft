@@ -107,7 +107,8 @@ type NavPath =
   | "/settings/linked-accounts"
   | "/settings/login-sessions"
   | "/settings/api-keys"
-  | "/settings/preferences";
+  | "/settings/preferences"
+  | "/my-sessions";
 
 type NavIcon = ComponentType<{ readonly "aria-hidden"?: "true" }>;
 

@@ -2,13 +2,14 @@ import { Link } from "@tanstack/react-router";
 import {
   Avatar,
   Badge,
+  Button,
   PageHeader,
   PhoneMenu,
   PhoneMenuRow,
   PhoneMenuTile,
   Section,
 } from "@werft-ai/ui";
-import { LogOut, Users } from "lucide-react";
+import { LogOut, Search, Users } from "lucide-react";
 import { useMe, useRole } from "../auth/guard.tsx";
 import { personInitials } from "../components/agent-avatar.tsx";
 import {
@@ -17,6 +18,7 @@ import {
   useNavGroups,
   WORKSPACE_SETTINGS_ITEM,
 } from "../components/app-sidebar.tsx";
+import { openMenuSearch } from "../components/menu-search.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useShellLogout } from "./layout.tsx";
 
@@ -64,6 +66,17 @@ export function MoreScreen() {
         description={t("shell.more.desc")}
       />
       <div className="flex flex-col gap-[var(--werft-space-section)]">
+        {/* A phone has no sidebar, so its search starts here. */}
+        <Button
+          type="button"
+          variant="outline"
+          aria-haspopup="dialog"
+          className="h-10 w-full justify-start gap-2 px-3 font-normal text-subtle-foreground md:hidden"
+          onClick={openMenuSearch}
+        >
+          <Search aria-hidden="true" />
+          {t("shell.search.placeholder")}
+        </Button>
         <Section title={t("shell.side.admin")}>
           <PhoneMenu>
             {items.map((item) => (
