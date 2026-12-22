@@ -305,7 +305,11 @@ export const slackApps = pgTable(
      */
     noticeHold: text("notice_hold").$type<"invite_needed">(),
     noticeHoldChannelId: text("notice_hold_channel_id"),
-    /** Dedupe key of the introduction post that carries the publish notice. */
+    /**
+     * Dedupe key of the introduction post that carries the publish notice.
+     * Read across every app the agent has had, a deleted one included, so a
+     * recreated app does not owe the notice again.
+     */
     noticeOutboxKey: text("notice_outbox_key"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

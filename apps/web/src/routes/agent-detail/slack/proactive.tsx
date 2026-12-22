@@ -131,8 +131,8 @@ export function SlackProactiveSection({
   const bindings = useSlackBindings(agentId);
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState(false);
-  // Only a refused save tells that a channel is shared with another
-  // organization, so a refusal is what swaps its button for the words.
+  // A channel the read says is shared has no button; one Slack shared after
+  // that read is found by its refused save, which swaps the button too.
   const [shared, setShared] = useState<ReadonlySet<string>>(new Set());
   const toggle = useMutation({
     // A read still in flight would land after the save and undo it.
@@ -157,10 +157,11 @@ export function SlackProactiveSection({
       // Turning it on may have raised the conversation switch too.
       void cache.invalidateQueries({ queryKey: [...key, "notice"] });
     },
-    onError: () => {
-      setConfirming(false);
-      void cache.invalidateQueries({ queryKey: [...key, "proactive"] });
-    },
+    onError: () => setConfirming(false),
+    // A read started during the save may hold the old value; drop it and
+    // read again now that the save is done.
+    onSettled: () =>
+      cache.invalidateQueries({ queryKey: [...key, "proactive"] }),
   });
   const revert = useMutation({
     mutationFn: (row: Binding) =>
@@ -223,7 +224,7 @@ export function SlackProactiveSection({
       ? revert.variables
       : null;
   const flip = (checked: boolean) => {
-    if (toggle.isPending || locked) return;
+    if (locked) return;
     if (checked && data?.switches_mention_path) setConfirming(true);
     else toggle.mutate(checked);
   };
@@ -277,6 +278,7 @@ export function SlackProactiveSection({
                           <CompactRow
                             key={row.id}
                             trailing={
+                              row.external_shared === true ||
                               shared.has(row.id) ? (
                                 <Text as="span" variant="sub">
                                   {t("slack.proactive.shared")}

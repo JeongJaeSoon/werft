@@ -58751,6 +58751,9 @@
                     }
                   ]
                 },
+                "external_shared": {
+                  "type": "boolean"
+                },
                 "revision": {
                   "type": "integer",
                   "minimum": 0,
@@ -64821,6 +64824,9 @@
                   }
                 ]
               },
+              "external_shared": {
+                "type": "boolean"
+              },
               "revision": {
                 "type": "integer",
                 "minimum": 0,
@@ -65174,6 +65180,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "external_shared": {
+                "type": "boolean"
               },
               "revision": {
                 "type": "integer",
@@ -65530,6 +65539,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "external_shared": {
+                "type": "boolean"
               },
               "revision": {
                 "type": "integer",

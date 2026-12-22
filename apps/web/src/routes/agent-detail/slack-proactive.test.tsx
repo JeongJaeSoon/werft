@@ -576,6 +576,86 @@ describe("Slack first-suggestion line", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
+  test("keeps a saved setting when a read started during the save lands after it", async () => {
+    let current = proactive({ state: "on" });
+    let reads = 0;
+    let saved = () => {};
+    const saving = new Promise<void>((resolve) => {
+      saved = resolve;
+    });
+    let late = () => {};
+    const stale = new Promise<void>((resolve) => {
+      late = resolve;
+    });
+    renderAt(
+      DETAIL,
+      routes({
+        view: async () => {
+          reads += 1;
+          const seen = current;
+          if (reads === 2) await stale;
+          return json(200, seen);
+        },
+        extra: {
+          [`PUT ${PATH}/slack/proactive`]: async () => {
+            await saving;
+            current = proactive({ state: "off" });
+            return json(200, current);
+          },
+        },
+      }),
+    );
+    const box = await line();
+    const user = await setupUser();
+    const toggle = await within(box).findByRole("switch", {
+      name: "먼저 제안하기",
+    });
+    await user.click(toggle);
+    // The refresh reads the old value while the save is still open.
+    await user.click(screen.getByRole("button", { name: "Slack 앱 메뉴" }));
+    await user.click(await screen.findByRole("menuitem", { name: "새로고침" }));
+    await waitFor(() => expect(reads).toBe(2));
+    saved();
+    expect(await screen.findByText("먼저 제안하기를 껐습니다.")).toBeDefined();
+    late();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+  });
+
+  test("a second press while the save is open sends nothing more", async () => {
+    let saved = () => {};
+    const saving = new Promise<void>((resolve) => {
+      saved = resolve;
+    });
+    const { api } = renderAt(
+      DETAIL,
+      routes({
+        extra: {
+          [`PUT ${PATH}/slack/proactive`]: async () => {
+            await saving;
+            return json(200, proactive({ state: "off" }));
+          },
+        },
+      }),
+    );
+    const box = await line();
+    const user = await setupUser();
+    const toggle = await within(box).findByRole("switch", {
+      name: "먼저 제안하기",
+    });
+    await user.click(toggle);
+    await waitFor(() => expect(puts(api, "/slack/proactive")).toHaveLength(1));
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-disabled")).toBe("true"),
+    );
+    await user.click(toggle);
+    saved();
+    expect(await screen.findByText("먼저 제안하기를 껐습니다.")).toBeDefined();
+    expect(puts(api, "/slack/proactive")).toEqual([{ enabled: false }]);
+  });
+
   test("lists the channels that answer only when called, with who changed each and when, and nothing for a channel never changed", async () => {
     const recent = new Date(Date.now() - 3_600_000).toISOString();
     renderAt(
@@ -715,6 +795,27 @@ describe("Slack first-suggestion line", () => {
     expect(sentence(box)).toBe(
       "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
     );
+  });
+
+  test("a channel the read says is shared with another organization has no undo from the start", async () => {
+    const { api } = renderAt(
+      DETAIL,
+      routes({
+        items: () => [
+          channel("C3", { listen: "mention", external_shared: true }),
+          channel("C1", { listen: "mention" }),
+        ],
+      }),
+    );
+    const box = await line();
+    await within(box).findByText("다른 조직과 공유한 채널");
+    expect(
+      within(box).queryByRole("button", { name: "#dev 되돌리기" }),
+    ).toBeNull();
+    expect(
+      within(box).getByRole("button", { name: "#team-ops 되돌리기" }),
+    ).toBeDefined();
+    expect(puts(api, "/slack-bindings")).toEqual([]);
   });
 
   test("a channel shared with another organization loses its undo when the server refuses it", async () => {

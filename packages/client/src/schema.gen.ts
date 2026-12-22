@@ -19462,6 +19462,7 @@ export interface components {
                     /** @enum {string} */
                     via: "slack" | "web";
                 } | null;
+                external_shared?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -20593,6 +20594,7 @@ export interface components {
                     /** @enum {string} */
                     via: "slack" | "web";
                 } | null;
+                external_shared?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -20656,6 +20658,7 @@ export interface components {
                     /** @enum {string} */
                     via: "slack" | "web";
                 } | null;
+                external_shared?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -20717,6 +20720,7 @@ export interface components {
                     /** @enum {string} */
                     via: "slack" | "web";
                 } | null;
+                external_shared?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;

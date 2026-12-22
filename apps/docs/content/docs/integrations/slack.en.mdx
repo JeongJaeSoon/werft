@@ -138,7 +138,7 @@ When you decide whether to move the conversation switch from `shadow` to `on`, r
 
 ### Task proposals [#task-proposals]
 
-An agent whose conversation switch is `on` reads channel posts on its own and proposes work it could take on. It does no work until a person starts it.
+An agent whose conversation switch is `on` and whose [**Propose first**](/integrations/slack-use#turn-it-on-and-off) is on reads posts on its own, in channels that do not answer only when called, and proposes work it could take on. It does no work until a person starts it.
 
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
 - If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.

@@ -970,6 +970,53 @@ describe("an introduction's turn and post", () => {
       },
     );
 
+    test("a notice a sent post carried is owed no more once the agent's app is deleted and made again", async () => {
+      const w = await world();
+      await published(w);
+      await posted(w);
+      await db
+        .update(slackApps)
+        .set({ state: "deleted" })
+        .where(eq(slackApps.agentId, w.agentId));
+      const appId = `B0AGAIN${counter}`;
+      await db.insert(slackApps).values({
+        id: randomUUID(),
+        workspaceId: w.workspaceId,
+        kind: "agent",
+        agentId: w.agentId,
+        state: "created",
+        appId,
+        clientId: `${counter}.8`,
+        redirectUrl: "https://console.example/cb",
+        botTokenRef: `slack_app:${w.agentId}/slack_bot_token`,
+      });
+      const installationId = randomUUID();
+      await db.insert(slackInstallations).values({
+        id: installationId,
+        workspaceId: w.workspaceId,
+        appId,
+        teamId: `T0AGAIN${counter}`,
+      });
+      await db.insert(agentIdentities).values({
+        id: randomUUID(),
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        provider: "slack_bot",
+        installationId,
+        externalPrincipalId: `U0AGAIN${counter}`,
+        credentialRef: `slack/again-${counter}`,
+      });
+      const carried = (status: string) =>
+        db.execute(sql`
+          UPDATE slack_outbox SET status = ${status}
+          WHERE installation_id = ${w.installationId}::uuid`);
+      // The new app is one the notice is owed through, had nothing carried it.
+      await carried("failed");
+      expect(await isOwed(w)).toBe(true);
+      await carried("sent");
+      expect(await isOwed(w)).toBe(false);
+    });
+
     test("a notice that went first leaves the post as it was", async () => {
       const w = await world();
       await published(w);

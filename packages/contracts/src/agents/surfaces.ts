@@ -300,6 +300,12 @@ export const surfaceBindingSchema = z
       .strict()
       .nullable()
       .optional(),
+    /**
+     * Whether Slack last said another organization shares the channel, where
+     * `listen` cannot go back to `free`. Absent from a server older than the
+     * field.
+     */
+    external_shared: z.boolean().optional(),
     revision: revisionSchema,
     created_at: timestampSchema,
     revoked_at: timestampSchema.nullable(),

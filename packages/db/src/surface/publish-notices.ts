@@ -26,16 +26,18 @@ export const agentSlackInstall = sql`
     AND i.app_id = sa.app_id AND i.status <> 'revoked'
     AND i.team_id IS NOT NULL`;
 
-// With the agent as `a` and its app as `sa`: no `publish_notice` row (sent,
-// waiting, or failed for good) stands under the agent's key, and no channel
-// introduction row carries the notice, unless that row failed or was voided
-// by a delete, which leaves the notice owed again.
+// With the agent as `a`: no `publish_notice` row (sent, waiting, or failed
+// for good) stands under the agent's key, and no channel introduction row
+// that any of the agent's apps, a deleted one included, marked carries the
+// notice, unless that row failed or was voided by a delete, which leaves the
+// notice owed again.
 const noticeUnsent = sql`NOT EXISTS (
   SELECT 1 FROM slack_outbox o
   WHERE o.dedupe_key = ${publishNoticeKey("")} || lower(a.id::text))`;
 const noticeUncarried = sql`NOT EXISTS (
-  SELECT 1 FROM slack_outbox c
-  WHERE c.dedupe_key = sa.notice_outbox_key
+  SELECT 1 FROM slack_apps ca
+  JOIN slack_outbox c ON c.dedupe_key = ca.notice_outbox_key
+  WHERE ca.workspace_id = a.workspace_id AND ca.agent_id = a.id
     AND c.status NOT IN ('failed', 'voided_by_delete'))`;
 
 /**

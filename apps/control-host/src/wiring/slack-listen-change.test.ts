@@ -144,14 +144,27 @@ describe("the mention-only button through its changer", () => {
     expect(await outboxLines(stage)).toBe(0);
   });
 
-  test("a Slack user with no linked account is told and nothing changes", async () => {
+  test("a Slack user with no linked account is told to link it and nothing changes", async () => {
     const stage = await proposalPressStage(db);
     const { slackUserId } = await stage.member(null);
-    const { change } = changerFor(stage);
+    // As the policy decides for a Slack user no account is linked to.
+    const { change } = changerFor(
+      stage,
+      () =>
+        ({
+          outcome: "deny",
+          reason_code: "unlinked",
+          effective_scopes: [],
+        }) as unknown as AuthorizationDecision,
+    );
 
     const result = await change(slackUserId);
 
-    expect(result.kind).toBe("told");
+    expect(result).toEqual({
+      kind: "told",
+      message: "connect",
+      link_url: "https://console.example/settings/linked-accounts",
+    });
     expect(await listenOf(stage)).toBe("free");
     expect(await outboxLines(stage)).toBe(0);
   });
@@ -173,7 +186,11 @@ describe("the mention-only button through its changer", () => {
         }) as unknown as AuthorizationDecision,
     );
 
-    expect((await change(slackUserId)).kind).toBe("told");
+    // The policy's own words, not the store's refusal of a presser it drops.
+    expect(await change(slackUserId)).toEqual({
+      kind: "told",
+      message: "credentialUnbound",
+    });
     expect(await listenOf(stage)).toBe("free");
     expect(await outboxLines(stage)).toBe(0);
   });

@@ -71,7 +71,9 @@ const withheld = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-function serve(more: Record<string, (request: Request) => Response> = {}) {
+function serve(
+  more: Record<string, (request: Request) => Response | Promise<Response>> = {},
+) {
   return renderAt(
     TAB,
     {
@@ -125,6 +127,75 @@ describe("에이전트 상세의 제안 탭", () => {
       (call) => call.method === "GET" && call.path === LIST,
     );
     expect(reads.map((call) => call.search)).toEqual([`?agent_id=${AGENT_ID}`]);
+  });
+
+  test("heads its columns with the proposal, when it was proposed and when it closes", async () => {
+    serve({
+      [`GET ${LIST}`]: () =>
+        json(200, { items: [proposal()], next_cursor: null }),
+    });
+    const heads = within(await table()).getAllByRole("columnheader");
+    expect(heads.map((head) => head.textContent)).toEqual([
+      "제안",
+      "제안한 때",
+      "닫히는 때",
+    ]);
+  });
+
+  test("a first read that fails says so, and its retry reads again", async () => {
+    let reads = 0;
+    serve({
+      [`GET ${LIST}`]: () => {
+        reads += 1;
+        return reads === 1
+          ? apiError(500, "INTERNAL", "boom", true)
+          : json(200, { items: [proposal()], next_cursor: null });
+      },
+    });
+    const user = await setupUser();
+    const failed = await screen.findByRole("alert");
+    expect(within(failed).getByText("불러오지 못했습니다")).toBeTruthy();
+    expect(screen.queryByText("열린 제안이 없습니다")).toBeNull();
+    await user.click(within(failed).getByRole("button", { name: "다시 시도" }));
+    await within(await table()).findByRole("button", {
+      name: "Bump the lodash fix",
+    });
+    expect(reads).toBe(2);
+  });
+
+  test("[더 보기] pressed again while its page is read asks nothing more", async () => {
+    let done = () => {};
+    const open = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const { api } = serve({
+      [`GET ${LIST}`]: (request) =>
+        new URL(request.url).searchParams.get("cursor") === "page-2"
+          ? open.then(() =>
+              json(200, {
+                items: [proposal({ title: "둘째 제안" })],
+                next_cursor: null,
+              }),
+            )
+          : json(200, {
+              items: [proposal({ title: "첫 제안" })],
+              next_cursor: "page-2",
+            }),
+    });
+    const user = await setupUser();
+    const more = await screen.findByRole("button", { name: "더 보기" });
+    await user.click(more);
+    await waitFor(() =>
+      expect(more.getAttribute("aria-disabled")).toBe("true"),
+    );
+    await user.click(more);
+    done();
+    await within(await table()).findByRole("button", { name: "둘째 제안" });
+    expect(
+      api.calls.filter(
+        (call) => call.method === "GET" && call.search.includes("page-2"),
+      ),
+    ).toHaveLength(1);
   });
 
   test("with none open it says so", async () => {

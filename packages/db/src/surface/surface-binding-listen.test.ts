@@ -296,6 +296,24 @@ describe("the mention-only button", () => {
     expect(await receipts()).toHaveLength(1);
   });
 
+  test("the channel's setting reads the change by the presser's name, and none before it", async () => {
+    const store = createPostgresSurfaceBindingStore(db);
+    const read = async () =>
+      (await store.list(workspaceId, agentId, 10)).find(
+        (row) => row.id === bindingId,
+      )?.listenChanged;
+    expect(await read()).toBeNull();
+
+    await mentionOnly();
+
+    const changed = await read();
+    expect(changed).toMatchObject({
+      by: { userId: admin, name: "u" },
+      via: "slack",
+    });
+    expect(changed?.at).toBeInstanceOf(Date);
+  });
+
   test("the same button pressed twice writes one change and one line", async () => {
     await mentionOnly();
     const again = await mentionOnly();
@@ -358,6 +376,17 @@ describe("the mention-only button", () => {
     const result = await mentionOnly(admin, { messageTs: "999.000001" });
 
     expect(result).toEqual({ outcome: "unavailable" });
+    expect((await binding())?.listen).toBe("free");
+    expect(await lines()).toEqual([]);
+  });
+
+  test("a press in a channel the agent has left changes nothing", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET status = 'left', surface_kind = 'private_channel' WHERE id = $1",
+      [bindingId],
+    );
+
+    expect(await mentionOnly()).toEqual({ outcome: "unavailable" });
     expect((await binding())?.listen).toBe("free");
     expect(await lines()).toEqual([]);
   });
@@ -436,6 +465,30 @@ describe("[Undo]", () => {
     expect((await binding())?.listen).toBe("mention");
     expect(await receipts()).toHaveLength(1);
   });
+
+  test.each([
+    ["left the private channel", "left", false],
+    ["revoked", "revoked", true],
+  ])(
+    "a channel whose binding %s undoes nothing",
+    async (_name, status, revoked) => {
+      const ts = await sendLine();
+      // Only a private channel's binding is left; the agent is gone from it.
+      await client.query(
+        `UPDATE surface_bindings SET status = $2,
+           surface_kind = 'private_channel',
+           revoked_at = CASE WHEN $3::boolean THEN now() END
+         WHERE id = $1`,
+        [bindingId, status, revoked],
+      );
+
+      expect(await undo(admin, { messageTs: ts })).toEqual({
+        outcome: "unavailable",
+      });
+      expect((await binding())?.listen).toBe("mention");
+      expect(await receipts()).toHaveLength(1);
+    },
+  );
 
   test("a ts that is not the line's post undoes nothing", async () => {
     await sendLine();

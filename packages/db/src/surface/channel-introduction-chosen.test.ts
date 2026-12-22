@@ -339,6 +339,62 @@ describe("a channel chosen in the console", () => {
     ).toEqual([["C0JOIN", "queued", false]]);
   });
 
+  test("a channel already introduced stays one row and one post when the agent is published again and the join pass runs again", async () => {
+    const w = await world();
+    await w.save({ channelId: "C0ONCE" });
+    await w.botJoined("C0ONCE");
+    await turns().joined(10);
+    expect(await w.states()).toEqual([["C0ONCE", "queued"]]);
+    // Its greeting went up: the outbox holds it and the row closed greeted.
+    await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, body, dedupe_key, status)
+      SELECT gen_random_uuid(), sa.workspace_id, sa.agent_id, sa.id,
+        ${w.installationId}::uuid, 'channel_introduction', 'C0ONCE', '',
+        '{"text":"hi"}', ${`introduction_greeting:${w.installationId}:C0ONCE`},
+        'sent'
+      FROM slack_apps sa WHERE sa.agent_id = ${w.agentId}::uuid`);
+    await db.execute(sql`
+      UPDATE channel_introductions SET state = 'greeted'
+      WHERE installation_id = ${w.installationId}::uuid`);
+
+    // Published again: a new release, and the console saves the channel again.
+    const versionId = randomUUID();
+    await db.insert(agentVersions).values({
+      id: versionId,
+      agentId: w.agentId,
+      versionNo: 2,
+      card: { capabilities: { mcp: null } },
+      contentSha256: "b".repeat(64),
+    });
+    const releaseId = `rel-${randomUUID()}`;
+    await db.insert(agentReleases).values({
+      id: releaseId,
+      agentId: w.agentId,
+      versionId,
+      cardSha256: "b".repeat(64),
+      connectionId: TEST_CONNECTION_ID,
+      ...releaseSpecColumns(),
+      runtimeConfigSnapshot: {},
+      effectiveTools: [],
+    });
+    await db
+      .update(agents)
+      .set({ activeReleaseId: releaseId, activationRevision: 1 })
+      .where(eq(agents.id, w.agentId));
+    await w.save({ channelId: "C0ONCE", listen: "mention" });
+    await w.save({ channelId: "C0ONCE", listen: "free" });
+    await turns().joined(10);
+
+    expect(await w.states()).toEqual([["C0ONCE", "greeted"]]);
+    expect(
+      (await turns().due(100)).filter(
+        (intro) => intro.installationId === w.installationId,
+      ),
+    ).toEqual([]);
+    expect(await w.posts("channel_introduction")).toBe(1);
+  });
+
   test("it keeps waiting while the app is not in the channel", async () => {
     const w = await world();
     await w.save({ channelId: "C0WAIT" });

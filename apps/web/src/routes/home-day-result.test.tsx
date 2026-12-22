@@ -160,6 +160,70 @@ describe("home day result", () => {
     ).toBeTruthy();
   });
 
+  test("a read after a turn-off that is refused leaves no card it read before", async () => {
+    const one = result();
+    const two = result({ name: "비서" });
+    let refused = false;
+    renderAt(
+      "/",
+      routes(
+        () =>
+          refused
+            ? apiError(403, "FORBIDDEN", "no")
+            : json(200, { items: [one, two] }),
+        {
+          [`PUT /v1/agents/${one.agent_id}/slack/proactive`]: () => {
+            refused = true;
+            return json(200, {
+              state: "off",
+              listening_until: null,
+              can_manage: true,
+              switches_mention_path: false,
+              unavailable: null,
+            });
+          },
+        },
+      ),
+    );
+    const user = await setupUser();
+    const card = await screen.findByRole("region", {
+      name: "도우미가 하루 동안 조용히 들었습니다",
+    });
+    expect(cards()).toHaveLength(2);
+    await user.click(within(card).getByRole("button", { name: "켜지 않기" }));
+    await waitFor(() => expect(cards()).toHaveLength(0));
+  });
+
+  test("a second press while the turn-off is open sends nothing more", async () => {
+    const one = result();
+    let done = () => {};
+    const open = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const { api } = renderAt(
+      "/",
+      routes(() => json(200, { items: [one] }), {
+        [`PUT /v1/agents/${one.agent_id}/slack/proactive`]: async () => {
+          await open;
+          return apiError(409, "CONFLICT", "no");
+        },
+      }),
+    );
+    const user = await setupUser();
+    const card = await screen.findByRole("region", {
+      name: "도우미가 하루 동안 조용히 들었습니다",
+    });
+    const button = within(card).getByRole("button", { name: "켜지 않기" });
+    await user.click(button);
+    await waitFor(() =>
+      expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1),
+    );
+    await user.click(button);
+    done();
+    await within(card).findByRole("alert");
+    expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+  });
+
   test("a refused turn-off keeps the card and shows the reason", async () => {
     const one = result();
     renderAt(
