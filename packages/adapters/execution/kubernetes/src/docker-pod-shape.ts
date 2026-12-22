@@ -18,6 +18,7 @@ import {
 } from "./config.ts";
 import {
   bootstrapFingerprintOf,
+  DockerPodError,
   nonceSecretFor,
   nonceSecretNameFor,
   podFor,
@@ -39,18 +40,21 @@ export function dockerPodShape(
   config: KubernetesBackendConfig,
   options: { image: string; proxyAddress: string; startScript: string },
 ): Record<string, unknown> {
-  const docker = config.docker ?? null;
+  const { docker } = config;
+  if (!docker) {
+    throw new DockerPodError("this installation runs no docker sessions");
+  }
   const hash = createHash("sha256").update(options.startScript).digest("hex");
   // The chart names it for the script's hash; another script is not the
   // one the docker namespace's rules admit.
-  if (docker && !docker.startConfigMap.endsWith(`-${hash.slice(0, 16)}`)) {
+  if (!docker.startConfigMap.endsWith(`-${hash.slice(0, 16)}`)) {
     throw new Error(
       `EXECUTION_K8S_DOCKER_START_CONFIGMAP ${docker.startConfigMap} is not named for this start script (sha256 ${hash})`,
     );
   }
   const placed = {
     ...config,
-    namespace: docker?.namespace ?? config.namespace,
+    namespace: docker.namespace,
   };
   const intent: LaunchIntent = {
     bootstrapCredentialState: async () => ({ claimed: true }),
@@ -85,20 +89,13 @@ export function dockerPodShape(
   return {
     apiVersion: "v1",
     items: [
-      ...(docker === null
-        ? []
-        : [
-            {
-              apiVersion: "v1",
-              data: { "docker-start.sh": options.startScript },
-              immutable: true,
-              kind: "ConfigMap",
-              metadata: {
-                name: docker.startConfigMap,
-                namespace: docker.namespace,
-              },
-            },
-          ]),
+      {
+        apiVersion: "v1",
+        data: { "docker-start.sh": options.startScript },
+        immutable: true,
+        kind: "ConfigMap",
+        metadata: { name: docker.startConfigMap, namespace: docker.namespace },
+      },
       workspaceClaimFor(placed, SHAPE_SESSION_ID),
       { ...secret, metadata: unowned },
       pod,
