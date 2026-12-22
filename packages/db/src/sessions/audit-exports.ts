@@ -7,6 +7,7 @@ import {
   auditExportMarks,
   egressAccesses,
   egressDenials,
+  launchPlans,
   receipts,
   toolCallAudits,
 } from "../schema.ts";
@@ -35,6 +36,7 @@ export const AUDIT_EXPORT_TABLES = [
   "tool_call_audits",
   "egress_denials",
   "egress_accesses",
+  "launch_plans",
 ] as const;
 export type AuditExportTable = (typeof AUDIT_EXPORT_TABLES)[number];
 
@@ -60,6 +62,10 @@ function sourceOf(table: AuditExportTable): AuditSource {
       return { table: egressDenials, at: "created_at" };
     case "egress_accesses":
       return { table: egressAccesses, at: "first_allowed_at" };
+    // The whole row, the RuntimeClass name included: the export is the
+    // operator's.
+    case "launch_plans":
+      return { table: launchPlans, at: "created_at" };
   }
 }
 
@@ -69,7 +75,7 @@ function sourceOf(table: AuditExportTable): AuditSource {
  * markAuditExportBacklog. Once started it stays started, the export turned
  * off or not.
  *
- * All five tables start in one transaction, locked in AUDIT_EXPORT_TABLES
+ * All the tables start in one transaction, locked in AUDIT_EXPORT_TABLES
  * order, each waiting a moment for the writes of that table under way. A
  * wait that runs out, or a deadlock with a transaction writing the tables in
  * another order, rolls the whole start back and is "busy": nothing is

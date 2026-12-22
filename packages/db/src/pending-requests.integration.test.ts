@@ -598,6 +598,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       kind: "permission" as const,
       decision: "deny" as const,
     };
+    const askedBefore = Date.now();
     const accepted = await audited.answer(approver, sessionId, {
       idempotencyKey: approvalKey,
       body: approvalBody,
@@ -612,10 +613,13 @@ integration("pending requests and answers on PostgreSQL", () => {
         answeredBy: pendingRequests.answeredBy,
         answerSurface: pendingRequests.answerSurface,
         answerDecisionId: pendingRequests.answerDecisionId,
+        answeredAt: pendingRequests.answeredAt,
       })
       .from(pendingRequests)
       .where(eq(pendingRequests.requestId, requestId));
+    expect(approval?.answeredAt?.getTime()).toBeGreaterThanOrEqual(askedBefore);
     expect(approval).toEqual({
+      answeredAt: expect.any(Date),
       answeredBy: {
         principal: { kind: "api_key", id: owner.ownerId },
         actor_user_id: approver.actor.userId,

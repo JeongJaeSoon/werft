@@ -122,16 +122,28 @@ export async function takeOpenLaunchPlan(
   };
 }
 
-/** Closes a plan taken by `takeOpenLaunchPlan` for the launch it was used for. */
+/**
+ * Closes a plan taken by `takeOpenLaunchPlan` for the launch it was used for,
+ * and starts that launch's record.
+ */
 export async function useLaunchPlan(
   tx: Database,
-  planId: string,
-  executionId: string,
+  plan: Pick<OpenPlan, "id" | "runtime">,
+  launch: { executionId: string; generation: number; image: string },
+  installed: InstalledIsolation,
 ): Promise<void> {
   await tx
     .update(launchPlans)
-    .set({ workerLaunchId: executionId })
-    .where(eq(launchPlans.id, planId));
+    .set({
+      workerLaunchId: launch.executionId,
+      generation: launch.generation,
+      image: launch.image,
+      runtimeClassName:
+        plan.runtime === "default"
+          ? null
+          : (installed.runtimeClassNames?.[plan.runtime] ?? null),
+    })
+    .where(eq(launchPlans.id, plan.id));
 }
 
 const sameJudgment = (

@@ -66,6 +66,16 @@ describe("where an agent's speaking first stands", () => {
       { state: "off" },
     ],
     [
+      "a day begun once and then lowered by a person to off is off",
+      {
+        proactiveEnabled: true,
+        rollout: "off",
+        shadowDay: null,
+        since: SINCE,
+      },
+      { state: "off" },
+    ],
+    [
       "a shadow a person chose is off",
       {
         proactiveEnabled: true,
