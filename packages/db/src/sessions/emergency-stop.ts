@@ -187,13 +187,13 @@ const cancelledByStop = (reason: RequestStopReason) => ({
 /**
  * The approvals and questions the sessions wait on, cancelled in an
  * emergency stop of their agent or their workspace or as their agent is
- * deleted (`reason` says which), after the stop locked and stopped each session: a parked one, answered or
- * not, as a person's end of its turn cancels it, and one of a fenced worker
- * the stop's own `now` closed. Each settles cancelled with `reason`, which
- * refuses every later answer to it, turned on again or not. An answer given
- * to one fails its receipt; one nobody answered gets a failed `answer`
- * receipt with that reason, as a refused answer does. Answers how many it
- * cancelled.
+ * deleted (`reason` says which), after the stop locked and stopped each
+ * session: a parked one, answered or not, as a person's end of its turn
+ * cancels it, and one of a fenced worker the stop's own `now` closed. Each
+ * settles cancelled with `reason`, which refuses every later answer to it,
+ * turned on again or not. An answer given to one fails its receipt; one
+ * nobody answered gets a failed `answer` receipt with that reason, as a
+ * refused answer does. Answers how many it cancelled.
  */
 export async function cancelWaitingRequests(
   tx: Database,

@@ -138,6 +138,8 @@ export function SessionRecord({
           under: `${agent} · ${clock(first.at)}`,
         });
       } else if (item.kind === "reminder") {
+        // Reminders are the chat's lines; the record has no row for them.
+        continue;
       } else {
         out.push({
           id: item.id,

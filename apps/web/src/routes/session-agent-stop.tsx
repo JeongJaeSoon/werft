@@ -135,12 +135,6 @@ export function useAgentStopOnSession(id: string): {
     state === "held"
       ? t(paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen")
       : why;
-  // The server's own read of the stop, of the agent or of it in a channel,
-  // holds without the agent read. The server refuses a message, resume,
-  // start_fresh and retry_restore while it holds; pause and restart it still
-  // takes, but they have no use during a stop, so they are drawn off too.
-  // Terminate is never withheld, and no `control` reason may be set: it would
-  // switch off every command that has no key of its own.
   if (session?.agent?.archived && !ENDED.has(session.admission_state)) {
     const deleted = t("session.agentDeleted");
     return {
@@ -157,6 +151,12 @@ export function useAgentStopOnSession(id: string): {
       },
     };
   }
+  // The server's own read of the stop, of the agent or of it in a channel,
+  // holds without the agent read. The server refuses a message, resume,
+  // start_fresh and retry_restore while it holds; pause and restart it still
+  // takes, but they have no use during a stop, so they are drawn off too.
+  // Terminate is never withheld, and no `control` reason may be set: it would
+  // switch off every command that has no key of its own.
   const refused =
     session?.emergency_stopped === true || state === "held"
       ? { send: off, pause: why, restart: why, resume: why }
