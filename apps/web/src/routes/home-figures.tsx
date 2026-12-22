@@ -1,0 +1,339 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { unwrap } from "@werft-ai/client";
+import type {
+  CountSessionsResponse,
+  ListSessionsResponse,
+  UsageSeriesResponse,
+} from "@werft-ai/contracts";
+import { refetchWhilePending } from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
+import {
+  CostLine,
+  costWithUnknownPrice,
+  OPERATIONS_MESSAGES,
+  SESSION_COUNT_MORE,
+  shortSessionId,
+  viewerSessionCounts,
+} from "@werft-ai/react/components";
+import {
+  Card,
+  cn,
+  formatElapsed,
+  MoreLink,
+  Section,
+  Skeleton,
+  StatValue,
+  Text,
+} from "@werft-ai/ui";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
+import { scopedKey } from "../api/queries.ts";
+import { useHasPermission } from "../auth/guard.tsx";
+import { AgentTile } from "../components/agent-avatar.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { useInstallationLimits } from "./execution-now.tsx";
+import { useAgentCosts, useWaits } from "./home-todos.tsx";
+import { usagePeriod, usageSummaryQuery } from "./usage.tsx";
+
+const TOP_AGENTS = 4;
+
+/** The sessions running, waiting and idle now, and the slots in use. */
+export function HomeNow({ now }: { readonly now: number }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const operator = useHasPermission("usage.installation_read");
+  const limits = useInstallationLimits(operator);
+  const counts = useQuery({
+    queryKey: scopedKey(client, "session-counts"),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts"),
+      ) as Promise<CountSessionsResponse>,
+    refetchInterval: refetchWhilePending(30_000),
+    retry: false,
+  });
+  const running = useQuery({
+    queryKey: scopedKey(client, "home-running"),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions", {
+          params: { query: { status: "running" } },
+        }),
+      ) as Promise<ListSessionsResponse>,
+    refetchInterval: refetchWhilePending(30_000),
+    retry: false,
+  });
+  const waits = useWaits(now);
+  // Every owner's sessions for the installation's operator; anyone else, or an
+  // older server, their own.
+  const figures =
+    (operator && !limits.isError ? limits.data?.usage.sessions : undefined) ??
+    (counts.data && !counts.isError
+      ? viewerSessionCounts(counts.data.counts)
+      : undefined);
+  const figure = (n: number | null | undefined) =>
+    n === undefined
+      ? t("home.overview.unknown")
+      : n === null
+        ? SESSION_COUNT_MORE
+        : n.toLocaleString("en-US");
+  const first = running.isError ? undefined : running.data?.items[0];
+  const slots = operator && !limits.isError ? limits.data : undefined;
+  const line = slots?.usage.sessions_in_line;
+  return (
+    <Section className="@container min-w-0" title={t("home.now.title")}>
+      <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @[720px]:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] @[720px]:gap-3">
+        <Stat
+          label={t("home.now.running")}
+          value={figure(figures?.running)}
+          note={
+            first
+              ? [first.agent?.name, first.title ?? shortSessionId(first.id)]
+                  .filter(Boolean)
+                  .join(" · ")
+              : undefined
+          }
+          link={<Link to="/sessions" search={{ status: "running" }} />}
+        />
+        <Stat
+          label={t("home.now.waiting")}
+          value={figure(figures?.needs_input)}
+          note={
+            waits.known && waits.oldest ? (
+              <span className="text-tone-attention-fg">
+                {t("home.now.oldest", {
+                  age: formatElapsed(waits.oldest, locale, now),
+                })}
+              </span>
+            ) : undefined
+          }
+          link={<Link to="/sessions" search={{ status: "needs_input" }} />}
+        />
+        <Stat
+          label={t("home.now.idle")}
+          value={figure(figures?.idle)}
+          note={t("home.now.idleNote")}
+          link={<Link to="/sessions" search={{ status: "idle" }} />}
+        />
+        {operator ? (
+          <Stat
+            label={t("home.now.seats")}
+            value={
+              slots
+                ? `${slots.usage.execution_slots_used} / ${slots.limits.execution_slot_limit}`
+                : t("home.overview.unknown")
+            }
+            note={
+              line === undefined
+                ? undefined
+                : line === 0
+                  ? t("home.now.seatsFree")
+                  : t("home.now.seatsLine", { count: line })
+            }
+            link={<Link to="/operations" />}
+          />
+        ) : null}
+      </ul>
+    </Section>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  note,
+  link,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly note: ReactNode;
+  /** The screen that lists what the figure counts. */
+  readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
+}) {
+  return (
+    <li className="grid min-w-0">
+      {cloneElement(
+        link,
+        {
+          className:
+            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground no-underline hover:bg-hover @[720px]:p-4",
+        },
+        <Text key="label" variant="meta" className="block">
+          {label}
+        </Text>,
+        <StatValue asChild key="value">
+          <span className="mt-1 block">{value}</span>
+        </StatValue>,
+        <Text
+          key="note"
+          variant="meta"
+          truncate={true}
+          className="mt-1 block min-h-4"
+        >
+          {note}
+        </Text>,
+      )}
+    </li>
+  );
+}
+
+/** The last 30 days' cost by day, and the agents that spent most of it. */
+export function HomeCost() {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const operator = useHasPermission("usage.installation_read");
+  const scope = operator ? "installation" : "me";
+  const { since, until } = usagePeriod(30);
+  const series = useQuery({
+    queryKey: scopedKey(client, "home-usage-series", scope, since, until),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/series", {
+          params: { query: { scope, since, until } },
+        }),
+      ) as Promise<UsageSeriesResponse>,
+    retry: false,
+  });
+  const mine = useQuery({
+    ...usageSummaryQuery(client, "me", since.slice(0, 10)),
+    enabled: operator,
+  });
+  const agents = useAgentCosts();
+  const messages = OPERATIONS_MESSAGES[locale];
+  const usd = messages.format.usd;
+  const buckets = series.data?.buckets ?? [];
+  const sum = (pick: (bucket: (typeof buckets)[number]) => number) =>
+    buckets.reduce((total, bucket) => total + pick(bucket), 0);
+  const sessionCost = sum((b) => Number(b.cost_usd));
+  const conversationCost = sum((b) => Number(b.conversation_cost_usd));
+  const rows = (agents.data?.rows ?? [])
+    .flatMap((row) =>
+      row.key === null
+        ? []
+        : [
+            {
+              id: row.key,
+              name: row.label ?? row.key,
+              cost:
+                Number(row.cost_usd ?? 0) +
+                Number(row.conversation?.cost_usd ?? 0),
+              sessions: row.session_count,
+            },
+          ],
+    )
+    .slice(0, TOP_AGENTS);
+  const max = Math.max(0, ...rows.map((row) => row.cost));
+  const sessionCount = sum((b) => b.session_count);
+  return (
+    <Section
+      className="@container min-w-0"
+      title={t("home.cost.title")}
+      description={t("home.cost.period")}
+      actions={
+        <MoreLink asChild size="control" arrow>
+          <Link to="/operations/usage">{t("home.cost.toUsage")}</Link>
+        </MoreLink>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 @[720px]:grid-cols-3">
+        <Card className="min-w-0 gap-3 p-4 @[720px]:col-span-2">
+          {series.isError ? (
+            <LoadFailure
+              error={series.error}
+              onRetry={() => void series.refetch()}
+            />
+          ) : series.data ? (
+            <>
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <StatValue asChild>
+                  <p className="m-0">
+                    {costWithUnknownPrice(
+                      messages,
+                      sessionCost + conversationCost,
+                      series.data.unknown_price?.call_count ?? 0,
+                    )}
+                  </p>
+                </StatValue>
+                <Text as="span" variant="meta">
+                  {`${messages.usageKpis.estimated} · ${messages.usageKpis.costSplit(
+                    usd(sessionCost),
+                    usd(conversationCost),
+                  )}`}
+                </Text>
+              </div>
+              <CostLine
+                buckets={buckets}
+                unit={series.data.bucket}
+                label={t("home.cost.title")}
+                usd={usd}
+              />
+            </>
+          ) : (
+            <Skeleton shape="block" height="12rem" decorative />
+          )}
+        </Card>
+        <Card className="min-w-0 gap-3 p-4">
+          <Text className="font-medium">{t("home.cost.byAgent")}</Text>
+          {agents.isError ? (
+            <LoadFailure
+              error={agents.error}
+              onRetry={() => void agents.refetch()}
+            />
+          ) : (
+            <ul
+              aria-label={t("home.cost.byAgent")}
+              className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(2.5rem,1fr)_max-content_max-content] items-center gap-x-3 gap-y-2 p-0"
+            >
+              {rows.map((row) => (
+                <li key={row.id} className="contents">
+                  <Link
+                    to="/agents/$id"
+                    params={{ id: row.id }}
+                    className="flex min-w-0 items-center gap-2 text-foreground no-underline hover:underline"
+                  >
+                    <AgentTile name={row.name} />
+                    <span className="truncate">{row.name}</span>
+                  </Link>
+                  <span
+                    aria-hidden="true"
+                    className="block h-1.5 rounded-full bg-surface-sunken"
+                  >
+                    <span
+                      className={cn("block h-full rounded-full bg-chart-mark")}
+                      style={{
+                        width: max === 0 ? 0 : `${(row.cost / max) * 100}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="text-right tabular-nums">
+                    {usd(row.cost)}
+                  </span>
+                  <Text
+                    as="span"
+                    variant="meta"
+                    className="text-right tabular-nums"
+                  >
+                    {row.sessions.toLocaleString("en-US")}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+          )}
+          {series.data ? (
+            <Text variant="meta">
+              {mine.data && !mine.isError
+                ? t("home.cost.noteMine", {
+                    count: messages.format.count(sessionCount),
+                    mine: usd(Number(mine.data.cost_usd ?? 0)),
+                  })
+                : t("home.cost.note", {
+                    count: messages.format.count(sessionCount),
+                  })}
+            </Text>
+          ) : null}
+        </Card>
+      </div>
+    </Section>
+  );
+}

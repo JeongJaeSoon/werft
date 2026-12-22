@@ -11,24 +11,30 @@ import { useWerft } from "@werft-ai/react";
 import {
   StatusLabel,
   shortSessionId,
-  statusDot,
+  useMinute,
 } from "@werft-ai/react/components";
 import {
   Button,
   EmptyState,
   formatRelativeTime,
   formatTimestamp,
+  GridTable,
+  GridTableCell,
+  GridTableColumnHeader,
+  GridTableHeader,
+  GridTableNarrowOnly,
+  GridTableRow,
+  ItemCount,
   Link,
   Section,
   Skeleton,
-  StatusDot,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
-import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { type Locale, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 const DAY_MS = 86_400_000;
 export const FIRST_VISIT_DAYS = 7;
@@ -37,7 +43,7 @@ const VIEW = { params: { path: { view: "home" as const } } };
 
 type Shape = {
   readonly state:
-    | "queued"
+    | "running"
     | "needs_input"
     | "completed"
     | "failed"
@@ -55,7 +61,7 @@ const ENDED: Record<TimelineOutcome, Shape> = {
 function shapeOf(item: TimelineItem): Shape {
   switch (item.kind) {
     case "session_started":
-      return { state: "queued", label: "home.timeline.started" };
+      return { state: "running", label: "home.timeline.started" };
     case "input_requested":
       return {
         state: "needs_input",
@@ -86,35 +92,51 @@ async function seenAt(client: ApiClient): Promise<string | null> {
   }
 }
 
-type Lane = {
-  readonly key: string;
-  readonly name: string | null;
-  readonly items: TimelineItem[];
-};
+function monthDay(at: Date, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    day: "numeric",
+  }).format(at);
+}
 
-function lanesOf(items: readonly TimelineItem[]): Lane[] {
-  const lanes = new Map<string, Lane>();
-  for (const item of items) {
-    const key = item.agent?.id ?? "";
-    const lane = lanes.get(key) ?? {
-      key,
-      name: item.agent?.name ?? null,
-      items: [],
-    };
-    lane.items.push(item);
-    lanes.set(key, lane);
-  }
-  return [...lanes.values()];
+function monthDayClock(at: Date, locale: Locale): string {
+  return `${monthDay(at, locale)} ${clock(at, locale)}`;
+}
+
+function clock(at: Date, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+}
+
+/** How long ago today, yesterday's clock time, or the day before that. */
+function eventTime(
+  at: string,
+  now: number,
+  locale: Locale,
+  yesterday: (time: string) => string,
+): string {
+  const date = new Date(at);
+  const day = new Date(now);
+  if (date.toDateString() === day.toDateString())
+    return formatRelativeTime(at, locale, now);
+  day.setDate(day.getDate() - 1);
+  return date.toDateString() === day.toDateString()
+    ? yesterday(clock(date, locale))
+    : monthDay(date, locale);
 }
 
 /**
- * What changed since the reader last opened home, one line per agent and the
- * events under it. The window stays as it opened: the mark moves once the
- * first unfiltered read is in, and a later read must not drop what is on screen.
+ * What changed since the reader last opened home. The window stays as it
+ * opened: the mark moves once the first unfiltered read is in, and a later
+ * read must not drop what is on screen.
  */
 export function HomeTimeline() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
+  const now = useMinute(true);
   const [opened] = useState(() => Date.now());
   const [agentId, setAgentId] = useState("");
   const [outcome, setOutcome] = useState<TimelineOutcome | "">("");
@@ -190,6 +212,28 @@ export function HomeTimeline() {
   for (const item of items)
     if (item.agent) agentsSeen.current.set(item.agent.id, item.agent.name);
 
+  const place = (item: TimelineItem) =>
+    item.session_id ? (
+      <Link asChild variant="table">
+        <RouterLink to="/sessions/$id" params={{ id: item.session_id }}>
+          {item.session_title ??
+            t("home.timeline.toSession", {
+              id: shortSessionId(item.session_id),
+            })}
+        </RouterLink>
+      </Link>
+    ) : item.agent ? (
+      <Link asChild variant="table">
+        <RouterLink
+          to="/agents/$id"
+          params={{ id: item.agent.id }}
+          search={{ tab: "conversations" }}
+        >
+          {t("home.timeline.toConversations")}
+        </RouterLink>
+      </Link>
+    ) : null;
+
   const body = () => {
     if (mark.error)
       return (
@@ -217,94 +261,68 @@ export function HomeTimeline() {
           title={t(first ? "home.timeline.emptyFirst" : "home.timeline.empty")}
         />
       );
-    const from = Date.parse(since);
-    const span = Math.max(Date.parse(asOf) - from, 1);
-    const left = (at: string) =>
-      `${Math.min(100, Math.max(0, ((Date.parse(at) - from) / span) * 100))}%`;
     return (
       <>
-        <ul
-          aria-label={t("home.timeline.lanes")}
-          className="m-0 grid list-none gap-3 p-0"
-        >
-          {lanesOf(items).map((lane) => (
-            <li
-              key={lane.key}
-              className="grid min-w-0 gap-1 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_18rem] md:items-center md:gap-3"
-            >
-              <Text className="truncate font-medium">
-                {lane.name ?? t("home.timeline.noAgent")}
-              </Text>
-              <span
-                aria-hidden="true"
-                className="block h-4 rounded-full bg-surface-sunken px-2"
-              >
-                <span className="relative block size-full">
-                  {lane.items.map((item) => (
-                    <StatusDot
-                      key={`${item.kind}:${item.id}`}
-                      status={statusDot("turn", shapeOf(item).state)}
-                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-                      style={{ left: left(item.at) }}
-                    />
-                  ))}
-                </span>
-              </span>
-              <Text variant="meta">{summary(lane.items)}</Text>
-            </li>
-          ))}
-        </ul>
-        <ul
+        <GridTable
           aria-label={t("home.timeline.events")}
-          className="m-0 grid list-none divide-y divide-border p-0"
+          columns="minmax(0,0.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,3fr)"
+          narrowAt={640}
+          narrowColumns="minmax(0,1fr)"
         >
-          {items.map((item) => (
-            <li
-              key={`${item.kind}:${item.id}`}
-              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2"
-            >
-              <time
-                dateTime={item.at}
-                title={formatTimestamp(item.at, locale)}
-                className="text-muted-foreground text-control"
-              >
-                {formatRelativeTime(item.at, locale)}
+          <GridTableHeader>
+            <GridTableColumnHeader hideNarrow>
+              {t("home.timeline.when")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader>
+              {t("home.timeline.event")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader hideNarrow>
+              {t("home.timeline.agent")}
+            </GridTableColumnHeader>
+            <GridTableColumnHeader hideNarrow>
+              {t("home.timeline.where")}
+            </GridTableColumnHeader>
+          </GridTableHeader>
+          {items.map((item) => {
+            const when = (
+              <time dateTime={item.at} title={formatTimestamp(item.at, locale)}>
+                {eventTime(item.at, now, locale, (time) =>
+                  t("home.timeline.yesterday", { time }),
+                )}
               </time>
-              <StatusLabel
-                axis="turn"
-                state={shapeOf(item).state}
-                label={t(shapeOf(item).label)}
-                axisLabel={t("home.timeline.events")}
-                appearance="dot"
-              />
-              <Text className="min-w-0 truncate">
-                {item.agent?.name ?? t("home.timeline.noAgent")}
-              </Text>
-              {item.session_id ? (
-                <Link asChild variant="table">
-                  <RouterLink
-                    to="/sessions/$id"
-                    params={{ id: item.session_id }}
-                  >
-                    {t("home.timeline.toSession", {
-                      id: shortSessionId(item.session_id),
-                    })}
-                  </RouterLink>
-                </Link>
-              ) : item.agent ? (
-                <Link asChild variant="table">
-                  <RouterLink
-                    to="/agents/$id"
-                    params={{ id: item.agent.id }}
-                    search={{ tab: "conversations" }}
-                  >
-                    {t("home.timeline.toConversations")}
-                  </RouterLink>
-                </Link>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+            );
+            const agent = item.agent?.name ?? t("home.timeline.noAgent");
+            return (
+              <GridTableRow key={`${item.kind}:${item.id}`}>
+                <GridTableCell hideNarrow>
+                  <Text as="span" variant="meta">
+                    {when}
+                  </Text>
+                </GridTableCell>
+                <GridTableCell lines>
+                  <StatusLabel
+                    axis="turn"
+                    state={shapeOf(item).state}
+                    label={t(shapeOf(item).label)}
+                    axisLabel={t("home.timeline.events")}
+                    appearance="dot"
+                  />
+                  <GridTableNarrowOnly>
+                    <Text as="span" variant="meta">
+                      {when}
+                    </Text>
+                    <Text as="span" variant="meta">
+                      {agent}
+                    </Text>
+                    {place(item)}
+                  </GridTableNarrowOnly>
+                </GridTableCell>
+                <GridTableCell hideNarrow>{agent}</GridTableCell>
+                <GridTableCell hideNarrow>{place(item)}</GridTableCell>
+              </GridTableRow>
+            );
+          })}
+        </GridTable>
         {timeline.hasNextPage ? (
           <Button
             variant="outline"
@@ -319,41 +337,29 @@ export function HomeTimeline() {
     );
   };
 
-  function summary(laneItems: readonly TimelineItem[]): string {
-    const count = (test: (item: TimelineItem) => boolean) =>
-      laneItems.filter(test).length;
-    const parts = [
-      [
-        "home.timeline.countStarted",
-        count((item) => item.kind === "session_started"),
-      ],
-      ["home.timeline.countFailed", count((item) => item.outcome === "failed")],
-      [
-        "home.timeline.countRequested",
-        count((item) => item.kind === "input_requested"),
-      ],
-      [
-        "home.timeline.countReplied",
-        count((item) => item.kind === "conversation_replied"),
-      ],
-    ] as const;
-    return parts
-      .filter(([, n]) => n > 0)
-      .map(([key, n]) => t(key, { count: n }))
-      .join(" · ");
-  }
-
   return (
     <Section
       className="@container min-w-0"
       title={t(first ? "home.timeline.titleFirst" : "home.timeline.title")}
+      actions={
+        <ItemCount
+          countLabel={undefined}
+          count={
+            items.length === 0
+              ? undefined
+              : timeline.hasNextPage
+                ? `${items.length}+`
+                : items.length
+          }
+        />
+      }
       description={
         !mark.isSuccess
           ? undefined
           : mark.data === null
             ? t("home.timeline.basisFirst")
             : t("home.timeline.basis", {
-                time: formatTimestamp(mark.data, locale),
+                time: monthDayClock(new Date(mark.data), locale),
               })
       }
     >
