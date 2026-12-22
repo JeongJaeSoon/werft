@@ -3487,6 +3487,13 @@
       "when": 1797902238272,
       "tag": "0672_channel_introduction_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 673,
+      "version": "7",
+      "when": 1797904221721,
+      "tag": "0673_publish_dm",
+      "breakpoints": true
     }
   ]
 }
