@@ -22,7 +22,7 @@ outcome: "의심 세션을 끊고 기록을 모은 뒤 닫고 새 세션으로 �
 
 ### 1. 의심 세션 종료
 
-가장 먼저 세션을 멈춘다. 세션 화면의 **세션 종료** 단추나 아래 API를 쓴다. `recovery_required`가 아닌 세션은 종료가 저장되는 트랜잭션에서 lease epoch가 올라가므로, 그 순간부터 그 worker의 쓰기와 바깥 연결 판정은 서버에서 거절된다. 기다리던 입력은 취소되고 열린 질문은 닫히며 실행은 내려간다. 돌던 턴은 `outcome_unknown`이 될 수 있고, 그러면 세션은 `recovery_required`로 멈춘다. 이미 바깥에 한 일(commit, push, API 호출)은 되돌리지 않는다(`external_effects_reverted: false`).
+가장 먼저 세션을 멈춘다. 세션 화면의 **세션 끝내기** 단추나 아래 API를 쓴다. `recovery_required`가 아닌 세션은 종료가 저장되는 트랜잭션에서 lease epoch가 올라가므로, 그 순간부터 그 worker의 쓰기와 바깥 연결 판정은 서버에서 거절된다. 기다리던 입력은 취소되고 열린 질문은 닫히며 실행은 내려간다. 돌던 턴은 `outcome_unknown`이 될 수 있고, 그러면 세션은 `recovery_required`로 멈춘다. 이미 바깥에 한 일(commit, push, API 호출)은 되돌리지 않는다(`external_effects_reverted: false`).
 
 이미 `recovery_required`인 세션에 종료를 보내면 멈추지 않고 그 자리에서 세션이 닫힌다(묶인 실행이 있으면 종료 의도를 쓰고, receipt는 실행이 사라진 것이 보일 때 끝난다). 이 경우 lease epoch가 올라가는지, 닫힌 세션의 worker 쓰기가 어디서 막히는지는 이 문서가 확인하지 못했다. 닫힌 세션은 2단계의 회수도 받지 못하므로, `recovery_required` 세션은 종료보다 2단계 회수를 먼저 한다.
 
@@ -129,7 +129,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 API key가 없으면 운영자가 [API key 없이 세션 내리기](/run-server/self-hosting/recover#api-key-없이-세션-내리기)의 `admin close-session`을 쓸 수 있지만, 이 명령은 `active`·`paused`와 이어 갈 수 있는 `stopped` 세션만 닫는다. `recovery_required`와 이어 갈 수 없는 `stopped` 세션에는 `needs a recovery decision, not a close`를 찍고 종료 코드 1로 끝난다. key 없이 그런 세션을 닫는 길은 둘이다.
 
-- `recovery_required` 세션: 콘솔의 **세션 종료** 단추(로그인 세션)로 종료를 한 번 더 보낸다. `recovery_required` 세션에 보낸 종료는 복구 결정 `close`처럼 세션을 닫는다.
+- `recovery_required` 세션: 콘솔의 **세션 끝내기** 단추(로그인 세션)로 종료를 한 번 더 보낸다. `recovery_required` 세션에 보낸 종료는 복구 결정 `close`처럼 세션을 닫는다.
 - 그 밖의 세션(이어 갈 수 없는 `stopped`, `stopping`): 관리 복구 화면은 준비 중이며, 그때까지는 예외로 admin이 로그인 세션으로 `POST /v1/admin/sessions/{id}/recovery-decisions`에 `{"decision": "close", …}`를 보낸다(API key와 스크립트는 거절된다).
 
 그다음 같은 일을 새 세션으로 시작한다. 새 세션은 새 작업 볼륨에서 시작하고 저장소를 처음부터 clone한다. 종료와 회수는 이미 한 push를 되돌리지 않으므로, 새 세션을 시작하기 전에 그 branch에 들어간 commit을 저장소에서 확인한다.

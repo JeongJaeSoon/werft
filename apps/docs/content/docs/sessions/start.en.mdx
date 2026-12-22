@@ -257,7 +257,7 @@ Send `share_scope` (`private` or `workspace`) when creating a session to open it
 
 A session that is `private` now cannot be widened. Any other scope fails with `409 REVISION_CONFLICT` (`reason_code: private_session`), whoever asks (the creator, a workspace admin, an agent admin): a session only its creator sees may hold what was read with the creator's own accounts. Narrowing a shared session to `private` is allowed, and it then stays there. A session an earlier release already widened keeps its scope and changes like any team session.
 
-In the web console, only the creator of a session a person started sees a button next to the share scope in the session screen's **Details** tab.
+In the web console, only the creator of a session a person started sees a button next to **Visibility** in the session screen's **Details** tab.
 
 - A session the team sees: **Change** offers **Team**, **Chosen teams** (picked from your own teams; teams you are not in are kept as they are), and **Only me**. A session shown to named people also has a choice that keeps those people as they are. Choosing **Only me** says it cannot be widened again.
 - A session only you see: **Continue in a team session** opens the new-session dialog for the same agent with **Team** chosen. The conversation so far does not carry over, so put what is needed in the first message. The original session stays only yours.

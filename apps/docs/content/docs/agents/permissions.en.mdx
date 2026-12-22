@@ -316,7 +316,7 @@ Every task session also carries the built-in `werft` server (`werft://docs/…`)
 Choose one of two actions depending on whether an active turn must stop immediately:
 
 1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
-2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`).
+2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **End session** (`POST /v1/sessions/{id}/terminate`).
 
 ## Next steps
 

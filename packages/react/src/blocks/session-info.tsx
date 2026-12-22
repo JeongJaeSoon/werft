@@ -7,10 +7,12 @@ import type {
 import {
   Badge,
   Button,
+  formatTableDateTime,
   type KeyValueItem,
   KeyValueList,
   TableTime,
   Text,
+  type TimestampLocale,
 } from "@werft-ai/ui";
 import { ChevronRight, Copy, Globe, KeyRound, UsersRound } from "lucide-react";
 import {
@@ -28,7 +30,7 @@ import { useAgentOpenable } from "../sessions.ts";
 import { focusLost } from "./session-actions.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { SlackMark } from "./slack-mark.tsx";
-import { SlackMessageLink } from "./slack-message-link.tsx";
+import { SlackMessageLink, slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
 
 /** Each surface's mark, by the words that name it. */
@@ -116,11 +118,11 @@ export function SessionHeadLine({
       node: (
         <>
           {t("session.head.from", {
-            channel: t(`session.channel.${channel}`),
+            channel:
+              channel === "slack"
+                ? slackChannelWords(t, session.slack_channel)
+                : t(`session.channel.${channel}`),
           })}
-          {session.slack_permalink ? (
-            <SlackMessageLink href={session.slack_permalink} />
-          ) : null}
         </>
       ),
     });
@@ -157,16 +159,14 @@ export function SessionHeadLine({
   );
 }
 
-/** The session's short id, with a button that copies the whole one. */
+/** The session's whole id, with a button that copies it. */
 function SessionIdCopy({ id }: { readonly id: string }) {
   const { t } = useBlockText();
   const [copied, setCopied] = useState(false);
   const copy = t("session.id.copy");
   return (
-    <span className="inline-flex items-center gap-1">
-      <span className="font-mono" title={id}>
-        {shortSessionId(id)}
-      </span>
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{id}</span>
       <Button
         type="button"
         variant="ghost"
@@ -237,7 +237,11 @@ export function SessionInfo({
     {
       id: "id",
       label: t("session.info.id"),
-      value: <SessionIdCopy id={session.id} />,
+      value: (
+        <span className="font-mono" title={session.id}>
+          {shortSessionId(session.id)}
+        </span>
+      ),
     },
     {
       id: "agent",
@@ -245,7 +249,6 @@ export function SessionInfo({
       value: (
         <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]">
           <AgentName session={session} />
-          <AgentRelease agent={session.agent} />
         </span>
       ),
     },
@@ -256,7 +259,9 @@ export function SessionInfo({
       value: channel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           {ChannelIcon ? <ChannelIcon className="size-3.5 shrink-0" /> : null}
-          {t(`session.channel.${channel}`)}
+          {channel === "slack"
+            ? slackChannelWords(t, session.slack_channel)
+            : t(`session.channel.${channel}`)}
           {session.slack_permalink ? (
             <SlackMessageLink href={session.slack_permalink} />
           ) : null}
@@ -302,6 +307,7 @@ export function SessionInfo({
       ),
     },
     { id: "cost", label: t("session.info.cost"), value: cost ?? none },
+    ...retention(session, t, locale),
   ];
   const list = (
     <KeyValueList
@@ -329,6 +335,81 @@ export function SessionInfo({
       </Text>
     </>
   );
+}
+
+/**
+ * What few look for, folded at the details tab's foot: the whole id to
+ * copy, the agent release the session uses, the tokens spent and how full
+ * the context is.
+ */
+export function SessionInfoMore({
+  session,
+  tokens,
+  context,
+}: {
+  readonly session: SessionDetailData;
+  /** Undefined until the usage is read. */
+  readonly tokens: number | undefined;
+  readonly context: ReactNode;
+}) {
+  const { t, locale } = useBlockText();
+  return (
+    <details className="min-w-0" data-slot="session-info-more">
+      <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
+        {t("session.info.more")}
+      </summary>
+      <div className="mt-2 flex min-w-0 flex-col gap-2 text-caption text-muted-foreground">
+        <span
+          data-slot="session-info-id"
+          className="flex min-w-0 items-center gap-2"
+        >
+          {/* The 36-character id gives way, never its label. */}
+          <span className="shrink-0 whitespace-nowrap">
+            {t("session.info.id")}
+          </span>
+          <SessionIdCopy id={session.id} />
+        </span>
+        <AgentRelease agent={session.agent} />
+        {tokens === undefined ? null : (
+          <span data-slot="session-info-tokens">
+            {t("session.info.tokens")}{" "}
+            <span className="tabular-nums">
+              {new Intl.NumberFormat(locale).format(tokens)}
+            </span>
+          </span>
+        )}
+        {context}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * Until when a closed session's workspace is kept: a details row, none once
+ * it is not kept or the time has passed.
+ */
+function retention(
+  session: SessionDetailData,
+  t: BlockText,
+  locale: TimestampLocale,
+): KeyValueItem[] {
+  const until = session.workspace_retained_until;
+  if (
+    session.admission_state !== "closed" ||
+    !until ||
+    Date.parse(until) <= Date.now()
+  ) {
+    return [];
+  }
+  return [
+    {
+      id: "retained",
+      label: t("session.info.retained"),
+      value: t("session.info.retainedUntil", {
+        at: formatTableDateTime(until, locale),
+      }),
+    },
+  ];
 }
 
 /** Null for a scope this build does not know, which may reach fewer people than the workspace. */
@@ -529,16 +610,12 @@ function AgentRelease({
     <Text
       as="span"
       variant="meta"
+      data-slot="session-release"
       className={`min-w-0 ${MUTED} [overflow-wrap:anywhere]`}
     >
       {/* Every part on the meta line's own size, line and grey. Only the
-          dots are hidden; the spaces still part the words when read. */}
-      <Text as="span" variant="meta" className={MUTED} aria-hidden="true">
-        ·
-      </Text>{" "}
-      <Text as="span" variant="meta" className="sr-only">
-        {t("session.release.title")}:{" "}
-      </Text>
+          dot is hidden; the space still parts the words when read. */}
+      {t("session.release.title")}:{" "}
       <Text as="span" variant="meta" className={MUTED} mono>
         {name}
       </Text>
