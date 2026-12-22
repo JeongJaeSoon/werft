@@ -556,7 +556,6 @@ describe("a card naming an installation catalog MCP server", () => {
           capabilities: {
             ...card.capabilities,
             mcp,
-            credential_refs: ["mcp/fake"],
             tool_policy: { per_tool: { mcp__fake__whoami: "allow" } },
           },
         }),
