@@ -61,6 +61,31 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 
 공개 패키지 레지스트리, GitHub Packages, object store 주소는 저장된다. 이 주소들은 Werft가 이미 전용 길로 열고 처리하므로, 그 줄 옆에 "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다" 안내가 보인다(API는 `notice: "credential_route"`). 줄이 있어도 그 주소로 가는 요청은 전용 길을 그대로 따른다. 공개 레지스트리는 packages 경로로 GET·HEAD만, GitHub Packages는 워크스페이스 토큰과 허용 목록으로, object store는 자격 경로로 간다. 자격 없이 직접 나가는 길은 생기지 않는다.
 
+### 묶음 가져오기 [#import-sets]
+
+자주 쓰는 주소는 **묶음 가져오기**로 한꺼번에 표에 넣을 수 있다. 묶음은 Werft 판과 함께 오고, 묶음을 고른다고 아무것도 열리지 않는다.
+
+1. **묶음 가져오기**를 누르고 묶음과 적용 범위(워크스페이스 전체 또는 에이전트 하나)를 고른 뒤 **표에 넣기**를 누른다.
+2. 고른 묶음의 주소가 "저장 전" 줄로 표 위에 들어오고, 줄마다 어느 묶음에서 왔는지 보인다. 이때 서버에는 아무것도 저장되지 않는다.
+3. 줄을 **고치기**(주소, 포트, 메서드, 적용 범위)나 **빼기**로 다듬는다. 표에 이미 같은 줄이 있으면 "이미 있음"으로 보이고 저장하지 않는다.
+4. **저장**을 누르면 남은 줄이 하나씩 보통 허용 주소 줄로 저장된다. 저장할 수 없는 줄(메타데이터·설치 자체 주소, 자격 증명 경로 주소 등)은 까닭과 함께 남고, 나머지 줄의 저장은 막지 않는다. 저장하지 않고 화면을 떠나면 저장 전 줄은 사라지고 아무것도 열리지 않는다.
+
+- 저장한 줄은 손으로 넣은 줄과 같다. 묶음과 이어지지 않으므로, 다음 판에서 묶음이 바뀌어도 이미 저장한 줄은 바뀌지 않는다.
+- 줄마다 `allow_egress_destination` receipt가 남고, 결과의 `preset`에 묶음 id(`npm`, `pypi` 등)가 적힌다. API로 넣을 때도 본문에 `preset`을 실을 수 있다.
+- 공개 패키지 레지스트리처럼 Werft가 이미 여는 주소는 저장되고, 위의 "이미 열려 있음" 안내가 그 줄에 보인다.
+- 가져오기와 저장은 워크스페이스 admin만 한다. 에이전트 관리자에게는 버튼이 없다.
+
+첫 판의 묶음(모두 포트 `443`, 읽기 전용):
+
+| 묶음 | 주소 |
+| --- | --- |
+| npm | `registry.npmjs.org` |
+| PyPI | `pypi.org`, `files.pythonhosted.org` |
+| Go modules | `proxy.golang.org`, `sum.golang.org` |
+| crates.io | `index.crates.io`, `static.crates.io` |
+| Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
+| GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
+
 ## 메서드와 경로로 좁히기 [#methods-and-paths]
 
 메서드를 고르거나 경로 패턴을 건 줄(좁힌 줄)이 하나라도 있는 주소는 egress proxy가 HTTPS를 풀어 요청마다 판정한다([HTTPS 풀기](#https-inspection)). 좁힌 줄이 없는 주소는 지금처럼 풀지 않고 연결 단계에서만 판정한다.

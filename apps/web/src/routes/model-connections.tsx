@@ -30,6 +30,8 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RowMenu,
+  RowMenuItem,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
@@ -41,9 +43,9 @@ import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
-import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { ModelBillingDialog, zeroedByAdmin } from "./model-billing.tsx";
+import { ModelPrices } from "./model-prices.tsx";
 import {
   credentialText,
   entryActions,
@@ -185,6 +187,7 @@ export function ModelConnections() {
             ))}
           </GridTable>
         )}
+        <ModelPrices />
       </div>
       <AddConnection
         open={adding}

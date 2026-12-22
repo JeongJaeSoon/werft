@@ -1,3 +1,4 @@
+export { EGRESS_PRESETS } from "@werft-ai/contracts/egress-presets";
 export {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,
   AGENT_GITHUB_REF_MAX_LENGTH,
@@ -29,6 +30,7 @@ export {
   linkedAccountsQuery,
   loginMethodsQuery,
   memberPagesQuery,
+  memberPermissionsQuery,
   memberSummariesQuery,
   meQuery,
   myTeamsQuery,
@@ -67,4 +69,5 @@ export {
   waitingSessionsByQuery,
   waitingSessionsQuery,
   withQueryScope,
+  workspacePermissionsQuery,
 } from "./queries.ts";
