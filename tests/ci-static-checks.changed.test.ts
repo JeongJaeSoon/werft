@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { changedFiles, plan } from "../scripts/changed.ts";
 
 const pkg = (dir: string, deps: string[] = []) => ({
@@ -38,6 +41,8 @@ describe("check (static) on a pull request", () => {
     ".github/workflows/ci.yml",
     "biome.json",
     "bunfig.toml",
+    "tests/tsconfig.json",
+    "patches/zod@4.1.0.patch",
   ])("%s typechecks every target", (file) => {
     const made = typecheck(file);
     expect(names(made)).toEqual(targets.map(({ name }) => name));
@@ -95,8 +100,58 @@ describe("check (static) on a pull request", () => {
     }, "HEAD^1");
     expect(files).toEqual(["a.ts"]);
     expect(calls).toEqual([
-      "diff --name-only HEAD^1",
+      "diff --name-only --no-renames HEAD^1",
       "ls-files --others --exclude-standard",
     ]);
+  });
+
+  test("a file moved out of a package typechecks the package it left and its dependents", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "changed-move-"));
+    try {
+      // Rename detection on, whatever the machine's git config says.
+      const run = (...args: string[]) => {
+        const result = Bun.spawnSync(
+          [
+            "git",
+            "-c",
+            "diff.renames=true",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            ...args,
+          ],
+          { cwd: dir },
+        );
+        if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+        return result.stdout.toString().split("\n").filter(Boolean);
+      };
+      run("init", "-q");
+      await mkdir(join(dir, "packages/core"), { recursive: true });
+      await writeFile(
+        join(dir, "packages/core/a.ts"),
+        "export const a = 1;\n".repeat(20),
+      );
+      run("add", ".");
+      run("commit", "-qm", "one");
+      await mkdir(join(dir, "apps/docs"), { recursive: true });
+      run("mv", "packages/core/a.ts", "apps/docs/a.ts");
+      run("commit", "-qm", "move");
+
+      const files = changedFiles(run, "HEAD^1");
+      expect(files.sort()).toEqual(["apps/docs/a.ts", "packages/core/a.ts"]);
+      expect(names(typecheck(...files))).toEqual([
+        "packages/core",
+        "packages/db",
+        "apps/web",
+        "apps/docs",
+        "root",
+        "tests",
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

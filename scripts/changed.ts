@@ -21,9 +21,10 @@ import {
 
 const ROOT_CONFIG = /^(tsconfig[^/]*\.json|package\.json|bun\.lock)$/;
 // What decides how the typecheck runs, or which targets it takes; a change to
-// one of them typechecks everything, but tests only what changed.
+// one of them typechecks everything, but tests only what changed. A patch
+// rewrites a dependency's types; tests/tsconfig.json is no package's.
 const TYPECHECK_CONFIG =
-  /^(scripts\/typecheck\.ts|scripts\/changed\.ts|\.github\/workflows\/ci\.yml|biome\.json|bunfig\.toml)$/;
+  /^(scripts\/typecheck\.ts|scripts\/changed\.ts|\.github\/workflows\/ci\.yml|biome\.json|bunfig\.toml|tests\/tsconfig\.json|patches\/[^/]+\.patch)$/;
 // Test directories outside the workspaces, run by `bun run test` as well.
 const TEST_ROOTS = ["tests", "examples"];
 
@@ -81,7 +82,8 @@ export function select(files: string[], packages: Workspace[]): Selection {
 }
 
 // Committed, staged and unstaged changes since `base` (the merge base with
-// origin/main when none is given), plus new files.
+// origin/main when none is given), plus new files. A moved file names its old
+// path too: the package it left changed as well.
 export function changedFiles(
   run: (...args: string[]) => string[],
   base?: string,
@@ -90,6 +92,7 @@ export function changedFiles(
     ...run(
       "diff",
       "--name-only",
+      "--no-renames",
       ...(base ? [base] : run("merge-base", "origin/main", "HEAD")),
     ),
     ...run("ls-files", "--others", "--exclude-standard"),

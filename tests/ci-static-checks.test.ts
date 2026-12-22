@@ -2565,7 +2565,7 @@ describe("scripts/changed.ts changedFiles", () => {
     expect(files).toEqual(["a.ts", "new.ts"]);
     expect(calls).toEqual([
       "merge-base origin/main HEAD",
-      "diff --name-only abc123",
+      "diff --name-only --no-renames abc123",
       "ls-files --others --exclude-standard",
     ]);
   });
