@@ -166,7 +166,12 @@ import {
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
-import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
+import {
+  contextCoverage,
+  contextGap,
+  logContextGap,
+  raiseContextGap,
+} from "./context-gap.ts";
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
@@ -1925,7 +1930,8 @@ export function createPostgresWorkerUnitOfWork(
   const { notices } = sources;
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
-      return db.transaction(async (tx) => {
+      let releasedAt: Date | null = null;
+      const claim = db.transaction(async (tx): Promise<ClaimResult> => {
         const [launch] = await tx
           .select()
           .from(workerLaunches)
@@ -2209,6 +2215,15 @@ export function createPostgresWorkerUnitOfWork(
           .returning();
         if (!session) return { outcome: "no_session" };
 
+        // A worker that gave the session back itself (`exited`, not `lost`):
+        // how soon the session needed one again says whether it left too early.
+        const [previous] = await tx
+          .select({ state: attempts.state, endedAt: attempts.endedAt })
+          .from(attempts)
+          .where(eq(attempts.sessionId, session.id))
+          .orderBy(desc(attempts.startedAt))
+          .limit(1);
+        if (previous?.state === "exited") releasedAt = previous.endedAt;
         const [attempt] = await tx
           .insert(attempts)
           .values({
@@ -2266,6 +2281,20 @@ export function createPostgresWorkerUnitOfWork(
           outcome: "claimed",
           binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
         };
+      });
+      return claim.then((result) => {
+        if (result.outcome === "context_gap") {
+          logContextGap(options.logger, "claim");
+        }
+        if (result.outcome === "claimed" && releasedAt !== null) {
+          const afterMs = input.now.getTime() - releasedAt.getTime();
+          options.logger?.info("Session claimed again after a release", {
+            session_id: result.binding.sessionId,
+            metric: "session_reattach_seconds",
+            value: Math.max(0, afterMs) / 1000,
+          });
+        }
+        return result;
       });
     },
 
@@ -3626,6 +3655,7 @@ export function confirmExecutionGone(
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
     let passedOver: Parameters<typeof logCutTurnsPassedOver>[1];
+    let contextGapRaised = false;
     const transaction = db.transaction(async (tx) => {
       // Every path takes its locks in the same order — launch, session,
       // attempt, execution — so a heartbeat and an exit observation that
@@ -3712,7 +3742,12 @@ export function confirmExecutionGone(
         observedAt,
         controlResults,
       });
-      await raiseExitContextGap(tx, session, settlement, observedAt);
+      contextGapRaised = await raiseExitContextGap(
+        tx,
+        session,
+        settlement,
+        observedAt,
+      );
       await failDrainOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
       await signalNextWorker(tx, session, settlement, {
@@ -3726,6 +3761,7 @@ export function confirmExecutionGone(
         logControlResult(options.logger, controlResult);
       }
       logCutTurnsPassedOver(options.logger, passedOver);
+      if (contextGapRaised) logContextGap(options.logger, "execution_gone");
       return result;
     });
   };

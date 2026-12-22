@@ -672,6 +672,7 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
       "worker.stopping",
       "worker.engine.exited",
       "worker.released",
+      "worker.stopped",
     ]);
     // The model was not asked again after the command was cut.
     expect(server.requests).toHaveLength(1);

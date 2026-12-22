@@ -96,6 +96,7 @@ import {
   releaseReason,
   type Settlement,
   type Stop,
+  stopCount,
   TELEMETRY_SHUTDOWN_MS,
   TOOL_USE_FRAME_WAIT_MS,
   type Turn,
@@ -610,6 +611,7 @@ export class WorkerHost {
       else this.stop({ kind: "failed", reason: releaseReason(error) });
       this.logger.error("worker.failed", { reason: describe(error) });
       await this.shutdown(run);
+      this.countStop();
       return {
         outcome: this.stopping?.kind === "lost" ? "lease_lost" : "failed",
         reason: describe(error),
@@ -618,7 +620,7 @@ export class WorkerHost {
     }
     await this.shutdown(run);
     // Read after the shutdown: the lease can still be lost while it runs.
-    const stop = this.stopping ?? { kind: "drain", reason: "loop ended" };
+    const stop = this.countStop();
     return {
       outcome:
         stop.kind === "lost"
@@ -633,6 +635,16 @@ export class WorkerHost {
       reason: stop.reason,
       turns: this.turns,
     };
+  }
+
+  /**
+   * Counted once, after the shutdown: `worker.stopping` repeats when a drain
+   * loses its lease or its release proves to have been the pause.
+   */
+  private countStop(): Stop {
+    const stop = this.stopping ?? { kind: "drain", reason: "loop ended" };
+    this.logger.info("worker.stopped", stopCount(stop));
+    return stop;
   }
 
   /** Read through getters: the field changes across awaits, which narrowing cannot see. */
@@ -1096,7 +1108,7 @@ export class WorkerHost {
         if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
           // A drain asked for the slot captures as a signalled one does.
           await (next.reason === "BUDGET_EXCEEDED"
-            ? this.owedCapture.captureOwedWhenQuiet(run, "before_idle_exit")
+            ? this.owedCapture.captureBeforeBudgetExit(run)
             : this.owedCapture.captureOwedAtOnce(run, "gateway"));
           if (this.stopping !== undefined) return;
         }

@@ -169,6 +169,19 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 - テスト：cardinality のテストで、label 名の一覧、id 形式の値がないこと、上限を確認します。
 
 <a id="compose-지표와의-대응" />
+## ログから数える指標
+
+次の値は Prometheus ではなくログにあります。ログ行の `metric` が名前、`value` が値です。worker と control-host のログを集めるツールで `metric` を条件にして数えます。
+
+| `metric` | 記録する側 | 値 | 分けて見るフィールド |
+|---|---|---|---|
+| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
+| `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
+| `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
+| `context_gaps_total` | control-host | `1` | `detected_at`（`claim`、`execution_gone`） |
+| `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
+| `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `path` |
+
 ## compose メトリクスとの対応
 
 compose の Datadog overlay は PostgreSQL custom query で類似の値を出します（[Datadog の監視基準](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)、`infra/datadog/conf.d/postgres.d/conf.yaml`）。Kubernetes 環境ではこのメトリクスを読み取れます。
