@@ -4104,9 +4104,10 @@ describe("a turn its worker's lost lease cut off", () => {
       { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
     ]);
 
-    expect(
-      await screen.findByText(/답하면 하던 곳에서 이어 갑니다/),
-    ).toBeTruthy();
+    // Seen, not only read out with the field.
+    const line = await screen.findByText("답하면 하던 곳에서 이어 갑니다.");
+    expect(line.tagName).toBe("OUTPUT");
+    expect(line.className).not.toContain("sr-only");
   });
 
   test("a drained turn the next one carries on says nothing of a reply", async () => {

@@ -313,8 +313,7 @@ export const sessionsKo = {
   "session.composer.send": "보내기",
   "session.composer.hint":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 지금 턴이 끝나면 다음 턴으로 이어집니다.",
-  "session.composer.hintDrained":
-    "답하면 하던 곳에서 이어 갑니다. Enter로 보내고 Shift+Enter로 줄을 바꿉니다.",
+  "session.composer.drained": "답하면 하던 곳에서 이어 갑니다.",
   "session.composer.hintParked":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
@@ -798,8 +797,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.send": "Send",
   "session.composer.hint":
     "Enter sends; Shift+Enter starts a new line. It runs as the next turn once this one ends.",
-  "session.composer.hintDrained":
-    "Reply to go on from where it stopped. Enter sends; Shift+Enter starts a new line.",
+  "session.composer.drained": "Reply to go on from where it stopped.",
   "session.composer.hintParked":
     "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
@@ -1280,8 +1278,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.send": "送信",
   "session.composer.hint":
     "Enterで送信、Shift+Enterで改行します。現在のターンが終わると、次のターンとして実行されます。",
-  "session.composer.hintDrained":
-    "返信すると中断したところから続けます。Enterで送信、Shift+Enterで改行します。",
+  "session.composer.drained": "返信すると中断したところから続けます。",
   "session.composer.hintParked":
     "Enterで送信、Shift+Enterで改行します。セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",

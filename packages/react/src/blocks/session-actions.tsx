@@ -1432,11 +1432,7 @@ export function SessionComposer({
           label: t("session.composer.label"),
           send: t("session.composer.send"),
           hint: t(
-            parked
-              ? "session.composer.hintParked"
-              : waitsAfterDrain
-                ? "session.composer.hintDrained"
-                : "session.composer.hint",
+            parked ? "session.composer.hintParked" : "session.composer.hint",
           ),
           queued: t("session.composer.queued"),
         }}
@@ -1466,7 +1462,11 @@ export function SessionComposer({
         ref={noticeRef}
         outcome={
           notice ??
-          (waiting ? { kind: "notice", text: t("session.wait.queued") } : null)
+          (waiting
+            ? { kind: "notice", text: t("session.wait.queued") }
+            : waitsAfterDrain
+              ? { kind: "notice", text: t("session.composer.drained") }
+              : null)
         }
         className="not-empty:mt-2"
       />
