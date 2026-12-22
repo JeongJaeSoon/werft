@@ -320,7 +320,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set the audit log's retention window in days (admin only)
+         * Set the audit log's retention window in days (primary owner only)
          * @description At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
@@ -1082,7 +1082,7 @@ export interface paths {
         };
         /**
          * List the sign-in providers and where each stands
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every provider, on or off, with the redirect URI to register at it, the endpoints discovery named, and `state`: `draft` (no client ID or secret yet), `needs_test`, `ready`, `enabled`, or `enabled_secret_pending` (on, with a new secret waiting for a test sign-in). A client secret is never returned, only its last four characters.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Every provider, on or off, with the redirect URI to register at it, the endpoints discovery named, and `state`: `draft` (no client ID or secret yet), `needs_test`, `ready`, `enabled`, or `enabled_secret_pending` (on, with a new secret waiting for a test sign-in). A client secret is never returned, only its last four characters.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1090,7 +1090,7 @@ export interface paths {
         put?: never;
         /**
          * Make a sign-in provider from its issuer; it starts off
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Checks the issuer's discovery document and, when it can be used, keeps the endpoints it names. The provider is made off, with no client ID and no secret: register the returned `redirect_uri` at the provider first.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Checks the issuer's discovery document and, when it can be used, keeps the endpoints it names. The provider is made off, with no client ID and no secret: register the returned `redirect_uri` at the provider first.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1112,7 +1112,7 @@ export interface paths {
         put?: never;
         /**
          * Check an issuer's discovery document without saving anything
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Reads `<issuer>/.well-known/openid-configuration` now and says whether this server can sign people in with it. A document that cannot be used answers 200 with `outcome: "failed"` and the problem; the provider's response body is never returned.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Reads `<issuer>/.well-known/openid-configuration` now and says whether this server can sign people in with it. A document that cannot be used answers 200 with `outcome: "failed"` and the problem; the provider's response body is never returned.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1135,7 +1135,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a sign-in provider that is off
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Its client secret goes with it. The login methods people made through it stay, so they sign in as the same users if a provider with the same issuer is made again.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Its client secret goes with it. The login methods people made through it stay, so they sign in as the same users if a provider with the same issuer is made again.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1144,7 +1144,7 @@ export interface paths {
         head?: never;
         /**
          * Change a sign-in provider's settings
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Name only the fields to change, with `If-Match: <revision>`. Anything but `display_name` makes the settings a new revision, so a provider that is off has to pass a test sign-in again before it can be turned on. On a provider that is on, `client_id` and `token_auth_method` cannot change: turn it off first. A request naming `jit_role` or `allowed_domains` that would leave a `jit_role` with no `allowed_domains` is refused with 400 and `details.problem: jit_requires_domains`, whatever the issuer; a provider saved that way before keeps its other fields editable. For Google (`https://accounts.google.com`), where anyone can make an account, `require_verified_email: false` is refused too (`verified_email_required`).
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Name only the fields to change, with `If-Match: <revision>`. Anything but `display_name` makes the settings a new revision, so a provider that is off has to pass a test sign-in again before it can be turned on. On a provider that is on, `client_id` and `token_auth_method` cannot change: turn it off first. A request naming `jit_role` or `allowed_domains` that would leave a `jit_role` with no `allowed_domains` is refused with 400 and `details.problem: jit_requires_domains`, whatever the issuer; a provider saved that way before keeps its other fields editable. For Google (`https://accounts.google.com`), where anyone can make an account, `require_verified_email: false` is refused too (`verified_email_required`).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1162,7 +1162,7 @@ export interface paths {
         put?: never;
         /**
          * Read the provider's discovery document again
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the kept endpoints with what the issuer names now. Only on a provider that is off; the settings become a new revision.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Replaces the kept endpoints with what the issuer names now. Only on a provider that is off; the settings become a new revision.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1183,7 +1183,7 @@ export interface paths {
         get?: never;
         /**
          * Set the provider's client secret
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Write-only. On a provider that is off the value becomes its secret and the settings a new revision. On a provider that is on the value waits as a replacement: sign-ins keep the secret they have until a test sign-in passes with the new one. The value a provider that is off already has, or the one that already waits (on with none waiting: the one in use), changes nothing: no revision, no receipt, and a test that passed stands. The value in use, sent while another waits, withdraws the one that waits.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Write-only. On a provider that is off the value becomes its secret and the settings a new revision. On a provider that is on the value waits as a replacement: sign-ins keep the secret they have until a test sign-in passes with the new one. The value a provider that is off already has, or the one that already waits (on with none waiting: the one in use), changes nothing: no revision, no receipt, and a test that passed stands. The value in use, sent while another waits, withdraws the one that waits.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1206,7 +1206,7 @@ export interface paths {
         put?: never;
         /**
          * Begin a test sign-in with the provider as it is set now
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Works on a provider that is off. Sets the flow cookie and answers the provider's URL to open; the browser comes back to the redirect URI and POST /v1/auth/oidc/callback answers `outcome: "tested"`. A test makes no account and no session. A pass is written down only if the settings and the secret are still the ones the test started with.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Works on a provider that is off. Sets the flow cookie and answers the provider's URL to open; the browser comes back to the redirect URI and POST /v1/auth/oidc/callback answers `outcome: "tested"`. A test makes no account and no session. A pass is written down only if the settings and the secret are still the ones the test started with.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1228,7 +1228,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a sign-in provider on
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only when a test sign-in passed with the settings as they are now. The provider then shows on the login page.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Only when a test sign-in passed with the settings as they are now. The provider then shows on the login page.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1250,7 +1250,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a sign-in provider off and end its sessions
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. In one transaction the provider goes off and every live session made through it ends, the caller's own included when they signed in with it. A replacement secret that was waiting is dropped.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). In one transaction the provider goes off and every live session made through it ends, the caller's own included when they signed in with it. A replacement secret that was waiting is dropped.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1270,7 +1270,7 @@ export interface paths {
         };
         /**
          * Who may sign in with a password, and the emergency admin
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `password_login` is `on` (everyone with a password) or `emergency_only` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one admin whose password sign-in stays open either way; `eligible: false` says they are no longer an admin who can sign in with a password, so another has to be named before passwords can be closed. `emergency_admin_candidates` are the admins of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. `caller_has_provider_account` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (`locks_out_actor`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). `password_login` is `on` (everyone with a password) or `emergency_only` (the emergency admin alone; everyone else comes in through a provider). The emergency admin is the one admin whose password sign-in stays open either way; `eligible: false` says they are no longer an admin who can sign in with a password, so another has to be named before passwords can be closed. `emergency_admin_candidates` are the admins of the caller's workspace who can be named (on, with a password), oldest membership first, at most 100; the one named is listed like any other, while still eligible and within those 100. `caller_has_provider_account` says whether the caller has an account of a provider that is on; without one, PATCH refuses to close passwords (`locks_out_actor`) unless the caller is the emergency admin. The emergency admin's password is their own way back, not the caller's.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -1282,7 +1282,7 @@ export interface paths {
         head?: never;
         /**
          * Close or open password sign-in, or name the emergency admin
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One change a request: `password_login` or `emergency_admin_user_id`, each one transaction and one receipt. Closing passwords (`emergency_only`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with `sessions_revoked: 0` and leaves no receipt.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). One change a request: `password_login` or `emergency_admin_user_id`, each one transaction and one receipt. Closing passwords (`emergency_only`) ends, in that transaction, every password session but the emergency admin's; from then on a password sign-in, a password invite acceptance and an admin-issued reset link are refused for everyone else. Naming another emergency admin while passwords are closed ends the former one's password sessions. The designation is replaced, never cleared. A value that is already set answers 200 with `sessions_revoked: 0` and leaves no receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1482,7 +1482,7 @@ export interface paths {
         head?: never;
         /**
          * Save execution settings
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves `session_cleanup_after_days` (`session_cleanup.manage`). All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */

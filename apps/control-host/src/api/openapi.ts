@@ -2026,7 +2026,7 @@ const INSTALLATION_CONFIG_EXAMPLE = {
   session_archive: { available: true, reason: null },
   budget_time_zone_change: null,
 };
-const LOGIN_PROVIDER_MANAGERS = SETTINGS_MANAGERS;
+const LOGIN_PROVIDER_MANAGERS = `${SETTINGS_MANAGERS} Changing sign-in methods takes the workspace's primary owner (\`login_method.manage\`).`;
 const KEPT_ADMIN_NOTE =
   "The person is the emergency admin (`details.reason_code: emergency_admin`: name another admin with PATCH /v1/login-settings first) or the primary owner (`primary_owner`: transfer primary owner first).";
 const LOGIN_SETTINGS_EXAMPLE = {
@@ -2634,7 +2634,8 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
     tag: "Workspace settings",
-    summary: "Set the audit log's retention window in days (admin only)",
+    summary:
+      "Set the audit log's retention window in days (primary owner only)",
     description:
       "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
     auth: "session",
@@ -4529,7 +4530,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateInstallationConfig",
     tag: "Installation settings",
     summary: "Save execution settings",
-    description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
+    description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves \`session_cleanup_after_days\` (\`session_cleanup.manage\`). All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
     auth: "session",
     body: "UpdateInstallationConfigRequest",
     requestExample: {
