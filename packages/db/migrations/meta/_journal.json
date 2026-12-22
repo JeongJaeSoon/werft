@@ -3512,8 +3512,15 @@
     {
       "idx": 676,
       "version": "7",
-      "when": 1797941981564,
-      "tag": "0676_approval_spends",
+      "when": 1797919887961,
+      "tag": "0676_workspace_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 677,
+      "version": "7",
+      "when": 1797943172879,
+      "tag": "0677_conversation_runtime_tokens_live_seat",
       "breakpoints": true
     }
   ]

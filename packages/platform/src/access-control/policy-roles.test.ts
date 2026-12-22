@@ -3,13 +3,17 @@ import {
   type AuthorizationAction,
   type AuthorizationRequest,
   type AuthorizationResource,
+  actionAppliesTo,
   authorizationDecisionSchema,
+  type PermissionSource,
   type Principal,
   SESSION_SCOPE_VALUES,
   type SessionScope,
   scopesForRole,
+  WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { permissionMatrix } from "./permission-policy.ts";
 import {
   type AgentAuthority,
   type Caller,
@@ -137,9 +141,24 @@ async function allowed(
   column: Column,
   action: AuthorizationAction,
   resource: Omit<AuthorizationResource, "owner_scope">,
+  sources: readonly PermissionSource[] = [],
 ): Promise<boolean> {
   const { caller, identity } = subject(column);
-  const policy = createAuthorizationPolicy({ identity, agents });
+  const policy = createAuthorizationPolicy({
+    identity,
+    agents,
+    permissions: {
+      async sources(workspaceId, userId) {
+        expect(workspaceId).toBe(WORKSPACE);
+        if (column === "service_key")
+          throw new Error("service key has no user");
+        expect(userId).toBe(
+          USERS[column === "personal_key" ? "admin" : column],
+        );
+        return [...sources];
+      },
+    },
+  });
   const request: AuthorizationRequest = {
     subject: caller.subject,
     action,
@@ -341,6 +360,119 @@ const TABLE: [
 ];
 
 describe("design 4.1 role table", () => {
+  test("the published role matrix agrees with actual decisions on matching targets", async () => {
+    for (const {
+      action,
+      check,
+      roles,
+      agent_admin,
+      primary_owner,
+    } of permissionMatrix) {
+      if (check !== "role" || primary_owner) continue;
+      const resource = actionAppliesTo(action, "agent")
+        ? onAgentA
+        : onWorkspace;
+      for (const column of COLUMNS) {
+        const expected =
+          column === "agent_admin"
+            ? agent_admin || roles.includes("member")
+            : (column === "member" || column === "admin") &&
+              roles.includes(column);
+        expect({
+          action,
+          column,
+          allowed: await allowed(column, action, resource),
+        }).toEqual({ action, column, allowed: expected });
+      }
+    }
+  });
+
+  test("assignments affect only the named actions and the key creator's own access", async () => {
+    const session = { kind: "session", id: SESSION_A } as const;
+    const team = {
+      target: { kind: "team", id: AGENT_A },
+      role_id: null,
+      group_id: null,
+    } as const;
+    const grant = {
+      ...team,
+      action: "audit_log.read",
+      effect: "allow",
+    } as const;
+    const revoke = {
+      ...team,
+      action: "session.submit",
+      effect: "deny",
+    } as const;
+    expect(
+      await allowed("member", "audit_log.read", onWorkspace, [grant]),
+    ).toBe(true);
+    expect(
+      await allowed("member", "audit_log.read", onWorkspace, [
+        grant,
+        { ...grant, effect: "deny" },
+      ]),
+    ).toBe(false);
+    expect(
+      await allowed("personal_key", "audit_log.read", onWorkspace, [grant]),
+    ).toBe(false);
+    for (const column of ["admin", "personal_key"] as const) {
+      expect(await allowed(column, "session.submit", session, [revoke])).toBe(
+        false,
+      );
+      expect(await allowed(column, "session.rename", session, [revoke])).toBe(
+        column === "admin",
+      );
+    }
+    expect(
+      await allowed("service_key", "session.submit", session, [revoke]),
+    ).toBe(true);
+  });
+
+  test("ownership does not add another membership role", () => {
+    expect(WORKSPACE_ROLE_VALUES).toEqual(["admin", "member"]);
+  });
+
+  test("a missing right and a hidden target stay distinct", async () => {
+    const otherWorkspace = crypto.randomUUID();
+    for (const [column, action, target, reason] of [
+      ["member", "audit_log.read", onWorkspace, "role"],
+      ["admin", "audit_log.read", onWorkspace, "ok"],
+      ["personal_key", "audit_log.read", onWorkspace, "role"],
+      ["member", "agent.create", onWorkspace, "ok"],
+      ["service_key", "agent.create", onWorkspace, "role"],
+      ["admin", "binding.approve", onAgentA, "role"],
+      ["agent_admin", "binding.approve", onAgentA, "ok"],
+      [
+        "agent_admin",
+        "agent.read",
+        { kind: "agent", id: AGENT_B },
+        "not_found",
+      ],
+      ["agent_admin", "agent.budget.manage", onAgentA, "role"],
+      ["member", "session.submit", { kind: "session", id: SESSION_A }, "ok"],
+      ["member", "session.recover", { kind: "session", id: SESSION_A }, "role"],
+    ] as const) {
+      const { caller, identity } = subject(column);
+      const policy = createAuthorizationPolicy({ identity, agents });
+      const decide = (owner_scope: string) =>
+        policy.authorize({
+          subject: caller.subject,
+          action,
+          resource: { ...target, owner_scope },
+          request_id: caller.requestId,
+        });
+      expect(await decide(WORKSPACE)).toMatchObject({
+        outcome: reason === "ok" ? "allow" : "deny",
+        reason_code: reason,
+      });
+      expect(await decide(otherWorkspace)).toMatchObject({
+        outcome: "deny",
+        reason_code: "not_found",
+      });
+    }
+  });
+
   for (const [row, action, resource, cells] of TABLE) {
     test(`${row} (${action} on ${resource.kind})`, async () => {
       const got = await Promise.all(

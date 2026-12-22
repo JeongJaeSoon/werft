@@ -79,6 +79,7 @@ import type {
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
+import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
@@ -106,6 +107,7 @@ import { registerLinkedAccountRoutes } from "./routes/access-control/linked-acco
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
+import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
@@ -138,6 +140,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -301,6 +304,10 @@ function apiApp() {
         github: { oauth: { client: async () => null }, redirectUri: null },
       });
       registerApiKeyRoutes(router, {} as ApiKeyService);
+      registerPermissionRoutes(
+        router,
+        {} as Parameters<typeof registerPermissionRoutes>[1],
+      );
       registerTeamRoutes(
         router,
         {} as TeamService,
@@ -340,6 +347,10 @@ function apiApp() {
         {} as LostCheckpointNoticesAdmin,
       );
       registerInstallationStatusRoutes(router, {} as InstallationStatusReader);
+      registerConversationRuntimeTokenRoutes(
+        router,
+        {} as ConversationRuntimeTokensAdmin,
+      );
       registerWorkspaceRoutes(router, {} as WorkspaceRouteDeps);
       registerAuditLogRoutes(router, {} as AuditLogService);
       registerAchievementRoutes(router, {} as AchievementRuleService);

@@ -275,19 +275,19 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ### 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 
-worker Pod의 보안 수준은 낮춤·표준·최고 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 표준은 어느 설치에서나 고를 수 있고, 최고는 설치에 VM 런타임이 있어야 한다.
+worker Pod의 실행 격리 수준은 가벼움·표준·전용 VM 셋이다. 에이전트의 기본은 표준이다. 수준마다 worker Pod가 뜨는 runtime이 다르고, 표준은 어느 설치에서나 고를 수 있고, 전용 VM은 설치에 VM 런타임이 있어야 한다.
 
-| 수준(화면의 말) | 기술 이름 | 설치에서 준비하는 것 |
+| 단계 | 기술 이름 | 설치에서 준비하는 것 |
 | --- | --- | --- |
-| 낮춤 | 노드의 기본 runtime(대개 runc). 컨테이너 격리와 네트워크 격리만 | 없음 |
-| 표준 | gVisor(`runsc`). 프로그램과 노드 커널 사이의 사용자 공간 커널 | 노드에 `runsc`와 containerd shim, RuntimeClass. `worker.runtimeClassName` |
-| 최고 | microVM(Kata Containers). Pod마다 VM 하나와 자체 커널 | KVM을 쓸 수 있는 노드 풀, Kata Containers, RuntimeClass. `worker.vm.runtimeClassName` |
+| 가벼움 · 컨테이너 | 노드의 기본 runtime(대개 runc). 컨테이너 격리와 네트워크 격리만 | 없음 |
+| 표준 · gVisor | gVisor(`runsc`). 프로그램과 노드 커널 사이의 사용자 공간 커널 | 노드에 `runsc`와 containerd shim, RuntimeClass. `worker.runtimeClassName` |
+| 전용 VM · Kata | microVM(Kata Containers). Pod마다 VM 하나와 자체 커널 | KVM을 쓸 수 있는 노드 풀, Kata Containers, RuntimeClass. `worker.vm.runtimeClassName` |
 
-표준은 설치가 `worker.runtimeClassName`에 gVisor RuntimeClass를 적었을 때 gVisor에서 돈다. 적지 않은 설치는 지금처럼 worker Pod가 노드의 기본 runtime에서 돈다. 이미 `worker.runtimeClassName`을 적어 둔 설치는 동작이 같다. 이 값의 뜻이 "모든 worker의 runtime"에서 "표준 수준 worker의 runtime"으로 좁아졌을 뿐이다.
+표준은 설치가 `worker.runtimeClassName`에 gVisor RuntimeClass를 적었을 때 gVisor에서 돈다. 적지 않은 설치는 지금처럼 worker Pod가 노드의 기본 runtime에서 돈다. 이미 `worker.runtimeClassName`을 적어 둔 설치는 동작이 같다. 이 값의 뜻이 "모든 worker의 runtime"에서 "표준 단계 worker의 runtime"으로 좁아졌을 뿐이다.
 
-낮춤은 runtime 이름을 싣지 않는다는 뜻이라 worker Pod가 노드의 기본 runtime으로 뜬다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 낮춤이 runc가 아니다.
+가벼움은 runtime 이름을 싣지 않는다는 뜻이라 worker Pod가 노드의 기본 runtime으로 뜬다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 가벼움이 runc가 아니다.
 
-최고 수준 에이전트의 worker는 `worker.vm.runtimeClassName`의 runtime에서 뜬다. 이 값이 비어 있어도 `worker.runtimeClassName`에 gVisor를 적어 두었다면 표준 수준의 runtime으로 뜨고, 세션 화면과 에이전트 관리자의 Slack DM으로 알린다. 두 값이 모두 비어 있으면 그 세션은 줄에서 기다린다.
+전용 VM 에이전트의 worker는 `worker.vm.runtimeClassName`의 runtime에서 뜬다. 이 값이 비어 있어도 `worker.runtimeClassName`에 gVisor를 적어 두었다면 표준 단계의 runtime으로 뜨고, 세션 화면과 에이전트 관리자의 Slack DM으로 알린다. 두 값이 모두 비어 있으면 그 세션은 줄에서 기다린다.
 
 1. 클러스터 운영자가 먼저 준비한다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. worker가 뜰 노드에 gVisor(`runsc`)와 containerd shim(`containerd-shim-runsc-v1`)을 설치해 containerd에 `runsc` handler를 등록하고, 그 handler를 가리키는 RuntimeClass를 만든다. GKE Sandbox 같은 관리형 gVisor 노드 풀은 둘 다 이미 갖추고 있다.
 
@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-이 값은 scheduler가 세션마다 만드는 worker Pod에 `runtimeClassName`으로 붙는다. 격리 확인 Job의 Pod와, `conversationRuntime.enabled`로 켠 대화 런타임 Pod도 이 이름으로 뜬다. 대화 런타임 Pod에는 최고 수준의 이름(`worker.vm.runtimeClassName`)을 싣지 않는다. api·egress proxy·scheduler 같은 나머지 chart Pod와 pre-pull DaemonSet은 노드 기본 runtime 그대로다. 떠 있던 worker는 다른 worker 설정을 바꿀 때처럼 새 설정으로 다시 만들어진다. gVisor 노드에 taint를 두었다면 RuntimeClass의 `scheduling`으로 worker Pod를 그 노드에 보내고, pre-pull을 쓰면 `worker.nodeSelector`·`worker.tolerations`도 맞춘다. 대화 런타임 Pod도 이 두 값으로 놓이므로, 그 노드에 gVisor(`runsc`)가 있어야 한다. 클러스터에 없는 이름이면 worker Pod와 대화 런타임 Pod 생성이 거절돼 세션이 시작되지 않고 대화 턴도 처리되지 않으므로, 켠 뒤 세션 하나를 실행해 worker Pod의 runtime을 확인한다.
+이 값은 scheduler가 세션마다 만드는 worker Pod에 `runtimeClassName`으로 붙는다. 격리 확인 Job의 Pod와, `conversationRuntime.enabled`로 켠 대화 런타임 Pod도 이 이름으로 뜬다. 대화 런타임 Pod에는 전용 VM 단계의 이름(`worker.vm.runtimeClassName`)을 싣지 않는다. api·egress proxy·scheduler 같은 나머지 chart Pod와 pre-pull DaemonSet은 노드 기본 runtime 그대로다. 떠 있던 worker는 다른 worker 설정을 바꿀 때처럼 새 설정으로 다시 만들어진다. gVisor 노드에 taint를 두었다면 RuntimeClass의 `scheduling`으로 worker Pod를 그 노드에 보내고, pre-pull을 쓰면 `worker.nodeSelector`·`worker.tolerations`도 맞춘다. 대화 런타임 Pod도 이 두 값으로 놓이므로, 그 노드에 gVisor(`runsc`)가 있어야 한다. 클러스터에 없는 이름이면 worker Pod와 대화 런타임 Pod 생성이 거절돼 세션이 시작되지 않고 대화 턴도 처리되지 않으므로, 켠 뒤 세션 하나를 실행해 worker Pod의 runtime을 확인한다.
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -314,7 +314,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
 ```
 
-3. 최고 수준은 `worker.vm.runtimeClassName`에 그 runtime의 RuntimeClass 이름을 적는다. KVM을 쓸 수 있는 노드 풀, Kata Containers, 그 RuntimeClass는 클러스터 운영자가 준비한다. RuntimeClass의 `scheduling`으로 worker Pod를 그 노드 풀에 보낸다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. 이름이 클러스터에 없으면 그 수준의 worker Pod 생성이 거절돼 세션이 시작되지 않는다. 값을 채우면 scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치에서는 설치·업그레이드 뒤 격리 확인 Job이 이 runtime으로 한 번 더 돈다(아래 확인 3단계). 이 Job도 같은 이름으로 Pod를 띄우므로 이름이 틀리면 Job이 끝나지 못해 설치·업그레이드가 실패할 수 있다.
+3. 전용 VM 단계는 `worker.vm.runtimeClassName`에 그 runtime의 RuntimeClass 이름을 적는다. KVM을 쓸 수 있는 노드 풀, Kata Containers, 그 RuntimeClass는 클러스터 운영자가 준비한다. RuntimeClass의 `scheduling`으로 worker Pod를 그 노드 풀에 보낸다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. 이름이 클러스터에 없으면 그 수준의 worker Pod 생성이 거절돼 세션이 시작되지 않는다. 값을 채우면 scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치에서는 설치·업그레이드 뒤 격리 확인 Job이 이 runtime으로 한 번 더 돈다(아래 확인 3단계). 이 Job도 같은 이름으로 Pod를 띄우므로 이름이 틀리면 Job이 끝나지 못해 설치·업그레이드가 실패할 수 있다.
 
 ```yaml
 worker:
@@ -326,13 +326,13 @@ worker:
 
 - 앞뒤 공백은 지우고, 비었거나 공백뿐인 값과 `null`은 없음으로 본다.
 - 남은 이름은 Kubernetes 객체 이름 규칙(소문자·숫자·`-`·`.`, 253자 이하)을 따라야 한다. 대문자나 U+FEFF 같은 보이지 않는 글자가 섞이면 렌더가 실패한다. 이 규칙 덕분에 chart와 scheduler가 한 값을 같은 이름으로 읽는다.
-- `worker.vm.runtimeClassName`을 `worker.runtimeClassName`과 같은 이름으로 둘 수 없다. 같게 두면 렌더가 실패한다. 한 runtime을 두 수준에 쓰면 최고 수준이 따로 갖는 격리가 없다. `worker.vm.runtimeClassName`을 비우거나 다른 RuntimeClass를 적어 고친다.
+- `worker.vm.runtimeClassName`을 `worker.runtimeClassName`과 같은 이름으로 둘 수 없다. 같게 두면 렌더가 실패한다. 한 runtime을 두 단계에 쓰면 전용 VM 단계가 따로 갖는 격리가 없다. `worker.vm.runtimeClassName`을 비우거나 다른 RuntimeClass를 적어 고친다.
 - 한 수준의 이름을 바꾸면 그 수준의 worker만 새 설정으로 다시 만들어지고, 다른 수준의 worker는 그대로다.
 
 EKS에서는 노드를 이렇게 준비한다.
 
-- **표준**: 노드에 `runsc`와 containerd shim을 설치하고 RuntimeClass를 만든다. gVisor 문서는 containerd 2.0 이상을 요구한다. 인스턴스 종류(중첩 가상화 여부)는 가리지 않는다. 다만 Fargate처럼 노드에 runtime을 설치할 수 없는 곳에서는 쓸 수 없다.
-- **최고**: KVM을 쓸 수 있는 노드가 필요하다. 중첩 가상화를 켠 인스턴스나 bare metal(`.metal`) 인스턴스다. AWS EC2 사용자 안내서의 2026-12-19 기준 목록에서 중첩 가상화를 쓸 수 있는 인스턴스는 M7i·M7i-flex·M8i·M8id·M8i-flex, C7i·C7i-flex·C8i·C8id·C8i-flex, R7i·R7iz·R8i·R8id·R8i-flex·X8i, I7i·I7ie이며 모두 Intel 계열이다. 인스턴스를 띄울 때 중첩 가상화를 켠다. 성능이나 지연에 민감하면 bare metal을 살펴보라고 그 안내서가 적는다.
+- **표준 · gVisor**: 노드에 `runsc`와 containerd shim을 설치하고 RuntimeClass를 만든다. gVisor 문서는 containerd 2.0 이상을 요구한다. 인스턴스 종류(중첩 가상화 여부)는 가리지 않는다. 다만 Fargate처럼 노드에 runtime을 설치할 수 없는 곳에서는 쓸 수 없다.
+- **전용 VM · Kata**: KVM을 쓸 수 있는 노드가 필요하다. 중첩 가상화를 켠 인스턴스나 bare metal(`.metal`) 인스턴스다. AWS EC2 사용자 안내서의 2026-12-19 기준 목록에서 중첩 가상화를 쓸 수 있는 인스턴스는 M7i·M7i-flex·M8i·M8id·M8i-flex, C7i·C7i-flex·C8i·C8id·C8i-flex, R7i·R7iz·R8i·R8id·R8i-flex·X8i, I7i·I7ie이며 모두 Intel 계열이다. 인스턴스를 띄울 때 중첩 가상화를 켠다. 성능이나 지연에 민감하면 bare metal을 살펴보라고 그 안내서가 적는다.
 - **확인하지 못한 것**: EKS 노드 그룹에서 중첩 가상화를 켜는 방법, 중첩 가상화 위에서 Kata Containers가 얼마나 느린지, Kata Containers를 EKS의 중첩 가상화 노드에서 돌린 공식 사례는 확인하지 못했다. 노드 풀을 정하기 전에 시험 클러스터에서 직접 확인한다.
 
 알려진 제약:
@@ -341,7 +341,7 @@ EKS에서는 노드를 이렇게 준비한다.
 - **일부 syscall**: Linux system call과 `/proc`·`/sys` 항목을 모두 구현하지는 않는다(예: io_uring, eBPF, 커널 모듈). 이런 기능에 기대는 도구는 실패하거나 다르게 동작한다. 지원 범위는 gVisor 문서의 syscall 호환 표를 본다.
 - **worker 안 도구**: git, 패키지 설치(npm·pip 등), 보통 빌드는 대개 동작하지만 느려진다. 브라우저는 worker 이미지에 없으며, 저장소 작업이 자체 sandbox를 쓰는 브라우저를 띄우면 추가 설정이 필요할 수 있다. Werft는 켰을 때 막히는 도구를 감지하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
 - **네트워크 격리**: gVisor는 커널 경계를 더할 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
-- **실측 범위**: 이 값이 worker Pod에 `runtimeClassName`으로 실리는 것까지는 Werft 시험으로 확인했다. 실제 `runsc` 위에서 worker 턴이 도는 것은 아직 실측하지 않았으므로, 켠 뒤 세션 하나를 실행해 확인하라는 위 안내를 따른다. 최고 수준의 runtime(Kata Containers) 위에서 worker 턴이 도는 것도 실측하지 않았다.
+- **실측 범위**: 이 값이 worker Pod에 `runtimeClassName`으로 실리는 것까지는 Werft 시험으로 확인했다. 실제 `runsc` 위에서 worker 턴이 도는 것은 아직 실측하지 않았으므로, 켠 뒤 세션 하나를 실행해 확인하라는 위 안내를 따른다. 전용 VM 단계의 runtime(Kata Containers) 위에서 worker 턴이 도는 것도 실측하지 않았다.
 
 ### 7. user namespace(선택)
 

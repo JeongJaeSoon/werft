@@ -42,10 +42,11 @@ import {
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
-import { ROUTE_ROWS, routeRatesFor } from "./model-prices-route.ts";
+import { ROUTE_ROWS, routeNames, routeRatesFor } from "./model-prices-route.ts";
 import {
   TIERED_CARDS,
   type TieredRates,
+  tieredNames,
   tieredRatesFor,
 } from "./model-prices-tiered.ts";
 
@@ -70,7 +71,7 @@ const CARDS = Object.entries(CLAUDE_CARDS);
  * and its card's rates stop there: an answer that used more came from a
  * provider charging a long-context rate the table does not know.
  */
-const BEFORE_4_6_CONTEXT_TOKENS = 200_000;
+export const BEFORE_4_6_CONTEXT_TOKENS = 200_000;
 
 /**
  * What a speed multiplies a Claude model's rates by. A tier its card does not
@@ -83,7 +84,7 @@ export const CLAUDE_UNLISTED_SPEED_MULTIPLIER = Math.max(
   ...CARDS.flatMap(([, card]) => (card.fast === undefined ? [] : [card.fast])),
 );
 
-function claudeSpeedMultiplier(card: ClaudeCard, speed: string): number {
+export function claudeSpeedMultiplier(card: ClaudeCard, speed: string): number {
   if (speed === "standard") return 1;
   return speed === "fast" && card.fast !== undefined
     ? card.fast
@@ -227,7 +228,7 @@ function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
 }
 
 /** Rates with every part a page or an operator left out filled, as above. */
-function filledRates(own: TieredRates) {
+export function filledRates(own: TieredRates) {
   const cacheRead = own.cacheRead ?? own.input;
   const cacheWrite = Math.max(
     own.input,
@@ -259,6 +260,17 @@ function cardRouteName(model: string): string {
   if (route === "anthropic" && Object.hasOwn(CLAUDE_CARDS, name)) return name;
   if (route === "openai" && openAiNames(name)) return name;
   return model;
+}
+
+/** Whether a table prices `model`, so an operator's rates for it never apply. */
+export function namedByTables(model: string): boolean {
+  const name = cardRouteName(model);
+  return (
+    Object.hasOwn(CLAUDE_CARDS, name) ||
+    openAiNames(name) ||
+    tieredNames(name) ||
+    routeNames(name)
+  );
 }
 
 /** `rates`: the operator's on the call's connection, for a model no table names. */

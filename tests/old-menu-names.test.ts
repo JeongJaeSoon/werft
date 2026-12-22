@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OLD_MENU_NAMES } from "../apps/web/src/test-support/old-menu-names.ts";
+import {
+  OLD_ISOLATION_NAMES,
+  OLD_MENU_NAMES,
+} from "../apps/web/src/test-support/old-menu-names.ts";
 
 const root = join(import.meta.dir, "..");
 const DEFINITIONS = "apps/web/src/test-support/old-menu-names.ts";
@@ -10,6 +13,8 @@ const DEFINITIONS = "apps/web/src/test-support/old-menu-names.ts";
 const ALLOWED_LINES = [
   // The docs sidebar group for the GitHub and Slack pages, not a settings menu.
   "apps/docs/content/docs/integrations/meta.en.json:2",
+  // The changelog line that announces the rename quotes the old name.
+  "changelog.d/94S-3425.md:3",
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
   "packages/ui/src/__fixtures__/app-nav-examples.tsx:156",
@@ -82,3 +87,20 @@ test("no source outside the catalogs names a settings menu by its old name", () 
   );
   expect(stale.sort()).toEqual(ALLOWED_LINES);
 }, 60_000);
+
+// The one place the test above leaves out: the session messages.
+test("the session messages do not say security level", () => {
+  const tracked = Bun.spawnSync(
+    ["git", "ls-files", "packages/react/src/messages"],
+    { cwd: root },
+  )
+    .stdout.toString()
+    .split("\n")
+    .filter((path) => path.endsWith(".ts") && !path.includes(".test."));
+  expect(tracked).toContain("packages/react/src/messages/sessions.ts");
+  const stale = tracked.filter((path) => {
+    const text = readFileSync(join(root, path), "utf8");
+    return Object.values(OLD_ISOLATION_NAMES).some((old) => old.test(text));
+  });
+  expect(stale).toEqual([]);
+});
