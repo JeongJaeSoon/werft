@@ -1,9 +1,12 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { rootRouteId, useRouteContext } from "@tanstack/react-router";
 import { type ApiClient, isApiError, type RetryTiming } from "@werft-ai/client";
-import { MASKED_HEADER_NAME } from "@werft-ai/contracts";
+import type { MASKED_HEADER_NAME } from "@werft-ai/contracts";
 import { useSyncExternalStore } from "react";
 import { createApiClient, type WebClientOptions } from "./api/client.ts";
+
+// Spelled again because the web takes only types from contracts.
+const maskedHeader: typeof MASKED_HEADER_NAME = "x-werft-masked";
 
 /**
  * What the app builds once at start. The client and the cache reach screens
@@ -104,7 +107,7 @@ export function createServices(
   services.client.use({
     onResponse({ response }) {
       // A refused request stored nothing, so there is nothing to tell.
-      if (response.ok && response.headers.has(MASKED_HEADER_NAME)) {
+      if (response.ok && response.headers.has(maskedHeader)) {
         services.onMasked();
       }
     },
