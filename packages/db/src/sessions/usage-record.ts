@@ -1,8 +1,8 @@
-import type { UsageDecision } from "@werft-ai/platform";
-import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import type { StartingRoutine, UsageDecision } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
 import type { Requester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { routines, type sessions } from "../schema.ts";
+import type { sessions } from "../schema.ts";
 
 /**
  * The statuses of the turns a routine asked for in a session, from the turn
@@ -74,6 +74,13 @@ type SessionRequester = Pick<
 export async function startingRoutinesOf(
   db: Database,
   rows: readonly { session: SessionRequester }[],
+  sources: {
+    readStartingRoutines?: (
+      db: Database,
+      workspaceId: string,
+      ids: string[],
+    ) => Promise<StartingRoutine[]>;
+  },
 ) {
   const routineSessions = rows.filter(
     ({ session }) => session.requesterKind === "routine",
@@ -83,22 +90,9 @@ export async function startingRoutinesOf(
   const ids = routineSessions.flatMap(
     ({ session }) => session.requesterId ?? [],
   );
-  const records = await db
-    .select({
-      id: routines.id,
-      name: routines.name,
-      agentId: routines.agentId,
-      schedule: routines.schedule,
-      timeZone: routines.timeZone,
-    })
-    .from(routines)
-    .where(
-      and(
-        eq(routines.workspaceId, first.session.ownerId),
-        inArray(routines.id, ids),
-        ne(routines.state, "deleted"),
-      ),
-    );
+  const records =
+    (await sources.readStartingRoutines?.(db, first.session.ownerId, ids)) ??
+    [];
   return (session: SessionRequester) =>
     session.requesterKind === "routine"
       ? {

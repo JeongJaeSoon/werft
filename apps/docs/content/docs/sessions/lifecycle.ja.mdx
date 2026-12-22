@@ -12,6 +12,7 @@ description: セッションの status・admission_state・wait_reason、ター�
 一覧と件数の取得には同じ状態フィルターを使えます。たとえば `GET /v1/sessions?status=idle,stopped,failed&admission_state=closed,stopped` は各フィルターの値に一つ以上一致するセッションを返します。次のページを取得するには、同じフィルターを指定し、`next_cursor` を `cursor` として渡します。`GET /v1/sessions/counts` に同じフィルターを指定すると、全ページの件数を取得できます。
 
 セッションの概要の `routine_source` には、セッションを開始したルーティンの `id`、`name`、スケジュールとタイムゾーンを示す `schedule_text` が入ります。呼び出し元にルーティンの読み取り権限がない場合は `{ "withheld": true }` を返します。ルーティンが開始していないセッションでは `null` を返します。以前のサーバーではこのフィールドが省略されることがあります。
+セッションを開始したルーティンが削除された場合も `{ "withheld": true }` を返します。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

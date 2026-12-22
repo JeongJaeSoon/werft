@@ -32,7 +32,6 @@ import {
   type SessionSpend,
   sessionBudgetOf,
 } from "../limits/index.ts";
-import { routineScheduleText } from "../routines/routine-schedule.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
@@ -71,7 +70,7 @@ async function routineSource(
   return {
     id: startingRoutine.id,
     name: startingRoutine.name,
-    schedule_text: `${routineScheduleText(startingRoutine.schedule)} (${startingRoutine.timeZone})`,
+    schedule_text: startingRoutine.scheduleText,
   };
 }
 

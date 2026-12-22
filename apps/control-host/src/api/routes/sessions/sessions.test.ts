@@ -5,8 +5,6 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
-  type RoutineLocalTime,
-  type RoutineTimeZone,
   requestBodyInvalidDetailsSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
@@ -663,6 +661,57 @@ describe("GET /v1/sessions validation", () => {
     ]);
   });
 
+  test("passes relation and q to the reader, trimmed", async () => {
+    const seen: unknown[] = [];
+    const counts = {
+      counts: {
+        queued: 0,
+        running: 1,
+        needs_input: 0,
+        idle: 2,
+        failed: 0,
+        stopped: 0,
+        cut_off: 0,
+      },
+      total: 3,
+    };
+    const reader = app(
+      {
+        listSessions: async (_owner, query) => {
+          seen.push(query);
+          return { items: [], next_cursor: null };
+        },
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return counts;
+        },
+        getSession: async () => {
+          throw new Error("counts is not a session id");
+        },
+      },
+      undefined,
+      allowing,
+    );
+    const headers = { Authorization: bearerFor("owner-a") };
+    expect(
+      (
+        await reader.request("/v1/sessions?relation=shared&q=%20Fix%20", {
+          headers,
+        })
+      ).status,
+    ).toBe(200);
+    const response = await reader.request(
+      "/v1/sessions/counts?relation=administered&q=abc",
+      { headers },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(counts);
+    expect(seen).toEqual([
+      { limit: 50, relation: "shared", q: "Fix" },
+      { relation: "administered", q: "abc" },
+    ]);
+  });
+
   test("accepts lists of public statuses and admission states on list and counts", async () => {
     const seen: unknown[] = [];
     const counts = {
@@ -698,13 +747,13 @@ describe("GET /v1/sessions validation", () => {
     expect(
       (
         await reader.request(
-          "/v1/sessions?relation=shared&q=%20Fix%20&status=idle,stopped&admission_state=closed,stopped",
+          "/v1/sessions?status=idle,stopped&admission_state=closed,stopped",
           { headers },
         )
       ).status,
     ).toBe(200);
     const response = await reader.request(
-      "/v1/sessions/counts?relation=administered&q=abc&status=idle,stopped&admission_state=closed,stopped",
+      "/v1/sessions/counts?status=idle,stopped&admission_state=closed,stopped",
       { headers },
     );
     expect(response.status).toBe(200);
@@ -712,14 +761,10 @@ describe("GET /v1/sessions validation", () => {
     expect(seen).toEqual([
       {
         limit: 50,
-        relation: "shared",
-        q: "Fix",
         status: "idle,stopped",
         admission_state: "closed,stopped",
       },
       {
-        relation: "administered",
-        q: "abc",
         status: "idle,stopped",
         admission_state: "closed,stopped",
       },
@@ -1706,7 +1751,7 @@ describe("POST /v1/sessions/{id}/resume validation", () => {
   });
 });
 
-describe("session titles and provenance", () => {
+describe("session titles (94S-804)", () => {
   const path = `/v1/sessions/${sessionId}`;
   const record: SessionDetailRecord = {
     id: sessionId,
@@ -1770,12 +1815,7 @@ describe("session titles and provenance", () => {
       id: crypto.randomUUID(),
       agentId: crypto.randomUUID(),
       name: "Weekly report",
-      schedule: {
-        kind: "weekly" as const,
-        days: [3] as const,
-        time: "14:00" as RoutineLocalTime,
-      },
-      timeZone: "Asia/Seoul" as RoutineTimeZone,
+      scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
     };
     const readable = {
       id: routine.id,

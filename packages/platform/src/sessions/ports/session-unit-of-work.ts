@@ -33,7 +33,6 @@ import type {
 } from "../../access-control/index.ts";
 import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
 import type { SessionBudget } from "../../limits/index.ts";
-import type { RoutineRecord } from "../../routines/ports/routine-store.ts";
 import type { SessionTitleSource } from "../../titles/ports/session-title-store.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 import type { StartPlace } from "./session-start-channels.ts";
@@ -281,10 +280,12 @@ export type AppendMessageResult =
 
 // Storage rows carry the session's spec source; the service turns it into
 // the runtime view. Null for a session with no spec pin.
-export type StartingRoutine = Pick<
-  RoutineRecord,
-  "id" | "name" | "agentId" | "schedule" | "timeZone"
->;
+export type StartingRoutine = {
+  id: string;
+  name: string;
+  agentId: string;
+  scheduleText: string;
+};
 
 export type SessionRecord = Omit<
   SessionSummary,

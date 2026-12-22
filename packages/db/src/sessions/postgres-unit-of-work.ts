@@ -1297,7 +1297,8 @@ const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id =
 type ReaderSources = Pick<
   SessionSourceParticipation,
   "directSourceDeletedAt" | "firstTurnDeletedAt" | "titleDeletedAt"
->;
+> &
+  Parameters<typeof startingRoutinesOf>[2];
 
 /** When Slack deleted the turn's instruction (directSourceDeletedAt). */
 const turnSourceDeletedAt = (sources: ReaderSources) =>
@@ -1530,12 +1531,11 @@ export function createPostgresSessionReader(
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
-    const startingRoutineOf = await startingRoutinesOf(executor, rows);
+    const startingRoutineOf = await startingRoutinesOf(executor, rows, sources);
     const releaseIds = [
       ...new Set(rows.flatMap(({ session }) => session.agentReleaseId ?? [])),
     ];
-    // A takeover rewrites created_by_user_id but leaves turn 1's actor intact.
-    // When turn 1 names no actor, fall back to created_by_user_id.
+    // Turn 1 preserves the original actor across a takeover.
     const firstTurns = await executor
       .select({
         sessionId: turns.sessionId,
