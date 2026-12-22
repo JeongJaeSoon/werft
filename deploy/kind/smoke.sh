@@ -386,6 +386,47 @@ if [ "$worker_namespace" != "$NAMESPACE" ] && [ "$(enforce "$worker_namespace")"
 fi
 pass
 
+# The namespace the chart made for workers carries the labels it renders:
+# the release's selector labels, so `helm uninstall` and an operator's
+# selector find it.
+step namespace-labels
+began=$SECONDS
+if [ "$worker_namespace" = "$NAMESPACE" ]; then
+  echo "workers run in the release namespace; the chart made no namespace"
+else
+  labels="$(kubectl get namespace "$worker_namespace" -o json | jq -c .metadata.labels)"
+  echo "${worker_namespace} labels: ${labels}"
+  jq -e --arg release "$RELEASE" '
+    .["app.kubernetes.io/name"] == "werft" and
+    .["app.kubernetes.io/instance"] == $release and
+    .["app.kubernetes.io/component"] == "worker" and
+    .["app.kubernetes.io/part-of"] == "werft" and
+    .["app.kubernetes.io/managed-by"] == "Helm"' <<<"$labels" >/dev/null ||
+    fail "${worker_namespace} lacks the chart's labels"
+fi
+echo "namespace-labels took $((SECONDS - began))s"
+pass
+
+# The isolation check trusts what it reaches only once a control address,
+# where nothing answers, takes no connection. Run again as a Job of its own:
+# with the control closed (as installed) the verdict is the install's;
+# with a control that answers (the egress proxy, the one address a worker
+# reaches) it is unproven, whatever the policy holds.
+step isolation-control
+began=$SECONDS
+isolation_rerun closed
+[ "$(jq -r .verdict <<<"$rerun_verdict")" = isolated ] ||
+  fail "with the control closed the check said ${rerun_verdict}, not isolated"
+proxy_target="$(sed -n 's/^ok  *egress proxy \([^ ]*\) answers.*/\1/p' <<<"$rerun_log")"
+[ -n "$proxy_target" ] || fail "the check named no egress proxy that answers"
+isolation_rerun open "$proxy_target"
+grep -q "^UNPROVEN ${proxy_target}, where nothing answers, took a connection" <<<"$rerun_log" ||
+  fail "the open control left no UNPROVEN line"
+[ "$(jq -r .verdict <<<"$rerun_verdict")" = unproven ] ||
+  fail "with the control open the check said ${rerun_verdict}, not unproven"
+echo "isolation-control took $((SECONDS - began))s"
+pass
+
 # A helm upgrade with the same values, no worker runtime set, passes
 # upgrade-check and the api stays ready.
 step upgrade
