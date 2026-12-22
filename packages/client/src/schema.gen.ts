@@ -7358,11 +7358,6 @@ export interface components {
              * @enum {string}
              */
             last_turn_cut_off?: "true" | "false";
-            /**
-             * Format: uuid
-             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.
-             */
-            agent_id?: string;
             /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
             status?: string;
             /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
@@ -7372,6 +7367,11 @@ export interface components {
              * @enum {string}
              */
             relation?: "all" | "started" | "shared" | "administered";
+            /**
+             * Format: uuid
+             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             */
+            agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
@@ -7568,6 +7568,11 @@ export interface components {
              * @enum {string}
              */
             relation?: "all" | "started" | "shared" | "administered";
+            /**
+             * Format: uuid
+             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             */
+            agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
@@ -8693,8 +8698,22 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
+                queued: number;
+                running: number;
+                needs_input: number;
+                idle: number;
+                failed: number;
+                stopped: number;
+                /**
+                 * @description How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.
+                 * @default 0
+                 */
+                cut_off: number;
+            };
+            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            out_of_view?: {
                 queued: number;
                 running: number;
                 needs_input: number;
@@ -32530,10 +32549,10 @@ export interface operations {
                 /** @description How many items a page holds at most. */
                 limit?: number;
                 last_turn_cut_off?: "true" | "false";
-                agent_id?: string;
                 status?: string;
                 admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
+                agent_id?: string;
                 q?: string;
             };
             header?: never;
@@ -32868,6 +32887,7 @@ export interface operations {
                 status?: string;
                 admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
+                agent_id?: string;
                 q?: string;
             };
             header?: never;
