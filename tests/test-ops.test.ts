@@ -1022,8 +1022,9 @@ exit 0
   // Side by side: every case takes all it touches from its own installation().
   describe.concurrent("upgrade and the LocalStack bucket", () => {
     const BUCKET = "claude-sessions";
-    // A run of the script takes about a second of CPU, and they now share it.
-    const SHARED_MS = 30_000;
+    // These share the runner's CPU, so one case can last as long as the whole
+    // block (about a minute in CI). This only bounds a hang.
+    const SHARED_MS = 120_000;
     const folders: string[] = [];
     afterAll(async () => {
       for (const folder of folders)
