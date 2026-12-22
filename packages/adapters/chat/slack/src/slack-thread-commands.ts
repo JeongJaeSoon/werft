@@ -7,6 +7,7 @@ import {
 import {
   type Caller,
   inboundHandling,
+  isStopRequest,
   type JudgmentBufferStore,
   lifecycleStopOf,
   messageOf,
@@ -360,7 +361,8 @@ async function muteOf(
 /**
  * A person's post that asks the agent something in a muted thread, once
  * the decision let it in, unmutes it as `!unmute` does, and the thread hears
- * so once. The caller passes no bot's post and no stop word.
+ * so once. A bot's post, a post that is no mention, and a stop word leave it
+ * muted.
  */
 export async function unmuteOnRequest(
   deps: Pick<ThreadCommandDeps, "notices" | "sessionLinks"> & {
@@ -375,8 +377,13 @@ export async function unmuteOnRequest(
     threadTs: string;
     dm: boolean;
     route: { link: { id: string } | null; sessionId: string | null };
+    mentioned: boolean;
+    fromBot: boolean;
+    message: string;
   },
 ): Promise<void> {
+  if (!(asked.mentioned || asked.dm) || asked.fromBot) return;
+  if (isStopRequest(asked.message)) return;
   const { link, sessionId } = asked.route;
   const work =
     link === null || sessionId === null ? null : { linkId: link.id, sessionId };
