@@ -833,7 +833,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ...left,
       };
     } finally {
-      if (restored) {
+      // A merged restore keeps nothing of its spool.
+      if (restored && !replaced) {
         await Promise.all(
           artifacts.map(({ name }) => rm(join(spool, name), { force: true })),
         );

@@ -532,8 +532,23 @@ export function createPostgresCheckpointStore(
         .limit(1);
       if (session === undefined) return null;
       const parent = parentRevisionOf(session, fence.attemptId);
-      const [replaced] =
+      // Only a light checkpoint can be restored onto a replaced base, so the
+      // session's events are read for nothing else.
+      const [light] =
         parent === null
+          ? []
+          : await db
+              .select({ revision: checkpoints.revision })
+              .from(checkpoints)
+              .where(
+                and(
+                  eq(checkpoints.sessionId, fence.sessionId),
+                  eq(checkpoints.revision, parent),
+                  isNotNull(checkpoints.remoteBaseCommit),
+                ),
+              );
+      const [replaced] =
+        light === undefined
           ? []
           : await db
               .select({ id: events.id })
