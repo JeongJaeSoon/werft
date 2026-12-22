@@ -755,6 +755,7 @@ export async function enqueueSlackTurnAnswers(deps: {
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),
+        ...(retrying ? { progress_only: true as const } : {}),
         // Nothing is asked of whoever asked while the turn runs again.
         ...(turn.requesterSlackUserId === null || alone !== null || retrying
           ? {}

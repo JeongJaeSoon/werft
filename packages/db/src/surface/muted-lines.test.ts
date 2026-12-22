@@ -120,10 +120,10 @@ async function sends() {
   const going: { text: string; edits: string | null }[] = [];
   for (const claim of claims) {
     const begun = await store.beginSend(claim);
-    if (begun === false || begun === "rate_limited") continue;
+    if (begun === false || typeof begun === "string") continue;
     going.push({
       text: claim.body.text,
-      edits: begun.progress?.ts ?? null,
+      edits: begun === true ? null : (begun.progress?.ts ?? null),
     });
   }
   return going;

@@ -331,8 +331,6 @@ async function sayMuted(
   deps: Pick<ThreadCommandDeps, "notices">,
   post: ThreadPost,
   muted: boolean,
-  /** The thread is a task's: it hears of no failure either. */
-  ofWork: boolean,
 ): Promise<void> {
   // No link: a muted link's row would not go, this line about it included.
   await deps.notices.recordInThread({
@@ -346,9 +344,7 @@ async function sayMuted(
     sessionId: null,
     sessionLinkId: null,
     readerSlackUserId: post.event.user,
-    notice: {
-      message: !muted ? "muteOff" : ofWork ? "muteOnWork" : "muteOn",
-    },
+    notice: { message: muted ? "muteOn" : "muteOff" },
     onceKey: `${post.installationId}:${slackCommandKey(post)}`,
   });
 }
@@ -383,7 +379,7 @@ async function muteOf(
   if (went === "same") {
     return [{ message: muted ? "muteAlready" : "unmuteAlready" }];
   }
-  await sayMuted(deps, post, muted, work !== null);
+  await sayMuted(deps, post, muted);
   return [];
 }
 
@@ -434,7 +430,7 @@ export async function unmuteOnRequest(
           { id: work.linkId, sessionId: work.sessionId },
           false,
         );
-  if (unmuted) await sayMuted(deps, post, false, work !== null);
+  if (unmuted) await sayMuted(deps, post, false);
 }
 
 /**

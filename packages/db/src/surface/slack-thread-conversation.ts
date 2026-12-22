@@ -1,18 +1,18 @@
-import {
-  type AgentThread,
-  MENTION_TURN_LATE_LINE_MS,
-  type ThreadConversationMutable,
-  type ThreadConversationReadable,
+import type {
+  AgentThread,
+  ThreadConversationMutable,
+  ThreadConversationReadable,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurnQueue } from "../schema.ts";
+import { closeProgressLines } from "./muted-lines.ts";
 import {
-  closeMentionLines,
-  MENTION_RETRY_NOTICE_KEY_PREFIX,
-} from "./muted-mention-lines.ts";
-import { mentionOf, receivedAt } from "./ports/mentions-waiting.ts";
+  cameInLate,
+  mentionOf,
+  retryLineWritten,
+} from "./ports/mentions-waiting.ts";
 
 const topic = conversationTopics;
 
@@ -46,12 +46,9 @@ export function createPostgresThreadConversationReads(
           seconds: sql<number>`floor(extract(epoch from now() - ${q.createdAt}))::int`,
           attempt: q.attempt,
           // Its "trying again" line was written, whether or not it went.
-          retried: sql<boolean>`EXISTS (SELECT 1 FROM slack_outbox o
-            WHERE o.dedupe_key = ${MENTION_RETRY_NOTICE_KEY_PREFIX}
-              || ${q.inputId}::text)`,
+          retried: sql<boolean>`${retryLineWritten(sql`${q.inputId}`)}`,
           late: sql<boolean>`${mentionOf(sql`${q.turnId}`)}
-            AND ${receivedAt(sql`${q.inputId}`)}
-              <= now() - ${MENTION_TURN_LATE_LINE_MS}::int * interval '1 millisecond'`,
+            AND ${cameInLate(sql`${q.inputId}`)}`,
         })
         .from(q)
         .innerJoin(topic, eq(topic.id, q.topicId))
@@ -115,7 +112,7 @@ export function createPostgresThreadConversationReads(
           )
           .returning({ id: topic.id });
         if (changed.length === 0) return "same";
-        if (muted) await closeMentionLines(tx, thread);
+        if (muted) await closeProgressLines(tx, thread);
         return "changed";
       });
     },

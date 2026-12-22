@@ -47,7 +47,7 @@ import { budgetTimeZoneNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
-import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./muted-mention-lines.ts";
+import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./muted-lines.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import { mentionOf, receivedAt } from "./ports/mentions-waiting.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";

@@ -19,7 +19,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
-import { closeMentionLines } from "./muted-mention-lines.ts";
+import { closeProgressLines } from "./muted-lines.ts";
 import {
   markCutTurnsTold,
   slackSessionStopParticipation,
@@ -319,7 +319,7 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
             threadTs: t.threadId,
           });
         if (changed === undefined) return false;
-        if (muted) await closeMentionLines(tx, changed);
+        if (muted) await closeProgressLines(tx, changed);
         return true;
       });
     },

@@ -38,6 +38,13 @@ import {
   useI18n,
 } from "../../i18n/i18n.tsx";
 
+// A running turn whose mention is tried again, or waits long: by key, as a
+// later server may name another.
+export const WAITING_LABEL = {
+  retrying: "agent.conversations.waiting.retrying",
+  late: "agent.conversations.waiting.late",
+} as const;
+
 const BODY_STATE_LABEL = {
   withheld: "agent.conversations.withheld",
   loading: "agent.conversations.detail.body.loading",
@@ -376,6 +383,9 @@ function TurnBody({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {turn.withheld ? <Missing state="withheld" /> : null}
+      {turn.waiting ? (
+        <Text variant="sub">{t(WAITING_LABEL[turn.waiting])}</Text>
+      ) : null}
       <Part title={t("agent.conversations.detail.message")}>
         {messages.length === 0 && slackOnly ? (
           <div className="flex min-w-0 flex-col gap-1">

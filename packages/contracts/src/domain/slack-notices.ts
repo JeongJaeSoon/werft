@@ -167,12 +167,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   statusNoRead: "이 작업의 상태를 볼 수 없어요.",
   // What a progress line already out is edited into as its thread is muted.
   mentionMuted: "이 스레드를 음소거해서 진행 안내는 여기서 마쳐요.",
-  // `!mute` / `!unmute`: `muteOn` (a conversation's thread), `muteOnWork` (a
-  // task's) and `muteOff` said in the thread, the rest to the writer alone.
+  // `!mute` / `!unmute`: the first two said in the thread, the rest to the
+  // writer alone.
   muteOn:
-    "이 스레드에는 글을 올리지 않을게요. 글은 계속 읽고 일도 계속하며, 결과는 웹에 남겨요. 일이 실패하거나 취소되면 그것만 알려요. 다시 올리게 하려면 저를 멘션해서 요청하거나 `!unmute`라고 써 주세요.",
-  muteOnWork:
-    "이 스레드에는 글을 올리지 않을게요. 글은 계속 읽고 일도 계속하며, 결과는 웹에 남겨요. 다시 올리게 하려면 저를 멘션해서 요청하거나 `!unmute`라고 써 주세요.",
+    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
   muteOff: "다시 답할게요.",
   muteAlready: "이미 조용히 있어요.",
   unmuteAlready: "지금도 답하고 있어요.",
@@ -579,9 +577,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionMuted:
       "このスレッドをミュートしたため、進み具合のお知らせはここで終わります。",
     muteOn:
-      "このスレッドには投稿しません。メッセージは引き続き読み、作業も続け、結果はWebに残します。失敗したときと取り消されたときだけお知らせします。また投稿させるには、私をメンションして依頼するか、`!unmute`と書いてください。",
-    muteOnWork:
-      "このスレッドには投稿しません。メッセージは引き続き読み、作業も続け、結果はWebに残します。また投稿させるには、私をメンションして依頼するか、`!unmute`と書いてください。",
+      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
     muteOff: "また答えます。",
     muteAlready: "すでに静かにしています。",
     unmuteAlready: "今も答えています。",
@@ -898,9 +894,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusNoRead: "You can't see the status of this task.",
     mentionMuted: "This thread is muted, so progress updates end here.",
     muteOn:
-      "I won't post in this thread. I'll keep reading and working, and results stay on the web. I'll only tell you if something fails or is cancelled. To have me post here again, mention me with a request or write `!unmute`.",
-    muteOnWork:
-      "I won't post in this thread. I'll keep reading and working, and results stay on the web. To have me post here again, mention me with a request or write `!unmute`.",
+      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
     muteOff: "I'll answer here again.",
     muteAlready: "I'm already quiet here.",
     unmuteAlready: "I'm already answering here.",

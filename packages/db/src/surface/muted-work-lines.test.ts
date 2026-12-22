@@ -1,0 +1,238 @@
+// What a muted task's thread still hears: how its work failed and what waits
+// on a person, never its answers or its progress.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+let client: PGlite;
+let db: Database;
+
+const WORKSPACE = "00000000-0000-4000-8000-000000000371";
+const INSTALLATION = "00000000-0000-4000-8000-000000000372";
+const AGENT = "00000000-0000-4000-8000-000000000373";
+const SESSION = "00000000-0000-4000-8000-000000000374";
+const LINK = "00000000-0000-4000-8000-000000000375";
+const APP = "00000000-0000-4000-8000-000000000376";
+const THREAD = "900.000100";
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // Only the rows the outbox reads; their foreign keys are not under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  await client.query(
+    `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)
+     VALUES ($1, $2, 'notes', 'Notes', $3)`,
+    [AGENT, WORKSPACE, randomUUID()],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       client_id, redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c',
+       'https://example.invalid/slack/callback')`,
+    [APP, WORKSPACE, AGENT],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, 'A0APP', 'T1')`,
+    [INSTALLATION, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, repository_mode, agent_release_id)
+     VALUES ($1, 'owner', 'none', 'rel-1')`,
+    [SESSION],
+  );
+  await client.query(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id, created_at)
+     VALUES ($1, $2, 'owner', $3, $4, $5, 'C1:900.000100', 'C1', $6, $6, $7,
+       'rel-1', now() - interval '1 hour')`,
+    [LINK, WORKSPACE, SESSION, INSTALLATION, randomUUID(), THREAD, AGENT],
+  );
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const outbox = () => createPostgresSlackOutboxStore(db);
+const mute = () =>
+  createPostgresSessionLinkStore(db).setMuted(
+    { id: LINK, sessionId: SESSION },
+    true,
+  );
+
+async function turn(sequence: number, status: string) {
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status, ended_at,
+       created_at)
+     VALUES ($1, $2, 'run it', $3, now(), now() - interval '1 minute')`,
+    [SESSION, sequence, status],
+  );
+}
+
+test("a muted thread is owed the failures of its turns, not their answers", async () => {
+  await turn(1, "completed");
+  await turn(2, "failed");
+  await turn(3, "outcome_unknown");
+  expect((await outbox().unansweredTurns(10)).map((t) => t.turnId)).toEqual([
+    1, 2, 3,
+  ]);
+  await mute();
+  expect((await outbox().unansweredTurns(10)).map((t) => t.turnId)).toEqual([
+    2, 3,
+  ]);
+});
+
+/** A permission request of a running turn, waiting on a person as `req-1`. */
+async function request() {
+  await client.query(
+    `INSERT INTO executions (id, session_id, backend, generation,
+       desired_state, observed_state)
+     VALUES ('exec-1', $1, 'local_docker', 0, 'running', 'running')`,
+    [SESSION],
+  );
+  await client.query(
+    `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+       execution_generation, auth_revision, state, lease_expires_at)
+     VALUES ('att-1', $1, 'exec-1', 0, 0, 0, 'running',
+       now() + interval '1 hour')`,
+    [SESSION],
+  );
+  await turn(9, "running");
+  await client.query(
+    `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+       kind, payload, input_hash, expires_at, parked_at)
+     SELECT 'req-1', $1, id, 'att-1', 'permission',
+       '{"kind":"permission","tool":"Bash","input":{}}', 'h',
+       now() + interval '1 hour', now() FROM turns WHERE sequence = 9`,
+    [SESSION],
+  );
+}
+
+test("a muted thread is still owed the card of a request that waits on a person", async () => {
+  await request();
+  await mute();
+  expect(
+    (await outbox().unpromptedRequests(10)).map((r) => r.prompt.requestId),
+  ).toEqual(["req-1"]);
+});
+
+/** A row of the link's thread, as an enqueue writes it. */
+async function line(c: {
+  kind: string;
+  key: string;
+  body?: Record<string, unknown>;
+  status?: string;
+}) {
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       session_id, session_link_id, progress_key, status, slack_ts)
+     VALUES ($1, $2, $3, $4, $5, $6, 'C1', $7, $8, $9, $10, $11, $12, $13,
+       $14)`,
+    [
+      randomUUID(),
+      WORKSPACE,
+      AGENT,
+      APP,
+      INSTALLATION,
+      c.kind,
+      THREAD,
+      JSON.stringify({ text: c.key, locale: "ko", ...c.body }),
+      c.key,
+      SESSION,
+      LINK,
+      c.kind === "progress" ? `progress:${LINK}` : null,
+      c.status ?? "pending",
+      c.status === "sent" ? "900.000200" : null,
+    ],
+  );
+}
+
+/** Every row claimed and begun: the dedupe key or text of each that goes. */
+async function sends() {
+  const store = outbox();
+  const going: string[] = [];
+  for (const claim of await store.claim({ limit: 20, leaseMs: 30_000 })) {
+    const begun = await store.beginSend(claim);
+    if (begun !== false && begun !== "rate_limited") {
+      going.push(claim.body.text);
+    }
+  }
+  return going.sort();
+}
+
+const GOES = [
+  { kind: "failure_notice", key: `failure:${LINK}:1` },
+  { kind: "failure_notice", key: `needs_person:${LINK}:recovery:1` },
+  { kind: "input_notice", key: `prompt:${LINK}:req-1` },
+  { kind: "failure_notice", key: "session_cleanup_notice:notice-1" },
+];
+const HELD = [
+  { kind: "reply", key: `reply:${LINK}:1` },
+  { kind: "reply", key: `after_turn:${LINK}:1:1` },
+  {
+    kind: "failure_notice",
+    key: `failure:${LINK}:2`,
+    body: { progress_only: true },
+  },
+  // A stop said in the thread itself, a wait for room, an action's result.
+  { kind: "failure_notice", key: "thread_notice:stopped-1" },
+  { kind: "failure_notice", key: `capacity_wait:${LINK}:exec:0` },
+  { kind: "action_notice", key: "action:push-1:succeeded" },
+  { kind: "model_notice", key: "model_cut:notice-1" },
+];
+
+test("an unmuted thread takes every line", async () => {
+  await request();
+  for (const row of [...GOES, ...HELD]) await line(row);
+  expect(await sends()).toHaveLength(GOES.length + HELD.length);
+});
+
+test("a muted thread takes only its failures, the cards and lines that wait on a person, and its cleanup", async () => {
+  await request();
+  await mute();
+  for (const row of [...GOES, ...HELD]) await line(row);
+  expect(await sends()).toEqual(GOES.map((row) => row.key).sort());
+});
+
+test("muting edits a task's run-again line already out into one that ends it", async () => {
+  await line({
+    kind: "failure_notice",
+    key: `failure:${LINK}:2`,
+    body: { progress_only: true },
+    status: "sent",
+  });
+  await line({
+    kind: "failure_notice",
+    key: `failure:${LINK}:1`,
+    status: "sent",
+  });
+  await mute();
+  const [claim, ...more] = await outbox().claim({
+    limit: 10,
+    leaseMs: 30_000,
+  });
+  expect(more).toEqual([]);
+  if (claim === undefined) throw new Error("no claim");
+  const begun = await outbox().beginSend(claim);
+  expect(begun).toMatchObject({ progress: { ts: "900.000200" } });
+});
+
+test("a muted task's session that closed keeps its link until its failure is written", async () => {
+  await turn(1, "completed");
+  await turn(2, "failed");
+  await mute();
+  await client.exec("UPDATE sessions SET admission_state = 'closed'");
+  expect(await outbox().closeFinishedLinks(10)).toBe(0);
+  await line({ kind: "failure_notice", key: `failure:${LINK}:2` });
+  expect(await outbox().closeFinishedLinks(10)).toBe(1);
+});
