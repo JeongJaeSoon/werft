@@ -575,6 +575,34 @@ describe("워크스페이스 설정", () => {
     );
   });
 
+  test("웹 검색이 켜진 워크스페이스의 멤버는 설명 줄만 보고, 꺼져 있을 때의 안내는 보지 않는다", async () => {
+    const body = memberMe();
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...body,
+          workspace: body.workspace && {
+            ...body.workspace,
+            settings: {
+              ...body.workspace.settings,
+              web_search: true,
+              web_search_domains: null,
+            },
+          },
+        }),
+    });
+    const region = await screen.findByRole("region", {
+      name: "웹 검색(WebSearch)",
+    });
+    expect(within(region).queryByRole("switch")).toBeNull();
+    expect(region.textContent).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다.",
+    );
+    expect(region.textContent).not.toContain(
+      "새 워크스페이스에서는 꺼져 있습니다.",
+    );
+  });
+
   test("관리자가 개인 계정 MCP 결과 검토를 켜면 서버에 저장하고 다시 읽은 값으로 켜짐이다", async () => {
     const REVIEW = `/v1/workspaces/${WORKSPACE_ID}/personal-mcp-review`;
     let enabled = false;
