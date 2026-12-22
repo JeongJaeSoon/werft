@@ -3501,6 +3501,13 @@
       "when": 1797913600646,
       "tag": "0674_egress_wildcard_hosts",
       "breakpoints": true
+    },
+    {
+      "idx": 675,
+      "version": "7",
+      "when": 1797915764635,
+      "tag": "0675_turn_permit_repository_reads_closed",
+      "breakpoints": true
     }
   ]
 }
