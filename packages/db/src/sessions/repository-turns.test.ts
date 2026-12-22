@@ -263,7 +263,7 @@ test("a turn that parks for a person's answer is not judged", async () => {
     .update(schema.pendingRequests)
     .set({ parkAt: new Date(Date.now() - 1_000) })
     .where(eq(schema.pendingRequests.requestId, requestId));
-  await parkDueRequests(db, { limit: 100, dryRun: false, enabled: true });
+  await parkDueRequests(db, { limit: 100, dryRun: false });
   await end(
     turn,
     input.turn_id,
