@@ -1,6 +1,6 @@
 import { permissionModeOf, specSourceSchema } from "@werft-ai/contracts";
 import { type CallApproval, permissionEffect } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import {
   readPermissionSources,
   requestPlace,
@@ -22,9 +22,10 @@ import { turnCallerRefusal } from "./turn-caller-limit.ts";
  * read from the server's own records only. A session whose engine runs in
  * auto mode needs none. Otherwise nothing runs once the running turn's
  * requester is denied submits. A one-time allow of the running turn of this
- * attempt, for this very call, is spent on it; failing that, the allows kept
- * for the session that cover the running turn are handed back to be judged
- * again on who gave them. A session with no spec on record needs one.
+ * attempt, or one a parked turn's grant carried to it, for this very call, is
+ * spent on it and handed back to be judged again on who gave it; failing
+ * that, the allows kept for the session that cover the running turn are. A
+ * session whose spec cannot be read needs an approval.
  */
 export async function spendCallApproval(
   db: Database,
@@ -51,6 +52,7 @@ export async function spendCallApproval(
   }
   const [turn] = await db
     .select({
+      id: turns.id,
       sequence: turns.sequence,
       kind: turns.requesterKind,
       userId: turns.requesterId,
@@ -84,29 +86,6 @@ export async function spendCallApproval(
     eq(pendingRequests.tool, input.tool),
     sql`(${pendingRequests.answer} ->> 'decision') = 'allow'`,
   );
-  const once = await db
-    .select({ requestId: pendingRequests.requestId })
-    .from(pendingRequests)
-    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .where(
-      and(
-        allowed,
-        eq(pendingRequests.attemptId, input.attemptId),
-        eq(pendingRequests.inputHash, input.inputHash),
-        // An allow given before the column allows nothing.
-        sql`${pendingRequests.allowSubject} IS NOT NULL`,
-        eq(turns.status, "running"),
-      ),
-    );
-  for (const row of once) {
-    // The insert is the spend: of two calls on one allow, one runs.
-    const [spent] = await db
-      .insert(approvalSpends)
-      .values({ requestId: row.requestId, sessionId: input.sessionId })
-      .onConflictDoNothing()
-      .returning({ requestId: approvalSpends.requestId });
-    if (spent !== undefined) return { kind: "spent" };
-  }
   const asked = await turnPlace(
     db,
     async () => [],
@@ -116,16 +95,66 @@ export async function spendCallApproval(
   );
   // As judgeAllow: a caller limit that now refuses the turn's requester
   // refuses the call, whoever allowed it.
-  if (
+  const callerLimited = async () =>
     (await turnCallerRefusal(
       db,
       input.sessionId,
       turnId,
       asked?.requesterUserId ?? null,
-    )) !== null
-  ) {
-    return { kind: "none" };
+    )) !== null;
+  // Asked on this attempt's own running turn, or parked and then carried on
+  // by it: a person who answers after the park starts a new turn and attempt,
+  // and the allow is the new turn's grant. The grant's consumed_at is not
+  // read: the worker may report it before the call arrives, and the spend
+  // below is what keeps the allow single-use.
+  const carried = and(
+    eq(permissionGrants.turnId, turn.id),
+    eq(permissionGrants.attemptId, input.attemptId),
+  );
+  const once = await db
+    .select({
+      requestId: pendingRequests.requestId,
+      subject: pendingRequests.allowSubject,
+      carried: sql<boolean>`COALESCE(${carried}, false)`,
+    })
+    .from(pendingRequests)
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .leftJoin(
+      permissionGrants,
+      eq(permissionGrants.requestId, pendingRequests.requestId),
+    )
+    .where(
+      and(
+        allowed,
+        eq(pendingRequests.inputHash, input.inputHash),
+        // An allow given before the column allows nothing.
+        sql`${pendingRequests.allowSubject} IS NOT NULL`,
+        or(
+          and(
+            eq(pendingRequests.attemptId, input.attemptId),
+            eq(turns.status, "running"),
+          ),
+          carried,
+        ),
+      ),
+    );
+  for (const row of once) {
+    if (row.carried && (await callerLimited())) return { kind: "none" };
+    // The insert is the spend: of two calls on one allow, one runs.
+    const [spent] = await db
+      .insert(approvalSpends)
+      .values({ requestId: row.requestId, sessionId: input.sessionId })
+      .onConflictDoNothing()
+      .returning({ requestId: approvalSpends.requestId });
+    if (spent !== undefined) {
+      return {
+        kind: "spent",
+        ownerScope: session.ownerId,
+        allow: { requestId: row.requestId, subject: row.subject },
+      };
+    }
   }
+  if (await callerLimited()) return { kind: "none" };
   const kept = await db
     .select({
       requestId: pendingRequests.requestId,

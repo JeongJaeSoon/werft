@@ -376,7 +376,7 @@ Docker Compose の設置にはこの値がありません。Docker の user name
 
 ### 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
 
-リポジトリが docker を使うセッションは、そのセッションの Kata VM の中で root の docker デーモンを動かします。docker スロットは privileged ですが、ホストのデバイスは受け取らず、VM の外へは出られません。`worker.vm.docker.enabled: true` はそのセッションが動く場所を用意します。docker セッションを実際に起動する処理はまだ入っていないため、今は有効にしてもセッションは docker なしで起動します。
+リポジトリが docker を使うセッションは、そのセッションの Kata VM の中で root の docker デーモンを動かします。docker スロットは privileged ですが、ホストのデバイスは受け取りません。そのセッションのツールが読めるものは [docker セッション](/run-server/self-hosting/explanation/isolation#docker-session)に書いています。`worker.vm.docker.enabled: true` はそのセッションが動く場所を用意します。docker セッションを実際に起動する処理はまだ入っていないため、今は有効にしてもセッションは docker なしで起動します。
 
 ```yaml
 worker:
@@ -394,13 +394,14 @@ worker:
   - worker ラベルのない Pod
   - host の network・PID・IPC・port を使う Pod
   - PVC・ephemeral・emptyDir 以外のボリュームやデバイスを付けた Pod
+  - cpu・memory・ephemeral-storage 以外のリソース（device plugin のリソースなど）を要求する、または DRA でデバイスを受け取る Pod
   - ephemeral コンテナのある Pod
   - `docker` コンテナ以外で privileged の Pod
   - worker コンテナの制限が外れた Pod
   - worker ServiceAccount でない、またはトークンをマウントする Pod
   - `docker` コンテナが `worker.vm.docker.image`（digest で固定）でない Pod
 
-  worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置では、このルールは worker ラベルの Pod にだけかかります。
+  worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置と、worker namespace を release namespace から新しい namespace へ移している間は、新しい namespace でもこのルールは worker ラベルの Pod にだけかかります。
 
 必要なものは三つです。
 
@@ -414,9 +415,13 @@ chart は次の場合にレンダリングを拒否します。
 - `networkPolicy.enabled: false`。
 - Kubernetes が 1.30 未満。
 - 専用 namespace の名前が release namespace または worker namespace と同じ。
+- `worker.vm.docker.image` が digest で固定されていない。
+- `worker.vm.docker.enabled` が `true` でも `false` でもない（文字列の `"true"` も拒否）。
 - クラスターを読めるのに、その RuntimeClass がない。
 
-無効にするか namespace の名前を変えると、離れる namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後、もう一度アップグレードすると namespace だけが残ります。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。namespace、拒否ルール、binding は uninstall の後も残ります。すべて消すには、先に namespace を消してからルールを消します。
+無効にするか namespace の名前を変えると、離れる namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、chart が描かなくなっても Helm は削除しません。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。namespace、拒否ルール、binding は uninstall の後も残ります。すべて消すには、先に namespace を消してからルールを消します。
+
+- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
 
 ## 確認 [#확인]
 

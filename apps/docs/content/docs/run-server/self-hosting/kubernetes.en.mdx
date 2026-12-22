@@ -376,7 +376,7 @@ Known limits:
 
 ### 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
 
-A session whose repository uses docker runs a root docker daemon inside that session's Kata VM. The docker slot is privileged but gets no host device, and nothing leaves the VM. `worker.vm.docker.enabled: true` lays out where such sessions run. Launching docker sessions is not in yet, so for now a session still starts without docker when this is on.
+A session whose repository uses docker runs a root docker daemon inside that session's Kata VM. The docker slot is privileged but gets no host device. What that session's tools can read is in [Docker sessions](/run-server/self-hosting/explanation/isolation#docker-session). `worker.vm.docker.enabled: true` lays out where such sessions run. Launching docker sessions is not in yet, so for now a session still starts without docker when this is on.
 
 ```yaml
 worker:
@@ -394,13 +394,14 @@ On, the chart draws the following.
   - A Pod without the worker labels
   - A Pod with host network, PID, IPC or a host port
   - A Pod with a volume other than a PVC, an ephemeral volume or emptyDir, or with a device
+  - A Pod asking for a resource other than cpu, memory and ephemeral-storage (a device plugin's, for one), or claiming a device through DRA
   - A Pod with an ephemeral container
   - A Pod privileged outside its `docker` container
   - A Pod whose worker container has lost its restrictions
   - A Pod not running as the worker ServiceAccount, or mounting a token
   - A Pod whose `docker` container is not `worker.vm.docker.image` (pinned by digest)
 
-  The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, this rule holds worker-labelled Pods only.
+  The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, and while the worker namespace moves out of the release namespace to a new one, this rule holds worker-labelled Pods only, in the new namespace too.
 
 You need three things.
 
@@ -414,9 +415,13 @@ The chart refuses to render in these cases.
 - `networkPolicy.enabled` is false.
 - Kubernetes is older than 1.30.
 - The docker namespace's name is the release namespace's or a worker namespace's.
+- `worker.vm.docker.image` does not name an image by digest.
+- `worker.vm.docker.enabled` is not `true` or `false` (the text `"true"` is refused too).
 - The cluster can be read and has no such RuntimeClass.
 
-Turned off, or with its namespace renamed, the namespace docker leaves is labelled restricted and stays under the rules. The first upgrade after no worker or workspace is left there leaves the namespace alone. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it. The namespace, the rules and their bindings stay after uninstall. To remove them all, delete the namespace first, then the rules.
+Turned off, or with its namespace renamed, the namespace docker leaves is labelled restricted and stays under the rules. After no worker or workspace is left there, the next upgrade still leaves the namespace, the rules and their bindings: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them once the chart stops drawing them. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it. The namespace, the rules and their bindings stay after uninstall. To remove them all, delete the namespace first, then the rules.
+
+- **Verified scope**: on k3s (Kubernetes 1.37) with Kata, the rules were seen refusing the docker session Pod changed one way at a time, by server dry run. The device resource and DRA lines have not been measured yet. Whether root inside the VM stays within the worker NetworkPolicy depends on the CNI and its settings; until that is confirmed, docker sessions do not open.
 
 ## Verify [#확인]
 

@@ -304,6 +304,11 @@ Execution isolation levels apply to workers. The conversation runtime Pod has no
 
 The chart does not create a RuntimeClass; it only takes its name. None of the levels replaces NetworkPolicy, so worker isolation still depends on a CNI that enforces NetworkPolicy. If a name in the installation values is not in the cluster, worker Pod creation fails and no session starts, and the worker is not quietly started at a lower level. On an installation with the scheduler and `isolationCheck.enabled` (on by default) on, the isolation check Job runs after every install and upgrade once under the Standard level's runtime (the node's default runtime when its value is empty), and once more under `worker.vm.runtimeClassName` when that is set. For what each value needs, the naming rules and the EKS node guidance, follow [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
 
+<a id="docker-session" />
+### Docker sessions
+
+A docker session runs a root docker daemon inside its dedicated VM. That root can look into the worker process in the same VM, so the non-dumpable guard above does not hold against it. A docker session's tools can therefore read that session's credentials: the session credential (a token that works only for this session's attempt), and the MCP, object store, provider, repository and package tables. The model provider keys, the GitHub App key, MCP servers' real tokens, the GitHub Packages PAT, the object store credentials and the real values of session secrets are not in the VM. A credential read this way has no way to change another session or another attempt. For the install values and the rules, see [Where docker sessions run](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택).
+
 <a id="api-server-인증" />
 ### API server authentication
 

@@ -289,11 +289,15 @@ export function createToolDispatcher(deps: {
         ),
       );
     }
-    if (!(await callApproved(deps, { grant, tool, args, requestId }))) {
+    const unapproved = await callApproved(deps, {
+      grant,
+      tool,
+      args,
+      requestId,
+    });
+    if (unapproved !== null) {
       return toolAnswer(
-        refused(
-          refusalOf(tool, "forbidden", { reason_code: "approval_missing" }),
-        ),
+        refused(refusalOf(tool, "forbidden", { reason_code: unapproved })),
       );
     }
     const actor = actorFor(state.ownerId, state.actor, requestId);

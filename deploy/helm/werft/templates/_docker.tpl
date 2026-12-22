@@ -63,6 +63,14 @@ spec:
         (!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.persistentVolumeClaim) || has(v.ephemeral) || has(v.emptyDir)))
         && variables.containers.all(c, !has(c.volumeDevices))
       message: a Pod in the docker namespace mounts only PVCs, ephemeral volumes and emptyDir, and no device
+    # Named by what it allows: a device plugin's resource or a DRA claim of
+    # any name is a host device.
+    - expression: >-
+        !has(object.spec.resourceClaims)
+        && variables.containers.all(c, !has(c.resources) || (!has(c.resources.claims)
+          && (!has(c.resources.requests) || c.resources.requests.all(r, r in ['cpu', 'memory', 'ephemeral-storage']))
+          && (!has(c.resources.limits) || c.resources.limits.all(r, r in ['cpu', 'memory', 'ephemeral-storage']))))
+      message: a Pod in the docker namespace asks for cpu, memory and ephemeral-storage only, and claims no device
     - expression: >-
         !has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0
       message: a Pod in the docker namespace takes no ephemeral container
