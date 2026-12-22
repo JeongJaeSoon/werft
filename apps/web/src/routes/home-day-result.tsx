@@ -67,6 +67,7 @@ function DayResult({
         }),
       ),
     onSuccess: async () => {
+      notify(t("home.day.turnedOff"));
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: queryKeysOf(client).shadowDayResults,
@@ -75,7 +76,6 @@ function DayResult({
           queryKey: queryKeysOf(client).agent(result.agent_id),
         }),
       ]);
-      notify(t("home.day.turnedOff"));
     },
   });
   const channelName = (id: string) => {
@@ -99,7 +99,7 @@ function DayResult({
       <Card className="flex flex-col gap-4 p-4">
         <Text variant="meta">
           {t("home.day.description", {
-            since: formatTimestamp(result.started_at, locale),
+            since: formatTimestamp(result.ended_at, locale),
           })}
         </Text>
         <dl className="m-0 grid grid-cols-3 gap-4">

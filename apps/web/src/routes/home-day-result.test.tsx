@@ -68,6 +68,8 @@ describe("home day result", () => {
     const card = await screen.findByRole("region", {
       name: "도우미가 하루 동안 조용히 들었습니다",
     });
+    // Speaking first begins when the day ended (09:35 in Seoul), not when it began.
+    expect(card.textContent).toContain("2026. 12. 21. 09:35부터");
     expect(count(card, "들은 글")).toBe("128");
     expect(count(card, "나서려던 글")).toBe("5");
     expect(count(card, "그냥 넘긴 글")).toBe("123");
