@@ -1,3 +1,4 @@
+import { TURN_PERMISSION_REVOKED_REASON } from "@werft-ai/contracts";
 import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -71,6 +72,7 @@ export async function interruptRevokedTurns(
           ownerId: session.ownerId,
           actor: null,
           at: await dbNow(tx),
+          reason: TURN_PERMISSION_REVOKED_REASON,
         },
         sources,
       );

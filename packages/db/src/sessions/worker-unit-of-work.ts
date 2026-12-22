@@ -270,6 +270,7 @@ import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
 import {
+  revocationEnded,
   settleTurnInterrupts,
   turnInterruptPending,
   turnStopAccepted,
@@ -2953,7 +2954,11 @@ export function createPostgresWorkerUnitOfWork(
           checkpointRevision = advanced.revision;
         }
 
-        const ended = await budgetEnded(tx, input, fenced.session, turn.id);
+        const ended = await revocationEnded(
+          tx,
+          turn.id,
+          await budgetEnded(tx, input, fenced.session, turn.id),
+        );
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)

@@ -4,6 +4,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -166,7 +167,7 @@ const CANCELLED_REASONS: Partial<
   Record<StopBy | "permission revocation", string>
 > = {
   "agent deletion": TURN_AGENT_DELETED_REASON,
-  "permission revocation": "permission_revoked",
+  "permission revocation": TURN_PERMISSION_REVOKED_REASON,
 };
 
 /**

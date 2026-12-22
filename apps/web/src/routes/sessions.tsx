@@ -42,7 +42,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCan, useMe, useRole } from "../auth/guard.tsx";
+import { useMe, useRole, useScopeReason } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -557,21 +557,20 @@ function SessionsView({
 
 /** Why the signed-in credential may not take each session action. */
 export function useUnavailable(): SessionActionProps["unavailable"] {
-  const { t } = useI18n();
-  const missing = (scope: string) => t("guard.missingScope", { scope });
-  const canAnswer = useCan("sessions:approve");
-  const canControl = useCan("sessions:control");
-  const canSend = useCan("sessions:write");
+  const answer = useScopeReason("sessions:approve");
+  const control = useScopeReason("sessions:control");
+  const send = useScopeReason("sessions:write");
   return {
-    ...(canAnswer ? {} : { answer: missing("sessions:approve") }),
-    ...(canControl ? {} : { control: missing("sessions:control") }),
-    ...(canSend ? {} : { send: missing("sessions:write") }),
+    ...(answer ? { answer } : {}),
+    ...(control ? { control } : {}),
+    ...(send ? { send } : {}),
   };
 }
 
 const SESSION_REFUSALS = {
   admin_terminated: "session.adminStop.refused",
   agent_deleted: "session.agentDeleted",
+  restricted_by_admin: "guard.restricted",
 } as const;
 
 export function SessionDetailScreen() {

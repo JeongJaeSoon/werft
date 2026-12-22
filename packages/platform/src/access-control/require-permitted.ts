@@ -1,8 +1,9 @@
-import type {
-  AuthorizationAction,
-  AuthorizationDecision,
-  AuthorizationRequest,
-  AuthorizationResource,
+import {
+  type AuthorizationAction,
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type AuthorizationResource,
+  RESTRICTED_BY_ADMIN_REASON,
 } from "@werft-ai/contracts";
 import { type AuthorizationPolicy, type Caller, scopeOf } from "./policy.ts";
 import type { UnrecordedAllow } from "./ports/decision-log.ts";
@@ -221,6 +222,14 @@ function refuse(
       "The key that started this session cannot approve its requests; another key or a person approves them",
       undefined,
       { reason_code: "self_approval" },
+    );
+  }
+  if (decision?.reason_code === RESTRICTED_BY_ADMIN_REASON) {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "A workspace admin restricted this action for this principal",
+      undefined,
+      { reason_code: RESTRICTED_BY_ADMIN_REASON },
     );
   }
   if (decision?.reason_code === "agent_private") throw agentPrivateError();

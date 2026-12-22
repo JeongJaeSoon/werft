@@ -12,13 +12,16 @@ import {
   WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { ASSIGNABLE_ACTIONS } from "./permission-policy.ts";
 import {
   type AgentAuthority,
   type Caller,
   callerFor,
   createAuthorizationPolicy,
   type IdentityReader,
+  workspaceWideSessions,
 } from "./policy.ts";
+import { requirePermitted } from "./require-permitted.ts";
 
 // Design 4.1, the role table: one row per action, one column per subject.
 
@@ -398,6 +401,52 @@ describe("design 4.1 role table", () => {
     expect(
       await allowed("service_key", "session.submit", session, [revoke]),
     ).toBe(true);
+  });
+
+  test("what an admin denied is refused as that, and a session hidden from the person is still not found", async () => {
+    const refusalOf = (action: AuthorizationAction, visible: boolean) => {
+      const { caller, identity } = subject("admin");
+      const target = action.startsWith("session.")
+        ? ({ kind: "session", id: SESSION_A } as const)
+        : onWorkspace;
+      return requirePermitted(
+        createAuthorizationPolicy({
+          identity,
+          agents,
+          permissions: {
+            sources: async (_workspaceId, userId) => [
+              {
+                action,
+                effect: "deny",
+                target: { kind: "user", id: userId },
+                role_id: null,
+                group_id: null,
+              },
+            ],
+          },
+          sessions: {
+            ...workspaceWideSessions,
+            visibleTo: async () => visible,
+          },
+        }),
+        caller,
+        action,
+        target,
+      ).then(
+        () => null,
+        ({ code, details }) => ({ code, details }),
+      );
+    };
+    for (const action of ASSIGNABLE_ACTIONS)
+      expect(await refusalOf(action, true)).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "restricted_by_admin" },
+      });
+    for (const action of ["session.submit", "session.control"] as const)
+      expect(await refusalOf(action, false)).toEqual({
+        code: "NOT_FOUND",
+        details: null,
+      });
   });
 
   test("ownership does not add another membership role", () => {

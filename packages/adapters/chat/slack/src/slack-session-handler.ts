@@ -4,6 +4,7 @@ import {
   type EngagementKind,
   formatSurfaceRef,
   messageTextSchema,
+  RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
@@ -1620,7 +1621,10 @@ export function createSlackSessionHandler(
           : {}),
       });
       if (stopped.outcome === "closed") return false;
-      if (stopped.outcome === "not_permitted") {
+      if (
+        stopped.outcome === "not_permitted" ||
+        stopped.outcome === "restricted"
+      ) {
         await deps.notices.record({
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
@@ -1631,7 +1635,12 @@ export function createSlackSessionHandler(
           threadTs,
           slackUserId: event.user,
           reason: "stop_not_permitted",
-          notice: { message: "stopNotPermitted" },
+          notice: {
+            message:
+              stopped.outcome === "restricted"
+                ? "restrictedByAdmin"
+                : "stopNotPermitted",
+          },
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
         stopRefused = true;
@@ -2985,6 +2994,10 @@ export function createSlackSessionHandler(
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", {
           message: CALLER_LIMITED_NOTICE[callerLimitDimensionOf(error.details)],
+        });
+      } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
+        await notice(RESTRICTED_BY_ADMIN_REASON, {
+          message: "restrictedByAdmin",
         });
       } else if (error.code === "STORAGE_LIMIT_EXCEEDED") {
         // Refused at the check or at commit, with the turn rolled back: the

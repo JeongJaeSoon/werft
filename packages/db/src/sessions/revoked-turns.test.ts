@@ -4,15 +4,18 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AgentUsageScope, SessionShareScope } from "@werft-ai/contracts";
 import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkspaceKeyStore } from "../access-control/api-keys.ts";
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
-import { interruptRevokedTurns } from "../index.ts";
+import {
+  createPostgresTurnInterrupts,
+  interruptRevokedTurns,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
+import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { allowOf } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import {
@@ -100,8 +103,21 @@ async function running(by: Caller) {
   const { worker } = await claimLaunch(db, gateway, sessionId);
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   expect(input).not.toBeNull();
+  ends.set(sessionId, (reason) =>
+    gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: randomUUID(),
+      final_source_sequence: 0,
+      terminal: { status: "interrupted", reason, result: null, usage: null },
+      checkpoint: checkpointOf(sessionId, 0),
+    }),
+  );
   return sessionId;
 }
+
+/** How the worker of a running session ends its turn, interrupted. */
+const ends = new Map<string, (reason: string) => Promise<unknown>>();
 
 /** Puts someone else in the place of whoever started the session. */
 async function madeByAnother(sessionId: string) {
@@ -225,6 +241,60 @@ test("a person's turn stops once they may not use the agent, while the agent's o
   expect(told()).toBe(true);
   await expectStopped(sessionId);
 });
+
+test.each([
+  ["taken back", "error_during_execution", "permission_revoked", "FORBIDDEN"],
+  [
+    "taken back before the engine had it",
+    "interrupted_before_input",
+    "interrupted_before_input",
+    "INTERNAL_ERROR",
+  ],
+  [
+    "stopped by a person",
+    "error_during_execution",
+    "error_during_execution",
+    "INTERNAL_ERROR",
+  ],
+])(
+  "a turn %s: the worker's %s is kept as %s",
+  async (how, reason, kept, code) => {
+    const sessionId = await running(member);
+    if (how === "stopped by a person") {
+      const interrupts = createPostgresTurnInterrupts(db);
+      const asked = await interrupts.interruptAtomic({
+        principal: member,
+        sessionId,
+        targetTurnId: "1",
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+      });
+      expect(asked.outcome).toBe("accepted");
+    } else {
+      await use("private");
+      await expectStopped(sessionId);
+    }
+    await ends.get(sessionId)?.(reason);
+    expect(
+      await db
+        .select({ status: turns.status, reason: turns.terminalReason })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId)),
+    ).toEqual([{ status: "interrupted", reason: kept }]);
+    const { receipts } = schema;
+    expect(
+      await db
+        .select({ error: receipts.error })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.operation, "create_session"),
+            sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+          ),
+        ),
+    ).toMatchObject([{ error: { code, message: kept } }]);
+  },
+);
 
 test("a turn from before requesters were kept is its actor's; one a routine or the platform asked for is nobody's to lose", async () => {
   const sessionId = await running(member);

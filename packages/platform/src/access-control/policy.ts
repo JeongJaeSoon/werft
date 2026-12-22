@@ -14,6 +14,7 @@ import {
   type DeciderKey,
   ownerScopeOf,
   type PrincipalRef,
+  RESTRICTED_BY_ADMIN_REASON,
   type ReceiptActor,
   type SessionScope,
   SLACK_SURFACE_ACTION_VALUES,
@@ -1004,7 +1005,8 @@ export function createAuthorizationPolicy(
         justified,
         surface,
       );
-      if (reason === "ok" && effect === "deny") return ["role", scopes];
+      if (reason === "ok" && effect === "deny")
+        return [RESTRICTED_BY_ADMIN_REASON, scopes];
       return [reason, reason === "error" ? [] : scopes];
     }
     // The share comes next: a session outside it does not exist for this
@@ -1083,7 +1085,7 @@ export function createAuthorizationPolicy(
     }
 
     let scopes = authorityScopes(reading);
-    if (effect === "deny") return ["role", scopes];
+    if (effect === "deny") return [RESTRICTED_BY_ADMIN_REASON, scopes];
     if (action === "session.share") {
       // Judged above; a key never changes a share.
     } else if (action === "workspace.read") {

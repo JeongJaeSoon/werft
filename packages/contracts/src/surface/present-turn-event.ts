@@ -91,6 +91,7 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
   | "session.event.agentDeleted"
+  | "session.event.permissionRevoked"
   | "session.event.heavyTokenUsePaused"
   | "session.event.init"
   | "session.event.vcsChanged"

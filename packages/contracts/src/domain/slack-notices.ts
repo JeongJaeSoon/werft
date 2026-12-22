@@ -18,6 +18,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  restrictedByAdmin:
+    "워크스페이스 관리자가 이 일을 할 권한을 제한했어요. 필요하면 관리자에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
@@ -412,6 +414,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
     noApproveRight: "このリクエストを承認する権限がありません",
+    restrictedByAdmin:
+      "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
       "このワークスペースでは、ゲストによるエージェントの利用が許可されていません",
     membersOnly:
@@ -695,6 +699,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
     noApproveRight: "You don't have permission to approve this request",
+    restrictedByAdmin:
+      "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
@@ -992,6 +998,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
+  restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   agent_ceiling: "noRight",

@@ -72,6 +72,8 @@ export const commonKo = {
     "영어 소문자·숫자·하이픈(-)만 쓰고, 소문자나 숫자로 시작하세요. 예: my-team",
 
   "guard.missingScope": "{scope} 권한이 있어야 할 수 있습니다.",
+  "guard.restricted":
+    "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
   "guard.checking": "권한을 확인하는 중입니다.",
   "guard.missingPermission": "{permission} 권한이 있어야 할 수 있습니다.",
   "guard.missingPermissionAs":
@@ -168,6 +170,8 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
     "Use lowercase letters, digits and hyphens (-), starting with a letter or digit. Example: my-team",
 
   "guard.missingScope": "You need the {scope} permission for this.",
+  "guard.restricted":
+    "A workspace admin restricted your permission to do this. Ask an admin if you need it.",
   "guard.checking": "Checking permissions.",
   "guard.missingPermission": "You need the {permission} permission for this.",
   "guard.missingPermissionAs":
@@ -266,6 +270,8 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
     "英小文字・数字・ハイフン（-）のみ使用でき、英小文字か数字で始めてください。例: my-team",
 
   "guard.missingScope": "この操作には {scope} の権限が必要です。",
+  "guard.restricted":
+    "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください。",
   "guard.checking": "権限を確認しています。",
   "guard.missingPermission": "この操作には「{permission}」の権限が必要です。",
   "guard.missingPermissionAs":

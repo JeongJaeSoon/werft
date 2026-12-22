@@ -52,6 +52,12 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 export const TURN_AGENT_DELETED_REASON = "agent_deleted";
 
 /**
+ * The terminal reason of a turn, running or still queued, that whoever asked
+ * for it could not ask for now: their permission, key or link was taken back.
+ */
+export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
+
+/**
  * The reason a DM turn not started yet ends with when its agent's one-to-one
  * conversations are turned off: it is not tried again.
  */

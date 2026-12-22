@@ -11,8 +11,10 @@ import {
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
+  type TurnEventMessageKey,
   type TurnSummary,
   unrestoredPathsOf,
   type WakeupDropReason,
@@ -56,8 +58,9 @@ import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
 
 /** The words of a turn, started or not, that lost what it ran on. */
-const TAKEN_BACK: Partial<Record<string, "session.event.agentDeleted">> = {
+const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
 };
 
 /** Closed without failing: the person or a rule ended it after its work. */

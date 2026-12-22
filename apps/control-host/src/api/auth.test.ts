@@ -1417,8 +1417,10 @@ describe("login, logout, me", () => {
     const before = await me();
     expect(before.permissions).toContain("agent.create");
     expect(before.scopes).toContain("sessions:control");
+    expect(before.restricted).toBeUndefined();
     revoked = true;
     const after = await me();
+    expect(after.restricted).toEqual(["agent.create", "session.control"]);
     expect(after.permissions).not.toContain("agent.create");
     expect(after.scopes).not.toContain("sessions:control");
     expect(after.scopes).toContain("sessions:write");

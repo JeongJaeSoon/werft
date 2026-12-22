@@ -294,6 +294,12 @@ export const authMeResponseSchema = z
      */
     permissions: z.array(authorizationActionSchema),
     /**
+     * The actions a workspace admin denied this person in the permission
+     * policy, so a screen can say that in place of a missing role. Absent
+     * when there are none.
+     */
+    restricted: z.array(authorizationActionSchema).exactOptional(),
+    /**
      * What a new session from the console starts with, as the person last
      * chose it in this workspace. Present for a person signed in to the
      * console; `workspace` until they first choose.

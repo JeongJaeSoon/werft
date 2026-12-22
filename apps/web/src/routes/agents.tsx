@@ -43,7 +43,12 @@ import {
   agentSummariesQuery,
   teamsQuery,
 } from "../api/queries.ts";
-import { permissionReason, useHasPermission, useRole } from "../auth/guard.tsx";
+import {
+  permissionReason,
+  useHasPermission,
+  useRestricted,
+  useRole,
+} from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import {
   ADMINISTERED_LIST_LIMIT,
@@ -114,9 +119,12 @@ export function AgentsScreen() {
   const counts = useQuery(agentCountsQuery(client));
   // Making an agent needs less than listing them all: a member makes one and
   // becomes its admin.
+  const restricted = useRestricted("agent.create");
   const reason = useHasPermission("agent.create")
     ? undefined
-    : permissionReason(t, "agent.create", role);
+    : restricted
+      ? t("guard.restricted")
+      : permissionReason(t, "agent.create", role);
   const failed = counts.isError && !isApiError(counts.error, "FORBIDDEN");
 
   return (
