@@ -159,6 +159,9 @@ When you mention the agent in a channel and ask for something to repeat at set t
 - If you did not say the time zone, the agent posts no card and asks again in the same thread. If the time zone is not known, a one-time schedule is already past, or the schedule never runs again, it answers asking you to request it again instead of posting a card.
 - It works in channels only. In a DM, from a web input or on the console's test turn, no draft card is posted.
 - Like a task proposal, a draft stays open for the installation setting `task_proposal_open_sec`.
+- The person who presses **Start** becomes the owner of that scheduled run, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
+- If someone without permission to turn on scheduled runs in this channel presses it, only that person is told, and nothing is turned on.
+- After the draft's open time passes, it expires and the card's **Start** button disappears.
 
 ### Mentions from other bots
 

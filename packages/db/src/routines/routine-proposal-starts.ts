@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { ConversationTurnId, TaskProposalId } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  normalizeSessionTitle,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
 import type {
   ClosedTaskProposal,
   ConversationRoutineDraft,
@@ -91,7 +95,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           workspaceId: proposal.workspace_id,
           agentId: proposal.agent_id,
           createdByUserId: input.createdByUserId,
-          name: draft.name,
+          name: normalizeSessionTitle(draft.name),
           instructions: draft.instructions,
           schedule: input.schedule,
           timeZone: input.timeZone,

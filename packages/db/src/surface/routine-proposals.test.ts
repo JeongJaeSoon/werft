@@ -435,11 +435,19 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
    * posted unless told; asked in a thread of its own unless `inThread`.
    */
   async function proposed(
-    input: { posted?: boolean; inThread?: boolean } = {},
+    input: {
+      posted?: boolean;
+      inThread?: boolean;
+      draft?: ConversationRoutineDraft;
+    } = {},
   ) {
     const asked = ts();
     const thread = input.inThread ? ts() : asked;
-    const turn = await turnOf({ topic: await topicOf(thread), askedTs: asked });
+    const turn = await turnOf({
+      topic: await topicOf(thread),
+      askedTs: asked,
+      ...(input.draft ? { draft: input.draft } : {}),
+    });
     expect(await routines().propose(turn)).toBe("proposed");
     await client.query(
       "UPDATE routine_proposals SET opened_at = now() - interval '1 minute', expires_at = now() + interval '1 hour' WHERE turn_id = $1",
@@ -577,6 +585,35 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
         },
       },
     ]);
+  });
+
+  test("a draft's name with a line break is one line in its routine, as a name made through the API is", async () => {
+    const { id } = await proposed({
+      draft: { ...DRAFT, name: "  Nightly\n report\t " },
+    });
+    expect(await start(id)).toBe("started");
+    expect((await routinesMadeBy(id))[0]?.name).toBe("Nightly report");
+  });
+
+  test("pressed for a workspace that is not the proposal's it finds none and turns nothing on", async () => {
+    const { id } = await proposed();
+    const before = await routineCount();
+    await expect(
+      starts().start({
+        workspaceId: crypto.randomUUID(),
+        proposalId: id,
+        createdByUserId: PERSON,
+        schedule: read.schedule,
+        timeZone: read.timeZone,
+        nextRunAt: NEXT,
+        audit: {
+          principal: { ownerId: WORKSPACE },
+          receiptId: crypto.randomUUID(),
+        },
+      }),
+    ).rejects.toThrow("proposal lost");
+    expect(await routineCount()).toBe(before);
+    expect((await stateOf(id))?.state).toBe("open");
   });
 
   test("asked inside a thread, its routine runs on in that thread", async () => {
