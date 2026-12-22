@@ -87,6 +87,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_outcomes: "keep",
   session_pre_metering_cost: "keep",
   session_repository_attachments: "purge",
+  session_repository_commands: "purge",
   session_repository_pins: "purge",
   session_share_targets: "purge",
   session_shares: "purge",

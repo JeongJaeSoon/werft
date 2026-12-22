@@ -269,8 +269,13 @@ export {
 export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
+  claimRepositoryEnvironment,
+  repositoryTurnInstructions,
+} from "./sessions/repository-commands.ts";
+export {
   claimConfigRead,
   pendingConfigReads,
+  sessionConfigKeys,
   sessionRepositoryInputs,
 } from "./sessions/repository-inputs.ts";
 export { lockedNotRunnable } from "./sessions/runnable-gates.ts";

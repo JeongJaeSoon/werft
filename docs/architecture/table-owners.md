@@ -189,6 +189,7 @@
 | `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_repository_attachments` | `sessions` | Kiel |
+| `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
 | `session_shares` | `sessions` | Kiel |
 | `session_stops` | `sessions` | Kiel |

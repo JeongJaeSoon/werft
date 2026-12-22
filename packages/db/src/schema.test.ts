@@ -262,6 +262,7 @@ describe("database schema", () => {
       "session_outcomes",
       "session_pre_metering_cost",
       "session_repository_attachments",
+      "session_repository_commands",
       "session_repository_pins",
       "session_share_targets",
       "session_shares",

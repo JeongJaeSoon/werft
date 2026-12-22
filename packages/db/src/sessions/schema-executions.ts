@@ -13,6 +13,8 @@ import {
   type ExecutionSeatsBasis,
   type ImagePackages,
   SESSION_SHARE_SCOPE_VALUES,
+  WERFT_CONFIG_MOMENTS,
+  type WerftConfigMoment,
 } from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
@@ -48,6 +50,46 @@ import { bytea } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
 import { launchPlans } from "./schema-launch-plans.ts";
+
+// Metadata only. Neither commands, variable values nor tool output belong in the history.
+export const sessionRepositoryCommands = pgTable(
+  "session_repository_commands",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    repositoryId: text("repository_id").notNull(),
+    turnId: bigint("turn_id", { mode: "number" })
+      .notNull()
+      .references(() => turns.id),
+    attemptId: text("attempt_id").notNull(),
+    moment: text().$type<WerftConfigMoment>().notNull(),
+    configCommit: text("config_commit").notNull(),
+    configHash: text("config_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    canReport: boolean("can_report").notNull().default(false),
+    outcome: text().$type<
+      "succeeded" | "refused" | "command_failed" | "no_result"
+    >(),
+    reportedAt: timestamp("reported_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "session_repository_commands_pk",
+      columns: [table.sessionId, table.repositoryId, table.turnId],
+    }),
+    check(
+      "session_repository_commands_moment_check",
+      sql`${table.moment} IN (${sqlLiterals(WERFT_CONFIG_MOMENTS)})`,
+    ),
+    check(
+      "session_repository_commands_outcome_check",
+      sql`(${table.outcome} IS NULL) = (${table.reportedAt} IS NULL) AND ${table.outcome} IN ('succeeded','refused','command_failed','no_result')`,
+    ),
+  ],
+);
 
 // A repository the session's agent attached mid-session, one row per repository: a
 // second call reads the row instead of attaching again. `pending` until a
@@ -312,6 +354,12 @@ export const attempts = pgTable(
       .references(() => sessions.id),
     executionId: text("execution_id").notNull(),
     leaseEpoch: integer("lease_epoch").notNull(),
+    acceptsSessionEnvironment: boolean("accepts_session_environment")
+      .notNull()
+      .default(false),
+    reportsRepositoryCommands: boolean("reports_repository_commands")
+      .notNull()
+      .default(false),
     executionGeneration: integer("execution_generation").notNull(),
     authRevision: integer("auth_revision").notNull(),
     state: text().notNull(),

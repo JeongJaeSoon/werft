@@ -20,6 +20,7 @@ export * from "./agents/release-instructions.ts";
 export * from "./agents/release-run.ts";
 export * from "./agents/release-spec.ts";
 export * from "./agents/werft-config/env.ts";
+export * from "./agents/werft-config/handover.ts";
 export * from "./agents/werft-config/environment-rule.ts";
 export * from "./agents/werft-config/merge.ts";
 export * from "./agents/werft-config/parse.ts";
