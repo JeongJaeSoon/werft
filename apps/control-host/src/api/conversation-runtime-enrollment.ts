@@ -16,6 +16,7 @@ import {
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
   createConversationRuntimeEnrollment,
+  type FollowUpTool,
 } from "@werft-ai/platform";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
@@ -167,11 +168,15 @@ export function startConversationRuntimeEnrollment(deps: {
      */
     routes: (
       turns: ConversationRuntimeTurns,
-      reads: { readTools: Pick<ConversationReadTools, "call" | "decide"> },
+      reads: {
+        readTools: Pick<ConversationReadTools, "call" | "decide">;
+        followUpTool: Pick<FollowUpTool, "call">;
+      },
     ) =>
       conversationRuntimeRoutes(tokens, deps.config, logger, {
         turns,
         readTools: reads.readTools,
+        followUpTool: reads.followUpTool,
         enrollment: doors,
       }),
     /**

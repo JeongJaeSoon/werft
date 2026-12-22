@@ -19,6 +19,7 @@ import {
   conversationTurnIdSchema,
   workspaceIdSchema,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
@@ -31,6 +32,7 @@ import {
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
   connectionOf,
+  type FollowUpTool,
   hashToken,
   type MentionTurnRequest,
   type MentionTurnRetryRequests,
@@ -204,6 +206,7 @@ export async function conversationRuntimeRoutes<
   Served extends {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
+    followUpTool: Pick<FollowUpTool, "call">;
   },
 >(
   tokens: Pick<ConversationRuntimeTokenStore, "adoptEnv" | "byHash">,
@@ -527,7 +530,20 @@ export function createMentionConversationTurns(deps: {
             text: request.text,
           },
           fresh_input: { id: crypto.randomUUID(), text: request.text },
-          decision_tools: [...conversationDecisionTools("user", issued.place)],
+          // Every tool a person's mention may use; the runtime that takes
+          // it is given those it said it knows.
+          decision_tools: [
+            ...conversationDecisionTools(
+              "user",
+              issued.place,
+              CONVERSATION_TURN_DECISION_VALUES,
+            ),
+          ],
+          // A person's call in a channel's thread may set its follow-up; a
+          // runtime that did not say it takes the tool is handed none.
+          ...(issued.place === "channel"
+            ? { follow_up_tools: [FOLLOW_UP_TOOL] }
+            : {}),
         },
         {
           inputId,
@@ -893,13 +909,14 @@ export function createUnsolicitedConversationTurns(deps: {
             text: request.text,
           },
           fresh_input: { id: crypto.randomUUID(), text: request.text },
-          // Every tool the agent's own turn may use; the runtime that takes
-          // it is given those it said it knows.
+          // Every tool the agent's own turn may use in this channel; the
+          // runtime that takes it is given those it said it knows.
           decision_tools: [
             ...conversationDecisionTools(
               "agent",
               issued.place,
               CONVERSATION_TURN_DECISION_VALUES,
+              issued.listen,
             ),
           ],
           // The repository read tools of the agent's own turn in a channel;

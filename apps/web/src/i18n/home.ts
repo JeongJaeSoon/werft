@@ -95,6 +95,23 @@ export const homeKo = {
   "home.todo.effect.managing_channel_invite_needed":
     "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 하면 게시 안내가 올라갑니다",
   "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
+  "home.day.title": "{name} 하루 동안 조용히 들었습니다",
+  "home.day.description":
+    "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
+  "home.day.judged": "들은 글",
+  "home.day.wouldSpeak": "나서려던 글",
+  "home.day.quiet": "그냥 넘긴 글",
+  "home.day.examples": "나서려던 글 예",
+  "home.day.example": "{channel} · {time}",
+  "home.day.open": "글 보기",
+  "home.day.none": "나설 만한 글이 없었습니다.",
+  "home.day.footer":
+    "채널에 제안 글이 올라옵니다. 사람이 [시작]을 눌러야 일이 시작됩니다.",
+  "home.day.turnOff": "켜지 않기",
+  "home.day.records": "판단 기록 보기",
+  "home.day.turnedOff":
+    "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+  "home.day.turnOffFailed": "먼저 제안하기를 끄지 못했습니다",
 } as const;
 
 export const homeEn: Record<keyof typeof homeKo, string> = {
@@ -200,6 +217,23 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.effect.managing_channel_invite_needed":
     "The app is not in the managing channel. Run /invite @{agent} there and the publication notice goes out",
   "home.todo.effect.unknown": "Check the state on the agent's Slack tab",
+  "home.day.title": "{name} listened quietly for a day",
+  "home.day.description":
+    "It has been offering to help first since {since}. This is how many posts it would have spoken up on while listening.",
+  "home.day.judged": "Posts heard",
+  "home.day.wouldSpeak": "Would have spoken up",
+  "home.day.quiet": "Passed over",
+  "home.day.examples": "Posts it would have spoken up on",
+  "home.day.example": "{channel} · {time}",
+  "home.day.open": "View post",
+  "home.day.none": "Nothing worth speaking up on.",
+  "home.day.footer":
+    "Its offers go up in the channel. Nothing starts until a person presses Start.",
+  "home.day.turnOff": "Keep it off",
+  "home.day.records": "View judgment records",
+  "home.day.turnedOff":
+    "Offering first is off. You can turn it back on in the agent's Slack tab.",
+  "home.day.turnOffFailed": "Could not turn off offering first",
 };
 
 export const homeJa: Record<keyof typeof homeKo, string> = {
@@ -307,4 +341,21 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "管理チャンネルにアプリが入っていません。そのチャンネルで /invite @{agent} を実行すると、公開のお知らせが投稿されます",
   "home.todo.effect.unknown":
     "エージェントの Slack タブで状態を確認してください",
+  "home.day.title": "{name} が 1 日、静かに聞いていました",
+  "home.day.description":
+    "{since} から先に提案しています。聞いている間に声をかけようとした投稿はこの数でした。",
+  "home.day.judged": "聞いた投稿",
+  "home.day.wouldSpeak": "声をかけようとした投稿",
+  "home.day.quiet": "見送った投稿",
+  "home.day.examples": "声をかけようとした投稿の例",
+  "home.day.example": "{channel} · {time}",
+  "home.day.open": "投稿を見る",
+  "home.day.none": "声をかけるほどの投稿はありませんでした。",
+  "home.day.footer":
+    "提案はチャンネルに投稿されます。人が「開始」を押すまで作業は始まりません。",
+  "home.day.turnOff": "オンにしない",
+  "home.day.records": "判断の記録を見る",
+  "home.day.turnedOff":
+    "先に提案するのをオフにしました。エージェントの Slack タブでまたオンにできます。",
+  "home.day.turnOffFailed": "先に提案するのをオフにできませんでした",
 };

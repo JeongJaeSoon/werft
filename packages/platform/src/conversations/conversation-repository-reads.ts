@@ -1,4 +1,5 @@
 import {
+  CONVERSATION_READ_LIST_LIMIT,
   type ConversationTurnRequesterKind,
   GITHUB_CI_RUNS_MAX,
   SLACK_CHANNEL_INTERNAL_FRESH_MS,
@@ -12,7 +13,12 @@ import {
   repositoryReadLocationSchema,
 } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
-import type { GitHubApi, GitTreeEntry } from "../action/ports/github-api.ts";
+import {
+  GITHUB_PAGE_ITEMS,
+  type GitHubApi,
+  type GitHubWorkflowJob,
+  type GitTreeEntry,
+} from "../action/ports/github-api.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import {
   GitHubCallError,
@@ -34,7 +40,9 @@ import type {
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
 import {
+  LogTail,
   linesOf,
+  logLines,
   type PrivateRepositoryInChannel,
   repositoryFileIsText,
   repositoryFileReadWhole,
@@ -122,6 +130,35 @@ async function entryAt(
 }
 
 /**
+ * Whether another organization shares a channel turn's channel, as of now:
+ * the binding's word while it is fresh, else Slack's. Null when Slack would
+ * not say; `unbound` when the agent is not bound there now.
+ */
+export function channelSharingNow(deps: {
+  store: Pick<ConversationReadToolStore, "channelBinding">;
+  sharing: ChannelSharingReadable;
+  now: () => Date;
+}) {
+  return async (
+    turn: ConversationToolTurn,
+  ): Promise<SlackChannelSharing | null | "unbound"> => {
+    const binding = await deps.store.channelBinding(turn);
+    if (binding === null) return "unbound";
+    if (binding.externalShared) return "external";
+    const observedAt = binding.sharingObservedAt?.getTime() ?? null;
+    if (
+      observedAt !== null &&
+      deps.now().getTime() - observedAt <= REPOSITORY_READ_SHARING_FRESH_MS
+    ) {
+      return "internal";
+    }
+    return deps.sharing
+      .sharingOf(turn.workspaceId, turn.agentId, binding.channelId)
+      .catch(() => null);
+  };
+}
+
+/**
  * An agent's own turn reading one of its repositories, as the control host
  * answers it: the turn's place is judged, then the GitHub gate, then GitHub
  * is read with the gate's read-only token, secret shapes are masked, and the
@@ -135,7 +172,11 @@ export function createConversationRepositoryReads(deps: {
   gate: GitHubConversationReadGate;
   store: Pick<
     ConversationReadToolStore,
-    "channelBinding" | "recordRepositoryRead" | "tallyRepositoryRead"
+    | "channelBinding"
+    | "recordRepositoryRead"
+    | "closeRepositoryReads"
+    | "repositoryReadsClosed"
+    | "tallyRepositoryRead"
   >;
   /** Asks Slack, and keeps its answer on the channel's binding. */
   sharing: ChannelSharingReadable;
@@ -167,25 +208,7 @@ export function createConversationRepositoryReads(deps: {
       privateInInternalChannel: deps.privateInInternalChannel,
     });
 
-  // Whether another organization shares the turn's channel, as of now; null
-  // when Slack would not say.
-  async function sharingNow(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound"> {
-    const binding = await deps.store.channelBinding(turn);
-    if (binding === null) return "unbound";
-    if (binding.externalShared) return "external";
-    const observedAt = binding.sharingObservedAt?.getTime() ?? null;
-    if (
-      observedAt !== null &&
-      now().getTime() - observedAt <= REPOSITORY_READ_SHARING_FRESH_MS
-    ) {
-      return "internal";
-    }
-    return deps.sharing
-      .sharingOf(turn.workspaceId, turn.agentId, binding.channelId)
-      .catch(() => null);
-  }
+  const sharingNow = channelSharingNow({ ...deps, now });
 
   // A token for one kind of read. No kind's token is used unless every
   // access it holds is `read`: one granted nothing by name would hold all
@@ -462,7 +485,11 @@ export function createConversationRepositoryReads(deps: {
         "runs",
         [
           ...ci.checkRuns.map((of) => run("check", of)),
-          ...ci.workflowRuns.map((of) => run("workflow", of)),
+          // The id read_ci_log takes.
+          ...ci.workflowRuns.map((of) => ({
+            ...run("workflow", of),
+            run_id: of.id,
+          })),
         ],
         dropLast,
       ),
@@ -476,10 +503,189 @@ export function createConversationRepositoryReads(deps: {
     };
   }
 
+  async function pullRequestFiles(
+    turn: ConversationToolTurn,
+    sharing: SlackChannelSharing | null,
+    args: Args<"read_pull_request_files">,
+  ): Promise<Answer> {
+    const { repository, number, path } = args;
+    // Before a token is asked: the path alone says it is never read.
+    if (path !== undefined && repositoryPathBlocked(path)) {
+      return { refused: "blocked_path" };
+    }
+    const open = await opened(turn, sharing, repository, "pull_request");
+    if ("refused" in open) return open;
+    if (path === undefined) {
+      const page = args.page ?? 1;
+      const { files } = await open.api.listPullRequestFiles(number, page);
+      return {
+        // A name is listed whatever it is; only a read of its patch is judged.
+        text: fittedReadResult(
+          {
+            read: "pull_request_files",
+            repository,
+            number,
+            page,
+            next_page: files.length < GITHUB_PAGE_ITEMS ? null : page + 1,
+          },
+          "files",
+          files.map((changed) => ({
+            name: changed.filename,
+            ...(changed.previousFilename === null
+              ? {}
+              : { previous_name: changed.previousFilename }),
+            status: changed.status,
+            additions: changed.additions,
+            deletions: changed.deletions,
+          })),
+          dropLast,
+        ),
+        place: {
+          kind: "pull_request",
+          repository,
+          path: null,
+          number,
+          commit: null,
+        },
+      };
+    }
+    // By its name now alone: a file renamed from a path never read is not
+    // found by that old name, and one renamed from it is not read at all.
+    for (let page = 1; ; page += 1) {
+      const { files } = await open.api.listPullRequestFiles(number, page);
+      const found = files.find((changed) => changed.filename === path);
+      if (found === undefined) {
+        if (files.length < GITHUB_PAGE_ITEMS) return { refused: "not_found" };
+        continue;
+      }
+      if (
+        found.previousFilename !== null &&
+        repositoryPathBlocked(found.previousFilename)
+      ) {
+        return { refused: "blocked_path" };
+      }
+      const shown = {
+        read: "pull_request_file",
+        repository,
+        number,
+        path,
+        status: found.status,
+        ...(found.previousFilename === null
+          ? {}
+          : { previous_name: found.previousFilename }),
+      };
+      const place: RepositoryReadLocation = {
+        kind: "pull_request",
+        repository,
+        path,
+        number,
+        commit: null,
+      };
+      if (found.patch === null) {
+        return {
+          text: JSON.stringify({
+            note: READ_TOOL_DATA_NOTE,
+            ...shown,
+            content: "not_read",
+          }),
+          place,
+        };
+      }
+      return {
+        text: repositoryLineWindow({
+          text: maskSecrets(found.patch),
+          ...(args.from_line === undefined ? {} : { fromLine: args.from_line }),
+          head: shown,
+        }),
+        place,
+      };
+    }
+  }
+
+  async function ciLog(
+    turn: ConversationToolTurn,
+    sharing: SlackChannelSharing | null,
+    args: Args<"read_ci_log">,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const { repository, run_id: runId } = args;
+    // First, so a CI read that is off asks GitHub nothing.
+    const open = await opened(turn, sharing, repository, "ci_log");
+    if ("refused" in open) return open;
+    // The token reads its one repository: another's run is not found there.
+    const jobs: GitHubWorkflowJob[] = [];
+    for (let page = 1; ; page += 1) {
+      const listed = await open.api.listWorkflowRunJobs(runId, page);
+      jobs.push(...listed.jobs.filter((job) => job.runId === runId));
+      if (
+        listed.jobs.length < GITHUB_PAGE_ITEMS ||
+        page * GITHUB_PAGE_ITEMS >= listed.total
+      ) {
+        break;
+      }
+    }
+    const failed = jobs.filter((job) => job.conclusion === "failure");
+    const job =
+      args.job_id === undefined
+        ? failed[0]
+        : jobs.find((one) => one.id === args.job_id);
+    if (args.job_id !== undefined && job === undefined) {
+      return { refused: "not_found" };
+    }
+    const place: RepositoryReadLocation = {
+      kind: "ci_log",
+      repository,
+      path: null,
+      number: runId,
+      commit: null,
+    };
+    const shownJob = (of: GitHubWorkflowJob) => ({
+      id: of.id,
+      name: truncatePost(maskSecrets(of.name), PULL_REQUEST_TITLE_CHARS),
+      status: of.status,
+      conclusion: of.conclusion,
+    });
+    if (job === undefined) {
+      return {
+        text: fittedReadResult(
+          {
+            read: "ci_log",
+            repository,
+            run_id: runId,
+            content: "no_failed_job",
+          },
+          "jobs",
+          jobs.slice(0, CONVERSATION_READ_LIST_LIMIT).map(shownJob),
+          dropLast,
+        ),
+        place,
+      };
+    }
+    const tail = new LogTail(args.before_line);
+    for await (const line of logLines(
+      await open.api.readJobLog(job.id, signal),
+    )) {
+      tail.push(line);
+    }
+    return {
+      text: tail.page({
+        read: "ci_log",
+        repository,
+        run_id: runId,
+        job: shownJob(job),
+        failed_job_ids: failed
+          .slice(0, CONVERSATION_READ_LIST_LIMIT)
+          .map((one) => one.id),
+      }),
+      place,
+    };
+  }
+
   async function answer(
     turn: ConversationToolTurn,
     sharing: SlackChannelSharing | null,
     read: ConversationRepositoryRead,
+    signal: AbortSignal,
   ): Promise<Answer> {
     try {
       switch (read.tool) {
@@ -491,8 +697,12 @@ export function createConversationRepositoryReads(deps: {
           return await file(turn, sharing, read.args);
         case "read_pull_request":
           return await pullRequest(turn, sharing, read.args);
+        case "read_pull_request_files":
+          return await pullRequestFiles(turn, sharing, read.args);
         case "read_ci_status":
           return await ciStatus(turn, sharing, read.args);
+        case "read_ci_log":
+          return await ciLog(turn, sharing, read.args, signal);
       }
     } catch (error) {
       if (error instanceof GitHubGateError) {
@@ -500,6 +710,15 @@ export function createConversationRepositoryReads(deps: {
           refused: refusalOfGate(error.reasonCode),
           gateReason: error.reasonCode,
         };
+      }
+      // GitHub's rate limit: the turn asks GitHub nothing more, and goes on
+      // with what else it has.
+      if (
+        error instanceof GitHubCallError &&
+        (error.status === 429 || error.retryAt !== null)
+      ) {
+        await deps.store.closeRepositoryReads(turn.turnId);
+        return { refused: "unavailable", detail: "github_rate_limited" };
       }
       if (error instanceof GitHubCallError && error.status === 404) {
         return { refused: "not_found" };
@@ -560,7 +779,16 @@ export function createConversationRepositoryReads(deps: {
       if (place.outcome === "refused") {
         return refused({ refused: place.reason });
       }
-      const work = answer(turn, sharing, read);
+      // GitHub refused one of the turn's reads for its rate limit: it is not
+      // asked again in this turn. Listing repositories asks GitHub nothing.
+      if (
+        read.tool !== "list_repositories" &&
+        (await deps.store.repositoryReadsClosed(turn.turnId))
+      ) {
+        return refused({ refused: "unavailable", detail: "closed" });
+      }
+      const stop = new AbortController();
+      const work = answer(turn, sharing, read, stop.signal);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<"late">((resolve) => {
         timer = setTimeout(() => resolve("late"), answerMs);
@@ -572,8 +800,10 @@ export function createConversationRepositoryReads(deps: {
         clearTimeout(timer);
       }
       if (answered === "late") {
-        // What it reads after this is dropped: nothing is kept or handed on.
+        // What it reads after this is dropped: nothing is kept or handed on,
+        // and a log still arriving is no longer taken.
         work.catch(() => {});
+        stop.abort();
         return refused({ refused: "unavailable", detail: "late" });
       }
       if ("refused" in answered) return refused(answered);

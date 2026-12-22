@@ -21,6 +21,7 @@ import * as schema from "../schema.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import {
   type FollowUpWorld,
+  followUpArm,
   followUpArmInput,
   followUpDueSince,
   followUpPlace,
@@ -62,9 +63,7 @@ describe("the permit of a turn a follow-up woke", () => {
       `1700000000.000${100 + threads}`,
     );
     const turnId = await followUpTurn(db, world, topicId);
-    const armed = await createPostgresFollowUpStore(db).armAtomic(
-      followUpArmInput(world, turnId),
-    );
+    const armed = await followUpArm(db, followUpArmInput(world, turnId));
     if (armed.outcome !== "armed") throw new Error(armed.outcome);
     await endedConversationTurn(db, {
       turnId,
