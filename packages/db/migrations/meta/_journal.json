@@ -3522,6 +3522,13 @@
       "when": 1797923039905,
       "tag": "0677_publish_dm",
       "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797923061638,
+      "tag": "0678_publish_notice_carried",
+      "breakpoints": true
     }
   ]
 }
