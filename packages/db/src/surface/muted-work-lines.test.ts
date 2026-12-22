@@ -234,7 +234,7 @@ test("a muted thread is told a person is needed, not that its work started", asy
      UPDATE sessions SET admission_state = 'recovery_required'`,
   );
   const due = async () =>
-    (await outbox().workReportsDue(10)).map((r) => r.report).sort();
+    ((await outbox().workReportsDue?.(10)) ?? []).map((r) => r.report).sort();
   expect(await due()).toEqual(["recovery", "started"]);
   await mute();
   expect(await due()).toEqual(["recovery"]);
