@@ -43,6 +43,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 source scripts/lib/backup-lib.sh
+source scripts/lib/setup-link-token.sh
 
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
@@ -218,6 +219,12 @@ image_id() { docker image inspect --format '{{.Id}}' "$1"; }
 } | tee -a "$record" >&2
 
 api_env src
+# The client signs in as the source's first owner, made from the stack's one
+# setup link. The restored project holds that account, so the seed stays.
+export E2E_OWNER_SECRET="$(openssl rand -hex 32)"
+E2E_SETUP_TOKEN="$(setup_link_token "$E2E_OWNER_EMAIL" src exec -T api)" \
+  || fail "the API issued no setup link"
+export E2E_SETUP_TOKEN
 step turns >"$out/turns.json"
 session="$(jq -r .session_id "$out/turns.json")"
 note "session: ${session}"
