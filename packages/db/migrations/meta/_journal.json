@@ -3571,6 +3571,13 @@
       "when": 1797954034164,
       "tag": "0684_session_model_usage_cache_1h",
       "breakpoints": true
+    },
+    {
+      "idx": 685,
+      "version": "7",
+      "when": 1797959813746,
+      "tag": "0685_checkpoint_remote_base",
+      "breakpoints": true
     }
   ]
 }
