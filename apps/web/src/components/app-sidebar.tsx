@@ -311,7 +311,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
           label: "integrations.nav",
           icon: Plug,
         },
-        (workspaceManage || installationManage) && {
+        workspaceManage && {
           to: "/settings/workspace/mcp-servers",
           label: "settings.mcp.nav",
           icon: Server,
