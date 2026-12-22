@@ -79,6 +79,7 @@ describe("a member's personal API keys", () => {
       name: ko["shell.breadcrumb"],
     });
     expect(within(trail).getByRole("link", { name: "구성원" })).toBeDefined();
+    expect(within(trail).getByText("Mate")).toBeDefined();
   });
 
   test("says so when the member has no key", async () => {
@@ -102,7 +103,44 @@ describe("a member's personal API keys", () => {
     );
     await confirm(user, dialog);
     expect(await within(dialog).findByText("이유를 적으세요.")).toBeDefined();
+    expect(
+      within(dialog).getByRole("textbox").getAttribute("aria-invalid"),
+    ).toBe("true");
     expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+  });
+
+  test("cancel closes the dialog, but nothing does while the key is being revoked", async () => {
+    const user = await setupUser();
+    const answer = Promise.withResolvers<Response>();
+    renderAt(PAGE, { ...routes(), [REVOKE]: () => answer.promise });
+    // A boolean, so that a failure does not print the whole document.
+    const closed = () => screen.queryByRole("alertdialog") === null;
+    await user.click(
+      within(await ask(user)).getByRole("button", { name: "취소" }),
+    );
+    await waitFor(() => expect(closed()).toBe(true));
+
+    const dialog = await ask(user);
+    await user.type(within(dialog).getByRole("textbox"), "leaked");
+    await confirm(user, dialog);
+    await user.keyboard("{Escape}");
+    expect(closed()).toBe(false);
+    answer.resolve(json(200, { receipt_id: RECEIPT_ID }));
+    await waitFor(() => expect(closed()).toBe(true));
+  });
+
+  test("a refused revoke says why instead of asking to try again", async () => {
+    const user = await setupUser();
+    renderAt(
+      PAGE,
+      routes(() => apiError(404, "NOT_FOUND", "gone")),
+    );
+    const dialog = await ask(user);
+    await user.type(within(dialog).getByRole("textbox"), "leaked");
+    await confirm(user, dialog);
+    expect(
+      await within(dialog).findByText(ko["error.NOT_FOUND"]),
+    ).toBeDefined();
   });
 
   test("a revoke sends the trimmed reason, says so and reads the list again", async () => {

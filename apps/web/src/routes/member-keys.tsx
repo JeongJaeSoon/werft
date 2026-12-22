@@ -282,7 +282,6 @@ function RevokeDialog({
           readOnly={revoke.isPending}
           required={true}
           aria-describedby={hintId}
-          aria-invalid={blank || tooLong ? true : undefined}
           onChange={(event) => {
             setReason(event.target.value);
             setBlank(false);
