@@ -3,15 +3,20 @@ import type {
   ConversationCallKey,
   ConversationId,
   ConversationKind,
+  ConversationRuntimeId,
   ConversationTopicId,
   ConversationTurnId,
+  ConversationTurnLeaseId,
+  SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
 import type {
   FollowUpEndReason,
+  FollowUpHoldReason,
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
 import type { Principal } from "../../access-control/index.ts";
+import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { ChannelMembership } from "../../surface/ports/channel-member-checkable.ts";
 import type { FollowUpTry } from "../follow-up-rules.ts";
 
@@ -29,7 +34,7 @@ export type FollowUpRecord = {
   askedBy: FollowUpAskedBy;
   sourceTs: string;
   dueAt: number;
-  /** Kept only while pending. */
+  /** Kept only while open: pending or held. */
   note: string | null;
   state: FollowUpState;
   endReason: FollowUpEndReason | null;
@@ -37,6 +42,8 @@ export type FollowUpRecord = {
   wokenTurnId: ConversationTurnId | null;
   createdAt: number;
   endedAt: number | null;
+  /** When it was held; null unless it is held now. */
+  heldAt: number | null;
 };
 
 export type FollowUpArmInput = {
@@ -48,16 +55,40 @@ export type FollowUpArmInput = {
   sourceTs: string;
   afterMinutes: number;
   note: string;
+  /** The lease the setting turn's runtime asks under. */
+  holder: {
+    runtimeId: ConversationRuntimeId;
+    leaseId: ConversationTurnLeaseId;
+  } & ConversationRuntimeTokenCaller;
+};
+
+/** What a turn that sets a follow-up is, as the server keeps it. */
+export type FollowUpArming = {
+  /** Who asked first along the chain of the follow-up that woke it; null for a turn none woke. */
+  wokenFor: FollowUpAskedBy | null;
+  /**
+   * The post the follow-up rests on: a person's mention the turn answers,
+   * or for a woken turn the post its follow-up rested on. Null for neither.
+   */
+  sourceTs: string | null;
+  /** Who the person who called it is to the workspace, as their call was judged; null when not kept. */
+  authorKind: SlackUserKind | null;
 };
 
 export type FollowUpArm =
   | {
       outcome: "armed";
       followUp: FollowUpRecord;
-      /** The note of the one it replaced in its thread, if one was pending. */
+      /** The note of the one it replaced in its thread, if one was open. */
       replacedNote: string | null;
     }
   | { outcome: "unknown_turn" }
+  // The turn ended, or the lease is no longer the holder's.
+  | { outcome: "not_holder" }
+  // Slack deleted the post it rests on, or one the turn read.
+  | { outcome: "source_deleted" }
+  // The agent is not in the channel now.
+  | { outcome: "unbound" }
   // No Date holds the asked time.
   | { outcome: "bad_time" }
   // A person cancelled the follow-up that woke the setting turn.
@@ -83,7 +114,7 @@ export type FollowUpCancel = {
 /** Why a follow-up could not wake. */
 export type FollowUpDropReason = Exclude<
   FollowUpEndReason,
-  "cancelled_by_person" | "cancelled_by_agent"
+  "cancelled_by_person" | "cancelled_by_agent" | FollowUpHoldReason
 >;
 
 /** A reason no turn wakes that is read outside the store. */
@@ -181,12 +212,14 @@ export type FollowUpListed = FollowUpRecord & {
 export type FollowUpConversation = {
   conversationId: ConversationId;
   closed: boolean;
+  /** Its open follow-ups: pending and held. */
   pending: number;
 };
 
 export type FollowUpPageInput = {
   workspaceId: string;
   agentId: string;
+  /** `pending`: the open ones, pending and held. */
   state: "pending" | "ended" | null;
   /** Only these conversations' follow-ups; null for every one. */
   conversationIds: readonly ConversationId[] | null;
@@ -197,22 +230,30 @@ export type FollowUpPageInput = {
 export type FollowUpAudit = { principal: Principal; receiptId: string };
 
 /**
- * The follow-ups an agent's turns set, one pending per thread. A row leaves
- * `pending` once and keeps no note after. Whether the caller may set or
- * cancel one is judged before these are called.
+ * The follow-ups an agent's turns set, one open per thread: pending, or held
+ * for a person. A row ends once and keeps no note after. Whether the caller
+ * may set or cancel one is judged before these are called.
  */
 export interface FollowUpStore {
+  /** The turn of `workspaceId` that would set a follow-up; null for none. */
+  armingOf(input: {
+    workspaceId: string;
+    turnId: ConversationTurnId;
+  }): Promise<FollowUpArming | null>;
   /**
    * Sets a follow-up in the thread of `armedTurnId`, read in `workspaceId`,
    * due `afterMinutes` from the database's now (raised to the earliest).
-   * One pending there already is `replaced`, never refused: two sets at
+   * One open there already is `replaced`, never refused: two sets at
    * once each succeed, one after the other. A turn woken by a follow-up a
-   * person cancelled sets none: the person's cancel ends the chain.
+   * person cancelled sets none: the person's cancel ends the chain. The
+   * turn, its lease, the posts it rests on and the channel's binding are
+   * read again in the write's transaction, and nothing is written when one
+   * no longer stands.
    */
   armAtomic(input: FollowUpArmInput): Promise<FollowUpArm>;
   /**
-   * Ends the pending follow-up the target names as `cancelled`, once, and
-   * its try waiting in the thread's line with it; null when none is pending
+   * Ends the open follow-up the target names as `cancelled`, once, and
+   * its try waiting in the thread's line with it; null when none is open
    * there, as when it ended already.
    */
   cancelAtomic(input: FollowUpCancelInput): Promise<FollowUpCancel | null>;
@@ -254,7 +295,7 @@ export interface FollowUpStore {
   ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
   /** One follow-up of the workspace; null for any other. */
   find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
-  /** The conversations the agent's follow-ups are in, with pending counts. */
+  /** The conversations the agent's follow-ups are in, with open counts. */
   conversations(
     workspaceId: string,
     agentId: string,

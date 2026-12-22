@@ -221,6 +221,8 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       "read_ci_status",
       "read_ci_log",
     ]);
+    // Nobody asked it: it sets no follow-up.
+    expect(h.enqueued[0]?.[0]).not.toHaveProperty("follow_up_tools");
     const dm = harness({
       issue: {
         outcome: "issued",

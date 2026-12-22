@@ -15,6 +15,7 @@ import {
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   PERSON_TURN_TAKE_MS,
+  type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
@@ -512,10 +513,21 @@ describe("an operator's conversation turn", () => {
     expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
   });
 
-  test("a mention in a channel is queued with the routine draft beside the four, one in a DM without it", async () => {
-    for (const place of ["channel", "dm"] as const) {
-      const tools: unknown[] = [];
-      const mentions = createMentionConversationTurns({
+  test("a mention in a channel's thread is queued with the routine draft and follow-up tools, first try or again; one in a DM with neither", async () => {
+    const queuedTurns: QueuedConversationTurn[] = [];
+    const mention = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION,
+      topicId: TOPIC,
+      installationId: "install-1",
+      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+      requesterUserId: "user-1",
+      text: "remind me when the PR is reviewed",
+      surfaceSubject: null,
+    };
+    const mentionsIn = (place: "channel" | "dm") =>
+      createMentionConversationTurns({
         calls: {
           issueMentionTurn: async () =>
             ({
@@ -530,7 +542,7 @@ describe("an operator's conversation turn", () => {
         },
         queue: {
           async enqueue(turn) {
-            tools.push(turn.decision_tools);
+            queuedTurns.push(turn);
             return "queued";
           },
         },
@@ -555,33 +567,32 @@ describe("an operator's conversation turn", () => {
           },
         } as never,
         runtimeKinds: ["claude_agent_sdk"],
-        retries: {} as never,
+        retries: {
+          requestOf: async () =>
+            ({ ...mention, inputId: crypto.randomUUID(), attempt: 1 }) as never,
+        },
       });
-      await mentions.start(
-        {
-          workspaceId: WORKSPACE,
-          agentId: AGENT,
-          conversationId: CONVERSATION,
-          topicId: TOPIC,
-          installationId: "install-1",
-          message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
-          requesterUserId: "user-1",
-          text: "a report every morning at nine",
-          surfaceSubject: null,
-        } as never,
-        async () => {},
-      );
-      // A runtime that did not say it knows the draft is handed the four
-      // alone when it takes the turn.
-      expect(tools).toEqual([
-        [
-          "reply",
-          "route_to_task",
-          "spawn_task",
-          "no_reply",
-          ...(place === "channel" ? ["propose_routine"] : []),
-        ],
-      ]);
+
+    const channel = mentionsIn("channel");
+    await channel.start(mention as never, async () => {});
+    await channel.retry(crypto.randomUUID() as never, async () => {});
+    await mentionsIn("dm").start(mention as never, async () => {});
+    expect(queuedTurns.map((turn) => turn.follow_up_tools)).toEqual([
+      ["set_follow_up"],
+      ["set_follow_up"],
+      undefined,
+    ]);
+    // A runtime that did not say it knows the draft is handed the four alone
+    // when it takes the turn.
+    const four = ["reply", "route_to_task", "spawn_task", "no_reply"];
+    expect(queuedTurns.map((turn) => turn.decision_tools)).toEqual([
+      [...four, "propose_routine"],
+      [...four, "propose_routine"],
+      four,
+    ]);
+    // A person's turn reads no repository, wherever it is.
+    for (const turn of queuedTurns) {
+      expect(turn).not.toHaveProperty("repository_read_tools");
     }
   });
 
@@ -618,7 +629,7 @@ describe("an operator's conversation turn", () => {
     const turn = await h.turns.nextTurn({
       runtimeId,
       waitMs: 2_000,
-      takes: ["repository_read_tools"],
+      takes: ["repository_read_tools", "follow_up_tools"],
     });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
@@ -627,9 +638,10 @@ describe("an operator's conversation turn", () => {
       "spawn_task",
       "no_reply",
     ]);
-    // Not the agent's own turn: no repository read tool, whatever its
-    // runtime takes.
+    // Not the agent's own turn: no repository read tool, and no person's
+    // call in a thread: no follow-up tool, whatever its runtime takes.
     expect(turn).not.toHaveProperty("repository_read_tools");
+    expect(turn).not.toHaveProperty("follow_up_tools");
     const result = {
       outcome: "completed",
       text: "",
