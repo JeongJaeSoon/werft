@@ -1,7 +1,8 @@
 {
   "extends": "../tsconfig.base.json",
   // Read by scripts/typecheck-test-imports.ts. The files here still carry type
-  // errors of their own, so only a broken import fails the root typecheck.
+  // errors of their own: a broken import fails, every other error is held to
+  // its file's count in tests/typecheck.baseline.ts.
   "include": ["./**/*.ts"],
   "exclude": ["agent-sdk-compat/**"]
 }

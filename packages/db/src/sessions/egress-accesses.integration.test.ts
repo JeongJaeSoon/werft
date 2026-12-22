@@ -634,6 +634,7 @@ describe("what an attempt reached outside, allowed", () => {
         .sort(),
     ).toEqual([
       "agent_id",
+      "allowed_by",
       "attempt_id",
       "bytes_received",
       "bytes_sent",

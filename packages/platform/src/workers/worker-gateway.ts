@@ -181,6 +181,7 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
   workspaceOnlyPlan,
@@ -200,6 +201,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
+import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
   claimedExtensionsOf,
@@ -1316,25 +1318,7 @@ export function createWorkerGateway(deps: {
     });
   }
 
-  // A catalog that moved since the claim (a setting edited in the console)
-  // is not followed: the attempt agreed to one endpoint and one repository.
-  // The proxy is refused rather than pointed somewhere new.
-  function moved(what: string): never {
-    throw new WorkerGatewayError(
-      409,
-      "CATALOG_MISMATCH",
-      `The ${what} changed in the catalog since this attempt was claimed`,
-    );
-  }
   const { marked, heldPublic } = createUpstreamMarking(deps);
-  function forgeUnavailable(): never {
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      "The repository's forge credential could not be issued",
-      true,
-    );
-  }
 
   function githubRefused(error: GitHubGateError): never {
     throw new WorkerGatewayError(
@@ -1964,6 +1948,10 @@ export function createWorkerGateway(deps: {
             binding.repository?.id ?? null,
           );
           await recordIssuedAttribution(binding.sessionId, git, gitAuthor);
+          await work.recordLaunch({
+            executionId: request.execution_id,
+            ...launchContents(binding, extensions, mcp),
+          });
           const issued = await issuedBundlesOf(binding.sessionId);
           const additional = await additionalWorkspaceRepositories(
             binding.sessionId,

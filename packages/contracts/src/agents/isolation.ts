@@ -49,7 +49,8 @@ export const ISOLATION_DECIDED_BY_VALUES = [
   "agent_setting",
   "installation",
 ] as const;
-export type IsolationDecidedBy = (typeof ISOLATION_DECIDED_BY_VALUES)[number];
+export const isolationDecidedBySchema = z.enum(ISOLATION_DECIDED_BY_VALUES);
+export type IsolationDecidedBy = z.infer<typeof isolationDecidedBySchema>;
 
 /** Why a launch got a weaker runtime than its level asks for. */
 export const ISOLATION_DEVIATION_VALUES = [

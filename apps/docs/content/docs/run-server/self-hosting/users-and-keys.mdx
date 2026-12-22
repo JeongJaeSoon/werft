@@ -181,7 +181,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 - 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: web_session_required`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
 ### 5. 멤버 내보내기와 인수
 
-admin이 콘솔 **구성원** 화면에서 멤버를 비활성화한다. 이 동작은 화면 전용이며 API key나 스크립트로 부를 수 없다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`). 비상 관리자도 다른 admin을 비상 관리자로 바꾸기 전에는 비활성으로 만들 수 없다(`409 REVISION_CONFLICT`, `reason_code: emergency_admin`).
+admin이 콘솔 **구성원** 화면에서 멤버를 비활성화한다. 이 동작은 화면 전용이며 API key나 스크립트로 부를 수 없다. 다른 admin도 비활성으로 만들 수 있다. 자기 자신은 비활성으로 만들 수 없고(`403 SELF_PROTECTED`), 마지막 살아 있는 admin도 비활성으로 만들 수 없다(`409 LAST_ADMIN`). 비상 관리자도 다른 admin을 비상 관리자로 바꾸기 전에는 비활성으로 만들 수 없다(`409 REVISION_CONFLICT`, `reason_code: emergency_admin`). Primary Owner는 비활성으로 만들거나 정지하거나 member로 내릴 수 없다(`403`). Primary Owner는 workspace마다 한 사람이고 늘 살아 있는 admin이며, [감사 열람](#7-공유-범위-밖의-세션)은 이 사람만 한다. 첫 admin을 만들거나 admin을 복구하면 그 사람이 Primary Owner가 된다. 이 기능 전에 설치한 workspace는 올릴 때 마지막으로 만들거나 복구한 admin이, 그 사람이 살아 있는 admin이 아니면 가장 오래된 살아 있는 admin이 된다. 지금은 다른 사람에게 넘기는 기능이 없다.
 
 - 한 번에 membership을 비활성으로 만들고, 그 사람의 로그인 세션 전부와 그 workspace의 개인 key를 폐기하고, 연결된 Slack 계정을 회수한다. 에이전트 key는 건드리지 않는다.
 - 그 사람이 요청한 turn은 멈춘다. 줄 서 있던 것은 취소되고, 돌던 것은 중단 요청을 받고, 답을 기다리며 세워 둔 것은 포기한다. 다른 사람이 요청한 turn은 그대로 돈다.
@@ -205,7 +205,7 @@ admin이 콘솔 **구성원** 화면에서 멤버를 비활성화한다. 이 동
 admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않는다(`404`). 그런 세션은 아래 길로만 다룬다. 사유(`justification`, 1000자까지)는 판정 기록에 남는다. 관리 목록, 감사 열람, 관리 복구는 화면이 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다. 관리 종료는 화면에서 한다.
 
 - **관리 목록.** `GET /v1/admin/sessions`는 admin이 범위와 관계없이 workspace의 세션을 최근 것부터 본다. 항목은 만든 사람, agent release, 상태, 공유 범위 같은 메타데이터뿐이고 메시지·제목·요약은 없다.
-- **감사 열람.** `POST /v1/sessions/{id}/audit-read`는 세션 상세와 turn 한 페이지(`cursor`·`limit`)를 돌려주고, 읽을 때마다 감사 기록이 하나 남는다. 읽기만 하므로 그 뒤에도 메시지·응답·종료는 `404`다. 다음 쪽을 읽을 때도 아래 셋을 모두 보낸다. 글과 근거 번호가 빠졌거나 공백뿐이면, 또는 종류가 빠졌으면 아무것도 읽지 않고 `403`(`reason_code: justification_required`)이며, 거절도 감사 기록에 남는다. 사유가 없을 때 예전에는 `400`이었지만 이제는 `403`이다. 종류가 다섯 값 밖이면(빈 글·공백 포함) `400`이다.
+- **감사 열람.** `POST /v1/sessions/{id}/audit-read`는 [Primary Owner](#5-멤버-내보내기와-인수)만 부를 수 있고 다른 admin은 `403`이다. 세션 상세와 turn 한 페이지(`cursor`·`limit`)를 돌려주고, 읽을 때마다 감사 기록이 하나 남는다. 읽기만 하므로 그 뒤에도 메시지·응답·종료는 `404`다. 다음 쪽을 읽을 때도 아래 셋을 모두 보낸다. 글과 근거 번호가 빠졌거나 공백뿐이면, 또는 종류가 빠졌으면 아무것도 읽지 않고 `403`(`reason_code: justification_required`)이며, 거절도 감사 기록에 남는다. 사유가 없을 때 예전에는 `400`이었지만 이제는 `403`이다. 종류가 다섯 값 밖이면(빈 글·공백 포함) `400`이다.
   - `justification_category`: 사유의 종류. `security_incident`(보안 사고), `legal_request`(법무 요청), `subject_request`(당사자 요청), `incident_support`(장애 지원), `other`(기타) 가운데 하나다.
   - `justification`: 왜 읽는지 적는 글. 1000자까지다.
   - `justification_reference`: Werft 밖의 근거 기록. 티켓 번호, 사건 번호, 링크 같은 것으로 200자까지다.

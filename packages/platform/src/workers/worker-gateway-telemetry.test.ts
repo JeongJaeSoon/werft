@@ -60,6 +60,7 @@ function build(
 ) {
   const work = {
     claimAtomic: async () => ({ outcome: "claimed", binding: bound }),
+    recordLaunch: async () => {},
     nextInputAtomic: async (input: { now: Date }) => ({
       outcome: "ok",
       leaseExpiresAt: new Date(input.now.getTime() + 30_000),

@@ -375,12 +375,19 @@ describe("sessions screen without the approval inbox", () => {
     expect(screen.queryByRole("button", { name: /^허용/ })).toBeNull();
   });
 
-  test("the status tabs are the underline variant, not the segmented track", async () => {
+  test("renders a session and its status tabs from an older server without routine provenance", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+        json(200, {
+          items: [summary(SESSION_ID, { title: "기존 세션" })],
+          next_cursor: null,
+        }),
     });
+    await screen.findByRole("table");
+    expect(
+      await screen.findByRole("link", { name: opener("기존 세션") }),
+    ).toBeDefined();
     const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
     expect(tabs.getAttribute("data-variant")).toBe("line");
   });

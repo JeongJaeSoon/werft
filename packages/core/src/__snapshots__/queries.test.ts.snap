@@ -244,6 +244,7 @@ exports[`query keys 1`] = `
     "id-1",
     "github-work",
   ],
+  "sessionLaunchRecords": [Function],
   "sessionOutcomes": [Function],
   "sessionShare": [
     {
@@ -957,6 +958,35 @@ exports[`query options and the request each query makes 1`] = `
         "github-work",
       ],
       "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
+  "sessionLaunchRecordsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/launch-records",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+            "query": {
+              "limit": 100,
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "launch-records",
+      ],
       "retry": false,
     },
   },

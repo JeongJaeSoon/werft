@@ -26,6 +26,7 @@ import type {
   TaskInterpretation,
   TurnDetail,
   TurnSummary,
+  WorkerRuntime,
 } from "@werft-ai/contracts";
 import type {
   CallerLimitDimension,
@@ -280,8 +281,20 @@ export type AppendMessageResult =
 
 // Storage rows carry the session's spec source; the service turns it into
 // the runtime view. Null for a session with no spec pin.
-export type SessionRecord = Omit<SessionSummary, "runtime"> & {
+export type StartingRoutine = {
+  id: string;
+  name: string;
+  agentId: string;
+  scheduleText: string;
+};
+
+export type SessionRecord = Omit<
+  SessionSummary,
+  "runtime" | "routine_source"
+> & {
   spec: SpecSource | null;
+  /** Undefined for other sessions, null when the starting routine is gone. */
+  startingRoutine?: StartingRoutine | null;
   // Where the session started in Slack, for the service to name the channel
   // for the viewer. Never exposed.
   slackPlace?: StartPlace | null;
@@ -290,8 +303,12 @@ export type SessionRecord = Omit<SessionSummary, "runtime"> & {
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
   slackPlace?: StartPlace | null;
 };
-export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
+export type SessionDetailRecord = Omit<
+  SessionDetail,
+  "runtime" | "routine_source"
+> & {
   spec: SpecSource | null;
+  startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
@@ -310,6 +327,9 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // Whether the session row names an execution now. `execution` alone cannot
   // say: once released it still shows the last attempt's. Never exposed.
   holds_execution: boolean;
+  // The runtime of the worker running the session now; null or absent when
+  // none does. Never exposed: the service makes it `isolation_level`.
+  running_runtime?: WorkerRuntime | null;
   // Whose budget account refused one of the session's calls since its last
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:

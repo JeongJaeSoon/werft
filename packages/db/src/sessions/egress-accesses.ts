@@ -23,6 +23,8 @@ export type EgressAccessAddress = {
   host: string;
   port: number;
   network: "public" | "private";
+  /** The wildcard row's host that opened a forward address; none else. */
+  allowedBy?: string;
 };
 
 /** The turn the attempt has open now, the one the forward mark picks. */
@@ -78,6 +80,7 @@ export async function recordEgressAccess(
       hostTruncated: stored.truncated,
       port: input.port,
       network: input.network,
+      allowedBy: input.allowedBy ?? null,
     })
     .onConflictDoNothing()
     .returning({ id: egressAccesses.id });

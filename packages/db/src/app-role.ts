@@ -123,10 +123,20 @@ const AUDIT_TABLES: readonly {
  */
 const RECEIPT_SETTLE_COLUMNS = ["status", "result", "error", "updated_at"];
 /**
- * What a launch plan fills in once: the launch it was used for, and the time a
- * newer plan replaced it. What it decided stays as written.
+ * What a launch plan fills in once: the launch it was used for, the time a
+ * newer plan replaced it, and the launch record the reservation and the claim
+ * add. What it decided stays as written.
  */
-const LAUNCH_PLAN_FILL_COLUMNS = ["worker_launch_id", "superseded_at"];
+const LAUNCH_PLAN_FILL_COLUMNS = [
+  "worker_launch_id",
+  "superseded_at",
+  "generation",
+  "image",
+  "runtime_class_name",
+  "disk",
+  "extensions",
+  "launched_at",
+];
 /**
  * What the role loses on the audit export's tables and its version sequence.
  * A mark says an audit row is not yet in the bucket: a trigger puts it up,

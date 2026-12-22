@@ -7,11 +7,12 @@ import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 import type { ApprovalLayout } from "./session-actions.tsx";
 
-const { render, waitFor, act } = await setupDom();
+const { render, waitFor, act, fireEvent } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../provider.tsx");
 const { ApprovalInbox } = await import("./approval-inbox.tsx");
+const { InboxRequest } = await import("./inbox-request.tsx");
 const { PendingAnswers } = await import("./session-actions.tsx");
 const { readConsoleAgain } = await import("../console-stream.ts");
 type ApprovalInboxProps = import("./approval-inbox.tsx").ApprovalInboxProps;
@@ -381,6 +382,42 @@ describe("ApprovalInbox", () => {
       expect(view.queryByText(/instruction/i)).toBeNull();
     });
   }
+
+  test.each([
+    ["Enter로", "{Enter}"],
+    ["Space로", "[Space]"],
+    ["클릭으로", ""],
+  ])("수신함에서 %s 펼치면 까닭 칸에 초점이 간다", async (_, press) => {
+    const user = await setupUser();
+    const initialFocus = document.activeElement;
+    const view = renderInbox({
+      open: [],
+      body: (
+        <InboxRequest
+          sessionId={SESSION_ID}
+          request={permission("req_1", "Bash")}
+          labels={{ allow: "Allow", deny: "Deny", showInput: "Show input" }}
+        />
+      ),
+    });
+    const toggle = view.getByRole("button", { name: "Add a reason" });
+    expect(document.activeElement === initialFocus).toBe(true);
+
+    if (press) {
+      toggle.focus();
+      await user.keyboard(press);
+    } else {
+      await user.click(toggle);
+    }
+    const field = view.getByRole("textbox", { name: "Why deny? (optional)" });
+    expect(document.activeElement === field).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(
+      view.queryByRole("textbox", { name: "Why deny? (optional)" }),
+    ).toBeNull();
+    expect(document.activeElement === toggle).toBe(true);
+  });
 
   const TEXT_REFUSALS = [
     {

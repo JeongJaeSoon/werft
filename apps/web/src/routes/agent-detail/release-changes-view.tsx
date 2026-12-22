@@ -29,6 +29,7 @@ import {
 const AREA: Record<ReleaseArea, MessageKey> = {
   repositories: "agent.releases.area.repositories",
   model: "agent.releases.area.model",
+  instructions: "agent.releases.area.instructions",
   tools: "agent.releases.area.tools",
   settings: "agent.releases.area.settings",
   secrets: "agent.releases.area.secrets",
@@ -38,6 +39,7 @@ const FIELD: Record<string, MessageKey> = {
   repositories: "agent.releases.field.repositories",
   model: "agent.releases.field.model",
   judgmentModel: "agent.releases.field.judgmentModel",
+  agentsMd: "agent.releases.area.instructions",
   tools: "agent.releases.field.tools",
   toolPolicy: "agent.releases.field.toolPolicy",
   connection: "agent.releases.field.connection",

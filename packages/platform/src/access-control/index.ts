@@ -19,6 +19,7 @@ export {
   type Caller,
   deciderKeyOf,
   MANAGEMENT_ROLES,
+  PRIMARY_OWNER_ACTIONS,
   type Principal,
   receiptActorOf,
 } from "./policy.ts";

@@ -38,6 +38,12 @@ export class AuthorizationUndecidedError extends SessionServiceError {
 export const NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "Resource not found");
 
+export const PRIMARY_OWNER = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "The primary owner stays an active admin",
+  );
+
 /** The emergency admin stays a live admin with a password. */
 export const EMERGENCY_ADMIN = () =>
   new SessionServiceError(

@@ -22,6 +22,10 @@ export const HEAVIEST_FIRST = [
 
 export const LOCAL_JOBS = 3;
 
+export function defaultJobs(env = process.env) {
+  return env.CI && env.CI !== "false" ? availableParallelism() : LOCAL_JOBS;
+}
+
 const repoRoot = join(import.meta.dir, "..");
 
 type Manifest = {
@@ -166,12 +170,7 @@ if (import.meta.main) {
     options: { jobs: { type: "string" } },
     strict: true,
   });
-  const jobs =
-    values.jobs === undefined
-      ? process.env.CI && process.env.CI !== "false"
-        ? availableParallelism()
-        : LOCAL_JOBS
-      : +values.jobs;
+  const jobs = values.jobs === undefined ? defaultJobs() : +values.jobs;
   if (!Number.isInteger(jobs) || jobs < 1) {
     console.error("--jobs needs a positive integer");
     process.exit(2);
