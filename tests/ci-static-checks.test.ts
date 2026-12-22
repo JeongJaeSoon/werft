@@ -696,7 +696,12 @@ const plannedConsumers = [
 ] as const;
 
 // The heavy jobs `integration` holds to the plan; `check` does not wait for them.
-const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
+const heavyConsumers = [
+  "k8s-smoke",
+  "sdk-pack-smoke",
+  "ui-pack",
+  "compose-scenes",
+] as const;
 
 function productNeeds() {
   return {
@@ -926,6 +931,7 @@ test("required integration never treats an unplanned skip as success", () => {
     "k8s-smoke",
     "sdk-pack-smoke",
     "ui-pack",
+    "compose-scenes",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -976,6 +982,7 @@ const planKey = {
   "k8s-smoke": "k8s",
   "sdk-pack-smoke": "sdk_pack",
   "ui-pack": "ui_pack",
+  "compose-scenes": "compose_scenes",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1000,12 +1007,14 @@ test.each(heavyConsumers)(
           k8s: "false",
           sdk_pack: "false",
           ui_pack: "false",
+          compose_scenes: "false",
           [flag]: plan,
         },
       },
       "k8s-smoke": { result: "skipped" },
       "sdk-pack-smoke": { result: "skipped" },
       "ui-pack": { result: "skipped" },
+      "compose-scenes": { result: "skipped" },
       [job]: result === undefined ? undefined : { result },
     });
     expect(heavyVerdict(needs("true", "success"))).toBe(0);
