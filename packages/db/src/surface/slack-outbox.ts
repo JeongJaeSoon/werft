@@ -159,7 +159,7 @@ import {
   reportsWorkOnly,
 } from "./link-posting.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
+import { passesMute } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -455,7 +455,7 @@ const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 // Whether link `l` still takes the row: not revoked, and either the cleanup's
 // line or unmuted and posting its kind. A closed link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL AND (${cleanupNoticeRow(row)} OR (NOT l.muted
+  l.revoked_at IS NULL AND (${passesMute(row)} OR (NOT l.muted
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
     WHEN 'input_notice' THEN ${postsPrompts(sql.raw("l"))}

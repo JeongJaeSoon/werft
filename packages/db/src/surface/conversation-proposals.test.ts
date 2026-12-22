@@ -590,7 +590,7 @@ describe("an expired proposal's post", () => {
     }
     const [row] = await proposalsOf(topic);
     if (row === undefined) throw new Error("no proposal");
-    return { topic, turnId, proposalId: row.id };
+    return { topic, turnId, proposalId: row.id as TaskProposalId };
   }
 
   const pastExpiry = (proposalId: string) =>
@@ -746,6 +746,7 @@ describe("an expired proposal's post", () => {
     await linkSlack(starter, TEAM, "U0STARTER");
 
     await messages().closeStarted({
+      proposalId: starting.proposalId,
       turnId: starting.turnId as ConversationTurnId,
       agentId: AGENT,
     });
@@ -768,6 +769,7 @@ describe("an expired proposal's post", () => {
     await linkSlack(starter, "T0ELSEWHERE", "U0ELSEWHERE2");
 
     await messages().closeStarted({
+      proposalId: starting.proposalId,
       turnId: starting.turnId as ConversationTurnId,
       agentId: AGENT,
     });
@@ -783,6 +785,7 @@ describe("an expired proposal's post", () => {
     await startedBy(waiting.proposalId);
     await expect(
       messages().closeStarted({
+        proposalId: waiting.proposalId,
         turnId: waiting.turnId as ConversationTurnId,
         agentId: AGENT,
       }),
@@ -856,6 +859,7 @@ describe("an expired proposal's post", () => {
     const { starter, sessionId } = await startedBy(second);
     await linkSlack(starter, TEAM, "U0INTRODUCER");
     await messages().closeStarted({
+      proposalId: second,
       turnId: turnId as ConversationTurnId,
       agentId: AGENT,
     });

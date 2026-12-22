@@ -82,6 +82,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // Making a routine and stopping it are judged as a start in its channel;
   // this turns one on again or deletes it, beside the one who made it.
   "routine.manage": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
+  // The same people turn one on again; this alone is let through on Slack.
+  "routine.resume": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
   "session.read": { scope: "sessions:read", readOnly: true },
   "session.submit": { scope: "sessions:write" },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },

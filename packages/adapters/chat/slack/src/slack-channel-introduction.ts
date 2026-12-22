@@ -139,11 +139,15 @@ export function slackStartCardBlocks(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
 ): unknown[] | undefined {
   const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
-  if (claim.kind === "task_proposal" && claim.body.proposal_id !== undefined) {
+  if (
+    (claim.kind === "task_proposal" || claim.kind === "look_around_proposal") &&
+    claim.body.proposal_id !== undefined
+  ) {
     return slackTaskProposalMessage({
       locale,
       proposalId: claim.body.proposal_id,
       text: claim.body.text,
+      lookAround: claim.kind === "look_around_proposal",
     }).blocks;
   }
   return claim.kind === "channel_introduction" &&

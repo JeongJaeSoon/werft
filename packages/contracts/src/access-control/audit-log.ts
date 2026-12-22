@@ -135,6 +135,14 @@ export const auditEventSchema = z
         description:
           "Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads \"routine, agent\" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word.",
       }),
+    key_revocation: z
+      .object({ name: z.string().nullable(), reason: z.string() })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given.",
+      }),
     counted: z
       .object({
         count: z.number().int().positive(),
