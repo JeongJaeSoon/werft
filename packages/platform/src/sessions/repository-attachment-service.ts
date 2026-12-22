@@ -11,8 +11,10 @@ import {
   type WerftConfigReadOutcome,
 } from "@werft-ai/contracts";
 import { NOT_FOUND, SessionServiceError } from "../access-control/index.ts";
-import type { WerftConfigKey } from "../agents/werft-config/ports.ts";
-import { WERFT_CONFIG_READ_TIMEOUT_MS } from "../agents/werft-config/read.ts";
+import {
+  WERFT_CONFIG_READ_TIMEOUT_MS,
+  type WerftConfigKey,
+} from "../agents/index.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import type {
   GitHubGateStore,
