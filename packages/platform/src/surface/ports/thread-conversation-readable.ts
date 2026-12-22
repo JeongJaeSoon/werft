@@ -1,15 +1,34 @@
+/** A Slack thread of the agent's, by its team, channel and root ts. */
+export type AgentThread = {
+  agentId: string;
+  teamId: string;
+  channelId: string;
+  threadTs: string;
+};
+
 /**
- * Where the agent's conversation in a thread with no work stands: a turn of
- * its topic out answering, or the oldest one waiting its turn and for how
- * many seconds; null when none is either, or the thread has no topic.
+ * Where the agent's conversation in a thread with no work stands. `turn`: a
+ * turn of its topic out answering, or the oldest one waiting its turn and
+ * for how many seconds; null when none is either, or the thread has no
+ * topic. `muted`: `!mute` keeps its answers out of the thread.
  */
 export interface ThreadConversationReadable {
-  conversationTurnOf(thread: {
-    agentId: string;
-    teamId: string;
-    channelId: string;
-    threadTs: string;
-  }): Promise<
-    { state: "answering" } | { state: "waiting"; seconds: number } | null
-  >;
+  conversationOf(thread: AgentThread): Promise<{
+    turn: { state: "answering" } | { state: "waiting"; seconds: number } | null;
+    muted: boolean;
+  }>;
+}
+
+/**
+ * Mutes or unmutes the agent's conversation in a thread with no work. A
+ * channel thread with no topic gets one to mute; a DM thread's is only
+ * found, its topic naming a person. `changed`: it was the other way; `same`:
+ * so already, or nothing to unmute; `no_topic`: a DM thread with none,
+ * nothing written.
+ */
+export interface ThreadConversationMutable {
+  setConversationMuted(
+    thread: AgentThread & { workspaceId: string; dm: boolean },
+    muted: boolean,
+  ): Promise<"changed" | "same" | "no_topic">;
 }

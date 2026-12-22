@@ -8,9 +8,11 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   ENDED_SESSION_STATUSES,
+  normalizeSessionTitle,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
+  type ConversationRoutineDraft,
   type ConversationTaskDraft,
   type ConversationToolTurn,
   holdsLease,
@@ -54,6 +56,16 @@ const taskDraftOf = (
   goal: decision.goal,
   doneWhen: decision.done_when,
   repository: decision.repository ?? null,
+});
+
+const routineDraftOf = (
+  decision: Extract<ConversationDecision, { tool: "propose_routine" }>,
+): ConversationRoutineDraft => ({
+  name: normalizeSessionTitle(decision.name),
+  instructions: decision.instructions,
+  schedule: decision.schedule,
+  timeZone: decision.time_zone,
+  runTokenMax: decision.run_token_max ?? null,
 });
 
 type AdmitRow = {
@@ -276,10 +288,16 @@ export function createPostgresConversationReadToolStore(
                     // A reply's answer, or the words a proposal is posted with.
                     decision.tool === "reply" ||
                     decision.tool === "propose_task" ||
+                    decision.tool === "propose_routine" ||
                     decision.tool === "introduce"
                       ? decision.body
                       : null
                   },
+                  routine_draft = ${
+                    decision.tool === "propose_routine"
+                      ? JSON.stringify(routineDraftOf(decision))
+                      : null
+                  }::jsonb,
                   task_draft = ${
                     decision.tool === "spawn_task" ||
                     decision.tool === "propose_task"
@@ -367,6 +385,23 @@ export function createPostgresConversationReadToolStore(
         UPDATE conversation_turn_permits
         SET thread_reads = GREATEST(thread_reads, ${CONVERSATION_TURN_THREAD_READ_LIMIT})
         WHERE turn_id = ${turnId}::uuid`);
+    },
+
+    async closeRepositoryReads(turnId) {
+      await db.execute(sql`
+        UPDATE conversation_turn_permits
+        SET repository_reads_closed_at = COALESCE(repository_reads_closed_at, now())
+        WHERE turn_id = ${turnId}::uuid`);
+    },
+
+    async repositoryReadsClosed(turnId) {
+      const [row] = rowsOf<{ closed: boolean }>(
+        await db.execute(sql`
+          SELECT repository_reads_closed_at IS NOT NULL AS closed
+          FROM conversation_turn_permits
+          WHERE turn_id = ${turnId}::uuid`),
+      );
+      return row?.closed === true;
     },
 
     addDirectSources(turnId, keys) {

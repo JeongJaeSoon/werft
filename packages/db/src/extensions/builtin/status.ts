@@ -26,6 +26,7 @@ import {
   turns,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
+import { heardListen } from "../../surface/index.ts";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -200,7 +201,7 @@ async function requesterOf(
 }
 
 /** An author GitHub App of the workspace with an installation not suspended. */
-async function githubAppInstalled(
+export async function githubAppInstalled(
   db: Database,
   workspaceId: string,
 ): Promise<boolean> {
@@ -295,7 +296,8 @@ async function listeningChannels(
   const rows = await db
     .select({
       channelId: surfaceBindings.externalSurfaceId,
-      listen: surfaceBindings.listen,
+      // What the channel hears, the agent's speaking first included.
+      listen: heardListen("surface_bindings"),
       conversationId: conversations.id,
       name: conversations.channelName,
       kind: sql<string | null>`${channelKindOf(sql`${conversations}`)}`,

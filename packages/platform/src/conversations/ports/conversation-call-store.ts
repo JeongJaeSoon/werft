@@ -1,4 +1,5 @@
 import type {
+  BindingListen,
   BudgetAccountId,
   BudgetRootKind,
   ConversationCallClass,
@@ -412,7 +413,11 @@ export type ConversationUnsolicitedTurnInput = Omit<
 };
 
 export type ConversationUnsolicitedTurnIssue =
-  | ConversationTurnPermitIssue
+  // `listen`: the channel's, read with its binding as the turn was written.
+  | (Extract<ConversationTurnPermitIssue, { outcome: "issued" }> & {
+      listen: BindingListen;
+    })
+  | Exclude<ConversationTurnPermitIssue, { outcome: "issued" }>
   // The judgment has its turn already.
   | { outcome: "duplicate" }
   | { outcome: "source_deleted" }
