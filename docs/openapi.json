@@ -60892,7 +60892,10 @@
                         "place_unreachable",
                         "thread_work_stopped",
                         "budget_refused",
-                        "membership_unconfirmed"
+                        "membership_unconfirmed",
+                        "unchanged",
+                        "source_unreadable",
+                        "awaited_input"
                       ]
                     },
                     {
