@@ -274,6 +274,11 @@ export type RoutinePassDeps = {
   ): Promise<"unreadable" | LookAroundSourceMark[]>;
   /** Where a look-around run opens its session, with no thread of its own. */
   sessions: Pick<SessionService, "createSession">;
+  /**
+   * What look-around runs that are over proposed and is not posted yet, up
+   * to `limit` proposals: each written once however often it is asked for.
+   */
+  postLookAroundProposals(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
   threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
@@ -852,6 +857,16 @@ export async function runRoutinePass(
     if (unread !== null) throw unread;
     return result;
   };
+
+  // Before the runs: a run this pass ends is posted by the next one. One that
+  // fails to post leaves the runs to go on.
+  try {
+    await deps.postLookAroundProposals(options.limit);
+  } catch (error) {
+    deps.logger.warn("Look-around proposals not posted", {
+      error: error instanceof Error ? error.message : "error",
+    });
+  }
 
   // Every open run is read, a page at a time: one waiting on a person stays
   // open for long, and must not keep the pass from the runs behind it.

@@ -30,6 +30,7 @@ import {
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
   createPostgresLinkedAccountStore,
+  createPostgresLookAroundPosts,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -754,6 +755,7 @@ export function slackRoutineRuns(deps: {
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    postLookAroundProposals: createPostgresLookAroundPosts(db, deps.outbox),
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),

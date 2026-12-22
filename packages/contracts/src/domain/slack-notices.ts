@@ -318,6 +318,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again for the task's first turn.
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
+  // A look-around run's post over what it proposed, `{name}` its routine and
+  // `{count}` the proposals, each a card in its thread; and a card's line
+  // before how a person would know the task is done.
+  lookAroundPostHeading:
+    "'{name}' 둘러보기에서 할 만한 일을 {count}개 찾았어요. 스레드의 제안마다 [시작]을 누르면 작업을 열어요.",
+  lookAroundDoneWhen: "끝났다고 볼 때:",
   // Once per notice in the thread of a session long unused, its {days} the
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
@@ -606,6 +612,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
+    lookAroundPostHeading:
+      "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
+    lookAroundDoneWhen: "完了の目安:",
     cleanupNoticeTask:
       "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
@@ -871,6 +880,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Starting didn't finish just now. Press again in a moment to carry on",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
+    lookAroundPostHeading:
+      "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
+    lookAroundDoneWhen: "Done when:",
     cleanupNoticeTask:
       "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupNoticeSession:

@@ -52,6 +52,21 @@ export function slackTaskProposalMessage(input: {
 }
 
 /**
+ * A look-around run's post over the proposals in its thread: its words as
+ * plain text, so the goals the model wrote mention no one.
+ */
+export function slackLookAroundPostMessage(text: string): {
+  text: string;
+  blocks: unknown[];
+} {
+  const section = plain(text);
+  return {
+    text: escapeMrkdwn(section.text),
+    blocks: [{ type: "section", text: section }],
+  };
+}
+
+/**
  * The same post once its proposal expired: its words as they were, a line
  * saying it expired, and no [Start] left to press.
  */
