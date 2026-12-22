@@ -259,7 +259,7 @@ In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `
 - A runtime without `CONVERSATION_RUNTIME_TOKEN` that meets an older api, which does not know enrolment, keeps asking and joins when the new api is up. One with the value runs on it meanwhile.
 - Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so set agents that are `on` or `shadow` to **Off** before you roll back. One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
 
-With no runtime, an agent that is `on` cannot answer a mention or a direct message, and one that is `shadow` can still move to `on` after a day. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and pick **Off** as described under [Conversation mode (operator)](/integrations/slack-use#turn-it-on-and-off). An agent created after you turn the runtime off can also move up by itself after its first invite, so check again.
+With no runtime, an agent that is `on` cannot answer a mention or a direct message, and one that is `shadow` can still move to `on` after a day. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and pick **Off** as described under [Conversation mode (operator)](/integrations/slack-use). An agent created after you turn the runtime off can also move up by itself after its first invite, so check again.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 

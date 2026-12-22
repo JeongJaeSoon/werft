@@ -237,7 +237,7 @@ scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admi
 scripts/test-ops.sh start --conversation-runtime
 ```
 
-런타임은 메모리 `2560m`를 더 쓴다. env 파일에 따로 넣을 값은 없다. 런타임이 api에 등록해 제 비밀 값을 받는다. `scripts/test-ops.sh status`에서 `conversation-runtime`이 healthy인지 확인한다. 끄려면 먼저 `on`이나 `shadow`인 에이전트를 [대화 방식 바꾸기(운영자)](/integrations/slack-use#켜고-끄기)로 **끔**으로 내린다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾는다. 그다음 `stop`한 뒤 `/var/lib/werft/test-ops/conversation-runtime`(`TEST_OPS_STATE_DIR`를 바꿨으면 그 아래)을 지우고 `start`한다.
+런타임은 메모리 `2560m`를 더 쓴다. env 파일에 따로 넣을 값은 없다. 런타임이 api에 등록해 제 비밀 값을 받는다. `scripts/test-ops.sh status`에서 `conversation-runtime`이 healthy인지 확인한다. 끄려면 먼저 `on`이나 `shadow`인 에이전트를 [대화 방식 바꾸기(운영자)](/integrations/slack-use)로 **끔**으로 내린다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾는다. 그다음 `stop`한 뒤 `/var/lib/werft/test-ops/conversation-runtime`(`TEST_OPS_STATE_DIR`를 바꿨으면 그 아래)을 지우고 `start`한다.
 
 ## 확인
 

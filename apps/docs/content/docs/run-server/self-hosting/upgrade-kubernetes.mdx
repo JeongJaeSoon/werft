@@ -259,7 +259,7 @@ Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnava
 - `CONVERSATION_RUNTIME_TOKEN`이 없는 런타임은 등록을 모르는 옛 api를 만나면 계속 다시 묻고, 새 api가 뜨면 붙는다. 값이 있는 런타임은 그때 그 값으로 돈다.
 - 앞 릴리스로 되돌리면 그 chart의 값대로 돈다. 켠 적이 없던 설치는 런타임이 다시 꺼지므로, 되돌리기 전에 `on`이나 `shadow`인 에이전트를 **끔**으로 내린다. 켰던 설치의 앞선 chart 런타임은 `<release>-worker` 계정과 `CONVERSATION_RUNTIME_TOKEN`으로 돈다.
 
-런타임 없이 `on`인 에이전트는 멘션과 DM에 답하지 못하고, `shadow`인 에이전트는 하루 뒤 `on`으로 올라갈 수 있다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾고, [대화 방식 바꾸기(운영자)](/integrations/slack-use#켜고-끄기)로 **끔**을 고른다. 런타임을 끈 뒤에 만든 에이전트도 첫 초대 뒤에 저절로 올라갈 수 있으니 다시 확인한다.
+런타임 없이 `on`인 에이전트는 멘션과 DM에 답하지 못하고, `shadow`인 에이전트는 하루 뒤 `on`으로 올라갈 수 있다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾고, [대화 방식 바꾸기(운영자)](/integrations/slack-use)로 **끔**을 고른다. 런타임을 끈 뒤에 만든 에이전트도 첫 초대 뒤에 저절로 올라갈 수 있으니 다시 확인한다.
 
 ### 노드를 비울 때 도는 turn 지키기
 

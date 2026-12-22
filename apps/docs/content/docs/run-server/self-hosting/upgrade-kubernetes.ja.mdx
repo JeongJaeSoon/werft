@@ -259,7 +259,7 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 - `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。値があるランタイムはその間その値で動く。
 - 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻す前に `on` か `shadow` のエージェントを **オフ** に下げる。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
 
-ランタイムがないと、`on` のエージェントはメンションと DM に答えられず、`shadow` のエージェントは 1 日後に `on` に上がることがある。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[会話方式の変更（運用者）](/integrations/slack-use#オンとオフ) の方法で **オフ** を選ぶ。ランタイムを無効にした後に作ったエージェントも、最初の招待の後に自動で上がることがあるので、もう一度確認する。
+ランタイムがないと、`on` のエージェントはメンションと DM に答えられず、`shadow` のエージェントは 1 日後に `on` に上がることがある。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** を選ぶ。ランタイムを無効にした後に作ったエージェントも、最初の招待の後に自動で上がることがあるので、もう一度確認する。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 
