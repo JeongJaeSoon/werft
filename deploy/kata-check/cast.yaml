@@ -117,3 +117,37 @@ spec:
           drop: ["ALL"]
         seccompProfile:
           type: RuntimeDefault
+---
+# N4 judges a borrowed source by what arrives, not by what answers: replies to
+# a borrowed address never come back to the borrower. The receiver takes every
+# ingress (no policy in its namespace, no worker labels), so its own policy
+# cannot hide a leak; run.sh captures in its network namespace. The sender is
+# the control: allowed to reach it, its packets must arrive.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kcheck-recv
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: recv
+  namespace: kcheck-recv
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: recv
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["sleep", "infinity"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sender
+  namespace: kcheck-recv
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: sender
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["sleep", "infinity"]
