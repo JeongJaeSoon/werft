@@ -9,6 +9,8 @@ import type { WorkerIsolationChoice } from "./worker-isolation.ts";
 
 export interface RepositoryLaunchInput {
   repositoryId: string;
+  branch: string;
+  goodAt: string | null;
   outcome: WerftConfigReadOutcome;
   /** The commit of the config in use, which can precede the latest read. */
   good: { commit: string; config: WerftConfig } | null;
@@ -19,7 +21,7 @@ export function repositoryEnvironment(
   choice: WorkerIsolationChoice,
   repositories: readonly RepositoryLaunchInput[],
   policy: DockerPolicy,
-  installed: InstalledIsolation & { docker?: boolean },
+  installed: InstalledIsolation,
 ) {
   const { docker, tools, conflicts } = mergeWerftConfigs(
     repositories.flatMap(({ repositoryId, good }) =>
@@ -55,11 +57,21 @@ export function repositoryEnvironment(
     toolDeviation: Object.keys(tools).length
       ? ("tool_image_unavailable" as const)
       : null,
-    repositoryConfigs: repositories.map(({ repositoryId, outcome, good }) => ({
-      repositoryId,
-      outcome,
-      commit: good?.commit ?? null,
-      docker: good?.config.docker ?? false,
-    })),
+    repositoryConfigs: repositories.map(
+      ({ repositoryId, branch, goodAt, outcome, good }) => ({
+        repositoryId,
+        branch,
+        goodAt,
+        outcome,
+        commit: good?.commit ?? null,
+        docker: good?.config.docker ?? false,
+        tools: !!good && Object.keys(good.config.tools).length > 0,
+      }),
+    ),
   };
 }
+
+export type RepositoryEnvironment = Omit<
+  ReturnType<typeof repositoryEnvironment>,
+  "decision"
+>;

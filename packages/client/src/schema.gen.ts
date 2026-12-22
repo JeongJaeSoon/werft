@@ -7394,10 +7394,10 @@ export interface components {
                  */
                 level: "reduced" | "standard" | "highest";
                 /**
-                 * @description `agent_setting` when the agent's setting chose the level, `installation` when the installation could not provide it.
+                 * @description `agent_setting` when the agent chose the level, `installation` when the installation determined it, or `repository_file` when a repository requested Docker and raised the level.
                  * @enum {string}
                  */
-                decided_by: "agent_setting" | "installation";
+                decided_by: "agent_setting" | "installation" | "repository_file";
                 /** @description Why the level is not the one the agent asks for. Null when it is. */
                 deviation: ("standard_unavailable" | "highest_unavailable") | null;
                 /** @description The worker image's digest, or its whole reference when the image was not pinned by digest. */

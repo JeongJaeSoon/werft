@@ -16,6 +16,8 @@ function source(
 ): RepositoryLaunchInput {
   return {
     repositoryId,
+    branch: "main",
+    goodAt: null,
     outcome: "invalid",
     good: {
       commit: `previous-${repositoryId}`,
@@ -33,41 +35,47 @@ function source(
 
 test("only a permitted request with Docker and highest available changes the original isolation", () => {
   for (const agentLevel of SECURITY_LEVEL_VALUES) {
-    for (const policy of DOCKER_POLICY_VALUES) {
-      for (let flags = 0; flags < 16; flags++) {
-        const installed = {
-          standard: !!(flags & 1),
-          highest: !!(flags & 2),
-          docker: !!(flags & 4),
-        };
-        const requested = !!(flags & 8);
-        const original = chooseWorkerIsolation({ agentLevel, installed });
-        const plan = repositoryEnvironment(
-          original,
-          [source("web", requested, "22")],
-          policy,
-          installed,
-        );
-        const expected = !requested
-          ? null
-          : policy === "blocked"
-            ? "docker_blocked"
-            : !installed.highest || !installed.docker
-              ? "docker_unavailable"
-              : null;
-        expect(plan.dockerDeviation).toBe(expected);
-        expect(plan.docker).toBe(requested && expected === null);
-        expect(plan.decision).toEqual(
-          plan.docker
-            ? {
-                kind: "launch",
-                level: "highest",
-                runtime: "highest",
-                deviation: null,
-                decidedBy: "repository_file",
-              }
-            : original,
-        );
+    for (const lowest of SECURITY_LEVEL_VALUES) {
+      for (const policy of DOCKER_POLICY_VALUES) {
+        for (let flags = 0; flags < 16; flags++) {
+          const installed = {
+            standard: !!(flags & 1),
+            highest: !!(flags & 2),
+            docker: !!(flags & 4),
+          };
+          const requested = !!(flags & 8);
+          const original = chooseWorkerIsolation({
+            agentLevel,
+            installed,
+            lowest,
+          });
+          const plan = repositoryEnvironment(
+            original,
+            [source("web", requested, "22")],
+            policy,
+            installed,
+          );
+          const expected = !requested
+            ? null
+            : policy === "blocked"
+              ? "docker_blocked"
+              : !installed.highest || !installed.docker
+                ? "docker_unavailable"
+                : null;
+          expect(plan.dockerDeviation).toBe(expected);
+          expect(plan.docker).toBe(requested && expected === null);
+          expect(plan.decision).toEqual(
+            plan.docker
+              ? {
+                  kind: "launch",
+                  level: "highest",
+                  runtime: "highest",
+                  deviation: null,
+                  decidedBy: "repository_file",
+                }
+              : original,
+          );
+        }
       }
     }
   }
@@ -75,7 +83,11 @@ test("only a permitted request with Docker and highest available changes the ori
 
 test("a plan keeps the revisions, sources and first tool version, without commands or env", () => {
   const installed = { standard: true, highest: true };
-  const choice = chooseWorkerIsolation({ agentLevel: "standard", installed });
+  const choice = chooseWorkerIsolation({
+    agentLevel: "standard",
+    installed,
+    lowest: "reduced",
+  });
   const plan = repositoryEnvironment(
     choice,
     [source("web", false, "22"), source("api", true, "20")],
@@ -89,14 +101,20 @@ test("a plan keeps the revisions, sources and first tool version, without comman
   expect(plan.repositoryConfigs).toEqual([
     {
       repositoryId: "web",
+      branch: "main",
+      goodAt: null,
       outcome: "invalid",
       commit: "previous-web",
+      tools: true,
       docker: false,
     },
     {
       repositoryId: "api",
+      branch: "main",
+      goodAt: null,
       outcome: "invalid",
       commit: "previous-api",
+      tools: true,
       docker: true,
     },
   ]);

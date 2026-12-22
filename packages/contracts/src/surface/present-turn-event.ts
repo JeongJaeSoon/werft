@@ -70,6 +70,11 @@ export type TurnEventMessageKey =
   | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
   | "session.event.isolationLowered"
+  | "session.event.configPrevious"
+  | "session.event.configDefault"
+  | "session.event.configBlocked"
+  | "session.event.configUnavailable"
+  | "session.event.configTools"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
@@ -444,6 +449,29 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           }),
         ],
       };
+    }
+    if (
+      data.subtype === "repository_environment" &&
+      Array.isArray(data.repositories) &&
+      data.repositories.every((id) => typeof id === "string")
+    ) {
+      const keys = {
+        config_previous: "session.event.configPrevious",
+        config_default: "session.event.configDefault",
+        docker_blocked: "session.event.configBlocked",
+        docker_unavailable: "session.event.configUnavailable",
+        tool_image_unavailable: "session.event.configTools",
+      } as const;
+      if (typeof data.reason === "string" && Object.hasOwn(keys, data.reason)) {
+        return {
+          label,
+          summary: [
+            message(keys[data.reason as keyof typeof keys], {
+              repositories: clip(data.repositories.join(", ")),
+            }),
+          ],
+        };
+      }
     }
     if (
       data.subtype === "isolation_lowered" &&

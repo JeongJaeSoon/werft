@@ -1,5 +1,5 @@
 import type { WerftConfigKey } from "../agents/werft-config/ports.ts";
-import type { SessionCatalog } from "../catalog/index.ts";
+import type { SessionCatalogView } from "../catalog/index.ts";
 import type { GitHubSessionContext } from "../github/ports/github-gate.ts";
 import {
   additionalContextOf,
@@ -10,7 +10,7 @@ import type { RepositoryAttachmentRow } from "./ports/repository-attachments.ts"
 
 /** The policy list grants access. Only explicit attachments supply configuration. */
 export function attachedConfigKeys(
-  catalog: SessionCatalog,
+  catalog: Pick<SessionCatalogView, "repositories">,
   context: GitHubSessionContext,
   rows: readonly Pick<RepositoryAttachmentRow, "repositoryId" | "status">[],
 ): WerftConfigKey[] {

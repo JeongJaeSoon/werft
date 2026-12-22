@@ -272,6 +272,8 @@ export * from "./scheduler/execution-urls.ts";
 export * from "./scheduler/handover.ts";
 export * from "./scheduler/launch-order.ts";
 export { writeLaunchPlans } from "./scheduler/launch-plans.ts";
+export * from "./scheduler/repository-environment.ts";
+export * from "./sessions/repository-configs.ts";
 export * from "./scheduler/session-scheduler.ts";
 export * from "./scheduler/turn-end-return.ts";
 export * from "./scheduler/upgrade-check.ts";

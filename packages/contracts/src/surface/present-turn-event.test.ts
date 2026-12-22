@@ -849,6 +849,27 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "worker_image_replaced" }] });
   });
 
+  test("a repository launch explains the decision with names only", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "repository_environment",
+          reason: "docker_blocked",
+          repositories: ["web", "docs"],
+        },
+      }),
+    ).toMatchObject({
+      summary: [
+        {
+          key: "session.event.configBlocked",
+          params: { repositories: "web, docs" },
+        },
+      ],
+    });
+  });
+
   test("a session lowered from the highest level to standard says so without naming a runtime", () => {
     const lowered = {
       type: "system",

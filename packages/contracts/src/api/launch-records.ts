@@ -33,7 +33,7 @@ export const launchRecordSchema = z.object({
   }),
   decided_by: isolationDecidedBySchema.meta({
     description:
-      "`agent_setting` when the agent's setting chose the level, `installation` when the installation could not provide it.",
+      "`agent_setting` when the agent chose the level, `installation` when the installation determined it, or `repository_file` when a repository requested Docker and raised the level.",
   }),
   deviation: isolationDeviationSchema.nullable().meta({
     description:

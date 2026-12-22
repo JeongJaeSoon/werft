@@ -575,9 +575,10 @@
                   "type": "string",
                   "enum": [
                     "agent_setting",
-                    "installation"
+                    "installation",
+                    "repository_file"
                   ],
-                  "description": "`agent_setting` when the agent's setting chose the level, `installation` when the installation could not provide it."
+                  "description": "`agent_setting` when the agent chose the level, `installation` when the installation determined it, or `repository_file` when a repository requested Docker and raised the level."
                 },
                 "deviation": {
                   "anyOf": [

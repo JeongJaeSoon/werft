@@ -48,6 +48,7 @@ export type LaunchPlanOutcome = (typeof LAUNCH_PLAN_OUTCOME_VALUES)[number];
 export const ISOLATION_DECIDED_BY_VALUES = [
   "agent_setting",
   "installation",
+  "repository_file",
 ] as const;
 export const isolationDecidedBySchema = z.enum(ISOLATION_DECIDED_BY_VALUES);
 export type IsolationDecidedBy = z.infer<typeof isolationDecidedBySchema>;

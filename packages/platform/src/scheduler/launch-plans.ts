@@ -10,6 +10,7 @@ import type {
   LaunchPlanRecord,
   SchedulerStore,
 } from "./ports/scheduler-store.ts";
+import { repositoryEnvironment } from "./repository-environment.ts";
 import { chooseWorkerIsolation } from "./worker-isolation.ts";
 
 /** How many sessions one planning step plans; the rest wait for the next pass. */
@@ -32,12 +33,24 @@ export function planRowOf(
   candidate: LaunchPlanCandidate,
   installed: InstalledIsolation,
 ): LaunchPlanRecord {
-  const choice = chooseWorkerIsolation({
+  const { repositoryInput, ...session } = candidate;
+  const isolation = chooseWorkerIsolation({
     installed,
     agentLevel: candidate.agentLevel ?? DEFAULT_SECURITY_LEVEL,
     lowest: lowestOf(installed),
   });
-  const base = { ...candidate, installed, level: choice.level };
+  const { decision: choice, ...environment } = repositoryEnvironment(
+    isolation,
+    repositoryInput?.repositories ?? [],
+    repositoryInput?.policy ?? "blocked",
+    installed,
+  );
+  const base = {
+    ...session,
+    installed,
+    level: choice.level,
+    ...(repositoryInput ? { environment } : {}),
+  };
   return choice.kind === "launch"
     ? {
         ...base,
@@ -74,8 +87,9 @@ export async function writeLaunchPlans(input: {
     limit: LAUNCH_PLAN_BATCH,
   });
   for (const candidate of candidates) {
-    const plan = planRowOf(candidate, installed);
+    let plan: LaunchPlanRecord;
     try {
+      plan = planRowOf(candidate, installed);
       if ((await store.recordLaunchPlan(plan)) !== "written") continue;
     } catch (error) {
       logger.error("Launch plan not written", {
