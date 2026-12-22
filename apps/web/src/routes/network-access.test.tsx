@@ -97,7 +97,7 @@ describe("허용 주소 화면", () => {
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
       screen.getByText(
-        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
+        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
       ),
     ).toBeDefined();
   });

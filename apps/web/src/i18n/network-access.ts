@@ -13,7 +13,7 @@ export const networkAccessKo = {
     "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -232,7 +232,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "This address is already open and Werft handles it. This entry does nothing on its own.",
   "networkAccess.wildcard": "Every name under it",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -451,7 +451,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
   "networkAccess.wildcard": "下のすべての名前",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
