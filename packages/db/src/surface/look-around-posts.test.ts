@@ -308,7 +308,11 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     const keep = (ts: string, by = starter, agentId = world.agentId) =>
       store.recordStartPost({ proposalId: id, agentId, starter: by, ts });
     expect(await keep("100.000600")).toBeNull();
-    await store.startAtomic({ proposalId: id, agentId: world.agentId, starter });
+    await store.startAtomic({
+      proposalId: id,
+      agentId: world.agentId,
+      starter,
+    });
     expect(await keep("100.000600", starter, randomUUID())).toBeNull();
     expect(await keep("100.000600")).toBe("100.000600");
     expect(await keep("100.000700")).toBe("100.000600");

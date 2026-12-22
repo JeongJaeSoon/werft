@@ -17,6 +17,8 @@ import {
   type ConversationTurnId,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
+  type RoutineLocalTime,
+  type RoutineTimeZone,
   SLACK_INTERACTION_ACTIONS,
   type TaskProposalId,
 } from "@werft-ai/contracts";
@@ -25,6 +27,8 @@ import {
   agentReleases,
   createPostgresConversationStore,
   createPostgresLinkedAccountStore,
+  createPostgresLookAroundPosts,
+  createPostgresRoutineStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskProposalStore,
@@ -32,6 +36,8 @@ import {
   type Database,
   githubWorkspaceSettings,
   linkedAccounts,
+  lookAroundPostKey,
+  lookAroundProposalKey,
   memberships,
   slackApps,
   slackInstallations,
@@ -265,7 +271,87 @@ export async function proposalPressStage(
     conversationId: conversation.id,
     topicId: topic.id as ConversationTopicId,
     cardTs,
+    /** The thread the card is in; none for a card at the top of the channel. */
+    threadTs: THREAD_TS as string | undefined,
     member,
+  };
+}
+
+/** The ts Slack gives a look-around task's own post. */
+export const START_POST_TS = "1792900000.000100";
+
+/**
+ * The stage, its presses going to a look-around run's card in its channel:
+ * alone at the top, or one of two in the thread of the run's post.
+ */
+export async function lookAroundCardStage(
+  db: Database,
+  stage: ProposalPressStage,
+  where: "alone" | "listed",
+): Promise<ProposalPressStage> {
+  const routines = createPostgresRoutineStore(db);
+  const routine = await routines.create({
+    id: randomUUID(),
+    workspaceId: stage.workspaceId,
+    agentId: stage.agentId,
+    createdByUserId: null,
+    name: "look around",
+    instructions: "look around the repository",
+    schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+    timeZone: "Asia/Seoul" as RoutineTimeZone,
+    installationId: stage.installationId,
+    channelId: CHANNEL,
+    threadTs: null,
+    runTokenMax: null,
+    kind: "look_around",
+    sources: [{ id: "src-issues", kind: "issues", repositoryId: randomUUID() }],
+    nextRunAt: Date.now() - 60_000,
+  });
+  const claim = await routines.claim(
+    ({ routine: due }) => ({
+      start: due.nextRunAt ?? Date.now(),
+      skipped: null,
+      nextRunAt: (due.nextRunAt ?? Date.now()) + 86_400_000,
+    }),
+    { routineId: routine.id },
+  );
+  if (claim?.run == null) throw new Error("no run");
+  const runId = claim.run.id;
+  await db.execute(
+    sql`UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = ${runId}::uuid`,
+  );
+  const ids = where === "alone" ? [randomUUID()] : [randomUUID(), randomUUID()];
+  for (const [n, id] of ids.entries()) {
+    await db.execute(sql`
+      INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+        routine_run_id, target_key, draft, state, opened_at, expires_at)
+      VALUES (${id}::uuid, ${stage.workspaceId}::uuid, ${stage.agentId}::uuid,
+        'look_around', ${runId}::uuid, ${`issue:${id}`},
+        ${JSON.stringify(PROPOSAL_DRAFT)}::jsonb, 'open',
+        now() - interval '1 minute' + ${n} * interval '1 millisecond',
+        now() + interval '1 day')`);
+  }
+  const sweep = () =>
+    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+  const sent = (key: string, ts: string) =>
+    db.execute(
+      sql`UPDATE slack_outbox SET status = 'sent', slack_ts = ${ts} WHERE dedupe_key = ${key}`,
+    );
+  await sweep();
+  const listTs = "1792900000.000050";
+  if (where === "listed") {
+    await sent(lookAroundPostKey(runId), listTs);
+    await sweep();
+  }
+  cards += 1;
+  const cardTs = `${1792900000 + cards}.000300`;
+  const [proposalId] = ids as [TaskProposalId];
+  await sent(lookAroundProposalKey(proposalId), cardTs);
+  return {
+    ...stage,
+    proposalId,
+    cardTs,
+    threadTs: where === "alone" ? undefined : listTs,
   };
 }
 
@@ -289,6 +375,8 @@ export function wiredProposalPresses(
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
+  /** The posts put up in the channel. */
+  const posts: { channelId: string; threadTs: string; text: string }[] = [];
   /** Slack's answer to an ephemeral line while set, as to a non-member. */
   let ephemeralRefusal: Error | null = null;
   const asked: AuthorizationRequest[] = [];
@@ -374,6 +462,13 @@ export function wiredProposalPresses(
         ephemerals.push({ userId: message.userId, text: message.text });
         return { ok: true };
       },
+      postMessage: async (
+        _token: string,
+        message: { channelId: string; threadTs: string; text: string },
+      ) => {
+        posts.push(message);
+        return { httpStatus: 200, body: { ok: true, ts: START_POST_TS } };
+      },
       threadReplies: async (
         _token: string,
         ask: { oldest?: string; latest?: string },
@@ -438,7 +533,7 @@ export function wiredProposalPresses(
         message_ts: stage.cardTs,
         channel_id: CHANNEL,
       },
-      message: { ts: stage.cardTs, thread_ts: THREAD_TS },
+      message: { ts: stage.cardTs, thread_ts: stage.threadTs },
       trigger_id: `trigger.${randomUUID()}`,
       actions: [
         {
@@ -550,6 +645,7 @@ export function wiredProposalPresses(
     results,
     created,
     ephemerals,
+    posts,
     asked,
     unrecorded,
     thread,
@@ -633,6 +729,7 @@ export async function proposalRow(db: Database, proposalId: TaskProposalId) {
       started_by_user_id: taskProposals.startedByUserId,
       started_session_id: taskProposals.startedSessionId,
       start_reply_ts: taskProposals.startReplyTs,
+      start_post_ts: taskProposals.startPostTs,
     })
     .from(taskProposals)
     .where(eq(taskProposals.id, proposalId));

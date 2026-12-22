@@ -12,11 +12,13 @@ import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  lookAroundCardStage,
   PROPOSAL_DRAFT,
   proposalPost,
   proposalPressStage,
   proposalRow,
   REPLY_TS,
+  START_POST_TS,
   settleProposalPost,
   startLine,
   wiredProposalPresses,
@@ -219,6 +221,96 @@ describe("a proposal's [Start] through the API role's interactions", () => {
         text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
       },
     ]);
+  });
+});
+
+describe("a look-around run's card [Start] through the API role's interactions", () => {
+  const spawns = (wired: ReturnType<typeof wiredProposalPresses>) =>
+    wired.asked
+      .filter((request) => request.action === "task.spawn")
+      .map((request) => request.resource.id);
+
+  test("alone at the top of the channel, a linked member's press opens its task as theirs in the card's thread, judged in the channel's conversation", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "alone",
+    );
+    const { userId, slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(spawns(wired)).toEqual([stage.conversationId]);
+    expect(wired.posts).toEqual([]);
+    expect(wired.created).toHaveLength(1);
+    expect(wired.created[0]?.caller).toMatchObject({ actor: { userId } });
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      state: "started",
+      started_by_user_id: userId,
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: null,
+    });
+  });
+
+  test("in its run's list, a press puts up one post of its own at the top of the channel in the presser's words, and its task opens there once", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    const { userId, slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.posts[0]?.threadTs).toBe("");
+    expect(wired.posts[0]?.text).toContain(
+      SLACK_NOTICE_MESSAGES.en.lookAroundStartPost,
+    );
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      state: "started",
+      started_by_user_id: userId,
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: START_POST_TS,
+    });
+
+    await wired.press(slackUserId);
+    expect(await wired.results(2)).toEqual([
+      "proposal:already_started",
+      "proposal:started",
+    ]);
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.created).toHaveLength(1);
+  });
+
+  test("in its run's list, a member task.spawn refuses puts up nothing and starts nothing", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "task.spawn"
+        ? ({
+            outcome: "deny",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : ({
+            outcome: "allow",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision),
+    );
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect(wired.posts).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
   });
 });
 
