@@ -19797,7 +19797,7 @@ export interface components {
                 proposal?: {
                     /** Format: uuid */
                     id?: string;
-                    effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread" | "channel_mention_only") | null;
+                    effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread" | "channel_mention_only" | "muted") | null;
                     state: ("open" | "started" | "expired" | "withdrawn") | null;
                     result: ("started" | "ignored" | "expired" | "completed" | "failed") | null;
                 } | null;
@@ -19975,7 +19975,7 @@ export interface components {
             proposal?: {
                 /** Format: uuid */
                 id?: string;
-                effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread" | "channel_mention_only") | null;
+                effect: ("proposed" | "open_proposal" | "open_work" | "expired_without_new_signal" | "rollout_not_on" | "no_thread" | "channel_mention_only" | "muted") | null;
                 state: ("open" | "started" | "expired" | "withdrawn") | null;
                 result: ("started" | "ignored" | "expired" | "completed" | "failed") | null;
             } | null;

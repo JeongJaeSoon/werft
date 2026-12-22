@@ -60029,7 +60029,8 @@
                                 "expired_without_new_signal",
                                 "rollout_not_on",
                                 "no_thread",
-                                "channel_mention_only"
+                                "channel_mention_only",
+                                "muted"
                               ]
                             },
                             {
@@ -61162,7 +61163,8 @@
                           "expired_without_new_signal",
                           "rollout_not_on",
                           "no_thread",
-                          "channel_mention_only"
+                          "channel_mention_only",
+                          "muted"
                         ]
                       },
                       {
