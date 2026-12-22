@@ -81,7 +81,7 @@ Orca 브라우저(`orca tab`·`orca snapshot`)도 쓸 수 있다. 다른 스택�
 - `session-ended`를 몰려면 페이지에서 `fetch('/v1/auth/logout',{method:'POST',headers:{'x-requested-with':'werft-web'}})`로 세션을 끝내고, 30초(`me`의 staleTime) 뒤 `window.dispatchEvent(new Event('visibilitychange'))`로 포커스 복귀를 흉내 낸다. `document`에 보내면 React Query가 듣지 않는다.
 - `/bootstrap`은 열 때 `POST /v1/auth/setup-link/check`로 링크를 확인한다(살아 있으면 204, 아니면 401). 오너가 생기면 링크가 모두 지워지므로 두 번째 방문은 "이 설정 링크는 쓸 수 없습니다"다.
 - `slowshot` 직후의 다음 명령은 페이지가 아직 불러오는 중일 수 있다. `open`으로 다시 연 뒤 이어 간다.
-- 화면 글자는 브라우저 언어를 따른다. `browser.mjs`의 Chrome은 OS 언어로 뜨므로(이 머신은 `navigator.languages` = `ko-KR,ko,…`) 이 map의 한국어 글자가 그대로 맞는다. 다른 언어로 첫 방문을 보려면 `start` 전에 `$VERIFY_RUN/browser/profile/Default/Preferences`를 `{"intl":{"accept_languages":"ja,en-US,en"}}`로 쓴다(Write 도구).
+- 화면 글자는 브라우저 언어를 따른다. `browser.mjs`의 브라우저는 OS 언어로 뜨므로(이 머신은 `navigator.languages` = `ko-KR,ko,…`) 이 map의 한국어 글자가 그대로 맞는다. 다른 언어로 첫 방문을 보려면 `start` 전에 `$VERIFY_RUN/browser/profile/Default/Preferences`를 `{"intl":{"accept_languages":"ja,en-US,en"}}`로 쓴다(Write 도구).
 - `click`은 보이는 글자만 맞춘다(`aria-label`은 보지 않는다). 글자 없는 버튼은 CSS로 누른다(예: `click '[aria-label="Slack 계정 연결"]'`).
 
 홈 요청함은 “답이 필요한 요청”, 빈 상태는 “지금 답할 요청이 없습니다”다. 최근 세션·가장 오래된 요청 시각은 상대 시각이며 focus/hover tooltip으로 정확한 시각을 확인한다. `/sessions`는 상태 SegmentedControl과 “제목이나 ID로 찾기” SearchInput이다. 웹 검색은 불러온 목록 안에서만 하고 상태별 count는 아직 표시하지 않는다. API의 q/counts 지원과 구분한다. 소스: `apps/web/src/routes/home.tsx`, `sessions.tsx`, `components/app-sidebar.tsx`. 절차: [procedures.md](procedures.md) P-WEB-HOME·P-WEB-SESSIONS.
