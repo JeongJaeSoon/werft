@@ -7,13 +7,13 @@
 # product compose stack (`apps` profile) on the fake Messages API
 # (infra/compose.fake-model.yml — the stack docs/quickstart.md starts with
 # `--fake-model`) under a project of its own with ephemeral loopback ports
-# (tests/e2e/compose.yml), issues an API key with the key CLI, stores the
-# imported settings' keys as the first owner (scripts/lib/seed-credentials.sh),
-# saves the stack's execution settings as that owner, then runs
-# tests/e2e against the public HTTP API. The run record (command, tested
-# SHA, image ids, SDK and Claude Code versions), the test output with its
-# pass/skip list, compose logs and every worker container's log land in
-# E2E_OUT (default: a fresh temp dir).
+# (tests/e2e/compose.yml), stores the imported settings' keys as the first
+# owner (scripts/lib/seed-credentials.sh), saves the stack's execution
+# settings as that owner, then runs tests/e2e against the public HTTP API
+# (each suite issues its own personal key, signed in as that owner). The run
+# record (command, tested SHA, image ids, SDK and Claude Code versions), the
+# test output with its pass/skip list, compose logs and every worker
+# container's log land in E2E_OUT (default: a fresh temp dir).
 #
 # E2E_UP_ONLY=1 stops before the tests and keeps the stack, writing the
 # variables the suite reads to $E2E_OUT/vars.sh: source it and run
@@ -315,10 +315,6 @@ fetch_retried "$out/build-stack.log" dc build &&
   { tail -50 "$out/build-stack.log" "$out/pull.log" >&2 2>/dev/null; exit 1; }
 dc up -d >"$out/up.log" 2>&1 || { tail -50 "$out/up.log" >&2; exit 1; }
 
-echo "== key" >&2
-api_key="$(dc exec -T api bun run apps/control-host/src/cli/keys.ts create e2e-owner \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)"
-
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
 sha="$(git rev-parse HEAD)"
 dirty="$(git status --porcelain | wc -l | tr -d ' ')"
@@ -349,7 +345,6 @@ sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p
 } | tee "$out/record.txt" >&2
 
 export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
-export E2E_API_KEY="$api_key"
 # Every suite signs in as the first owner to release its agent on the
 # stack's connection (tests/e2e/client.ts e2eStack): a session runs a release.
 # The owner comes from the one setup link this fresh stack issues.

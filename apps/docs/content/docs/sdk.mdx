@@ -55,7 +55,7 @@ const approver = werft.withOptions({
 | `sessions.create` · `get` · `list` · `usage` | 세션 생성·조회·목록·사용량 | [세션 시작](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | 메시지 전송과 turn 조회 | [메시지 보내기](/messages/send) |
 | `sessions.events.stream` | SSE 이벤트 스트림 구독 | [스트리밍 받기](/messages/streaming) |
-| `sessions.requests.list` · `answer` | 권한 요청·질문 조회와 응답 | [승인 대기와 재개](/sessions/waiting-and-resume) |
+| `sessions.requests.list` | 권한 요청·질문 조회(답은 웹 콘솔·Slack) | [승인 대기와 재개](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | 세션 제어와 닫기 | [상태와 수명](/sessions/lifecycle), [닫기](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 복구 결정 제출 | [상태와 수명](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push 요청과 PR 작업 | [push 요청과 영수증](/approvals/request) |
@@ -93,7 +93,7 @@ SDK는 읽기(`GET`)와 `Idempotency-Key`가 있는 명령만 저절로 재시�
 
 `Retry-After` 헤더가 있으면 그 시간만큼 기다리며 `maxRetryDelayMs`(기본 60초)를 넘으면 기다리지 않고 바로 실패하고 `retryAfterMs`에 값을 싣는다. 헤더가 없으면 `min(0.5초·2^n, 8초, maxRetryDelayMs)` 범위에서 무작위로 대기한다. `waitForTurn`·`waitForReceipt`·`waitForPushRequest`는 재시도 가능한 읽기 실패를 다음 확인 주기로 넘기며, `Retry-After`가 있으면 이벤트가 와도 앞당기지 않는다.
 
-`Idempotency-Key`가 필요한 명령은 호출마다 키를 하나 확정해(직접 넘긴 `{ idempotencyKey }` 또는 자동 생성) 그 호출의 모든 재시도에 같은 키를 보낸다. `sessions.requests.answer`의 기본 키는 `answer:<request_id>`다. 프로세스 재시작 뒤에도 안전하게 재시도하려면 실패한 오류의 `idempotencyKey`를 저장했다가 `{ idempotencyKey }`로 넘긴다.
+`Idempotency-Key`가 필요한 명령은 호출마다 키를 하나 확정해(직접 넘긴 `{ idempotencyKey }` 또는 자동 생성) 그 호출의 모든 재시도에 같은 키를 보낸다. 프로세스 재시작 뒤에도 안전하게 재시도하려면 실패한 오류의 `idempotencyKey`를 저장했다가 `{ idempotencyKey }`로 넘긴다.
 
 ## 이벤트 스트림
 
@@ -106,33 +106,21 @@ for await (const event of stream) {
 
 스트림은 연결이 끊기면 `Last-Event-ID`로 이어 받으며, turn이나 세션이 끝나도 자동으로 닫히지 않으므로 `signal`이나 `stream.close()`로 끝낸다. 400·401·403·404·410 응답은 반복을 멈추고 `APIError`를 던진다. 읽지 않은 이벤트가 10,000개를 넘으면 받아 둔 이벤트를 모두 넘긴 뒤 `code: "STREAM_OVERFLOW"`인 `WerftError`를 던지므로 `stream.lastEventId`로 다시 열면 유실 없이 이어진다. `lastEventId` 없이 열면 처음부터 다시 받으며, 소유자당 동시 스트림 수 한도를 넘으면 429가 돌아온다.
 
-## turn 대기와 권한 요청 응답
+## turn 대기
 
-`waitForTurn`은 2초마다 REST로 turn 상태를 확인하고, 같은 루프에서 대기 중인 요청을 `onRequest` handler로 넘긴다.
+`waitForTurn`은 2초마다 REST로 turn 상태를 확인한다.
 
 ```ts
-import { type PendingRequestHandlers, waitForTurn } from "@werft-ai/sdk";
-
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === "git status") return { action: "allow" };
-    return { action: "deny", reason: "This script only allows: git status" };
-  },
-};
+import { waitForTurn } from "@werft-ai/sdk";
 
 const turn = await waitForTurn(werft, sessionId, turnId, {
   signal: AbortSignal.timeout(30 * 60_000),
-  onRequest: approvals,
-  onAnswer: (outcome) => console.log(outcome.request_id, outcome.outcome),
   events: { onEvent: (event) => console.log(event.kind) },
 });
 console.log(turn.status);
 ```
 
-완료 판정은 `GET …/turns/{turn_id}`의 `status`가 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)이거나 `ended_at`이 채워졌을 때며, `result` 이벤트는 완료 판정이 아니다. `onRequest` handler는 보안 경계이므로 정확히 일치하는 입력만 허용하고 나머지는 `reason`을 붙여 거절한다. handler가 `undefined`를 반환하거나 해당 kind의 handler가 없으면 요청을 열어 두어 콘솔·Slack의 사람에게 맡긴다.
-
-응답 결과(`AnswerOutcome`)는 `accepted`, `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict` 네 가지다. API로 답하려면 `sessions:approve`가 필요하며, 워크스페이스 안의 개인·에이전트 key는 이 스코프가 있어도 `403 FORBIDDEN`(`reason_code: web_session_required`)을 받으므로 개발용 서버의 운영자 key 외에는 handler 없이 기다린다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다. 한 번만 처리할 때는 `answerPending(werft, sessionId, approvals)`를 쓴다.
+완료 판정은 `GET …/turns/{turn_id}`의 `status`가 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)이거나 `ended_at`이 채워졌을 때며, `result` 이벤트는 완료 판정이 아니다. 권한 요청이나 질문에 걸린 turn은 웹 콘솔·Slack에서 사람이 답해야 끝난다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다.
 
 ## 세션 닫기와 push
 
