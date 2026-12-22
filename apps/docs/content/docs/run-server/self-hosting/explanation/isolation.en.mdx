@@ -75,7 +75,7 @@ After receiving a claim response, the worker sends its first heartbeat before wr
 
 On startup, the worker process calls `prctl(PR_SET_DUMPABLE, 0)` to mark itself non-dumpable (startup fails if `prctl` fails; no core dumps). Although the engine and tool commands share the worker UID, they cannot read the worker process's environment, memory, open descriptors, or memory maps under `/proc`, protecting session credentials, object store tokens, and MCP upstream tokens. Same-UID signaling, modifying `HOME`/`/tmp`/`/workspace` files, and viewing `cmdline`/process names remain possible. Inspecting a worker process requires both root and `CAP_SYS_PTRACE` (Docker: `docker exec --privileged -u 0`; Kubernetes: `kubectl debug --target=<container>`).
 
-The Linux worker image starts Claude with a library that marks the engine non-dumpable. The worker checks that the engine's `/proc` entry has become root-owned before sending model credentials. Tool commands do not inherit the preload setting. This protection works independently of Yama.
+The Linux worker image starts Claude with a library that marks the engine non-dumpable. The worker checks that the engine's `/proc/<pid>/status` file is root-owned on two checks before sending model credentials. Tool commands do not inherit the preload setting. This protection works independently of Yama.
 
 <a id="에이전트의-실행-격리-수준" />
 ### An agent's execution isolation level

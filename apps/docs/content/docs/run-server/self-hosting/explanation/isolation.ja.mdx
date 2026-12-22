@@ -75,7 +75,7 @@ worker は claim 応答を受けると最初に heartbeat を送り、API に受
 
 worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出して non-dumpable にします（`prctl` 失敗時は起動拒否、core dump 非出力）。同じユーザーで動く engine やツールコマンドが `/proc` から worker プロセスの環境・メモリ・開いた descriptor・メモリマップを読むことを防ぎ、session credential・object store token・MCP upstream token を保護します。ただし同一ユーザーからのシグナル送信、`HOME`・`/tmp`・`/workspace` ファイルの書き換え、`cmdline`・プロセス名参照は防ぎません。worker プロセスを調査するには root と `CAP_SYS_PTRACE` の両方が必要です（Docker: `docker exec --privileged -u 0`、Kubernetes: `kubectl debug --target=<container>`）。
 
-Linux worker イメージは起動用ライブラリで Claude エンジンを non-dumpable にします。worker はエンジンの `/proc` エントリの所有者が root になったことを確認してからモデルの認証情報を渡します。ツールのコマンドには preload の設定を引き継ぎません。この保護は Yama の設定から独立しています。
+Linux worker イメージは起動用ライブラリで Claude エンジンを non-dumpable にします。worker はエンジンの `/proc/<pid>/status` ファイルの所有者が root であることを 2 回確認してからモデルの認証情報を渡します。ツールのコマンドには preload の設定を引き継ぎません。この保護は Yama の設定から独立しています。
 
 <a id="에이전트의-실행-격리-수준" />
 ### エージェントの実行の分離レベル

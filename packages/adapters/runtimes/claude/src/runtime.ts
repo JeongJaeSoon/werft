@@ -816,7 +816,12 @@ function spawnEngine(
     }
   };
   if (guard === undefined) sendKey();
-  else void waitForEngineGuard(child.pid).then(sendKey, () => child.kill());
+  else {
+    void waitForEngineGuard(child.pid).then(sendKey, (error: Error) => {
+      console.error("Claude engine protection failed:", error.message);
+      child.kill();
+    });
+  }
   const input = child.stdin;
   const stdin = new Writable({
     write(chunk, _encoding, callback) {

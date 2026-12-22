@@ -462,7 +462,14 @@ test("LFS download URLs point to the bound relay rather than a tool-supplied Hos
             request.url,
           ).href,
         },
-        { headers: { "set-cookie": "upstream=fixture", "retry-after": "1" } },
+        {
+          headers: {
+            "set-cookie": "upstream=fixture",
+            "retry-after": "1",
+            "content-range": "bytes 1-9/10",
+            "accept-ranges": "bytes",
+          },
+        },
       );
     },
   });
@@ -489,6 +496,8 @@ test("LFS download URLs point to the bound relay rather than a tool-supplied Hos
     });
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(response.headers.get("retry-after")).toBe("1");
+    expect(response.headers.get("content-range")).toBe("bytes 1-9/10");
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
   } finally {
     relay.stop();
     void upstream.stop(true);
