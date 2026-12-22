@@ -1,10 +1,5 @@
 import type { StructuredLogger, Tracer } from "@werft-ai/observability";
-import type {
-  ConversationReadTools,
-  ConversationRuntimeToken,
-  ConversationRuntimeTurns,
-  WorkerGateway,
-} from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import type { ApiRouter, StoragePressure } from "../../app.ts";
 import { RequestTracing } from "../../request-tracing.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
@@ -25,14 +20,10 @@ export function registerInternalApiRoutes(
     tracer: Tracer;
     logger: Pick<StructuredLogger, "info">;
     storagePressure?: StoragePressure;
-    conversationRuntime?: {
-      turns: ConversationRuntimeTurns;
-      readTools: Pick<ConversationReadTools, "call" | "decide">;
-      runtimeTokenOf: (
-        token: string | null,
-      ) => Promise<ConversationRuntimeToken | null>;
-      logger?: Pick<StructuredLogger, "withContext">;
-    };
+    conversationRuntime?: Omit<
+      Parameters<typeof registerConversationRuntimeRoutes>[1],
+      "stop"
+    >;
     stop?: AbortSignal;
   },
 ) {

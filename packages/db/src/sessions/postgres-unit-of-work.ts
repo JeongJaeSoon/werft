@@ -48,7 +48,6 @@ import type {
   EventPage,
   NeutralizeEvent,
   ReadEventsQuery,
-  RecordedActor,
   SessionDetailRecord,
   SessionReader,
   SessionRecord,
@@ -95,11 +94,12 @@ import {
   lockRequester,
   lockSessionReach,
   lockUnboundRefs,
+  lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
-  type Requester,
   recordCallerLimited,
   recordUnboundRefusal,
+  requesterAuthOf,
   sessionReach,
   sessionVisibilityBranches,
   startReach,
@@ -130,11 +130,7 @@ import {
 } from "../cursors.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
-import {
-  budgetAccountRefused,
-  readWorkspaceLimitMode,
-  sessionLimitRefused,
-} from "../limits/index.ts";
+import { readWorkspaceLimitMode } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -197,6 +193,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -274,56 +271,6 @@ async function recordAcceptance(
     }),
     { principal, operation, resource, key, payloadHash },
   );
-}
-
-/**
- * The credential a turn's requester came in on. A person with no credential
- * this can name (a caller assembled without a login) gets none; the input
- * is not refused for it.
- */
-function requesterAuthOf(
-  actor: RecordedActor | undefined,
-  requester: Requester,
-): RequesterAuth | null {
-  // A routine's run came in on no credential; its kind and id say whose it is.
-  if (requester.routineId !== null) return null;
-  const installationId =
-    actor?.principal.kind === "installation" ? actor.principal.id : null;
-  if (requester.slackBotUserId !== null) {
-    return installationId === null || requester.keyAgentId === null
-      ? null
-      : {
-          method: "slack_bot",
-          installation_id: installationId,
-          agent_id: requester.keyAgentId,
-        };
-  }
-  if (requester.userId !== null) {
-    if (installationId !== null && actor?.linkedAccount !== undefined) {
-      return {
-        method: "slack_link",
-        installation_id: installationId,
-        linked_account_id: actor.linkedAccount.id,
-        linked_account_revision: actor.linkedAccount.revision,
-        ...(actor.slackUserKind === undefined
-          ? {}
-          : { slack_user_kind: actor.slackUserKind }),
-      };
-    }
-    if (requester.apiKeyId !== null) {
-      return { method: "personal_key", api_key_id: requester.apiKeyId };
-    }
-    return actor?.webSessionId === undefined
-      ? null
-      : { method: "web_session", web_session_id: actor.webSessionId };
-  }
-  if (requester.apiKeyId !== null) {
-    const agentId = requester.keyAgentId ?? actor?.agentId ?? null;
-    return agentId === null
-      ? { method: "service_key" }
-      : { method: "agent_key", agent_id: agentId };
-  }
-  return { method: "unauthenticated" };
 }
 
 function callerRecord(
@@ -483,6 +430,16 @@ export function createPostgresSessionUnitOfWork(
         }
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
+        if (
+          !(await lockWritePermission(
+            tx,
+            workspaceId,
+            requester.userId,
+            "session.submit",
+          ))
+        ) {
+          return { outcome: "actor_inactive" };
+        }
         let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
@@ -907,7 +864,15 @@ export function createPostgresSessionUnitOfWork(
           if (dimension !== null)
             return { outcome: "caller_limited", dimension };
         }
-        if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
+        if (
+          !(await keyReaches(tx, requester, session.agentReleaseId)) ||
+          !(await lockWritePermission(
+            tx,
+            session.workspaceId,
+            requester.userId,
+            "session.submit",
+          ))
+        ) {
           return { outcome: "actor_inactive" };
         }
         // Locked before the reach below takes any team (see lockAgentUsage),
@@ -1863,8 +1828,7 @@ export function createPostgresSessionReader(
             ...summary,
             running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
-            budget_account_refused: await budgetAccountRefused(tx, sessionId),
-            session_limit_refused: await sessionLimitRefused(tx, sessionId),
+            ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined
               ? {}
               : { workspace_limit_mode: workspaceLimitMode }),

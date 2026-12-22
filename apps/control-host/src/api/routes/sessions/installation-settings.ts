@@ -5,6 +5,7 @@ import {
   importSettingsQuerySchema,
   importSettingsResponseSchema,
   listSettingsConnectionsResponseSchema,
+  listSettingsModelPricesResponseSchema,
   setConnectionModelBillingRequestSchema,
   setConnectionModelsRequestSchema,
   setSettingsCredentialRequestSchema,
@@ -57,6 +58,16 @@ export function registerSettingsConsoleRoutes(
     return jsonWithSchema(
       context,
       listSettingsConnectionsResponseSchema,
+      listed,
+    );
+  });
+  apiRoute(router, "listSettingsModelPrices", async (context) => {
+    const listed = await mapped(() =>
+      settings.listModelPrices(context.get("caller")),
+    );
+    return jsonWithSchema(
+      context,
+      listSettingsModelPricesResponseSchema,
       listed,
     );
   });

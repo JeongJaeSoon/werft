@@ -40,18 +40,14 @@ import { checkpointStorageConfigFromEnv } from "../apps/control-host/src/api/che
 import { refsOf } from "../scripts/lib/checkpoint-pins.ts";
 import {
   checkRender,
-  decideUpgrade,
   fetchReleaseManifest,
-  notResumableOnPrevious,
   type ObjectStoreMode,
-  parseReleaseManifest,
   probeRoundTrip,
   probeStore,
   type RenderedModel,
   releaseRuntime,
   renderRefusal,
   settingsDigest,
-  upgradeImpact,
 } from "../scripts/lib/test-ops.ts";
 import {
   COMPOSE_RENDER_TIMEOUT_MS,
@@ -61,10 +57,11 @@ import {
 
 /**
  * scripts/test-ops.sh without a daemon: its argument and settings
- * refusals, and the checks of scripts/lib/test-ops.ts it runs — the release
- * manifest, the rendered installation, the bucket round trip and the
- * upgrade gate. Deploying, upgrading, backing up and reseeding a running
- * installation need a host with Docker.
+ * refusals, and the checks of scripts/lib/test-ops.ts it runs against files
+ * and services — the rendered installation and the bucket round trip. The
+ * pure decisions (release manifest, upgrade gate, upgrade impact) are
+ * tests/test-ops.decisions.test.ts's. Deploying, upgrading, backing up and
+ * reseeding a running installation need a host with Docker.
  */
 
 const repoRoot = join(import.meta.dir, "..");
@@ -1449,10 +1446,13 @@ exec "${process.execPath}" "$@"
           };
         }
 
+        // One stop per way the bucket is found again (kept, recreated, lost,
+        // differs), and the re-pin whose manifests could not be kept: only
+        // the real checkpoint-pins-cli.ts shows the row stays as it was. A
+        // count off after the re-pin, and a re-pin that refuses, are the
+        // fake compose scenes' of "upgrade and the LocalStack bucket".
         test.each([
-          ["the count after the re-pin was off", "count-off", "kept"],
           ["a stop right after the upload", "stop-after-upload", "recreated"],
-          ["a re-pin whose commit failed", "repin-commit-fails", "kept"],
           [
             "a stop after the count, before the copy went",
             "stop-after-count",
@@ -1540,7 +1540,6 @@ case "$*" in *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 
 once() { [ -e "${world}/$1" ] && rm "${world}/$1"; }
 case "$*" in
   *"object-store-cli.ts count")
-    if once count-off; then n="$("${bun}" "$@")" || exit 1; echo $((n + 1)); exit 0; fi
     if once stop-after-count; then "${bun}" "$@" >/dev/null; exit 130; fi ;;
   *"object-store-cli.ts upload "*)
     if once stop-after-upload; then "${bun}" "$@" >/dev/null || exit 1; exit 130; fi ;;
@@ -1551,22 +1550,12 @@ exec "${bun}" "$@"
 `,
                       { mode: 0o755 },
                     );
-                    if (stop === "repin-commit-fails") {
-                      await pool.query(`CREATE FUNCTION carry_stop() RETURNS trigger LANGUAGE plpgsql
-                      AS $$ BEGIN RAISE EXCEPTION 'stopped before the re-pin committed'; END $$`);
-                      await pool.query(
-                        "CREATE TRIGGER carry_stop BEFORE UPDATE ON checkpoints FOR EACH ROW EXECUTE FUNCTION carry_stop()",
-                      );
-                    }
-
                     const stopped = await upgrade();
                     expect(stopped.exitCode).toBe(1);
                     // Where it stopped, and no earlier.
                     expect(stopped.stderr).toContain(
                       {
-                        "count-off": "after the re-pin, the copy has",
                         "record-blocked": "error: the re-pin refused",
-                        "repin-commit-fails": "error: the re-pin refused",
                         "stop-after-count":
                           "error: could not count the objects in",
                         "stop-after-upload": "error: the upload stopped;",
@@ -1579,11 +1568,6 @@ exec "${bun}" "$@"
                       `the copy stays in ${carry} — run the same upgrade again`,
                     );
                     expect(await pending()).toBe(true);
-                    if (stop === "repin-commit-fails") {
-                      await pool.query(
-                        "DROP TRIGGER carry_stop ON checkpoints",
-                      );
-                    }
                     if (stop === "record-blocked") {
                       // A row is renamed only once the manifests it names are
                       // kept: with the keeping refused, the row stays as it was,
@@ -2574,74 +2558,6 @@ exec "${process.execPath}" "\${args[@]}"
   });
 });
 
-describe("compose's refusal of a render", () => {
-  test("drops the port it quotes, on every line, and keeps anything else", () => {
-    const refusal =
-      "a TEST_OPS_*_PORT setting must be one port from 1 to 65535\n";
-    expect(renderRefusal("invalid hostPort: bad-port-marker\n")).toBe(refusal);
-    expect(renderRefusal("invalid IP address: 127.0.0.1:bad\n")).toBe(refusal);
-    expect(renderRefusal("invalid hostPort: 4566\nsecond-line-marker\n")).toBe(
-      refusal,
-    );
-    const required =
-      "error while interpolating services.api: required variable API_IMAGE is missing a value: API_IMAGE must name the released control-host image\n";
-    expect(renderRefusal(required)).toBe(required);
-  });
-});
-
-describe("release manifest", () => {
-  test("the example parses", async () => {
-    const manifest = parseReleaseManifest(
-      JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8")),
-    );
-    expect(manifest.images.worker).toMatch(/@sha256:[0-9a-f]{64}$/);
-  });
-
-  const base = async () =>
-    JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8")) as {
-      images: Record<string, unknown>;
-      [key: string]: unknown;
-    };
-
-  // The running release's manifest was once read with `catalog_revision`
-  // in place of the digest; no release since wrote one.
-  test("a manifest from before settings documents is refused, running or not", async () => {
-    const { settings_digest: _digest, ...rest } = await base();
-    const old = { ...rest, catalog_revision: "sha256:abc" };
-    expect(() => parseReleaseManifest(old)).toThrow(
-      "manifest has unknown key catalog_revision",
-    );
-    expect(() => parseReleaseManifest(rest)).toThrow(
-      "settings_digest must be sha256:<64 hex>",
-    );
-  });
-
-  test.each([
-    ["control_host", "ghcr.io/jeongjaesoon/werft-control-host:latest"],
-    ["worker", "ghcr.io/jeongjaesoon/werft-worker"],
-    ["egress_proxy", `ghcr.io/x/egress-proxy@sha256:${"a".repeat(63)}`],
-    ["worker", `ghcr.io/x/worker@sha512:${"a".repeat(64)}`],
-    ["worker", 7],
-  ])("refuses images.%s = %p", async (key, value) => {
-    const manifest = await base();
-    manifest.images[key] = value;
-    expect(() => parseReleaseManifest(manifest)).toThrow(
-      `images.${key} must be <name>@sha256:<64 hex>`,
-    );
-  });
-
-  test.each([
-    ["source_commit", "main", "source_commit must be a full 40-hex commit"],
-    ["source_commit", "0123456", "source_commit must be a full 40-hex commit"],
-    ["settings_digest", "v3", "settings_digest must be sha256:<64 hex>"],
-    ["tag", "v1", "manifest has unknown key tag"],
-  ])("refuses %s = %p", async (key, value, message) => {
-    const manifest = await base();
-    manifest[key] = value;
-    expect(() => parseReleaseManifest(manifest)).toThrow(message);
-  });
-});
-
 describe("rendered installation", () => {
   let scratch: string;
   let document: string;
@@ -3449,248 +3365,6 @@ describe("bucket round trip", () => {
         { prefix: "test-ops-it" },
       );
     });
-  });
-});
-
-describe("upgrade gate", () => {
-  const from = `ghcr.io/x/worker@sha256:${"a".repeat(64)}`;
-  const to = `ghcr.io/x/worker@sha256:${"b".repeat(64)}`;
-
-  test("the same worker image affects nothing", () => {
-    expect(
-      decideUpgrade({ affected: ["s1"], fromWorker: from, toWorker: from }),
-    ).toEqual({ approved: [], proceed: true });
-  });
-
-  test("a new worker image with no uncollected checkpoint goes ahead", () => {
-    expect(
-      decideUpgrade({ affected: [], fromWorker: from, toWorker: to }),
-    ).toEqual({ approved: [], proceed: true });
-  });
-
-  test("refuses without approval, listing every affected session", () => {
-    const verdict = decideUpgrade({
-      affected: ["s2", "s1"],
-      fromWorker: from,
-      toWorker: to,
-    });
-    expect(verdict.proceed).toBe(false);
-    if (verdict.proceed) return;
-    expect(verdict.reason).toContain("2 session(s)");
-    expect(verdict.reason).toContain("s1\ns2");
-  });
-
-  test("goes ahead on exactly the affected sessions, in any order", () => {
-    expect(
-      decideUpgrade({
-        affected: ["s2", "s1"],
-        approved: ["s1", "s2", "s1"],
-        fromWorker: from,
-        toWorker: to,
-      }),
-    ).toEqual({ approved: ["s1", "s2"], proceed: true });
-  });
-
-  test.each([
-    [["s1"], "not approved: s2"],
-    [["s1", "s2", "s3"], "no longer affected: s3"],
-  ])("refuses an approval of %j", (approved, message) => {
-    const verdict = decideUpgrade({
-      affected: ["s1", "s2"],
-      approved,
-      fromWorker: from,
-      toWorker: to,
-    });
-    expect(verdict.proceed).toBe(false);
-    if (!verdict.proceed) expect(verdict.reason).toContain(message);
-  });
-
-  test("the CLI exits 3 on a refusal", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "test-ops-gate-"));
-    try {
-      await writeFile(join(dir, "affected"), "s1\n");
-      const result = Bun.spawnSync([
-        "bun",
-        "run",
-        join(repoRoot, "scripts/lib/test-ops.ts"),
-        "upgrade-gate",
-        from,
-        to,
-        join(dir, "affected"),
-      ]);
-      expect(result.exitCode).toBe(3);
-      expect(result.stderr.toString()).toContain("upgrade refused");
-    } finally {
-      await rm(dir, { force: true, recursive: true });
-    }
-  });
-});
-
-describe("worker image upgrade impact", () => {
-  const uncollected = ["s1", "s2"];
-
-  test("needs no approval when the target runtime and profile stay compatible", () => {
-    expect(
-      upgradeImpact({
-        exitCode: 0,
-        output: [
-          "PASS s1@1 plan: ready under locked",
-          "PASS s2@2 plan: ready under locked",
-          "checkpoints=2 passed=2 failed=0",
-        ].join("\n"),
-        uncollected,
-      }),
-    ).toEqual({ affected: [], failClosed: false });
-  });
-
-  test("lists only sessions incompatible with the target runtime", () => {
-    expect(
-      upgradeImpact({
-        exitCode: 5,
-        output: [
-          "PASS s1@1 plan: ready under locked",
-          "FAIL s2@2 plan: incompatible with the target image (checkpoint → image): cliVersion 2.1.270 → 2.1.271",
-          "checkpoints=2 passed=2 failed=1",
-        ].join("\n"),
-        uncollected,
-      }),
-    ).toEqual({ affected: ["s2"], failClosed: false });
-  });
-
-  test.each([
-    [
-      5,
-      "FAIL bucket b: Object Lock not configured\ncheckpoints=2 passed=0 failed=1",
-    ],
-    [1, "verify stopped before plans"],
-  ])(
-    "falls back to every uncollected session when verification fails",
-    (exitCode, output) => {
-      expect(upgradeImpact({ exitCode, output, uncollected })).toMatchObject({
-        affected: uncollected,
-        failClosed: true,
-      });
-    },
-  );
-
-  test("leaves out sessions the replaced image, kept as the previous one, restores", () => {
-    // s1 and s2 cannot move to the target; s1 resumes on the image it ran on.
-    const target = upgradeImpact({
-      exitCode: 5,
-      output: [
-        "FAIL s1@1 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.270 → 0.3.280",
-        "FAIL s2@2 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.260 → 0.3.280",
-        "checkpoints=2 passed=0 failed=2",
-      ].join("\n"),
-      uncollected,
-    });
-    const previous = upgradeImpact({
-      exitCode: 5,
-      output: [
-        "PASS s1@1 plan: ready under locked",
-        "FAIL s2@2 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.260 → 0.3.270",
-        "checkpoints=2 passed=1 failed=1",
-      ].join("\n"),
-      uncollected,
-    });
-    expect(notResumableOnPrevious({ target, previous })).toEqual(["s2"]);
-  });
-
-  test("keeps a session the target computes another profile digest for, though the previous image restores it", () => {
-    // s1 shares the target's build and differs only in its digest, so the
-    // scheduler launches it on the target; s2 is of another build and
-    // launches on the previous image.
-    const sealed = randomUUID();
-    const computed = randomUUID();
-    const target = upgradeImpact({
-      exitCode: 5,
-      output: [
-        `FAIL s1@1 plan: incompatible with the target image (checkpoint → image): profileSha256 ${sealed} → ${computed}`,
-        "FAIL s2@2 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.270 → 0.3.280",
-        "checkpoints=2 passed=0 failed=2",
-      ].join("\n"),
-      uncollected,
-    });
-    const previous = upgradeImpact({
-      exitCode: 0,
-      output: [
-        "PASS s1@1 plan: ready under locked",
-        "PASS s2@2 plan: ready under locked",
-        "checkpoints=2 passed=2 failed=0",
-      ].join("\n"),
-      uncollected,
-    });
-    expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
-  });
-
-  test("leaves out a session that differs in a build field too, whichever order the mismatches come in", () => {
-    // Only s1 differs in the digest alone; s2 and s3 also differ in the SDK,
-    // so they have another combination and resume on the previous image.
-    const sealed = randomUUID();
-    const computed = randomUUID();
-    const digest = `profileSha256 ${sealed} → ${computed}`;
-    const sessions = ["s1", "s2", "s3"];
-    const target = upgradeImpact({
-      exitCode: 5,
-      output: [
-        `FAIL s1@1 plan: incompatible with the target image (checkpoint → image): ${digest}`,
-        `FAIL s2@2 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.270 → 0.3.280, ${digest}`,
-        `FAIL s3@3 plan: incompatible with the target image (checkpoint → image): ${digest}, sdkVersion 0.3.270 → 0.3.280`,
-        "checkpoints=3 passed=0 failed=3",
-      ].join("\n"),
-      uncollected: sessions,
-    });
-    expect(target.digestMismatched).toEqual(["s1"]);
-    const previous = upgradeImpact({
-      exitCode: 0,
-      output: [
-        "PASS s1@1 plan: ready under locked",
-        "PASS s2@2 plan: ready under locked",
-        "PASS s3@3 plan: ready under locked",
-        "checkpoints=3 passed=3 failed=0",
-      ].join("\n"),
-      uncollected: sessions,
-    });
-    expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
-  });
-
-  test("a check of the previous image that could not finish leaves the target's list whole", () => {
-    const previous = upgradeImpact({
-      exitCode: 1,
-      output: "verify stopped before plans",
-      uncollected,
-    });
-    expect(previous.failClosed).toBe(true);
-    expect(
-      notResumableOnPrevious({
-        target: { affected: ["s2"], failClosed: false },
-        previous,
-      }),
-    ).toEqual(["s2"]);
-  });
-
-  test("a target check that failed closed stays whole even where the previous image restores", () => {
-    // A same-combination rebuild launches on the target, so a session the
-    // target could not be shown to restore must stay on the list.
-    const target = upgradeImpact({
-      exitCode: 5,
-      output: [
-        "FAIL s1@1 plan: profile digest could not be computed",
-        "checkpoints=1 passed=0 failed=1",
-      ].join("\n"),
-      uncollected: ["s1"],
-    });
-    expect(target.failClosed).toBe(true);
-    const previous = upgradeImpact({
-      exitCode: 0,
-      output: [
-        "PASS s1@1 plan: ready under locked",
-        "checkpoints=1 passed=1 failed=0",
-      ].join("\n"),
-      uncollected: ["s1"],
-    });
-    expect(previous.failClosed).toBe(false);
-    expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
   });
 });
 

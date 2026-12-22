@@ -39,7 +39,11 @@ export type ConversationTurnQueueSubject = {
     sameTopicAs?: QueuedConversationTurn,
     origin?: NonNullable<EnqueueConversationTurn["origin"]>,
   ): Promise<QueuedConversationTurn>;
-  /** A live runtime token of `seat` the queue can name. */
+  /**
+   * A live runtime token of `seat` the queue can name. A seat has one live
+   * enrolled token: the one it had is taken back, the turns under it still
+   * held, as a seat that enrolled again would leave it were they not ended.
+   */
   token(
     seat: string,
     origin: ConversationRuntimeToken["origin"],
@@ -315,7 +319,6 @@ export function conversationTurnQueueContract(
       const h = harness(subject);
       const seat = seatOf();
       const earlier = await subject.token(seat, "enrolled");
-      const now = await subject.token(seat, "enrolled");
       const elsewhere = await subject.token(seatOf(), "enrolled");
       const env = await subject.token(seatOf(), "env");
       const expired = { outcome: "failed", reason: "lease_expired" } as const;
@@ -324,6 +327,8 @@ export function conversationTurnQueueContract(
       const a = await h.take(runtimeA, earlier);
       const b = await h.take(runtimeB, elsewhere);
       expect([a.turn_id, b.turn_id]).toEqual([gone.turn_id, other.turn_id]);
+      // The seat's next token, while the one before still holds its turn.
+      const now = await subject.token(seat, "enrolled");
 
       expect(await h.firstPoll(runtimeC, now)).toEqual([runtimeA]);
       expect(await h.turns.ended(gone.turn_id)).toEqual(expired);

@@ -111,9 +111,13 @@ export function createInstallationConfigAdmin(deps: {
       caller: Caller,
       body: UpdateInstallationConfigRequest,
     ): Promise<UpdateInstallationConfigResponse> {
-      const audit = await requireSignInAdmin(deps.authorization, caller);
       const values = Object.fromEntries(
         Object.entries(body).filter(([, value]) => value !== undefined),
+      );
+      const audit = await requireSignInAdmin(
+        deps.authorization,
+        caller,
+        Object.keys(values),
       );
       const {
         changed,

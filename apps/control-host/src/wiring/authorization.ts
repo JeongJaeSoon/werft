@@ -5,18 +5,21 @@ import {
   createPostgresConversationAccess,
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
+  createPostgresPermissionStore,
   createPostgresSessionShareStore,
   createPostgresSlackGuestSetting,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
+  createPermissionService,
+  createTeamService,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
 import { isStorageUnavailable } from "../api/app.ts";
-import type { SlackChannelMembers } from "./chat-slack.ts";
 import {
   type SecretStoreSource,
   slackApiOptions,
@@ -35,10 +38,7 @@ export function wireAuthorization(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   logger: StructuredLogger;
-}): {
-  authorization: ReturnType<typeof createAuthorizationPolicy>;
-  channelMembers: SlackChannelMembers;
-} {
+}) {
   const { db, logger } = deps;
   const members = createPostgresChannelMemberStore(db);
   const channelMembers = wireSlackChannelMembers({
@@ -49,8 +49,10 @@ export function wireAuthorization(deps: {
     storageUnavailable: isStorageUnavailable,
     logger,
   });
+  const permissionReader = createPostgresPermissionStore(db);
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
+    permissions: permissionReader,
     agents: createDatabaseAgentAuthority(db),
     credentials: createPostgresCredentialBindingStore(db),
     slackGuests: createPostgresSlackGuestSetting(db),
@@ -65,5 +67,17 @@ export function wireAuthorization(deps: {
     storageUnavailable: isStorageUnavailable,
     logger,
   });
-  return { authorization, channelMembers };
+  return {
+    authorization,
+    channelMembers,
+    permissionReader,
+    permissions: createPermissionService({
+      authorization,
+      store: permissionReader,
+    }),
+    teams: createTeamService({
+      authorization,
+      store: createPostgresTeamStore(db),
+    }),
+  };
 }

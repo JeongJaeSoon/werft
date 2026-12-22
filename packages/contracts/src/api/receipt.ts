@@ -224,6 +224,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_web_fetch_preflight",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
+  "set_workspace_permissions",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
   "set_agent_memory_access",
@@ -305,6 +306,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // Installation settings by key: each changed key's value and the one
   // before it.
   "update_installation_config",
+  // A conversation runtime's bearer taken back by an admin: the token's id
+  // and seat and the turns it held. Never its text or its hash.
+  "revoke_conversation_runtime_token",
+  // A token taken back and now forgotten: its id and seat.
+  "delete_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",
@@ -416,6 +422,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // A turn of a person, a Slack bot or an API key started in a look-around
+  // run's session, so the session no longer only reads: the routine, the turn
+  // and who asked for it by kind.
+  "interject_look_around",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

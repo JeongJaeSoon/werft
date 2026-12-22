@@ -1,6 +1,6 @@
 # 웹 초대·구성원·에이전트
 
-admin은 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 건네고, 받은 사람은 `/invite/{token}`에서 두 단계(계정 확인 → 비밀번호)로 들어온다. 같은 화면에서 역할을 바꾸고(확인 대화상자) 비활성화·재활성화한다. `/agents/new`는 네 단계 마법사(이름 → 하는 일 → 시험 → 채널 연결)로 에이전트를 만든다. "하는 일"을 저장하면 첫 설정(release)이 만들어지지만 게시하기 전에는 쓰지 않는다. "시험"에서 미리보기 세션으로 써 보고 "게시"를 눌러야 지금 설정이 된다(member도 만든다. 만든 사람이 그 에이전트의 관리자가 된다). `/agents/{id}`의 "상세 설정" 탭(`?tab=card`)에서 카드를 고쳐 새 version을 저장한다(실행 값이 바뀌면 release가 자동으로 만들어져 바로 그 설정을 쓴다). "변경 이력" 탭에서는 다른 release로 되돌리거나 더 새로 저장한 설정을 쓴다. release의 `policy_pins`는 서버가 카드에서 정하고 승인 대기 상태는 없다(첫 활성화가 `approved_by`를 채운다). 두 탭이 같은 상세에서 되돌리기를 다투면 늦은 탭은 덮어쓰지 않고 409를 안내한다. 홈 "시작하기"의 "구성원 초대하기"·"에이전트 준비하기"는 이 상태를 그대로 보인다.
+admin은 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 건네고, 받은 사람은 `/invite/{token}`에서 두 단계(계정 확인 → 비밀번호)로 들어온다. 같은 화면에서 역할을 바꾸고(확인 대화상자) 비활성화·재활성화한다. `/agents/new`는 네 단계 마법사(이름 → 하는 일 → 시험 → 채널 연결)로 에이전트를 만든다. "하는 일"을 저장하면 첫 설정(release)이 만들어지지만 게시하기 전에는 쓰지 않는다. "시험"에서 미리보기 세션으로 써 보고 "게시"를 눌러야 지금 설정이 된다(member도 만든다. 만든 사람이 그 에이전트의 관리자가 된다). `/agents/{id}`의 "설정" 탭(`?tab=settings`) "상세 설정"에서 카드를 고쳐 새 version을 저장한다(실행 값이 바뀌면 release가 자동으로 만들어져 바로 그 설정을 쓴다). 같은 탭의 "변경 이력"에서는 다른 release로 되돌리거나 더 새로 저장한 설정을 쓴다. release의 `policy_pins`는 서버가 카드에서 정하고 승인 대기 상태는 없다(첫 활성화가 `approved_by`를 채운다). 두 탭이 같은 상세에서 되돌리기를 다투면 늦은 탭은 덮어쓰지 않고 409를 안내한다. 홈 "시작하기"의 "구성원 초대하기"·"에이전트 준비하기"는 이 상태를 그대로 보인다.
 
 ## Sub-features
 
@@ -10,11 +10,11 @@ admin은 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 
 - `invite-signed-in` 이미 로그인한 브라우저로 링크를 열면 "이미 이 워크스페이스의 구성원입니다" 안내와 "워크스페이스로 가기"·"로그아웃하고 다른 계정으로 수락".
 - `invite-used` / `invite-expired` / `invite-invalid` 이미 쓴 링크로 수락하면 "이미 수락한 초대입니다"(본문 "이 초대는 이미 쓰였습니다. 수락한 계정으로 로그인하세요.", 링크 "로그인 화면으로"), 회수했거나 만료된 링크는 "쓸 수 없는 초대입니다"(본문 "만료됐거나 회수된 초대입니다. …"). 둘 다 비밀번호 단계에서 제출한 뒤에 나온다. 모양이 틀린 token은 열자마자 "초대 링크가 올바르지 않습니다". 세 화면 모두 "로그인 화면으로" 링크가 있고 누르면 `/login`으로 간다.
 - `member-forbidden` member로 `/members`를 열면 제목 "구성원"과 "구성원 초대와 관리는 워크스페이스 어드민이 합니다."만 보인다. 목록을 묻지 않아 서버 403도, 초대 버튼도 없다. 사이드바에도 "구성원"이 없다.
-- `role-change` 역할 select(`aria-label` "<이름>의 역할")를 바꾸면 확인 대화상자 "<이름>의 역할을 <역할>(으)로 바꿀까요?"가 뜨고 "역할 바꾸기"를 눌러야 PATCH한다 → "<이름>의 역할을 <역할>(으)로 바꿨습니다." 자기 자신의 역할은 "자기 자신의 역할은 바꿀 수 없습니다."로, 하나뿐인 admin의 역할은 "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요."로 막힌다.
-- `disable` "비활성화"(`aria-label` "<이름> 비활성화")는 확인 대화상자 "<이름> 계정을 비활성화할까요?"를 거친다 → "<이름> 계정을 비활성화했습니다." 비활성화된 사람의 cookie 세션은 바로 끊긴다(`ap_web`이 401). "다시 활성화"는 바로 된다 → "… 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다."
+- `role-change` 행 메뉴(`aria-label` "<이름> 메뉴")의 "구성원 편집"이 대화상자를 연다. RadioGroup에서 역할을 고르면 결과 안내가 보이고 "역할 바꾸기"를 눌러야 PATCH한다 → "<이름>의 역할을 바꿨습니다. 지금 역할은 <역할>입니다." 자기 자신의 역할은 "자기 자신의 역할은 바꿀 수 없습니다."로, 하나뿐인 admin의 역할은 "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요."로 막힌다.
+- `disable` 행 메뉴의 "비활성화"는 확인 대화상자 "<이름> 계정을 비활성화할까요?"를 거친다 → "<이름> 계정을 비활성화했습니다." 비활성화된 사람의 cookie 세션은 바로 끊긴다(`ap_web`이 401). "다시 활성화"는 바로 된다 → "… 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다."
 - `agent-create` `/agents/new`(`?new-agent.step=name|job|preview|channels`). ① "이름": 이름·식별자(이름에서 채워진다)·설명(선택)·담당 팀(select), "다음". 담당 팀은 필수다. 고를 수 있는 팀은 admin에게는 모든 팀, member에게는 자기가 든 팀(`GET /v1/my-teams`)이다. 하나뿐이면 저절로 골라지고, 둘 이상이면 비어 있어 "다음"이 "담당 팀을 고르세요."로 멈춘다. 없으면 폼 대신 member에게 "속한 팀이 없어 에이전트를 만들 수 없습니다. …", admin에게 "팀이 없어 … 팀 화면에서 먼저 팀을 만드세요."(링크 "팀으로")만 보인다. ② "하는 일": 모델 연결(select, 로컬 스택은 `fake-messages · anthropic`)·모델(select, 처음은 "모델을 고르세요", 로컬 스택은 `claude-sonnet-5`)·답변 언어(select, "사용자 언어 따라가기"·한국어·English·日本語), "저장하고 시험하기"(여기서 `POST /v1/agents`. 첫 설정(release)이 만들어지지만 게시 전이라 아직 쓰지 않는다: `active_release_id`가 null이고 옆 요약의 상태가 "미게시"다. 이후 나가도 에이전트는 남는다). ③ "시험": 미리보기 세션으로 써 보고 "게시"를 누르면 확인 대화상자 "이 에이전트를 게시할까요?"를 거쳐 그 설정이 지금 설정이 된다("나중에 게시"는 `/agents/<id>`로 간다). ④ "채널 연결": "Slack 앱" 구역의 "Slack 앱 만들고 설치". 워크스페이스에 App Configuration Token이 없으면 "… 앱을 만들 수 없습니다."가 보인다. 그 뒤에 admin에게는 "앱 연동 > Slack에서 토큰 등록"이, member에게는 "오너나 어드민에게 토큰 등록을 요청하세요."가 붙는다. "나중에 하기"는 `/agents/<id>`로 간다. admin·member 모두 만든다(`me.permissions`의 `agent.create`).
-- `agent-save` 상세의 "상세 설정" 탭(`?tab=card`)에서 "상세 설정 편집"을 누르고 고쳐 "저장"한다. 이름·설명만 바꾸면 바로 반영되고 새 버전은 생기지 않는다("이름과 설명을 저장했습니다. …"). 모델·답변 언어 같은 실행 값을 바꾸면 새 버전과 release가 만들어져 바로 그 설정을 쓴다: "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다. 카드는 버전 N입니다." 쓰지 못하면 "저장했습니다 — 버전 N. 지금 설정으로 쓰지 못했습니다: <이유>", "저장만 하고 시험하기"가 실패하면 "저장했습니다 — 버전 N. 이 설정으로는 시험할 수 없습니다: <이유>".
-- `release-rollback` "변경 이력" 탭(`?tab=release`)에는 release를 만드는 폼이 없다("연결이나 카드를 바꿔 저장할 때마다 그 설정이 여기에 남습니다."). 표 열은 버전·상태·쓴 기간·만든 사람·동작이다. 버전 칸은 `<label> v<카드 버전>`이고 그 아래에 "첫 설정"이나 "바뀐 것: …"이 있다. `<label>`은 만든 시각(서울, `2026-11-18_09:08:45`)이다. 상태는 지금 설정·이전·쓴 적 없음(한 번도 쓰지 않은 release)이다. 관리하는 사람에게는 지금 설정이 아닌 모든 행에 "이 설정으로 되돌리기"(지금 것보다 앞 행) 또는 "이 설정 쓰기"(뒤 행)가 있다. "이 설정으로 되돌리기"를 누르면 확인 대화상자 "<label>의 설정으로 되돌릴까요?"가 뜬다. 대화상자의 "이 설정으로 되돌리기"를 누르면 "<label> · <연결>의 설정으로 되돌렸습니다. 저장소와 GitHub 설정은 지금 그대로입니다."가 나오고, 그 release가 지금 설정이 된다.
+- `agent-save` 상세의 "설정" 탭(`?tab=settings`)에서 "상세 설정 편집"을 누르고 고쳐 "저장"한다. 이름·설명만 바꾸면 바로 반영되고 새 버전은 생기지 않는다("이름과 설명을 저장했습니다. …"). 모델·답변 언어 같은 실행 값을 바꾸면 새 버전과 release가 만들어져 바로 그 설정을 쓴다: "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다. 카드는 버전 N입니다." 쓰지 못하면 "저장했습니다 — 버전 N. 지금 설정으로 쓰지 못했습니다: <이유>", "저장만 하고 시험하기"가 실패하면 "저장했습니다 — 버전 N. 이 설정으로는 시험할 수 없습니다: <이유>".
+- `release-rollback` "설정" 탭의 "변경 이력"에는 release를 만드는 폼이 없다("연결이나 카드를 바꿔 저장할 때마다 그 설정이 여기에 남습니다."). 표 열은 버전·상태·쓴 기간·만든 사람·동작이다. 버전 칸은 `<label> v<카드 버전>`이고 그 아래에 "첫 설정"이나 "바뀐 것: …"이 있다. `<label>`은 만든 시각(서울, `2026-11-18_09:08:45`)이다. 상태는 지금 설정·이전·쓴 적 없음(한 번도 쓰지 않은 release)이다. 관리하는 사람에게는 지금 설정이 아닌 모든 행에 "이 설정으로 되돌리기"(지금 것보다 앞 행) 또는 "이 설정 쓰기"(뒤 행)가 있다. "이 설정으로 되돌리기"를 누르면 확인 대화상자 "<label>의 설정으로 되돌릴까요?"가 뜬다. 대화상자의 "이 설정으로 되돌리기"를 누르면 "<label> · <연결>의 설정으로 되돌렸습니다. 저장소와 GitHub 설정은 지금 그대로입니다."가 나오고, 그 release가 지금 설정이 된다.
 - `activate-conflict` 다른 탭이 먼저 되돌렸으면 409 "다른 곳에서 지금 설정을 먼저 바꿨습니다"와 "… 덮어쓰지 않고 멈췄습니다". "최신 상태 불러오기" 뒤 "보던 화면의 설정: …. 지금 설정: …."와 두 카드의 차이가 보이고, 그다음에야 다시 그 설정을 쓸 수 있다.
 - `checklist` 홈 "시작하기"의 "구성원 초대하기"는 구성원이 둘 이상이거나 초대가 있으면, "에이전트 준비하기"는 활성 release가 있는 에이전트가 있으면 완료. 조회가 실패하면(member는 구성원 목록을 못 본다) "확인할 수 없음".
 
@@ -46,12 +46,14 @@ node $U <run id> login member                  # 같은 비밀번호로 API 로�
 역할 변경·비활성은 owner 화면에서 몬다. 확인 대화상자 둘이 동시에 열리지 않도록 하나씩 끝낸다(`click`은 `el.click()`이라 열린 modal 뒤의 버튼도 누른다).
 
 ```sh
-node $B <run id> click '[aria-label="Verify Member 편집"]'
+node $B <run id> click '[aria-label="Verify Member 메뉴"]'
+node $B <run id> click "구성원 편집"
 node $B <run id> click '[role=dialog] [role=radio][value=admin]'
-node $B <run id> click '[role=dialog] button:last-child' # Save, then confirm the role change.   # 출력은 "selected member": 확인 전에는 값이 그대로다
-node $B <run id> click "역할 바꾸기"                                               # → "Verify Member의 역할을 어드민(으)로 바꿨습니다."
-node $B <run id> click '[aria-label="Verify Member 비활성화"]'
+node $B <run id> click "역할 바꾸기"                                               # → "Verify Member의 역할을 바꿨습니다. 지금 역할은 어드민입니다."
+node $B <run id> click '[aria-label="Verify Member 메뉴"]'
+node $B <run id> click "비활성화"
 node $B <run id> click '[role=dialog] button:last-child'                          # 대화상자의 "비활성화" → "… 계정을 비활성화했습니다."
+node $B <run id> click '[aria-label="Verify Member 메뉴"]'
 node $B <run id> click "다시 활성화"
 ```
 
@@ -86,9 +88,9 @@ node $B <run id> click "저장하고 시험하기"           # → ?new-agent.st
 node $B <run id> click "나중에 게시"                 # → /agents/<id>
 ```
 
-상세는 탭 일곱(개요·상세 설정·변경 이력·접근·관리자·Slack·GitHub, 주소 `?tab=card|release|access|admins|slack|github`)이다. `@N`은 탭과 상관없이 main 안의 칸을 세고, 편집을 열면 칸 수가 바뀐다. 숨은 칸에는 `type`이 들어가지 않으므로 탭을 주소로 연다: `open "/agents/<id>?tab=card"` → `click "상세 설정 편집"` → `type @1 "…"`(설명) 또는 `select @5 en`(답변 언어. @4는 판단 모델) → `click 저장`. `open "/agents/<id>?tab=release"` → `click "이 설정으로 되돌리기"`(표의 첫 버튼). 대화상자의 같은 이름 버튼은 `click`이 표의 버튼을 먼저 잡으므로 CSS로 누른다: `click '[role=dialog] button:last-child'`. `?tab=admins`의 추가 칸은 고르는 즉시 추가하는 Combobox("이름·이메일·팀 이름으로 찾기")다. admin 브라우저에서 `type '[role=combobox]' "<팀 이름>"` → `click '[role=option]'` → "<팀 이름>을(를) 관리자로 추가했습니다." member에게는 사람·팀 목록을 읽을 권한이 없어 칸이 꺼지고 "구성원 관리 권한이 있어야 할 수 있습니다. … 팀 관리 권한이 있어야 할 수 있습니다. …"가 붙는다.
+상세 탭은 개요·설정·권한·기억·정해진 시간 실행·Slack·GitHub·대화다(주소 `?tab=settings|permissions|memory|routines|slack|github|conversations`, 개요는 생략). 옛 주소 `?tab=card|release|access`는 설정의, `admins`는 권한의 해당 구역으로 옮겨진다. `@N`은 탭과 상관없이 main 안의 칸을 세므로 번호는 `eval`로 label을 찍어 찾는다. 숨은 칸에는 `type`이 들어가지 않으므로 탭을 주소로 연다: `open "/agents/<id>?tab=settings"` → `click "상세 설정 편집"` → 설명을 `type`하거나 답변 언어를 `select` → `click 저장`. 같은 탭의 `click "이 설정으로 되돌리기"`(표의 첫 버튼) 뒤 대화상자의 같은 이름 버튼은 `click`이 표의 버튼을 먼저 잡으므로 CSS로 누른다: `click '[role=dialog] button:last-child'`. "권한" 탭의 관리자 추가 칸은 고르는 즉시 추가하는 Combobox("이름·이메일·팀 이름으로 찾기")다. admin 브라우저에서 `type 'input[placeholder="이름·이메일·팀 이름으로 찾기"]' "<팀 이름>"` → `click '[role=option]'` → "<팀 이름>을(를) 관리자로 추가했습니다." 팀 관리 권한이 없는 member 관리자는 자기가 속한 팀의 사람만 고른다("내가 속한 팀의 사람만 고를 수 있습니다. …").
 
-충돌에는 release가 셋 필요하다(카드의 답변 언어를 두 번 바꾸면 v2·v3가 생긴다). `browser.mjs`는 탭 하나만 쓰므로 B는 브라우저, A는 API다. 브라우저로 `?tab=release`를 열어 둔 채, A로 `ap_web GET "/v1/agents/<id>"`의 `agent.activation_revision`과 `releases[].id`를 읽고 `ap_web POST "/v1/agents/<id>/activate" '{"release_id":"<v2 id>","expected_revision":<revision>}'` → `200`. 그다음 B에서 v1 행의 되돌리기(`click '[aria-label="<v1 label> · fake-messages의 설정으로 되돌리기"]'`. 같은 초에 만든 release는 label 끝에 `-2`가 붙으므로 부분 일치로 고르지 않는다 → `click '[role=dialog] button:last-child'`) → `409 REVISION_CONFLICT`("Activation revision is N+1, not N")와 위 `activate-conflict` 안내.
+충돌에는 release가 셋 필요하다(카드의 답변 언어를 두 번 바꾸면 v2·v3가 생긴다). `browser.mjs`는 탭 하나만 쓰므로 B는 브라우저, A는 API다. 브라우저로 `?tab=settings`를 열어 둔 채, A로 `ap_web GET "/v1/agents/<id>"`의 `agent.activation_revision`과 `releases[].id`를 읽고 `ap_web POST "/v1/agents/<id>/activate" '{"release_id":"<v2 id>","expected_revision":<revision>}'` → `200`. 그다음 B에서 v1 행의 되돌리기(`click '[aria-label="<v1 label> · fake-messages의 설정으로 되돌리기"]'`. 같은 초에 만든 release는 label 끝에 `-2`가 붙으므로 부분 일치로 고르지 않는다 → `click '[role=dialog] button:last-child'`) → `409 REVISION_CONFLICT`("Activation revision is N+1, not N")와 위 `activate-conflict` 안내.
 
 ```sh
 ap_compose exec -T postgres psql -U postgres -d sessions -c "select a.slug, a.activation_revision, v.version_no as active_version, u.email as created_by from agents a left join agent_releases r on r.id=a.active_release_id left join agent_versions v on v.id=r.version_id left join users u on u.id=a.created_by" | tee "$EVIDENCE/agents-db.txt"
@@ -100,12 +102,12 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select a.slug, a.ac
 
 ## Gotchas
 
-- 마법사 ②단계를 넘기면 에이전트가 켜진 채 저장된다. 같은 식별자로 다시 만들면 거절되니 run마다 이름을 바꾸거나 새 run에서 한다.
+- 마법사 ②단계를 넘기면 에이전트가 저장된다(게시 전). 같은 식별자로 다시 만들면 거절되니 run마다 이름을 바꾸거나 새 run에서 한다.
 - `orca click`이 접힌 영역 아래 버튼(상세의 "저장")을 누르지 못할 때가 있다. `orca eval --expression "[...document.querySelectorAll('button')].find(b=>b.textContent==='저장').click()"`로 누른다. `browser.mjs click`은 처음부터 이렇게 누른다.
 - 비활성된 사람의 탭은 열린 채로는 `me`의 staleTime(30초)이 지나고 포커스가 돌아와야 로그인 화면으로 간다. 다시 열면 바로 간다.
 - `GET /v1/members`가 admin(`member.manage`) 전용이라 member는 구성원 목록을 못 본다. 권한 없음 화면이 맞는 결과다.
-- 웹 카드 폼에는 `credential_refs`가 없어 웹에서 만든 에이전트는 바로 활성화된다. API로 `capabilities.credential_refs`를 넣은 카드는 연결 전 활성화가 `409 CREDENTIAL_UNBOUND`다. 자격 연결은 접근 탭(`?tab=access`)에 있다. Slack 앱 설치 설정은 API로 한다([access-control.md](./access-control.md) f·g).
+- 웹 카드 폼에는 `credential_refs`가 없어 웹에서 만든 에이전트는 게시가 막히지 않는다. API로 `capabilities.credential_refs`를 넣은 카드는 연결 전 활성화가 `409 CREDENTIAL_UNBOUND`다. 자격 연결은 권한 탭(`?tab=permissions`)에 있다. Slack 앱 설치 설정은 API로 한다([access-control.md](./access-control.md) f·g).
 - 초대 token은 URL 경로에 있다. 텍스트 증거에는 링크를 남기지 않는다. 초대 링크 스크린샷의 token은 수락이나 회수 뒤 무효다.
 - 같은 사람을 두 번 초대하지 않는다. `invite`는 그 사람의 `users/<who>`가 이미 있으면 새 비밀번호를 만들지 않고 그대로 쓴다.
 
-현재 구성원 화면은 구성원·팀 LinkTabs다. 표는 GridTable의 role=table/row/cell이고, 대기 중·만료된 초대도 상태 "초대 중"·"만료" 행으로 함께 있으며, 표 위 "역할로 보기"(전체·어드민·멤버)가 검색과 함께 거른다. 역할은 행의 편집 버튼 → RadioGroup → 저장 → 역할 바꾸기 확인으로 바꾼다. 팀 주소는 `/members/teams`이고, 옛 `/members/invites`는 `/members`로 옮겨진다. 에이전트 목록은 전체/관리하는 에이전트 SegmentedControl과 개수, 카드/표 보기다. 소스: `apps/web/src/routes/members.tsx`, `agents.tsx`. 실행 순서는 [procedures.md](procedures.md)를 따른다.
+현재 구성원 화면은 구성원·팀 LinkTabs다. 표는 GridTable의 role=table/row/cell이고, 대기 중·만료된 초대도 상태 "초대 중"·"만료" 행으로 함께 있으며, 표 위 "역할로 보기"(전체·어드민·멤버)가 검색과 함께 거른다. 팀 주소는 `/members/teams`이고, 옛 `/members/invites`는 `/members`로 옮겨진다. 에이전트 목록은 전체/관리하는 에이전트 SegmentedControl과 개수, 카드/표 보기다. 소스: `apps/web/src/routes/members.tsx`, `agents.tsx`. 실행 순서는 [procedures.md](procedures.md)를 따른다.

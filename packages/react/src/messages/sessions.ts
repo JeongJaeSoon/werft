@@ -440,8 +440,7 @@ export const sessionsKo = {
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
-  "session.event.isolationLowered":
-    "이 설치에 '최고' 보안 수준이 준비되어 있지 않아 '표준' 수준으로 실행했습니다.",
+  "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
@@ -465,6 +464,8 @@ export const sessionsKo = {
   "session.event.backgroundTasksStopped.seatHandover":
     "작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
+  "session.event.lookAroundInterjected":
+    "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
   "session.event.inputWaitParked":
@@ -936,7 +937,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.isolationLowered":
-    "This installation has no Highest security level set up, so the session ran at Standard.",
+    "A dedicated VM was not available, so this session started at Standard.",
   "session.event.checkpointRestoreFallback":
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
@@ -961,6 +962,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Every work slot was in use, so background work was stopped to give this slot to someone waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
+  "session.event.lookAroundInterjected":
+    "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
   "session.event.noApprover":
     "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
   "session.event.inputWaitParked":
@@ -1423,7 +1426,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.isolationLowered":
-    "この環境には「最高」のセキュリティレベルが用意されていないため、「標準」で実行しました。",
+    "専用VMを使えないため、標準で起動しました。",
   "session.event.checkpointRestoreFallback":
     "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
@@ -1448,6 +1451,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
+  "session.event.lookAroundInterjected":
+    "見回りセッションにリクエストが入りました。これ以降は読み取りだけに限らない通常のセッションです。",
   "session.event.noApprover":
     "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
   "session.event.inputWaitParked":
