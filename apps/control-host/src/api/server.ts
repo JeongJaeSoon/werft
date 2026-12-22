@@ -31,7 +31,6 @@ import {
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
-  createPostgresGitHubGateStore,
   createPostgresGitHubInstallationStore,
   createPostgresGitHubMcpStore,
   createPostgresGitHubOAuthStore,
@@ -144,8 +143,6 @@ import {
   createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
-  createGitHubConnectionResolver,
-  createGitHubGate,
   createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
@@ -218,7 +215,7 @@ import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
-  wireGitHubConnections,
+  wireGitHubGate,
   wireGitHubManifestConverter,
   wireGitHubRegistry,
   wireGitHubSkillReader,
@@ -1531,26 +1528,16 @@ const githubApps = createGitHubAppService({
       logger.warn("GitHub installation state refused", { check }),
   },
 });
-// Every GitHub token (clone, push, pull requests, Actions) is issued here,
-// from one connection per repository and so one token cache.
-const githubGateStore = createPostgresGitHubGateStore(db);
-const githubConnections = wireGitHubConnections({
-  catalog,
-  registry: registeredGitHub,
-  logger,
-  ...outbound.github,
-});
-const githubResolver = createGitHubConnectionResolver({
-  connections: githubConnections,
-  pins: githubPins,
-});
-const github = createGitHubGate({
-  store: githubGateStore,
-  catalog,
-  connections: githubConnections,
-  resolver: githubResolver,
-  agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
-});
+const { github, githubGateStore, githubConnections, githubResolver } =
+  wireGitHubGate({
+    db,
+    catalog,
+    registry: registeredGitHub,
+    logger,
+    pins: githubPins,
+    agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
+    ...outbound.github,
+  });
 const readPendingConfigs = configReadPass({
   db,
   catalog,
