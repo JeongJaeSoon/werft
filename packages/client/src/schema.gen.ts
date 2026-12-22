@@ -14868,6 +14868,20 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             };
+            repository_configs?: {
+                repository: string;
+                read: {
+                    /** @enum {string} */
+                    outcome: "ok" | "absent" | "unreachable" | "invalid" | "unknown_version";
+                    /** Format: date-time */
+                    checked_at: string;
+                    commit: string | null;
+                    line: number | null;
+                    wrong_name: boolean;
+                    docker: boolean | null;
+                } | null;
+            }[];
+            docker_available?: boolean;
             versions: {
                 /** Format: uuid */
                 id: string;
@@ -15162,6 +15176,20 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
             };
+            repository_configs?: {
+                repository: string;
+                read: {
+                    /** @enum {string} */
+                    outcome: "ok" | "absent" | "unreachable" | "invalid" | "unknown_version";
+                    /** Format: date-time */
+                    checked_at: string;
+                    commit: string | null;
+                    line: number | null;
+                    wrong_name: boolean;
+                    docker: boolean | null;
+                } | null;
+            }[];
+            docker_available?: boolean;
             versions: {
                 /** Format: uuid */
                 id: string;

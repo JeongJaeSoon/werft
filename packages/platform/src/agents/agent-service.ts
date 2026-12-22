@@ -1154,7 +1154,16 @@ export function createAgentService(deps: {
       });
       const detail = await store.get(caller.ownerId, agentId);
       if (!detail) throw NOT_FOUND();
-      return withBehavior(detail);
+      return {
+        ...withBehavior(detail),
+        docker_available: deps.installedIsolation?.().docker === true,
+        repository_configs:
+          (await store.repositoryConfigs?.(
+            caller.ownerId,
+            detail.agent.id,
+            detail.active_release?.policy_pins.github,
+          )) ?? [],
+      };
     },
 
     async createAgent(

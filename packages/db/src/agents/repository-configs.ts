@@ -1,11 +1,66 @@
+import {
+  newSessionGitHubPolicy,
+  type RepositoryConfigStatus,
+  type WerftConfigReadOutcome,
+} from "@werft-ai/contracts";
 import type {
   RepositoryConfigRecord,
   WerftConfigKey,
   WerftConfigMemory,
 } from "@werft-ai/platform";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { parseStoredWerftConfig } from "@werft-ai/platform";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { agentGitHubSettingsOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories, repositoryConfigs } from "../schema.ts";
+
+/** Use the same scope as the GitHub tab, without asking GitHub about installations. */
+export async function agentRepositoryConfigs(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  releasePin: unknown,
+): Promise<RepositoryConfigStatus[]> {
+  const { settings } = newSessionGitHubPolicy(
+    await agentGitHubSettingsOf(db, agentId),
+    releasePin,
+  );
+  if (!settings || settings === "invalid" || !settings.repositories.length)
+    return [];
+  const rows = await db
+    .select({
+      owner: catalogRepositories.owner,
+      name: catalogRepositories.name,
+      config: repositoryConfigs,
+    })
+    .from(catalogRepositories)
+    .leftJoin(
+      repositoryConfigs,
+      and(
+        eq(repositoryConfigs.workspaceId, workspaceId),
+        eq(repositoryConfigs.repositoryId, catalogRepositories.id),
+        eq(repositoryConfigs.branch, catalogRepositories.branch),
+      ),
+    )
+    .where(
+      and(
+        isNull(catalogRepositories.removedAt),
+        inArray(catalogRepositories.id, settings.repositories),
+      ),
+    )
+    .orderBy(catalogRepositories.owner, catalogRepositories.name);
+  return rows.map(({ owner, name, config }) => ({
+    repository: `${owner}/${name}`,
+    read: config && {
+      outcome: config.outcome as WerftConfigReadOutcome,
+      checked_at: config.checkedAt.toISOString(),
+      commit: config.headCommit?.slice(0, 7) ?? null,
+      line: config.line,
+      wrong_name: config.reason === "wrong_name",
+      docker: parseStoredWerftConfig(config.goodConfig)?.docker ?? null,
+    },
+  }));
+}
 
 /** The memory of what each repository branch's config came to, one row per branch. */
 export function createPostgresWerftConfigMemory(

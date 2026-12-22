@@ -87,6 +87,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
+import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type AgentRow = typeof agents.$inferSelect;
 
@@ -716,6 +717,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       agentSummaries(db, workspaceId, agentIds, viewer),
 
     get: (workspaceId, agentId) => detailOf(db, workspaceId, agentId),
+    repositoryConfigs: (workspaceId, agentId, pin) =>
+      agentRepositoryConfigs(db, workspaceId, agentId, pin),
 
     async findVersion(workspaceId, agentId, versionId) {
       const [row] = await db
