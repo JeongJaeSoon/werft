@@ -211,14 +211,14 @@ describe("Slack first-suggestion line", () => {
         channel("C3", { listen: "mention" }),
       ],
       on: true,
-      text: "이 에이전트는 #team-ops, #payments에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+      text: "이 에이전트는 #team-ops, #payments에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
     },
     {
       name: "on, every channel suggests",
       view: {},
       items: () => [channel("C1"), channel("C2")],
       on: true,
-      text: "이 에이전트는 연결된 모든 채널에서 먼저 제안해요.",
+      text: "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
     },
     {
       name: "on, every channel answers only when called",
@@ -228,42 +228,42 @@ describe("Slack first-suggestion line", () => {
         channel("C2", { listen: "mention" }),
       ],
       on: true,
-      text: "지금은 모든 채널에서 부를 때만 답해요.",
+      text: "지금은 모든 채널에서 부를 때만 답합니다.",
     },
     {
       name: "on, no channel",
       view: {},
       items: () => [],
       on: true,
-      text: "채널을 연결하면 그 채널에서 먼저 제안해요.",
+      text: "채널을 연결하면 그 채널에서 먼저 제안합니다.",
     },
     {
       name: "waiting",
       view: { state: "waiting" },
       items: () => [channel("C1")],
       on: true,
-      text: "첫 채널에 들어가면 하루 동안 듣기만 하고, 그 뒤 저절로 먼저 제안해요.",
+      text: "첫 채널에 들어가면 하루 동안 듣기만 하고, 그 뒤 저절로 먼저 제안합니다.",
     },
     {
       name: "listening",
       view: { state: "listening", listening_until: "2026-12-23T12:00:00.000Z" },
       items: () => [channel("C1")],
       on: true,
-      text: /^지금은 듣기만 해요\. 2026\. 12\. 23\. \d\d:\d\d부터 저절로 먼저 제안해요\.$/,
+      text: /^지금은 듣기만 합니다\. 2026\. 12\. 23\. \d\d:\d\d부터 저절로 먼저 제안합니다\.$/,
     },
     {
       name: "off",
       view: { state: "off" },
       items: () => [channel("C1")],
       on: false,
-      text: "이 에이전트는 어느 채널에서도 먼저 제안하지 않아요. 부르면 그대로 답해요.",
+      text: "이 에이전트는 어느 채널에서도 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
     },
     {
       name: "unavailable",
       view: { state: "off", unavailable: "conversation_runtime_missing" },
       items: () => [channel("C1")],
       on: false,
-      text: "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없어요.",
+      text: "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
     },
   ];
 
@@ -322,7 +322,7 @@ describe("Slack first-suggestion line", () => {
     await within(box).findByRole("switch", { name: "먼저 제안하기" });
     await waitFor(() =>
       expect(sentence(box)).toBe(
-        "이 에이전트는 #home, #team-ops, #payments 외 3개에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+        "이 에이전트는 #home, #team-ops, #payments 외 3개에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
       ),
     );
   });
@@ -339,11 +339,11 @@ describe("Slack first-suggestion line", () => {
     for (const [rows, text] of [
       [
         four,
-        "이 에이전트는 #home, #team-ops, #payments, #ops에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+        "이 에이전트는 #home, #team-ops, #payments, #ops에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
       ],
       [
         five,
-        "이 에이전트는 #home, #team-ops, #payments 외 2개에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+        "이 에이전트는 #home, #team-ops, #payments 외 2개에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
       ],
     ] as const) {
       cleanup();
@@ -362,7 +362,7 @@ describe("Slack first-suggestion line", () => {
     });
     const box = await line();
     await waitFor(() =>
-      expect(sentence(box)).toBe("지금은 모든 채널에서 부를 때만 답해요."),
+      expect(sentence(box)).toBe("지금은 모든 채널에서 부를 때만 답합니다."),
     );
     expect(within(box).getByText("채널 ID: C9")).toBeDefined();
     expect(
@@ -396,7 +396,7 @@ describe("Slack first-suggestion line", () => {
       name: "먼저 제안하기를 켤까요?",
     });
     expect(dialog.textContent).toContain(
-      "멘션에 답하는 길도 새 길로 바뀌고, 그 뒤로는 꺼도 되돌아가지 않아요.",
+      "멘션에 답하는 길도 새 길로 바뀌고, 그 뒤로는 꺼도 되돌아가지 않습니다.",
     );
     await user.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -413,7 +413,7 @@ describe("Slack first-suggestion line", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("true"),
     );
     expect(puts(api, "/slack/proactive")).toEqual([{ enabled: true }]);
-    expect(await screen.findByText("먼저 제안하기를 켰어요.")).toBeDefined();
+    expect(await screen.findByText("먼저 제안하기를 켰습니다.")).toBeDefined();
   });
 
   test("turning it on without the mention path sends at once, and turning it off never asks", async () => {
@@ -447,7 +447,7 @@ describe("Slack first-suggestion line", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
       expect(sentence(box)).toBe(
-        "이 에이전트는 연결된 모든 채널에서 먼저 제안해요.",
+        "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
       ),
     );
     // The read now says a turn on would switch the path; a turn off asks nothing.
@@ -461,9 +461,9 @@ describe("Slack first-suggestion line", () => {
       { enabled: false },
     ]);
     expect(sentence(box)).toBe(
-      "이 에이전트는 어느 채널에서도 먼저 제안하지 않아요. 부르면 그대로 답해요.",
+      "이 에이전트는 어느 채널에서도 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
     );
-    expect(await screen.findByText("먼저 제안하기를 껐어요.")).toBeDefined();
+    expect(await screen.findByText("먼저 제안하기를 껐습니다.")).toBeDefined();
   });
 
   test("a refused change puts the switch back and says why", async () => {
@@ -509,7 +509,7 @@ describe("Slack first-suggestion line", () => {
     );
     const alert = await within(box).findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없어요.",
+      "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
     );
   });
 
@@ -710,10 +710,10 @@ describe("Slack first-suggestion line", () => {
       },
     ]);
     expect(
-      await screen.findByText("그 채널에서 다시 먼저 제안해요."),
+      await screen.findByText("그 채널에서 다시 먼저 제안합니다."),
     ).toBeDefined();
     expect(sentence(box)).toBe(
-      "이 에이전트는 연결된 모든 채널에서 먼저 제안해요.",
+      "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
     );
   });
 
@@ -767,7 +767,7 @@ describe("Slack first-suggestion line", () => {
       await within(box).findByRole("button", { name: "#dev 되돌리기" }),
     );
     const alert = await within(box).findByRole("alert");
-    expect(alert.textContent).toStartWith("되돌리지 못했어요: #dev.");
+    expect(alert.textContent).toStartWith("되돌리지 못했습니다: #dev.");
     expect(document.body.textContent).not.toContain("internal message");
   });
 
@@ -782,7 +782,7 @@ describe("Slack first-suggestion line", () => {
     const box = await line();
     await waitFor(() =>
       expect(sentence(box)).toBe(
-        "이 에이전트는 #team-ops에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+        "이 에이전트는 #team-ops에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
       ),
     );
     expect(within(box).queryAllByRole("switch")).toEqual([]);

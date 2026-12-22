@@ -228,21 +228,21 @@ export const slackKo = {
   "slack.basicHint": "이 에이전트가 Slack에서 답하는 봇을 정합니다.",
   "slack.proactive": "먼저 제안하기",
   "slack.proactive.sentence.mixed":
-    "이 에이전트는 {proposing}에서는 먼저 제안하고, {calling}에서는 부를 때만 답해요.",
+    "이 에이전트는 {proposing}에서는 먼저 제안하고, {calling}에서는 부를 때만 답합니다.",
   "slack.proactive.sentence.allProposing":
-    "이 에이전트는 연결된 모든 채널에서 먼저 제안해요.",
+    "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
   "slack.proactive.sentence.allCalling":
-    "지금은 모든 채널에서 부를 때만 답해요.",
+    "지금은 모든 채널에서 부를 때만 답합니다.",
   "slack.proactive.sentence.noChannels":
-    "채널을 연결하면 그 채널에서 먼저 제안해요.",
+    "채널을 연결하면 그 채널에서 먼저 제안합니다.",
   "slack.proactive.sentence.waiting":
-    "첫 채널에 들어가면 하루 동안 듣기만 하고, 그 뒤 저절로 먼저 제안해요.",
+    "첫 채널에 들어가면 하루 동안 듣기만 하고, 그 뒤 저절로 먼저 제안합니다.",
   "slack.proactive.sentence.listening":
-    "지금은 듣기만 해요. {time}부터 저절로 먼저 제안해요.",
+    "지금은 듣기만 합니다. {time}부터 저절로 먼저 제안합니다.",
   "slack.proactive.sentence.off":
-    "이 에이전트는 어느 채널에서도 먼저 제안하지 않아요. 부르면 그대로 답해요.",
+    "이 에이전트는 어느 채널에서도 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
   "slack.proactive.unavailable":
-    "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없어요.",
+    "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
   "slack.proactive.more": "{names} 외 {count}개",
   "slack.proactive.offNote":
     "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
@@ -252,18 +252,18 @@ export const slackKo = {
     "이미 대화하던 스레드에서는 부르지 않아도 이어서 답합니다.",
   "slack.proactive.revert": "되돌리기",
   "slack.proactive.revertOf": "{channel} 되돌리기",
-  "slack.proactive.reverted": "그 채널에서 다시 먼저 제안해요.",
-  "slack.proactive.revertFailed": "되돌리지 못했어요: {channel}. {reason}",
+  "slack.proactive.reverted": "그 채널에서 다시 먼저 제안합니다.",
+  "slack.proactive.revertFailed": "되돌리지 못했습니다: {channel}. {reason}",
   "slack.proactive.shared": "다른 조직과 공유한 채널",
   "slack.proactive.changedSlackBy": "{name} 님이 Slack에서 바꿈",
   "slack.proactive.changedSlack": "Slack에서 바꿈",
   "slack.proactive.changedWebBy": "{name} 님이 웹에서 바꿈",
   "slack.proactive.changedWeb": "웹에서 바꿈",
-  "slack.proactive.savedOn": "먼저 제안하기를 켰어요.",
-  "slack.proactive.savedOff": "먼저 제안하기를 껐어요.",
+  "slack.proactive.savedOn": "먼저 제안하기를 켰습니다.",
+  "slack.proactive.savedOff": "먼저 제안하기를 껐습니다.",
   "slack.proactive.confirmTitle": "먼저 제안하기를 켤까요?",
   "slack.proactive.confirmBody":
-    "멘션에 답하는 길도 새 길로 바뀌고, 그 뒤로는 꺼도 되돌아가지 않아요.",
+    "멘션에 답하는 길도 새 길로 바뀌고, 그 뒤로는 꺼도 되돌아가지 않습니다.",
   "slack.proactive.confirm": "켜기",
   "slack.channelColumn": "채널",
   "slack.useColumn": "사용",
