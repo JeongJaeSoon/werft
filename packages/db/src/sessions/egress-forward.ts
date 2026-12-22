@@ -6,12 +6,13 @@ import type {
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
-import { egressClientAddressOf } from "@werft-ai/platform";
+import { egressClientAddressOf, egressHostsOpening } from "@werft-ai/platform";
 import {
   and,
   desc,
   eq,
   gt,
+  inArray,
   isNotNull,
   isNull,
   notExists,
@@ -99,6 +100,7 @@ async function findForEntryRules(
   const found = await db
     .select({
       id: egressBundleEntries.id,
+      host: egressBundleEntries.host,
       kind: egressBundleEntries.kind,
       methods: egressBundleEntries.methods,
       pathPatterns: egressBundleEntries.pathPatterns,
@@ -112,14 +114,16 @@ async function findForEntryRules(
     .where(
       and(
         eq(egressBundleEntries.workspaceId, where.workspaceId),
-        eq(egressBundleEntries.host, where.host),
+        inArray(egressBundleEntries.host, egressHostsOpening(where.host)),
         eq(egressBundleEntries.port, where.port),
         placedFor(where.agentId),
       ),
     )
-    // The agent's own first, so its allow's network is the one told.
+    // The agent's own first, so its allow's network is the one told, and
+    // the exact host's before a wildcard's.
     .orderBy(
       sql`${egressBundlePlaces.agentId} NULLS LAST`,
+      sql`${egressBundleEntries.host} = ${where.host} DESC`,
       egressBundleEntries.id,
     );
   // A bundle placed on the workspace and on the agent names its entry twice.
@@ -135,6 +139,7 @@ async function findForEntryRules(
     outcome: "listed",
     workspaceId: where.workspaceId,
     network: allow.network,
+    ...(allow.host === where.host ? {} : { allowedBy: allow.host }),
     ...(entries.some(narrowed)
       ? {
           rules: entries.map((entry) => ({
@@ -201,6 +206,8 @@ export function createPostgresEgressForwardRead(
       if (entryRules) {
         return findForEntryRules(db, { workspaceId, agentId, host, port });
       }
+      // A wildcard row opens every name under it, as its own row would.
+      const opening = egressHostsOpening(host);
       const others = alias(egressBundleEntries, "others");
       const otherPlaces = alias(egressBundlePlaces, "other_places");
       // No other entry for the address, placed where this session reads,
@@ -214,7 +221,7 @@ export function createPostgresEgressForwardRead(
             .where(
               and(
                 eq(others.workspaceId, workspaceId),
-                eq(others.host, host),
+                inArray(others.host, opening),
                 eq(others.port, port),
                 agentId === null
                   ? isNull(otherPlaces.agentId)
@@ -230,6 +237,7 @@ export function createPostgresEgressForwardRead(
         // An allow, which the check gives a network.
         .select({
           network: sql<"public" | "private">`${egressBundleEntries.network}`,
+          host: egressBundleEntries.host,
         })
         .from(egressBundleEntries)
         .innerJoin(
@@ -239,7 +247,7 @@ export function createPostgresEgressForwardRead(
         .where(
           and(
             eq(egressBundleEntries.workspaceId, workspaceId),
-            eq(egressBundleEntries.host, host),
+            inArray(egressBundleEntries.host, opening),
             eq(egressBundleEntries.port, port),
             plainAllow,
             placedFor(agentId),
@@ -256,7 +264,10 @@ export function createPostgresEgressForwardRead(
             ),
           ),
         )
-        .orderBy(sql`${egressBundlePlaces.agentId} NULLS LAST`)
+        .orderBy(
+          sql`${egressBundlePlaces.agentId} NULLS LAST`,
+          sql`${egressBundleEntries.host} = ${host} DESC`,
+        )
         .limit(1);
       return row === undefined
         ? { outcome: "unlisted" }
@@ -264,6 +275,7 @@ export function createPostgresEgressForwardRead(
             outcome: "listed",
             workspaceId: token.workspaceId,
             network: row.network,
+            ...(row.host === host ? {} : { allowedBy: row.host }),
           };
     },
 

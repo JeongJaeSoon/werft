@@ -1,0 +1,50 @@
+# Whether rootless Docker runs as a sidecar inside a Kata microVM Pod without
+# `privileged` (94S-3296): k3s and kata-deploy on the runner, a test Pod, then
+# hello-world and a small compose. A "no" with the step that stopped is a result.
+# deploy/kata-check/run.sh does the work. A pass does not confirm isolation: the
+# Pod has no NetworkPolicy.
+#
+# Manual only, no schedule. A failure is a red run, nothing else reports it.
+# Exception to the ghcr mirror (ci-image-mirror.yml): the images come from Docker
+# Hub by digest, because this runs rarely by hand and the mirror needs a
+# workflow with write access to change.
+name: Kata Docker check
+
+on:
+  workflow_dispatch:
+    inputs:
+      hypervisor:
+        description: Kata hypervisor
+        type: choice
+        options:
+          - qemu
+          - clh
+        default: qemu
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kata-docker-check-${{ github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: deploy/kata-check/run.sh
+        env:
+          HYPERVISOR: ${{ inputs.hypervisor }}
+          OUT_DIR: ${{ runner.temp }}/kata-check
+        run: deploy/kata-check/run.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: kata-check-${{ inputs.hypervisor }}
+          path: ${{ runner.temp }}/kata-check
+          if-no-files-found: ignore
+          retention-days: 14

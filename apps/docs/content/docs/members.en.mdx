@@ -98,7 +98,7 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 ### Disable and re-enable
 
 1. Choose **Disable** in the row menu and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), pauses sessions started by that person until an admin takes them over, and writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them so you can add an active member to their responsible teams.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them so you can add an active member to their responsible teams.
 3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
 
 For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).

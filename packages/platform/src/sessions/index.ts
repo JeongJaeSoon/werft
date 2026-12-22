@@ -4,6 +4,7 @@ export {
   additionalContextOf,
   additionalRepositoriesOf,
   additionalRepositoryAllowed,
+  ownRepositoryRevoked,
 } from "./additional-repositories.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
 export { withFleet } from "./fleet.ts";

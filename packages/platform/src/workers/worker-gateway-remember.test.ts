@@ -192,7 +192,10 @@ function wired(
     ],
   });
   const work = new Proxy(
-    { claimAtomic: async () => ({ outcome: "claimed", binding }) },
+    {
+      claimAtomic: async () => ({ outcome: "claimed", binding }),
+      recordLaunch: async () => {},
+    },
     {
       get(target, key) {
         if (key in target) return target[key as keyof typeof target];

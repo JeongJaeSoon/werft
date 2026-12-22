@@ -33,6 +33,11 @@ export type GitHubMcpSessionState = {
    * own turn follows the input before it. Null when none applies.
    */
   actor: ReceiptActor | null;
+  /**
+   * The running turn is a look-around routine's run, which only reads: a
+   * tool that writes to GitHub, at once or by a push, is refused.
+   */
+  readsOnly: boolean;
 };
 
 export interface GitHubMcpStore {

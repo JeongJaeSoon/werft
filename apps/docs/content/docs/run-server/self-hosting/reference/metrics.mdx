@@ -61,6 +61,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 위 worker 가운데 자리를 내놓은 것의, scheduler의 요청부터 자리가 돌아오기까지 걸린 시간. bucket 5, 15, 30, 60, 120, 300초 |
 | `werft_seat_handover_late_total` | counter | 없음 | 자리를 내놓은 위 worker 가운데, 알림을 받은 뒤 120초가 지나서야 자리가 돌아온 수. scheduler는 120초가 지나면 그 자리를 오는 자리로 세지 않고, 같은 사람을 위해 다음 worker에 요청한다 |
 | `werft_held_replies_unanswered` | gauge | 없음 | 작업의 판단을 기다리던 Slack 답글 가운데, M1이 끼어들기로 판단했는데 10분이 지나도 청하지 않은 턴도 세션 턴도 답하지 않은 글 수. 0이 아니면 slack 역할 로그의 `Slack reply M1 spoke to is left unanswered`를 본다. 링크가 먼저 닫혀 닫힌 스레드의 길로 간 글은 로그에 없고 이 값에만 있다 |
+| `werft_slack_uninstall_purges_overdue` | gauge | 없음 | 지운 Slack 설치에서 온 내용을 지우기로 한 예약 가운데, 14영업일을 넘기고도 끝나지 않은 수. 0보다 크면 14영업일 삭제 약속을 넘길 수 있으니 경보를 건다. reconciler 로그의 `Removed Slack install purge is overdue`를 보고, `session-purge` 작업이 돌고 있는지와 그 설치의 세션이 비어 가는지 확인한다 |
 | `werft_input_queue_oldest_age_seconds` | gauge | 없음 | worker가 아직 가져가지 않은 입력 중 가장 오래된 것의 나이. 비면 0 |
 | `werft_egress_denials_last_10m` | gauge | 없음 | 최근 10분에 처음 기록된 거절 수. 모든 세션의 합이다. egress proxy가 세션의 엔진에게 막은 요청을 turn·host·port·메서드·까닭마다 한 줄로 적고, 같은 거절이 되풀이되면 줄을 늘리지 않고 그 줄의 횟수만 올린다 |
 | `werft_egress_denials_top_session_last_10m` | gauge | 없음 | 위 수 가운데 한 세션이 기록한 가장 큰 수. 어느 세션인지는 지표에 없고 막힌 주소 기록에서 찾는다(아래 "막힌 연결과 거절") |
@@ -104,7 +105,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 ### 비용과 토큰
 
 - 비용은 `provider_usage.cost_usd`의 합이다. 이 값은 호출을 기록할 때 플랫폼 가격표가 계산했다. 지표는 단가를 다시 계산하지 않고, 단가 설정도 따로 두지 않는다.
-- `priced_by`는 그 호출의 가격 근거다. `table`(가격표에 있는 모델), `litellm`(가격표에 없어 릴리스에 담긴 LiteLLM snapshot의 단가로 계산), `unknown`(어디에도 없는 모델이거나, 표에 있는 모델이 자기 항목의 범위를 벗어난 호출이라 금액 없음. 비용은 0으로 남고 토큰만 센다. 이 값이 생기기 전의 릴리스는 이런 호출을 가장 비싼 단가로 계산해 `fallback`으로 적었다), `unmetered`(연결이 `billing: none`이라 비용 0). 자체 호스팅 모델처럼 비용이 0인 호출은 `priced_by="unmetered"`의 토큰 수로 사용량을 본다.
+- `priced_by`는 그 호출의 가격 근거다. `table`(가격표에 있는 모델), `litellm`(v0.6.15까지의 릴리스가 가격표에 없는 모델을 릴리스에 담긴 LiteLLM snapshot의 단가로 계산한 호출. v0.6.16부터는 적히지 않는다), `unknown`(어디에도 없는 모델이거나, 표에 있는 모델이 자기 항목의 범위를 벗어난 호출이라 금액 없음. 비용은 0으로 남고 토큰만 센다. 이 값이 생기기 전의 릴리스는 이런 호출을 가장 비싼 단가로 계산해 `fallback`으로 적었다), `unmetered`(연결이 `billing: none`이라 비용 0). 자체 호스팅 모델처럼 비용이 0인 호출은 `priced_by="unmetered"`의 토큰 수로 사용량을 본다.
 - **기간 기준은 호출을 기록한 시각(`provider_usage.recorded_at`)이다.** 기간 비용은 `increase(werft_provider_cost_usd_total[1h])`처럼 counter 증가량으로 본다.
 - `GET /v1/usage/summary`와 다른 점이 셋 있다. 기간 안에 만들고 기간 안에 과금한 세션만 있으면 둘은 같다.
   - summary는 기간 안에 **만든** 세션(`sessions.created_at`)을 골라 그 세션의 비용 전체를 더한다. 기간 전에 만든 세션이 기간 안에 쓴 비용은 지표에만 있다.

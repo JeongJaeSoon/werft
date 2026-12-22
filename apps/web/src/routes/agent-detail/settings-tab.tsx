@@ -26,6 +26,7 @@ import { CardEditor } from "./card-editor.tsx";
 import { CredentialUnbound, unboundRefs } from "./credentials.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { EffectiveBehavior } from "./effective-behavior.tsx";
+import { AgentInstructions } from "./instructions.tsx";
 import { CardSummary } from "./overview.tsx";
 import { AgentPackages } from "./packages.tsx";
 import {
@@ -240,6 +241,9 @@ export function SettingsTab({
           placed={placed}
           onOutcome={outcomeAt("card")}
         />
+      </TabSection>
+      <TabSection anchor="set-instr">
+        <AgentInstructions detail={detail} releaseSection={releaseSection} />
       </TabSection>
       <TabSection anchor="set-mcp">
         <AgentWorkspaceMcp

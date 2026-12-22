@@ -135,6 +135,7 @@ class MemoryIdentityStore implements IdentityStore {
         name: input.workspaceName,
         settings: {},
         createdAt: new Date(this.now()),
+        primaryOwnerUserId: null,
       };
       this.workspaces.push(workspace);
     }
@@ -154,6 +155,7 @@ class MemoryIdentityStore implements IdentityStore {
       this.users.push(user);
     }
     const userId = user.id;
+    workspace.primaryOwnerUserId = userId;
     const membership = this.memberships.find(
       (m) => m.workspaceId === workspace.id && m.userId === userId,
     );
@@ -1269,6 +1271,9 @@ describe("login, logout, me", () => {
     expect(body.workspace?.settings.kill_switch).toBe(false);
     expect(body.permissions).toContain("audit_retention.manage");
     expect(body.permissions).toContain("team.manage");
+    // The bootstrapped admin is the primary owner.
+    expect(body.user?.primary_owner).toBe(true);
+    expect(body.permissions).toContain("session.audit_read");
 
     const noHeader = await h.app.request("/v1/auth/logout", {
       method: "POST",
@@ -1288,6 +1293,24 @@ describe("login, logout, me", () => {
       headers: { Cookie: cookie },
     });
     expect(after.status).toBe(401);
+  });
+
+  test("an admin who is not the primary owner is told so, and has no audit read", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const workspace = h.identity.workspaces[0];
+    if (!workspace) throw new Error("bootstrap left no workspace");
+    workspace.primaryOwnerUserId = crypto.randomUUID();
+
+    const me = await h.app.request("/v1/auth/me", {
+      headers: { Cookie: cookie },
+    });
+    const body = authMeResponseSchema.parse(await me.json());
+    expect(body.principal.kind).toBe("user");
+    expect(body.user?.primary_owner).toBe(false);
+    expect(body.permissions).toContain("team.manage");
+    expect(body.permissions).not.toContain("session.audit_read");
   });
 
   test("a session saves its user's language, which me then returns", async () => {
@@ -1363,17 +1386,21 @@ describe("login, logout, me", () => {
   });
 
   test("permissions follow the policy's role table, an admin's beyond a member's", () => {
-    expect(permissionsOf("member").sort()).toEqual([
+    // Audit read is the primary owner's alone, not every admin's.
+    expect(permissionsOf("admin", true)).toContain("session.audit_read");
+    expect(permissionsOf("admin", false)).not.toContain("session.audit_read");
+    expect(permissionsOf("member", false).sort()).toEqual([
       "account.link",
       "agent.create",
       "api_key.manage_own",
     ]);
-    expect(permissionsOf("admin")).toContain("team.manage");
-    expect(permissionsOf("admin")).toContain("usage.installation_read");
-    expect(permissionsOf("admin")).toContain("usage.people_read");
-    expect(permissionsOf("member")).not.toContain("usage.people_read");
-    expect(permissionsOf("admin")).toContain("usage.agent_read");
-    expect(permissionsOf("admin")).toContain("audit_retention.manage");
+    const admin = permissionsOf("admin", false);
+    expect(admin).toContain("team.manage");
+    expect(admin).toContain("usage.installation_read");
+    expect(admin).toContain("usage.people_read");
+    expect(permissionsOf("member", false)).not.toContain("usage.people_read");
+    expect(admin).toContain("usage.agent_read");
+    expect(admin).toContain("audit_retention.manage");
   });
 
   test("an expired session is refused; an active one slides its expiry", async () => {

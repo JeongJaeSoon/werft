@@ -118,6 +118,19 @@ describe("launch plans", () => {
 });
 
 describe("what a launch plan row may hold", () => {
+  test("a plan written without the installation's lowest level was made under reduced", async () => {
+    const id = crypto.randomUUID();
+    await client.exec(plan({ session_id: `'${id}'` }));
+    expect(
+      (
+        await client.query<{ installed_lowest: string }>(
+          "SELECT installed_lowest FROM launch_plans WHERE session_id = $1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ installed_lowest: "reduced" }]);
+  });
+
   test("a plan that launches names a runtime, and one that holds names none", async () => {
     expect(await refused(plan({ runtime: "NULL" }))).toContain(
       "launch_plans_runtime_outcome_check",
@@ -141,6 +154,7 @@ describe("what a launch plan row may hold", () => {
     ["deviation", "'unavailable'", "launch_plans_deviation_check"],
     ["decided_by", "'someone'", "launch_plans_decided_by_check"],
     ["agent_level", "'maximum'", "launch_plans_agent_level_check"],
+    ["installed_lowest", "'maximum'", "launch_plans_installed_lowest_check"],
   ])(
     "%s takes only the values the contract names",
     async (column, value, constraint) => {

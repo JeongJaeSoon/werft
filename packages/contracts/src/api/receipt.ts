@@ -51,6 +51,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // those rows still read; nothing writes them any more.
   "recover_owner",
   "bootstrap_owner",
+  // Who the workspace's primary owner is, when no bootstrap or recovery
+  // receipt says it. The upgrade that added the role writes one.
+  "set_primary_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
   "lock_login",
@@ -307,6 +310,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_workspace_mcp_server",
   "delete_workspace_mcp_server",
   "set_workspace_mcp_credential",
+  "create_api_connection",
+  "set_api_connection_key",
+  "set_agent_api_connection",
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
   // A workspace MCP server's tool default and an admin's word by tool, before
@@ -410,6 +416,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // A turn of a person, a Slack bot or an API key started in a look-around
+  // run's session, so the session no longer only reads: the routine, the turn
+  // and who asked for it by kind.
+  "interject_look_around",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

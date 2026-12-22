@@ -3,6 +3,7 @@ import { egressEntryMethodSchema } from "@werft-ai/contracts";
 import { ENTRY_METHODS } from "@werft-ai/system";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
+  type EgressEntryRules,
   egressEntryRulesOf,
   PATH_PATTERNS_BYTES_MAX,
 } from "./egress-entry-rules.ts";
@@ -31,12 +32,15 @@ describe("the methods an allowed address is saved with", () => {
     expect([...ENTRY_METHODS]).toEqual(egressEntryMethodSchema.options);
   });
 
-  test("left out or null is every method, and no path pattern is every path", () => {
-    expect(egressEntryRulesOf({})).toEqual({ methods: null, pathPatterns: [] });
-    expect(egressEntryRulesOf({ methods: null, path_patterns: [] })).toEqual({
-      methods: null,
+  test("[보안] left out or null is read only, and no path pattern is every path", () => {
+    const readOnly: EgressEntryRules = {
+      methods: ["GET", "HEAD", "OPTIONS"],
       pathPatterns: [],
-    });
+    };
+    expect(egressEntryRulesOf({})).toEqual(readOnly);
+    expect(egressEntryRulesOf({ methods: null, path_patterns: [] })).toEqual(
+      readOnly,
+    );
   });
 
   test("each method is kept once, in the kept order whatever order it came in", () => {

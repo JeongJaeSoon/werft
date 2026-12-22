@@ -20,9 +20,12 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  focusBack,
   Input,
   NativeSelect,
   NativeSelectOption,
+  RowMenu,
+  RowMenuItem,
   SettingsSection,
   Text,
 } from "@werft-ai/ui";
@@ -35,7 +38,6 @@ import {
 } from "../auth/guard.tsx";
 import { SECRET_VALUE_LENGTH, SECRET_VALUE_PATTERN } from "../auth/limits.ts";
 import { FormError } from "../components/auth-page.tsx";
-import { focusBack, RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";

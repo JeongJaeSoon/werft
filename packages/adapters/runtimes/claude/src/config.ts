@@ -82,6 +82,13 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    */
   responseLanguage?: "ko" | "en" | "ja";
   /**
+   * The agent's instructions, appended to the system prompt after
+   * `appendSystemPrompt` and before the repository's. Not part of the
+   * checkpoint fingerprint. A resumed run replays the system prompt it
+   * recorded, so a change reaches it as a turn's preface.
+   */
+  agentInstructions?: string;
+  /**
    * Sets the engine's `skipWebFetchPreflight`: WebFetch no longer asks
    * api.anthropic.com about a host first. Not part of the checkpoint
    * fingerprint.

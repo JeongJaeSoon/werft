@@ -822,6 +822,9 @@ export const egressAccesses = pgTable(
     hostTruncated: boolean("host_truncated").notNull().default(false),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
+    // What opened a forward address other than a row for its exact host:
+    // the wildcard row's host. Null otherwise.
+    allowedBy: text("allowed_by"),
     firstAllowedAt: timestamp("first_allowed_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1006,7 +1009,7 @@ export const egressBundleEntries = pgTable(
     ),
     check(
       "egress_bundle_entries_value_check",
-      sql`((${table.kind} = 'allow' AND ${table.network} IS NOT NULL AND ${table.network} IN ('public', 'private')) OR (${table.kind} = 'block' AND ${table.network} IS NULL)) AND ${table.port} BETWEEN 1 AND 65535 AND ${table.source} IN ('console', 'env_import') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[*/ ]' AND (${table.methods} IS NULL OR (cardinality(${table.methods}) > 0 AND ${table.methods} <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(${table.pathPatterns}) = 0 OR '' <> ALL(${table.pathPatterns}))`,
+      sql`((${table.kind} = 'allow' AND ${table.network} IS NOT NULL AND ${table.network} IN ('public', 'private')) OR (${table.kind} = 'block' AND ${table.network} IS NULL)) AND ${table.port} BETWEEN 1 AND 65535 AND ${table.source} IN ('console', 'env_import') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[/ ]' AND (${table.host} !~ '[*]' OR (${table.host} ~ '^[*][.][^*]+[.][^*]+$' AND ${table.network} = 'public')) AND (${table.methods} IS NULL OR (cardinality(${table.methods}) > 0 AND ${table.methods} <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(${table.pathPatterns}) = 0 OR '' <> ALL(${table.pathPatterns}))`,
     ),
   ],
 );

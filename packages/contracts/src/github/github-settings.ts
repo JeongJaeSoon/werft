@@ -282,6 +282,31 @@ export function githubPermissionsFor(
 }
 
 /**
+ * What one author App token holds for a whole session: every author purpose
+ * whose switch is on, merged at the highest level asked. Review is the
+ * reviewer App's and never part of it.
+ */
+export function githubSessionPermissions(
+  features: Pick<GitHubFeatures, "workflows" | "actions">,
+): Record<string, GitHubPermissionLevel> {
+  const merged: Record<string, GitHubPermissionLevel> = {};
+  for (const purpose of GITHUB_PURPOSE_VALUES) {
+    const { role, feature, permissions } = githubPermissionsFor(
+      purpose,
+      features,
+    );
+    if (role !== "author") continue;
+    if (feature !== null && !features[feature as "workflows" | "actions"]) {
+      continue;
+    }
+    for (const [name, level] of Object.entries(permissions)) {
+      if (merged[name] !== "write") merged[name] = level;
+    }
+  }
+  return merged;
+}
+
+/**
  * The ceiling policy, shared by saving a release (refused when it is over)
  * and by every token issue (a feature over it is refused then): the features
  * turned on that the workspace does not allow.

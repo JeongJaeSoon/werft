@@ -67,7 +67,6 @@ import {
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
-  repositoryInstructionsOn,
   sanitizeToolDecision,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
@@ -182,6 +181,7 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
   workspaceOnlyPlan,
@@ -201,6 +201,7 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
+import { launchContents } from "./launch-contents.ts";
 import {
   appendNew,
   claimedExtensionsOf,
@@ -262,6 +263,10 @@ import {
 } from "./restorable-runtimes.ts";
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
+import {
+  withRestoreSettingsNamedFor,
+  withSettingsNamedFor,
+} from "./settings-named-for.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
   type EgressAccessWriter,
@@ -449,36 +454,6 @@ export type MeteredCallEgressGrant = {
     max_request_bytes: number;
   };
 };
-
-// A worker that announced `repository_instructions` is handed the project
-// settings switch by that name; any other gets `claude_md`, the only one it
-// parses. The value is the same, so no fingerprint moves with the name.
-export function withSettingsNamedFor(
-  config: RuntimeConfig,
-  neutral: boolean,
-): RuntimeConfig {
-  const settings = config.project_settings;
-  if (!neutral || settings === undefined) return config;
-  return {
-    ...config,
-    project_settings: {
-      repository_instructions: repositoryInstructionsOn(settings),
-    },
-  };
-}
-
-function withRestoreSettingsNamedFor(
-  restore: { restore_runtime_configs?: RuntimeConfig[] },
-  neutral: boolean,
-): { restore_runtime_configs?: RuntimeConfig[] } {
-  return restore.restore_runtime_configs === undefined
-    ? restore
-    : {
-        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
-          withSettingsNamedFor(config, neutral),
-        ),
-      };
-}
 
 /**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
@@ -1343,25 +1318,7 @@ export function createWorkerGateway(deps: {
     });
   }
 
-  // A catalog that moved since the claim (a setting edited in the console)
-  // is not followed: the attempt agreed to one endpoint and one repository.
-  // The proxy is refused rather than pointed somewhere new.
-  function moved(what: string): never {
-    throw new WorkerGatewayError(
-      409,
-      "CATALOG_MISMATCH",
-      `The ${what} changed in the catalog since this attempt was claimed`,
-    );
-  }
   const { marked, heldPublic } = createUpstreamMarking(deps);
-  function forgeUnavailable(): never {
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      "The repository's forge credential could not be issued",
-      true,
-    );
-  }
 
   function githubRefused(error: GitHubGateError): never {
     throw new WorkerGatewayError(
@@ -1949,6 +1906,11 @@ export function createWorkerGateway(deps: {
                 request.capabilities?.response_language === true
                   ? { response_language: binding.releaseLanguage }
                   : {}),
+                // An older worker refuses the field; it runs without them.
+                ...(binding.agentsMd != null &&
+                request.capabilities?.agents_md === true
+                  ? { agents_md: binding.agentsMd }
+                  : {}),
                 // An older worker refuses the field; it runs with the check on.
                 ...(binding.skipWebFetchPreflight === true &&
                 request.capabilities?.web_fetch_preflight === true
@@ -1986,6 +1948,10 @@ export function createWorkerGateway(deps: {
             binding.repository?.id ?? null,
           );
           await recordIssuedAttribution(binding.sessionId, git, gitAuthor);
+          await work.recordLaunch({
+            executionId: request.execution_id,
+            ...launchContents(binding, extensions, mcp),
+          });
           const issued = await issuedBundlesOf(binding.sessionId);
           const additional = await additionalWorkspaceRepositories(
             binding.sessionId,
@@ -2803,6 +2769,10 @@ export function createWorkerGateway(deps: {
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
+                      // Sent to every worker: an older one drops it.
+                      ...(result.input.preface === undefined
+                        ? {}
+                        : { preface: result.input.preface }),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

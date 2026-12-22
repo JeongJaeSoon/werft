@@ -21,19 +21,40 @@ export type CredentialSources = {
   mcpServerUrls: (workspaceId: string) => Promise<string[]>;
 };
 
-/** Every host:port a credential is carried to for the workspace. */
-function credentialKeys(
-  deps: CredentialSources,
-): (workspaceId: string) => Promise<Set<string>> {
+/**
+ * The host:ports every workspace's credential routes serve whatever it
+ * registers: the public package registries, GitHub Packages and the object
+ * store.
+ */
+function fixedCredentialKeys(objectStoreUrl: string | null): Set<string> {
   const fixed = new Set<string>();
   for (const url of [
     ...Object.values(PUBLIC_PACKAGE_REGISTRIES),
     ...Object.values(GITHUB_PACKAGES_UPSTREAMS),
-    ...(deps.objectStoreUrl === null ? [] : [deps.objectStoreUrl]),
+    ...(objectStoreUrl === null ? [] : [objectStoreUrl]),
   ]) {
     const key = keyOf(url);
     if (key !== null) fixed.add(key);
   }
+  return fixed;
+}
+
+/**
+ * Whether host:port is one of those: an allowed address for it is saved and
+ * marked as already open, and the credential route keeps serving it.
+ */
+export function egressRoutedHost(
+  objectStoreUrl: string | null,
+): (host: string, port: number) => boolean {
+  const fixed = fixedCredentialKeys(objectStoreUrl);
+  return (host, port) => fixed.has(`${host}:${port}`);
+}
+
+/** Every host:port a credential is carried to for the workspace. */
+function credentialKeys(
+  deps: CredentialSources,
+): (workspaceId: string) => Promise<Set<string>> {
+  const fixed = fixedCredentialKeys(deps.objectStoreUrl);
   return async (workspaceId) => {
     const [endpoints, repositories, servers] = await Promise.all([
       deps.connectionEndpoints(),
@@ -100,5 +121,6 @@ export function egressCredentialRoutesOf(
   return {
     route: egressCredentialRoute(sources),
     hosts: egressCredentialHosts(sources),
+    routed: egressRoutedHost(objectStoreUrl),
   };
 }

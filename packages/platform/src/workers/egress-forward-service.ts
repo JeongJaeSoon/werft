@@ -98,6 +98,8 @@ export type EgressForwardServiceDeps = {
     host: string;
     port: number;
     network: EgressDestinationNetwork;
+    /** The wildcard row's host that opened it, when no exact row did. */
+    allowedBy?: string;
   }) => Promise<unknown>;
   /** The security audit's line for a revocation; once per token. */
   revoked: (move: EgressForwardMove) => void;
@@ -292,6 +294,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         host,
         port,
         network: found.network,
+        ...(found.allowedBy === undefined
+          ? {}
+          : { allowedBy: found.allowedBy }),
       });
       return {
         kind: "answer",

@@ -4,8 +4,12 @@ import {
   authMeResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  countSessionsResponseSchema,
   createSessionResponseSchema,
+  getSessionResponseSchema,
   listSessionsResponseSchema,
+  type RoutineLocalTime,
+  type RoutineTimeZone,
   SESSION_SCOPE_VALUES,
   sessionShareSchema,
   WEB_SESSION_COOKIE_NAME,
@@ -29,6 +33,9 @@ import {
   memberships,
   memberTeamMembers,
   memberTeams,
+  routines,
+  sessions,
+  slackInstallations,
   users,
   webSessions,
   workspaces,
@@ -313,6 +320,126 @@ for (const engine of ENGINES) {
         revision: 0,
       });
       expect(await stored(ada)).toBe("workspace");
+    });
+
+    test("pages and counts the ended union and withholds routine provenance outside its agent", async () => {
+      const opener = await person("admin");
+      const viewer = await person();
+      await db
+        .delete(memberTeamMembers)
+        .where(eq(memberTeamMembers.userId, viewer.userId));
+      const title = randomUUID();
+      const matching: string[] = [];
+      for (const [status, admissionState, scope, visible] of [
+        ["idle", "closed", "workspace", true],
+        ["stopped", "stopped", "workspace", true],
+        ["failed", "stopped", "workspace", true],
+        ["failed", "recovery_required", "workspace", false],
+        ["idle", "active", "workspace", false],
+        ["stopped", "closed", "private", false],
+      ] as const) {
+        const id = await started(
+          await start(opener.web, scope, randomUUID(), { title }),
+        );
+        await db
+          .update(sessions)
+          .set({ status, admissionState })
+          .where(eq(sessions.id, id));
+        if (visible) matching.push(id);
+      }
+      const [sessionId] = matching;
+      if (!sessionId) throw new Error("Missing closed session fixture");
+      const [release] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      if (!release) throw new Error("Missing release fixture");
+      const installationId = randomUUID();
+      await db.insert(slackInstallations).values({
+        id: installationId,
+        workspaceId,
+        appId: "A0END",
+        teamId: "T0END",
+      });
+      const routine = { id: randomUUID(), name: "Daily report" };
+      await db.insert(routines).values({
+        ...routine,
+        workspaceId,
+        agentId: release.agentId,
+        installationId,
+        channelId: "C0END",
+        instructions: "Summarise the minutes.",
+        schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+        timeZone: "Asia/Seoul" as RoutineTimeZone,
+        state: "on",
+      });
+      await db
+        .update(sessions)
+        .set({ requesterKind: "routine", requesterId: routine.id })
+        .where(eq(sessions.id, sessionId));
+
+      const filter = `?status=idle,stopped,failed&admission_state=closed,stopped&q=${title}`;
+      const items = [];
+      let cursor = "";
+      for (let pageNumber = 0; pageNumber < matching.length; pageNumber++) {
+        const response = await send(
+          "GET",
+          `/v1/sessions${filter}&limit=1${cursor}`,
+          viewer.web,
+        );
+        expect(response.status).toBe(200);
+        const page = listSessionsResponseSchema.parse(await response.json());
+        expect(page.items).toHaveLength(1);
+        items.push(...page.items);
+        cursor =
+          page.next_cursor === null
+            ? ""
+            : `&cursor=${encodeURIComponent(page.next_cursor)}`;
+      }
+      expect(cursor).toBe("");
+      expect(items.map((item) => item.id).sort()).toEqual(matching.sort());
+      expect(
+        items.find((item) => item.id === sessionId)?.routine_source,
+      ).toEqual({ withheld: true });
+      expect(
+        items
+          .filter((item) => item.id !== sessionId)
+          .every((item) => item.routine_source === null),
+      ).toBe(true);
+
+      const totals = await send(
+        "GET",
+        `/v1/sessions/counts${filter}`,
+        viewer.web,
+      );
+      expect(totals.status).toBe(200);
+      expect(
+        countSessionsResponseSchema.parse(await totals.json()),
+      ).toMatchObject({
+        counts: { idle: 1, stopped: 1, failed: 1 },
+        total: 3,
+      });
+      for (const [who, source] of [
+        [
+          opener,
+          {
+            id: routine.id,
+            name: routine.name,
+            schedule_text: "Daily at 09:00 (Asia/Seoul)",
+          },
+        ],
+        [viewer, { withheld: true }],
+      ] as const) {
+        const response = await send(
+          "GET",
+          `/v1/sessions/${sessionId}`,
+          who.web,
+        );
+        expect(response.status).toBe(200);
+        expect(
+          getSessionResponseSchema.parse(await response.json()).routine_source,
+        ).toEqual(source);
+      }
     });
 
     test("opened as private: only its creator sees it, another member and an admin get not_found; the creator's next /v1/auth/me says private", async () => {

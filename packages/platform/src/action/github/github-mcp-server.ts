@@ -249,6 +249,7 @@ export function createGitHubMcpServer(deps: {
             actor: state.actor,
             source: state.source,
             enabled: state.enabled,
+            readsOnly: state.readsOnly,
             ...(state.ceiling === undefined ? {} : { ceiling: state.ceiling }),
           },
         }),

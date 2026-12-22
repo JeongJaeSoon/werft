@@ -11,6 +11,7 @@ import {
   createEgressDenialReadService,
   createGitHubWorkService,
   createInterruptService,
+  createLaunchRecordReadService,
   createMemberService,
   createPendingRequestService,
   createPullRequestService,
@@ -45,6 +46,7 @@ import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
+import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
@@ -257,6 +259,13 @@ function app(reached: Record<string, unknown> = {}) {
           store: store("egressAccesses"),
         }),
       );
+      registerLaunchRecordRoutes(
+        router,
+        createLaunchRecordReadService({
+          authorization,
+          store: store("launchRecords"),
+        }),
+      );
       registerPushRequestRoutes(router, pushes);
       registerPullRequestRoutes(
         router,
@@ -349,6 +358,7 @@ const ROUTES: Record<string, Call> = {
   listSessionAchievements: {},
   listSessionEgressAccesses: {},
   listSessionEgressDenials: {},
+  listSessionLaunchRecords: {},
   rejudgeSession: { body: {} },
   submitPullRequestReview: { body: { event: "APPROVE", commit_id: COMMIT } },
   interruptSession: { body: { target_turn_id: "1" } },

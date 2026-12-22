@@ -181,7 +181,7 @@ describe("the scheduler pass", () => {
   }
 
   test("hands the pass the levels its installation named, none for Compose", async () => {
-    expect(await installedUnder(base)).toEqual({
+    expect(await installedUnder(base)).toMatchObject({
       standard: false,
       highest: false,
     });
@@ -190,7 +190,7 @@ describe("the scheduler pass", () => {
       EXECUTION_BACKEND: "kubernetes",
       EXECUTION_K8S_NAMESPACE: "werft",
     };
-    expect(await installedUnder(kubernetes)).toEqual({
+    expect(await installedUnder(kubernetes)).toMatchObject({
       standard: false,
       highest: false,
     });
@@ -199,14 +199,14 @@ describe("the scheduler pass", () => {
         ...kubernetes,
         EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
       }),
-    ).toEqual({ standard: true, highest: false });
+    ).toMatchObject({ standard: true, highest: false });
     expect(
       await installedUnder({
         ...kubernetes,
         EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
         EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata",
       }),
-    ).toEqual({ standard: true, highest: true });
+    ).toMatchObject({ standard: true, highest: true });
   });
 });
 

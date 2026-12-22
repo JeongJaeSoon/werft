@@ -16,7 +16,7 @@ outcome: "Werft의 바깥 통신을 갈래별로 설명하고 방화벽 규칙�
 - 메타데이터·loopback·link-local·multicast·예약·미지정 주소, 이 설치 자신의 주소
 - 공개 주소와 사설 주소가 섞여 풀리는 이름(`address_not_allowed`)과 사설 주소로 풀리는 이름(`resolves_to_private`). 사설 목적지는 IP 주소로 적고 확인하면 `private`로 열립니다.
 - trace 수집 주소(`trace_collector_host`)와 실행 설정의 패키지 다운로드 주소(`packages_redirect_host`)
-- Werft가 키를 붙이거나 전용 길로 여는 주소: 등록한 모델 연결의 주소, 저장소의 Git 호스트, object store, 워크스페이스 MCP 서버, 패키지 레지스트리. 이 주소는 허용 주소에 더할 수 없고 전용 길로만 닿습니다.
+- Werft가 키를 붙이거나 전용 길로 여는 주소: 등록한 모델 연결의 주소, 저장소의 Git 호스트, object store, 워크스페이스 MCP 서버, 패키지 레지스트리. 이 주소는 전용 길로만 닿습니다. 모델 연결, 저장소 Git 호스트, MCP 서버 주소는 허용 주소에 더할 수 없습니다. 공개 패키지 레지스트리, GitHub Packages, object store 주소는 허용 주소에 저장되지만 "이미 열려 있음" 안내만 보이고, 요청은 그대로 전용 길로 갑니다.
 
 worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정한 경우 trace 수집 주소)은 등록 없이 열립니다. Kubernetes 설치의 worker Pod에는 DNS가 없습니다. NetworkPolicy(`networkPolicy.enabled`, 기본 `true`)가 켜져 있고 클러스터의 CNI가 이를 적용할 때만 worker가 egress proxy(나가는 문)의 `3128`·`3129` 포트만 만납니다. 단일 서버 설치의 worker는 바깥 길이 없는 전용 네트워크에서 egress proxy만 만납니다. 자세한 경계는 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에 있습니다.
 
@@ -72,7 +72,7 @@ API 연결은 DB 표만 있고 등록 route, 화면, 나가는 문 처리가 없
 | 키는 누가 붙이나 | egress proxy가 연결의 키를 붙입니다. | egress proxy가 연결의 키를 붙입니다. | 붙이지 않습니다. | egress proxy가 연결의 키를 붙입니다. |
 | 무엇이 기록되나(어디서 보나) | 세션 사용량(`GET /v1/sessions/{id}/usage`), egress proxy 로그 | 모델 연결 호출에 함께 잡힙니다. | 접속 기록과 `Egress allowed`·`Egress denied` 줄 | 성과의 `judgment_count`와 `judge_cost_usd` |
 | 기본 켜짐·꺼짐 | 꺼짐. 연결을 등록해야 합니다. | Claude 모델이면 켜짐 | 설정은 켜짐. 주소를 허용해야 실제로 나갑니다. | 꺼짐. 판정 연결을 만들고 골라야 합니다. |
-| 관리자가 끄는 법 | 연결을 끄거나 지웁니다([모델 연결 구성](/run-server/self-hosting/model-connections)). | 끄는 설정은 없습니다. 모드는 연결과 모델로 정해집니다([권한 모드](/agents/permissions)). | **설정 > 워크스페이스**의 "WebFetch 전에 Anthropic에 도메인 확인하기"를 끕니다. | 판정 연결을 고르지 않거나 끕니다. |
+| 관리자가 끄는 법 | 연결을 끄거나 지웁니다([모델 연결 구성](/run-server/self-hosting/model-connections)). | 끄는 설정은 없습니다. 모드는 연결과 모델로 정해집니다([권한 모드](/agents/permissions)). | 기본은 꺼짐입니다. 켰다면 **설정 > 워크스페이스**의 "WebFetch 전에 Anthropic에 도메인 확인하기"를 끕니다. | 판정 연결을 고르지 않거나 끕니다. |
 
 엔진은 부수 통신(telemetry 등)을 끈 채 뜹니다. 모델 요청과 자동 모드 판정 요청에는 대화와 작업 내용이 실립니다. 성과 판정 설정 `transcript`가 `recent`이면 판정 요청에도 최근 대화가 실릴 수 있습니다.
 

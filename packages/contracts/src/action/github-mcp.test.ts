@@ -19,6 +19,7 @@ import {
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_REFUSALS,
+  GITHUB_MCP_TOOL_WRITES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   GITHUB_MCP_TOOLS,
   type GitHubMcpTool,
@@ -76,6 +77,7 @@ describe("the tool table", () => {
       GITHUB_MCP_TOOL_OUTPUTS,
       GITHUB_MCP_TOOL_REFUSALS,
       GITHUB_MCP_TOOL_WRITES_AT_ONCE,
+      GITHUB_MCP_TOOL_WRITES,
     ]) {
       expect(Object.keys(column)).toEqual(TOOL_NAMES);
     }

@@ -103,6 +103,7 @@ import {
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/index.ts";
 import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
+import { sessionAgentsMd } from "../agents/index.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,
@@ -154,16 +155,12 @@ import {
   workerCredentials,
   workerImageRefusals,
   workerLaunches,
-  workspaces,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { claimedColumns } from "./attempt-claim-columns.ts";
-import {
-  carryStoppedTurnOn,
-  endedAtBoundary,
-  recordYieldResumed,
-} from "./boundary-stop.ts";
+import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -236,11 +233,13 @@ import { leaseRemainingMs } from "./heartbeat.ts";
 import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
+import { recordLaunch } from "./launch-record-writes.ts";
 import {
   claimedExtensionsOfSession,
   extensionPluginNamesOf,
   pinnedExtensionsOf,
 } from "./legacy-configs.ts";
+import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
@@ -258,6 +257,7 @@ import {
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
+import { sameEvent } from "./same-event.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -278,6 +278,7 @@ import {
   turnInterruptPending,
   turnStopAccepted,
 } from "./turn-interrupts.ts";
+import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
 import {
   type SessionPlaceParticipation,
   sessionWorkspaceMcpLeftOutOf,
@@ -427,30 +428,6 @@ async function outsideTurnTarget(
     };
   }
   return { outcome: "ok", turnRowId: turn.id };
-}
-
-// Two submissions of one source_sequence are the same event only if every
-// stored field matches: a reused sequence that moved to another turn or
-// another time is a different event wearing the same number. The time stored
-// is the one sent raised to `floor`, the stream's clock when it was written.
-function sameEvent(
-  stored: {
-    type: string;
-    payload: unknown;
-    turnId: number | null;
-    occurredAt: Date | null;
-  },
-  event: WorkerEvent,
-  turnRowId: number | null,
-  floor: Date | null = null,
-): boolean {
-  return (
-    stored.type === event.event &&
-    stored.turnId === turnRowId &&
-    stored.occurredAt?.getTime() ===
-      notBefore(new Date(event.occurred_at), floor).getTime() &&
-    payloadHash(stored.payload) === payloadHash(event.data)
-  );
 }
 
 // The worker drops its local buffer up to this number, so it must be the end
@@ -1580,6 +1557,7 @@ async function bindingOf(
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     platformPrompt: session.platformPrompt,
+    agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),
   };
@@ -1702,22 +1680,6 @@ async function releaseRunOf(
     callerToolsDeny,
     releaseLanguage: responseLanguageOf(release?.snapshot),
   };
-}
-
-// Anything but a stored `false` keeps the check on, as before the setting.
-async function webFetchPreflightSkipped(
-  tx: Database,
-  session: SessionRow,
-): Promise<boolean> {
-  if (session.workspaceId === null) return false;
-  const [row] = await tx
-    .select({
-      skipped: sql<boolean>`coalesce(${workspaces.settings} -> 'web_fetch_preflight' = 'false'::jsonb, false)`,
-    })
-    .from(workspaces)
-    .where(eq(workspaces.id, session.workspaceId))
-    .limit(1);
-  return row?.skipped === true;
 }
 
 // `follow-user`, a value this image does not know and a release made before
@@ -2541,6 +2503,7 @@ export function createPostgresWorkerUnitOfWork(
               { session: fenced.session, turn },
               sources,
             );
+        const preface = await agentsMdAtHandOut(tx, fenced.session, turn);
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
@@ -2593,7 +2556,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
-          await recordYieldResumed(tx, fence.sessionId, turn, now);
+          await recordTurnStart(tx, fence.sessionId, turn, now);
           expectFenced(
             await tx
               .update(attempts)
@@ -2620,6 +2583,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccess ??
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
+            ...(preface === undefined ? {} : { preface }),
           },
         };
       });
@@ -3382,6 +3346,7 @@ export function createPostgresWorkerUnitOfWork(
       });
     },
 
+    recordLaunch: (input) => recordLaunch(db, input),
     extensionsStateAtomic(
       input: ExtensionsStateInput,
     ): Promise<ExtensionsStateResult> {

@@ -364,6 +364,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),
+      ...(launch.runtimeConfig.agents_md === undefined
+        ? {}
+        : { agentInstructions: launch.runtimeConfig.agents_md }),
       ...(launch.runtimeConfig.skip_web_fetch_preflight === true
         ? { skipWebFetchPreflight: true as const }
         : {}),

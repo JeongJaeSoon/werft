@@ -3,6 +3,7 @@ import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
   createPostgresSessionCleanup,
+  createPostgresSlackUninstallPurge,
   createPostgresTaskCloses,
   createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
@@ -24,6 +25,7 @@ import {
   reconcileExpiredLeases,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
+  releaseSharedTakeoverMarks,
   remindParkedGroups,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
@@ -64,6 +66,7 @@ import {
   runSessionForkCopy,
   sessionForkCopyOver,
 } from "./session-fork-copy.ts";
+import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
@@ -170,6 +173,11 @@ export async function reconcilerPass(
         messages: createPostgresTaskProposalMessages(db),
       }),
   });
+  await runSharedTakeoverRelease({
+    logger,
+    dryRun,
+    release: () => releaseSharedTakeoverMarks(db),
+  });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
     logger,
@@ -274,6 +282,14 @@ export function reconcileOnce(
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),
     applySessionCleanup: sessionCleanupStep(db, logger, onSettingUnread),
+    purgeSlackUninstalls: () =>
+      createPostgresSlackUninstallPurge(db).run(new Date(), (error) =>
+        logger.warn("Removed Slack install purge failed", {
+          error: String(error),
+        }),
+      ),
+    overdueSlackUninstalls: () =>
+      createPostgresSlackUninstallPurge(db).overdue(new Date()),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

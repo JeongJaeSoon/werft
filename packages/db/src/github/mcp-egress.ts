@@ -39,6 +39,7 @@ import {
   workspaceFeatureCeiling,
 } from "./github-settings.ts";
 import {
+  attemptReadsOnly,
   causeOfTurn,
   routineOfTurn,
   type TurnCause,
@@ -250,6 +251,12 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           session.agentWorkspaceId ?? session.workspaceId,
         )),
         actor: await actorOf(db, session, sessionId, cause),
+        readsOnly: await attemptReadsOnly(db, {
+          sessionId,
+          attemptId,
+          agentId: session.agentId,
+          running: turnId === null ? undefined : cause,
+        }),
       };
     },
 

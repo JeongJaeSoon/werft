@@ -64,7 +64,11 @@ function gatewayWith(
   work: Record<string, unknown>,
   extra: Partial<Parameters<typeof createWorkerGateway>[0]> = {},
 ) {
-  const proxied = new Proxy(work, {
+  const methods: Record<string, unknown> = {
+    recordLaunch: async () => {},
+    ...work,
+  };
+  const proxied = new Proxy(methods, {
     get(target, key) {
       if (key in target) return target[key as keyof typeof target];
       return () => {

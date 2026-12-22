@@ -152,6 +152,13 @@ export const workerCapabilitiesSchema = z
      * handed none and trusts none of them.
      */
     egress_trust: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `agents_md`, the agent's instructions the
+     * engine's system prompt holds, and the worker puts a turn's `preface`
+     * ahead of its input. A worker without the key runs with no agent
+     * instructions.
+     */
+    agents_md: z.literal(true).optional(),
   })
   .strict();
 

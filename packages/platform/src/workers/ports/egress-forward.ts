@@ -29,6 +29,11 @@ export type EgressForwardFinding =
        * names methods or paths; absent when none does.
        */
       rules?: EgressEntryRule[];
+      /**
+       * The wildcard row's host (`*.example.com`) when no row for the
+       * exact host allowed it; absent otherwise.
+       */
+      allowedBy?: string;
     };
 
 /** An entry as the proxy judges a request by it. */

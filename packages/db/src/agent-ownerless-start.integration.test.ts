@@ -26,6 +26,7 @@ import {
   credentialBindings,
   memberships,
   memberTeams,
+  sessionShares,
   sessions,
   users,
   workspaces,
@@ -588,6 +589,18 @@ integration("starting an ownerless agent on PostgreSQL", () => {
   async function started(by: Caller, releaseId: string) {
     const created = await create(by, releaseId);
     if (created.outcome !== "accepted") throw new Error(created.outcome);
-    return created.response.session_id;
+    // Only a private session waits for takeover when its requester is cut off.
+    const sessionId: string = created.response.session_id;
+    const [row] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    await db.insert(sessionShares).values({
+      sessionId,
+      ownerId: row!.workspaceId as string,
+      workspaceId: row!.workspaceId as string,
+      scope: "private",
+    });
+    return sessionId;
   }
 });

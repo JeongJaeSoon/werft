@@ -63,14 +63,17 @@ function gatewayOver(
     archive(workspaceId: string, digest: string): Promise<Uint8Array | null>;
   },
 ) {
-  const work = new Proxy(methods, {
-    get(target, key) {
-      if (key in target) return target[key as keyof typeof target];
-      return () => {
-        throw new Error(`not reached: ${String(key)}`);
-      };
+  const work = new Proxy<Partial<WorkerUnitOfWork>>(
+    { recordLaunch: async () => {}, ...methods },
+    {
+      get(target, key) {
+        if (key in target) return target[key as keyof typeof target];
+        return () => {
+          throw new Error(`not reached: ${String(key)}`);
+        };
+      },
     },
-  }) as unknown as WorkerUnitOfWork;
+  ) as unknown as WorkerUnitOfWork;
   return createWorkerGateway({
     work,
     catalog,
@@ -99,6 +102,67 @@ function claim(binding: WorkerBinding) {
 }
 
 const olderRuntimeConfig = runtimeConfigSchema.omit({ extensions: true });
+
+test("a claim records the disk, skills and MCP server names it handed out", async () => {
+  const restore = {
+    revision: 1,
+    manifest_ref: "m",
+    manifest_sha256: createHash("sha256").update("manifest").digest("hex"),
+  };
+  const repository = {
+    id: "gone-from-catalog",
+    url: "https://example.invalid/team/app.git",
+    branch: "release",
+  };
+  const url = "https://docs.example.test/mcp";
+  for (const [disk, state] of [
+    ["none", {}],
+    ["fresh", { repository }],
+    ["restored", { repository, restore }],
+    ["restored", { workspaceRestore: restore }],
+  ] as const) {
+    const recorded: unknown[] = [];
+    await gatewayOver({
+      claimAtomic: async () => ({
+        outcome: "claimed",
+        binding: {
+          ...bindingWith([
+            { bundle_id: "019a0000-0000-7000-8000-0000000e0001", ...LINT },
+          ]),
+          ...state,
+          workspaceMcp: [
+            {
+              releaseId: "rel-1",
+              serverId: "6f9a2d4e-1b3c-4d5e-8f70-123456789abc",
+              name: "docs",
+              url,
+              tools: ["mcp__docs__search"],
+            },
+          ],
+        },
+      }),
+      recordLaunch: async (input) => {
+        recorded.push(input);
+      },
+    }).bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        capabilities: { workspace_mcp: true },
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    expect(recorded).toEqual([
+      {
+        executionId: "e",
+        disk,
+        skills: [{ name: LINT.name, digest: LINT.digest }],
+        mcp_servers: ["docs"],
+      },
+    ]);
+  }
+});
 
 describe("the claim carries the bundles the session row pinned", () => {
   test("a session with none claims without the field, and an older worker's schema parses it", async () => {

@@ -3,6 +3,7 @@ import {
   bootstrapClaimResponseSchema,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
+  githubPermissionsFor,
   runtimeConfigSchema,
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
@@ -47,12 +48,12 @@ import type {
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
+import { withSettingsNamedFor } from "./settings-named-for.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
   hashWorkerToken,
   WorkerGatewayError,
-  withSettingsNamedFor,
 } from "./worker-gateway.ts";
 import {
   DEFAULT_LEASE_TTL_MS,
@@ -90,6 +91,7 @@ function unimplemented(): never {
 
 function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
   return {
+    recordLaunch: async () => {},
     claimAtomic: unimplemented,
     resolveCredential: unimplemented,
     authorizeEgressAtomic: unimplemented,
@@ -4099,6 +4101,32 @@ describe("authorizeEgress through a forge", () => {
         repository_id: "docs",
       }),
     ).rejects.toThrow();
+  });
+
+  test("every git route of a session, a look-around run's included, asks only for a token that reads contents", async () => {
+    const docs: CatalogRepository = {
+      ...app,
+      url: "https://github.com/acme/docs.git",
+    };
+    const github = gate(async () => ({
+      username: "x-access-token",
+      password: crypto.randomUUID(),
+    }));
+    await gateway(app, github, { docs }).authorizeEgress({
+      token: "tok",
+      purpose: "repository",
+    });
+    await gateway(app, github, { docs }).authorizeEgress({
+      token: "tok",
+      purpose: "repository",
+      repository_id: "docs",
+    });
+    expect(github.asked).toHaveLength(2);
+    for (const work of github.asked) {
+      expect(
+        githubPermissionsFor(work.purpose, { workflows: true }).permissions,
+      ).toEqual({ contents: "read" });
+    }
   });
 
   test("an App repository with no gate, a gate that fails, or no GitHub connection is refused with nothing of the failure", async () => {

@@ -4,18 +4,24 @@ import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
   receipts,
+  routines,
   sessions,
+  slackInstallations,
   turns,
   users,
   workspaceMcpConnections,
   workspaceMcpServers,
+  workspaces,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -104,6 +110,91 @@ async function routineRun(
   return { routine, runId: claim.run.id };
 }
 
+test("reads the opening routine and hides deleted routine details", async () => {
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput(world),
+  );
+  const reader = createPostgresSessionReader(db);
+  await db
+    .update(sessions)
+    .set({ ownerId: world.workspaceId })
+    .where(eq(sessions.id, world.sessionId));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toBeUndefined();
+
+  await db
+    .update(sessions)
+    .set({ requesterKind: "routine", requesterId: routine.id })
+    .where(eq(sessions.id, world.sessionId));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toMatchObject({
+    id: routine.id,
+    name: routine.name,
+    scheduleText: "Daily at 09:00 (Asia/Seoul)",
+  });
+
+  await db
+    .update(routines)
+    .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
+    .where(eq(routines.id, routine.id));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toBeNull();
+});
+
+test("list and detail withhold a starting routine from another workspace", async () => {
+  const workspaceId = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: "foreign", name: "Foreign" });
+  const agentId = await fixtureAgent(db, {
+    id: crypto.randomUUID(),
+    workspaceId,
+    managingTeamId: await fixtureTeam(db, workspaceId),
+    slug: "foreign-agent",
+    name: "Foreign agent",
+  });
+  const installationId = crypto.randomUUID();
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId: "AFOREIGN",
+    teamId: "TFOREIGN",
+  });
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput({ ...world, workspaceId, agentId, installationId }),
+  );
+  const userId = await person();
+  await db
+    .update(sessions)
+    .set({
+      ownerId: world.workspaceId,
+      createdByUserId: userId,
+      requesterKind: "routine",
+      requesterId: routine.id,
+    })
+    .where(eq(sessions.id, world.sessionId));
+
+  const reader = createPostgresSessionReader(db);
+  const viewer = { userId, apiKeyId: null };
+  expect(
+    await reader.getSession(world.workspaceId, world.sessionId, viewer),
+  ).toMatchObject({ id: world.sessionId, startingRoutine: null });
+  const page = await reader.listSessions(
+    world.workspaceId,
+    { limit: 10 },
+    viewer,
+  );
+  expect(page.items).toMatchObject([
+    { id: world.sessionId, startingRoutine: null },
+  ]);
+});
+
 async function person(): Promise<string> {
   const id = crypto.randomUUID();
   await db
@@ -119,17 +210,21 @@ async function startedBy(createdByUserId: string | null) {
     .where(eq(sessions.id, world.sessionId));
 }
 
-/** Ends whatever runs and runs the turn at `sequence`, asked by `requester`. */
-async function runs(
-  sequence: number,
-  requester: { kind: string; id: string },
-): Promise<void> {
-  await db
+/** Ends whatever runs, leaving the session between turns. */
+const turnsEnd = () =>
+  db
     .update(turns)
     .set({ status: "completed" })
     .where(
       and(eq(turns.sessionId, world.sessionId), eq(turns.status, "running")),
     );
+
+/** Ends whatever runs and runs the turn at `sequence`, asked by `requester`. */
+async function runs(
+  sequence: number,
+  requester: { kind: string; id: string },
+): Promise<void> {
+  await turnsEnd();
   const running = {
     status: "running" as const,
     attemptId,
@@ -180,6 +275,79 @@ const asPerson = (id: string) => ({
 });
 
 const agentTurn = () => ({ kind: "agent", id: world.agentId });
+
+describe("a look-around run's turn", () => {
+  test("may call only the tools the server marked read-only, whatever an admin allowed, in its turn and between turns after it; a person's turn after it may call the rest; an admin's block stays the admin's", async () => {
+    const listedAt = new Date();
+    await db
+      .update(workspaceMcpServers)
+      .set({
+        tools: [
+          { name: "create", description: null },
+          { name: "delete", description: null },
+          { name: "list", description: null },
+        ],
+        toolsReadOnly: ["list"],
+        toolsReadAt: listedAt,
+        toolsHintsReadAt: listedAt,
+        toolChoices: { create: "allow" },
+      })
+      .where(eq(workspaceMcpServers.id, serverId));
+    await db
+      .update(sessions)
+      .set({
+        workspaceMcpStart: {
+          servers: [
+            {
+              id: serverId,
+              name: "tracker",
+              url: "https://tracker.example.com/mcp",
+              tools: [
+                "mcp__tracker__create",
+                "mcp__tracker__delete",
+                "mcp__tracker__list",
+              ],
+            },
+          ],
+        },
+      })
+      .where(eq(sessions.id, world.sessionId));
+    // An admin blocks a tool the session started with.
+    await db
+      .update(workspaceMcpServers)
+      .set({ toolChoices: { create: "allow", delete: "block" } })
+      .where(eq(workspaceMcpServers.id, serverId));
+    const lookAround = await createPostgresRoutineStore(db).create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      }),
+    );
+    const readsOnly = {
+      tools: ["mcp__tracker__list"],
+      toolBlocks: {
+        mcp__tracker__create: "look_around",
+        mcp__tracker__delete: "admin",
+      },
+    };
+
+    await runs(1, { kind: "routine", id: lookAround.id });
+    expect(await state()).toMatchObject(readsOnly);
+    // The engine answers between turns, carrying on the turn that ended.
+    await turnsEnd();
+    expect(await state()).toMatchObject(readsOnly);
+    await runs(2, agentTurn());
+    expect(await state()).toMatchObject(readsOnly);
+    await runs(3, { kind: "user", id: await person() });
+    const persons = {
+      tools: ["mcp__tracker__create", "mcp__tracker__list"],
+      toolBlocks: { mcp__tracker__delete: "admin" },
+    };
+    expect(await state()).toMatchObject(persons);
+    await turnsEnd();
+    expect(await state()).toMatchObject(persons);
+  });
+});
 
 describe("whom a workspace MCP call is recorded as", () => {
   test("in a person's thread, a routine's turn and then the person's, each with the agent's own turn after it", async () => {

@@ -490,7 +490,7 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
       <RequestCard
         titleId="gallery-request"
         icon={ShieldCheck}
-        title="승인 대기"
+        title="승인"
         subject="Bash"
         slot="approval-card"
       >
