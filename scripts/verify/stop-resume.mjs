@@ -787,6 +787,8 @@ const SCENES = {
     const carriedTid = String(Number(tid) + 1);
     const next = await workerOf(sid, [old]);
     const carried = await settled(sid, carriedTid);
+    const { nextTid } = await readBack("h", sid, old, m, "none");
+    const blocks = await eventStream(sid, "h");
     const row = await session(sid);
     const committed = checkpoints(old).at(-1);
     const restored = lastOf(next, "worker.checkpoint.restored");
@@ -813,6 +815,10 @@ const SCENES = {
       session: {
         pass: row.admission_state === "active",
         admission_state: row.admission_state,
+      },
+      file: {
+        pass: tookTokenIn(blocks, nextTid, m.token),
+        read_in_turn: nextTid,
       },
       checkpoint: {
         pass:
