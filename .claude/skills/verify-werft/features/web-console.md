@@ -86,4 +86,4 @@ Orca 브라우저(`orca tab`·`orca snapshot`)도 쓸 수 있다. 다른 스택�
 
 홈 요청함은 “답이 필요한 요청”, 빈 상태는 “지금 답할 요청이 없습니다”다. 최근 세션·가장 오래된 요청 시각은 상대 시각이며 focus/hover tooltip으로 정확한 시각을 확인한다. `/sessions`는 상태 SegmentedControl과 “제목이나 ID로 찾기” SearchInput이다. 웹 검색은 불러온 목록 안에서만 하고 상태별 count는 아직 표시하지 않는다. API의 q/counts 지원과 구분한다. 소스: `apps/web/src/routes/home.tsx`, `sessions.tsx`, `components/app-sidebar.tsx`. 절차: [procedures.md](procedures.md) P-WEB-HOME·P-WEB-SESSIONS.
 
-Radix 상세 탭은 `click` 대신 `press 카드 Enter`처럼 키보드로 활성화하거나 탭 URL을 연다. 전환 뒤 `eval`로 `[role=tab]`의 `aria-selected`와 `location.search`를 출력해 확인한다.
+Radix 상세 탭은 `click` 대신 `press 설정 Enter`처럼 키보드로 활성화하거나 탭 URL을 연다. 전환 뒤 `eval`로 `[role=tab]`의 `aria-selected`와 `location.search`를 출력해 확인한다.
