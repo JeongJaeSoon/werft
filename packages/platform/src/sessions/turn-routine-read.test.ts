@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AuthorizationRequest } from "../access-control/index.ts";
+import type { AuthorizationRequest } from "@werft-ai/contracts";
 import { callerFor } from "../access-control/policy.ts";
 import type { StartingRoutine } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
@@ -37,7 +37,7 @@ function readsOf(routines: (StartingRoutine | null | undefined)[]) {
 
 const caller = callerFor(
   { kind: "user", id: "person", workspaceId: "workspace" } as never,
-  "web",
+  { kind: "web" },
   "request",
 );
 const withScheduleText = (routine: typeof OPEN) => ({
