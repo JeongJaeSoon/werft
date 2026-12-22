@@ -567,6 +567,13 @@ worker:
     # and is not launched when neither is. The same name as
     # runtimeClassName above fails the render.
     runtimeClassName: ""
+  # The level no worker is launched below: reduced, standard or highest.
+  # An agent set lower launches at this level, and a session whose worker
+  # would land below it (the installation lacks that level's runtime) waits
+  # instead of launching. Agents cannot be moved below it. A level whose
+  # runtime is not named above still renders: NOTES warns, and sessions that
+  # need it wait. The conversation runtime is not raised by it.
+  lowestIsolation: reduced
   # true sets hostUsers: false on worker Pods only, so root inside the Pod
   # maps to an unprivileged user on the node. Needs Kubernetes 1.30 or newer,
   # a container runtime with user namespace support, and a workspace volume

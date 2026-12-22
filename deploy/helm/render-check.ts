@@ -1634,6 +1634,7 @@ const ISOLATION_ENV = [
   "EXECUTION_BACKEND",
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+  "EXECUTION_WORKER_LOWEST_ISOLATION",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
@@ -1650,6 +1651,11 @@ const ISOLATION_ENV_PLACES = [
 ] as const;
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
+  [
+    "a lowest worker level that is not a level",
+    ["-f", ciDigests, "--set", "worker.lowestIsolation=Standard"],
+    /worker\.lowestIsolation must be reduced, standard or highest \(got "Standard"\)/,
+  ],
   [
     "a Codex worker image",
     [
@@ -6447,6 +6453,108 @@ function checkApiRollout(): string[] {
   return found;
 }
 errors.push(...checkApiRollout());
+
+/**
+ * worker.lowestIsolation reaches the api and the scheduler alone, as the same
+ * entry; reduced renders as if unset. A level whose runtime is not named still
+ * renders, and NOTES warn of it.
+ */
+function checkWorkerLowestIsolation(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker lowest level: ${message}`);
+  const NAME = "EXECUTION_WORKER_LOWEST_ISOLATION";
+  const base = ["-f", ciDigests, "--set", "conversationRuntime.enabled=true"];
+  const plain = helmTemplate(base);
+  const reduced = helmTemplate([
+    ...base,
+    "--set",
+    "worker.lowestIsolation=reduced",
+  ]);
+  if (!plain.ok || !reduced.ok || plain.out !== reduced.out) {
+    fail("reduced renders other than leaving it unset");
+  }
+  const empty = helmTemplate([
+    ...base,
+    "--set-string",
+    "worker.lowestIsolation=",
+  ]);
+  if (!empty.ok || empty.out !== plain.out) {
+    fail("an empty value renders other than leaving it unset");
+  }
+  if (plain.out.includes(NAME)) fail(`unset, the render names ${NAME}`);
+  for (const level of ["standard", "highest"]) {
+    const carriers = render([
+      ...base,
+      "--set",
+      `worker.lowestIsolation=${level}`,
+    ]).flatMap((m) =>
+      [podSpecOf(m)]
+        .filter((spec) => spec !== undefined)
+        .flatMap((spec) =>
+          [...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+            .filter((c) =>
+              ((c.env ?? []) as EnvVar[]).some(
+                (e) => e.name === NAME && e.value === level,
+              ),
+            )
+            .map((c) => `${m.kind}/${m.metadata.name}/${c.name}`),
+        ),
+    );
+    if (
+      JSON.stringify(carriers) !==
+      JSON.stringify([
+        "Deployment/ap-werft-api/api",
+        "Deployment/ap-werft-scheduler/scheduler",
+      ])
+    ) {
+      fail(
+        `${level} reaches ${JSON.stringify(carriers)}, not the api and the scheduler alone`,
+      );
+    }
+  }
+  const WARNING = "Lowest worker level";
+  const warned: [string[], boolean][] = [
+    [[], false],
+    [["--set", "worker.lowestIsolation=standard"], true],
+    [
+      [
+        "--set",
+        "worker.lowestIsolation=standard",
+        "--set",
+        "worker.runtimeClassName=gvisor",
+      ],
+      false,
+    ],
+    [
+      [
+        "--set",
+        "worker.lowestIsolation=highest",
+        "--set",
+        "worker.runtimeClassName=gvisor",
+      ],
+      true,
+    ],
+    [
+      [
+        "--set",
+        "worker.lowestIsolation=highest",
+        "--set",
+        "worker.vm.runtimeClassName=werft-vm-standin",
+      ],
+      false,
+    ],
+  ];
+  for (const [args, expected] of warned) {
+    if (notesOf(args).includes(WARNING) !== expected) {
+      fail(
+        `NOTES ${expected ? "do not warn" : "warn"} of the lowest level with "${args.join(" ")}"`,
+      );
+    }
+  }
+  return found;
+}
+errors.push(...checkWorkerLowestIsolation());
 
 /**
  * The api's autoscaler, the api and proxy disruption budgets and their
