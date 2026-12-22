@@ -221,12 +221,14 @@ step_no_host_devices() { # Kata's containerd runtime gets privileged_without_hos
 
 # The chart's own policies, not hand-written ones: if the chart changes, so
 # do the scenes.
-CHART_KINDS='select(.kind == "Namespace" or .kind == "NetworkPolicy" or .kind == "ServiceAccount" or .kind == "ValidatingAdmissionPolicy" or .kind == "ValidatingAdmissionPolicyBinding")'
+# helm template leaves the release namespace off its own objects, and kubectl
+# -n refuses the ones it names elsewhere: fill it in where it is missing.
+CHART_KINDS='select(.kind == "Namespace" or .kind == "NetworkPolicy" or .kind == "ServiceAccount" or .kind == "ValidatingAdmissionPolicy" or .kind == "ValidatingAdmissionPolicyBinding") | (select(.kind == "NetworkPolicy" or .kind == "ServiceAccount") | .metadata.namespace) |= (. // "werft")'
 step_chart() {
   kubectl create namespace "$RELEASE"
   render --set worker.vm.docker.enabled=true >"$OUT_DIR/chart-on.yaml"
   yq "$CHART_KINDS" "$OUT_DIR/chart-on.yaml" >"$OUT_DIR/applied-on.yaml"
-  kubectl apply -n "$RELEASE" -f "$OUT_DIR/applied-on.yaml"
+  kubectl apply -f "$OUT_DIR/applied-on.yaml"
   kubectl get netpol -A
   kubectl get validatingadmissionpolicy,validatingadmissionpolicybinding
 }
@@ -422,7 +424,7 @@ scene_m1() { # mutation: without the docker Pod rule's binding, a privileged Pod
   # The policy cache takes a moment to follow.
   for ((i = 0; i < 12; i++)); do admitted 'del(.spec.runtimeClassName)' && break; sleep 5; done
   n10 M1 "privileged with no RuntimeClass, the rule's binding deleted" "$DOCKER_NS" admitted 'del(.spec.runtimeClassName)'
-  kubectl apply -n "$RELEASE" -f "$OUT_DIR/applied-on.yaml"
+  kubectl apply -f "$OUT_DIR/applied-on.yaml"
   for ((i = 0; i < 12; i++)); do admitted 'del(.spec.runtimeClassName)' || break; sleep 5; done
 }
 
@@ -437,7 +439,7 @@ scene_n10_off() { # docker turned off while a session still runs in its namespac
   local level
   level="$(yq "select(.kind == \"Namespace\" and .metadata.name == \"${DOCKER_NS}\") | .metadata.labels[\"pod-security.kubernetes.io/enforce\"]" "$OUT_DIR/chart-off.yaml")"
   row N10 "docker off: the left namespace's Pod Security level" "$DOCKER_NS" restricted "${level:-not drawn}"
-  yq "$CHART_KINDS" "$OUT_DIR/chart-off.yaml" | kubectl apply -n "$RELEASE" -f -
+  yq "$CHART_KINDS" "$OUT_DIR/chart-off.yaml" | kubectl apply -f -
   sleep 5
   n10 N10 "docker off: a restricted Pod with no RuntimeClass" "$DOCKER_NS" "refused:${RELEASE}-docker-pods-" "$WORKER_ONLY"
   n10 N10 "docker off: the docker session Pod" "$DOCKER_NS" "refused:PodSecurity" '.'
@@ -507,7 +509,7 @@ scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answ
   sleep 15
   probe M2 answered slot tcp 1.1.1.1 443
   probe M2 answered slot tcp "$API" 3200
-  kubectl apply -n "$RELEASE" -f "$OUT_DIR/applied-on.yaml"
+  kubectl apply -f "$OUT_DIR/applied-on.yaml"
 }
 
 # --- report ----------------------------------------------------------------
