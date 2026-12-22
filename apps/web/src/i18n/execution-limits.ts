@@ -1,7 +1,4 @@
-/**
- * Settings > Workspace > Execution settings: the installation admin's limits,
- * once environment variables of the control host.
- */
+/** Settings > Workspace > Execution settings: the installation admin's limits. */
 export const executionLimitsKo = {
   "limits.nav": "실행 설정",
   "limits.title": "실행 설정",

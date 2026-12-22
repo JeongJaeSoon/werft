@@ -37,7 +37,7 @@ import {
 } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
-import { FormRow } from "../components/form-row.tsx";
+import { FormRow, Notes } from "../components/form-row.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -910,25 +910,6 @@ function TurnsRow({
         </TextLink>
       </Text>
     </FormRow>
-  );
-}
-
-/** A row's small print under its controls, read as one description. */
-function Notes({
-  id,
-  lines,
-}: {
-  readonly id: string;
-  readonly lines: readonly string[];
-}) {
-  return (
-    <div id={id} className="flex min-w-0 flex-col gap-2">
-      {lines.map((line) => (
-        <Text key={line} variant="meta">
-          {line}
-        </Text>
-      ))}
-    </div>
   );
 }
 
