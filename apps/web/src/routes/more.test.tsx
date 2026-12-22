@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -78,16 +86,31 @@ describe("More", () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () =>
+      "GET /v1/api-keys": () =>
         json(200, {
-          limits: {},
-          usage: { mentions_waiting: { count: 2 } },
+          items: [
+            {
+              id: randomUUID(),
+              kind: "personal",
+              name: "배포 키",
+              workspace_id: WORKSPACE_ID,
+              agent_id: null,
+              created_by: USER_ID,
+              created_by_user: null,
+              scopes: ["sessions:read"],
+              created_at: "2026-10-01T00:00:00.000Z",
+              expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+              revoked_at: null,
+              last_used_at: null,
+              lifetime_applied_at: null,
+            },
+          ],
+          next_cursor: null,
         }),
     });
+    await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
-      expect(
-        screen.getByRole("link", { name: "현황" }).closest("li")?.textContent,
-      ).toContain("1"),
+      expect(rows(section("관리"))[0]).toEqual(["현황지금 상태와 할 일1", "/"]),
     );
   });
 
