@@ -92,8 +92,11 @@ function DayResult({
       className="min-w-0"
       data-slot="home-day-result"
       title={t("home.day.title", {
-        name: result.name,
-        particle: locale === "ko" ? subjectParticle(result.name) : "",
+        // Korean marks the name as the subject with a particle it decides.
+        name:
+          locale === "ko"
+            ? `${result.name}${subjectParticle(result.name)}`
+            : result.name,
       })}
     >
       <Card className="flex flex-col gap-4 p-4">

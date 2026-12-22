@@ -126,7 +126,7 @@ export const homeKo = {
   "home.overview.basis": "최근 30일 · UTC 기준",
   "home.glance.costPartial":
     "추정 비용 · 진행 중이거나 비용을 보고하지 않은 턴은 빠짐",
-  "home.day.title": "{name}{particle} 하루 동안 조용히 들었습니다",
+  "home.day.title": "{name} 하루 동안 조용히 들었습니다",
   "home.day.description":
     "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
   "home.day.judged": "들은 글",
