@@ -228,7 +228,7 @@ const publishedAgent = alias(agents, "published_agent");
 function workspaceManager(
   db: Database,
   workspaceId: string | SQLWrapper,
-  userId: string,
+  userId: string | SQLWrapper,
 ): SQL {
   return exists(
     db
@@ -273,7 +273,7 @@ export function agentPublished(
 export function reachesBeforePublish(
   db: Database,
   workspaceId: string | SQLWrapper,
-  userId: string,
+  userId: string | SQLWrapper,
   agentId: string | SQLWrapper,
 ): SQL {
   return or(
@@ -304,7 +304,7 @@ export async function reachesBeforePublishNow(
 export function insideAgent(
   db: Database,
   workspaceId: string | SQLWrapper,
-  userId: string,
+  userId: string | SQLWrapper,
   agentId: string | SQLWrapper,
 ): SQL {
   return and(
@@ -481,7 +481,7 @@ export function credentialsAllowed(
 export function liveMember(
   db: Database,
   workspaceId: string | SQLWrapper,
-  userId: string,
+  userId: string | SQLWrapper,
 ): SQL {
   return exists(
     db

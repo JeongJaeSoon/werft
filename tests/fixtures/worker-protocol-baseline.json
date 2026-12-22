@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.14",
-  "commit": "a1909192bfc15ab42df53f654f3a0a36fff6204b",
+  "release": "v0.6.15",
+  "commit": "7e714e4526d009890ecb3c8e4039f551d354df32",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -99,6 +99,10 @@
                   "const": true
                 },
                 "workspace_restore": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "egress_trust": {
                   "type": "boolean",
                   "const": true
                 }
@@ -724,16 +728,6 @@
                     "repository"
                   ],
                   "additionalProperties": false
-                },
-                "env": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
                 },
                 "extensions": {
                   "minItems": 1,
@@ -1389,16 +1383,6 @@
                     ],
                     "additionalProperties": false
                   },
-                  "env": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
-                    },
-                    "additionalProperties": {
-                      "type": "string"
-                    }
-                  },
                   "extensions": {
                     "minItems": 1,
                     "type": "array",
@@ -1701,6 +1685,34 @@
               "required": ["kind", "token"],
               "additionalProperties": false
             },
+            "egress_trust": {
+              "type": "object",
+              "properties": {
+                "certificates": {
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "fingerprint": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "pem": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16384
+                      }
+                    },
+                    "required": ["fingerprint", "pem"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["certificates"],
+              "additionalProperties": false
+            },
             "image_packages_wanted": {
               "type": "boolean",
               "const": true
@@ -1732,9 +1744,6 @@
           "$.runtime_config.engine_settings.permissions refine 6d0ef2fa66475207",
           "$.runtime_config.engine_settings.autoMode refine 6d0ef2fa66475207",
           "$.runtime_config.mcp_servers refine 29f7d86bd3a35893",
-          "$.runtime_config.env refine abfc3760714f77c6",
-          "$.runtime_config.env{key} refine a471a339ea65b8f2",
-          "$.runtime_config.env.* refine",
           "$.runtime_config.extensions refine 81888713b74c3789",
           "$.restore.manifest_version refine 47a98df9d414da3a",
           "$.restore.manifest_version refine e37c707f1fb28a39",
@@ -1744,9 +1753,6 @@
           "$.restore_runtime_configs[].engine_settings.permissions refine 6d0ef2fa66475207",
           "$.restore_runtime_configs[].engine_settings.autoMode refine 6d0ef2fa66475207",
           "$.restore_runtime_configs[].mcp_servers refine 29f7d86bd3a35893",
-          "$.restore_runtime_configs[].env refine abfc3760714f77c6",
-          "$.restore_runtime_configs[].env{key} refine a471a339ea65b8f2",
-          "$.restore_runtime_configs[].env.* refine",
           "$.restore_runtime_configs[].extensions refine 81888713b74c3789"
         ]
       }
@@ -1907,6 +1913,10 @@
             "reason": {
               "type": "string",
               "enum": ["BUDGET_EXCEEDED"]
+            },
+            "stop_background": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["input", "lease_expires_at"]
@@ -2829,6 +2839,11 @@
                 "manifest_ref": {
                   "type": "string",
                   "minLength": 1
+                },
+                "checkpoint_workspace_limit_bytes": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": ["status", "revision", "manifest_ref"]
@@ -4420,7 +4435,7 @@
                 "answers_through": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 2147483647
                 }
               },
               "required": [
@@ -4622,6 +4637,10 @@
                 "workspace_restore": {
                   "type": "boolean",
                   "const": true
+                },
+                "egress_trust": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "additionalProperties": false
@@ -4629,7 +4648,7 @@
             "answers_after": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 2147483647
             },
             "settled": {
               "maxItems": 256,
@@ -5644,6 +5663,90 @@
             }
           },
           "required": ["stored"],
+          "additionalProperties": false
+        },
+        "opaque": []
+      }
+    },
+    "/startup": {
+      "request": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "turn_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "attempt_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lease_epoch": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "execution_generation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "auth_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "start_kind": {
+              "type": "string",
+              "enum": ["restore", "clone", "reuse", "recreate", "init", "keep"]
+            },
+            "workspace_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "engine_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "session_id",
+            "turn_id",
+            "attempt_id",
+            "lease_epoch",
+            "execution_generation",
+            "auth_revision",
+            "start_kind",
+            "workspace_ms",
+            "engine_ms"
+          ],
+          "additionalProperties": false
+        },
+        "opaque": []
+      },
+      "response": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "recorded": {
+              "type": "boolean"
+            }
+          },
+          "required": ["recorded"],
           "additionalProperties": false
         },
         "opaque": []

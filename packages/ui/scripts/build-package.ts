@@ -1,7 +1,8 @@
 /**
  * Builds the publishable @werft-ai/ui into packages/ui/dist: one ESM module
  * and d.ts per source file, a prebuilt styles.css, the source tokens.css and
- * theme.css, a package.json whose exports point at those files, and LICENSE.
+ * theme.css, a package.json whose exports point at those files, and the
+ * repository's licence files.
  * `npm pack dist` packs it. The repo's own package.json keeps pointing at src,
  * so the workspace never needs this build.
  *
@@ -113,6 +114,10 @@ for (const file of ["tokens.css", "theme.css"]) {
   cpSync(join(FOUNDATIONS, file), join(OUT, file));
 }
 cpSync(join(PACKAGE_ROOT, "../../LICENSE"), join(OUT, "LICENSE"));
+cpSync(
+  join(PACKAGE_ROOT, "../../LICENSE-FREEE.md"),
+  join(OUT, "LICENSE-FREEE.md"),
+);
 
 const source: Manifest = await Bun.file(
   join(PACKAGE_ROOT, "package.json"),

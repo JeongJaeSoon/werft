@@ -207,6 +207,22 @@ export function sessionDetails(
       routine_source: await routineSource(startingRoutine, (id) =>
         wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
       ),
+      // Who stopped the agent and why are the agent's to show (GET
+      // /v1/agents/{id}); a reader of the session alone learns when.
+      ...(detail.agent_emergency_stop &&
+        !(
+          detail.agent &&
+          (await wouldAllow(authorization, actor, "agent.settings_read", {
+            kind: "agent",
+            id: detail.agent.id,
+          }))
+        ) && {
+          agent_emergency_stop: {
+            stopped_at: detail.agent_emergency_stop.stopped_at,
+            stopped_by: null,
+            reason: null,
+          },
+        }),
       slack_channel: await startChannelOf(actor, slackPlace),
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
