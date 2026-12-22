@@ -1,6 +1,6 @@
 {
-  "id": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
-  "prevId": "91870443-2f79-4eea-8df7-6c933595d549",
+  "id": "bca91922-6a48-4d15-af83-7e789e0538a4",
+  "prevId": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5466,6 +5466,13 @@
         },
         "web_search_off": {
           "name": "web_search_off",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "public_web_read": {
+          "name": "public_web_read",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
