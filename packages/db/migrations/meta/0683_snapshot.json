@@ -1,6 +1,6 @@
 {
-  "id": "5d14fe3a-95b7-4bd9-be61-acf78245b56d",
-  "prevId": "e6b2fd40-6500-4a40-9096-3c18997aa7e4",
+  "id": "96d37d75-63af-4dfe-9a42-d585e51aeb76",
+  "prevId": "5d14fe3a-95b7-4bd9-be61-acf78245b56d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5334,6 +5334,18 @@
         },
         "conversation_shadow_since": {
           "name": "conversation_shadow_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shadow_day_started_at": {
+          "name": "shadow_day_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shadow_day_ended_at": {
+          "name": "shadow_day_ended_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
