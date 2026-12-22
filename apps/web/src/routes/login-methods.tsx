@@ -348,7 +348,12 @@ export function LoginMethodsScreen() {
       title={t("loginMethods.title")}
       description={t("loginMethods.description")}
     >
-      <div ref={outcomeRef} tabIndex={-1} className="outline-none">
+      {/* Out of the flow while empty, or it takes a gap of the page's own. */}
+      <div
+        ref={outcomeRef}
+        tabIndex={-1}
+        className={outcome ? "outline-none" : "sr-only"}
+      >
         <OutcomeLine outcome={outcome} live />
       </div>
       {list.isPending ? (
