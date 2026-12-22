@@ -212,6 +212,30 @@ describe("the activity tab's record", () => {
     expect(many.rows[0]?.under).toContain("배포 지기 · ");
   });
 
+  test("a reminder the engine set stays in the chat and adds no row", () => {
+    const { rows } = record({
+      events: [
+        frame("e1", "2026-12-19T01:01:00.000Z", {
+          event: "assistant",
+          data: { type: "assistant", text: "고쳤습니다" },
+        }),
+        {
+          ...frame("e2", "2026-12-19T01:02:00.000Z", {
+            event: "system",
+            data: {
+              type: "system",
+              after_turn: true,
+              subtype: "wakeup_set",
+              at: "2026-12-19T02:00:00.000Z",
+            },
+          }),
+          attemptId: "a1",
+        },
+      ],
+    });
+    expect(rows.map((row) => row.what)).toEqual(["답함"]);
+  });
+
   test("a waiting question is tagged as one and reads its prompt", () => {
     const { rows } = record({
       requests: [

@@ -105,6 +105,7 @@ import {
   type WorkerHostOptions,
   type WorkerRunSummary,
 } from "./worker-host-types.ts";
+import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
 import { INTERRUPT_CAPTURE_MS } from "./yield-preflight.ts";
 
@@ -208,9 +209,11 @@ export class WorkerHost {
   private readonly startup: WorkerStartup;
   private readonly approvals: TurnApprovals;
   private readonly owedCapture: OwedCapture;
+  private readonly wakeups: WakeupNotices;
 
   constructor(options: WorkerHostOptions) {
     this.options = options;
+    this.wakeups = new WakeupNotices(() => this.publisher, options.now);
     this.checkpoints = options.checkpoints;
     // Until a claim names the rest, the nonce and the host's own secrets.
     this.scrubber = new SecretScrubber([
@@ -1055,9 +1058,9 @@ export class WorkerHost {
         if (this.stopping !== undefined || this.pauseControl === undefined) {
           continue;
         }
-        if ((await this.commitPause(this.pauseControl)) !== "withdrawn") {
-          return;
-        }
+        const control = this.pauseControl;
+        const done = this.wakeups.pausing(run, () => this.commitPause(control));
+        if ((await done) !== "withdrawn") return;
         // The pause was cancelled: the same engine carries on, and the time
         // spent held is not idleness.
         lastInputAt = performance.now();
@@ -1087,27 +1090,18 @@ export class WorkerHost {
             : this.owedCapture.captureOwedAtOnce(run, "gateway"));
           if (this.stopping !== undefined) return;
         }
-        if (next.reason === "BUDGET_EXCEEDED") {
-          this.stop({
-            kind: "idle",
-            reason:
-              "The session has spent its cost or token budget (BUDGET_EXCEEDED)",
-          });
+        const gone = this.wakeups.outOfInput(run, next);
+        if (gone !== undefined) {
+          this.stop(gone);
           return;
         }
-        if (next.draining === true) {
-          this.stop({
-            kind: "idle",
-            reason: "The gateway hands this attempt no more input",
-          });
-          return;
-        }
+        const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
         const handover = next.stop_background === true;
-        if (handover || idleFor >= this.options.timeouts.idleTimeoutMs) {
+        if (handover || this.wakeups.idledOut(run, idleFor, timeouts)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            handover ? null : idleFor - this.options.timeouts.idleTimeoutMs,
+            handover ? null : idleFor - timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1431,6 +1425,7 @@ export class WorkerHost {
       const lines = [
         this.startup.unrestoredLine,
         this.unmergedLine,
+        this.wakeups.droppedLine(),
         droppedInputLine(unsaid.paths, unsaid.more),
         this.startup.memoryDirectory === undefined
           ? undefined
@@ -1444,6 +1439,7 @@ export class WorkerHost {
         checking,
       );
       if (turn.sent) {
+        this.wakeups.lineSent();
         this.options.memory?.noticeSent();
         this.startup.unrestoredLine = undefined;
         this.unmergedLine = undefined;
@@ -1826,6 +1822,7 @@ export class WorkerHost {
       : stopped
         ? { ...reported, reason: stoppedTurnReason(ask.reason) }
         : reported;
+    this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
     // stream is still arriving. Both waits end with the drain budget, so a
@@ -2678,6 +2675,7 @@ export class WorkerHost {
             event.type === "public" ? this.frameTurn(event.inputs) : undefined;
           if (event.type === "public") publicIsOurs = framed !== null;
           const turn = this.turn;
+          this.wakeups.observe(run, event, turn?.closed === false);
           // Another input's events belong to no turn, by the rule settlement
           // applies, so they must not reach this turn's spans either.
           const ours =
@@ -2956,6 +2954,7 @@ export class WorkerHost {
    * lease is gone while shutdown waits on something else.
    */
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(
       "shutdown",
       this.ownerLost
