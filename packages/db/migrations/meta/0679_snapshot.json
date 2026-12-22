@@ -1,5 +1,5 @@
 {
-  "id": "c5d03ebf-c42c-4a70-8ed4-a7918955113a",
+  "id": "51c85cda-511b-42df-9821-3dc1a331ece6",
   "prevId": "5f4cdd0b-a6fc-4916-86ec-faab0c1584f3",
   "version": "7",
   "dialect": "postgresql",
@@ -9809,6 +9809,12 @@
         },
         "start_post_claimed_at": {
           "name": "start_post_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pressed_at": {
+          "name": "pressed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
