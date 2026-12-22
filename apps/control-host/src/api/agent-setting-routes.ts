@@ -3,6 +3,7 @@ import {
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentProactiveStore,
+  createPostgresAgentPublicWebReadStore,
   createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
@@ -21,6 +22,7 @@ import {
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
+  createAgentPublicWebReadService,
   createAgentWebSearchService,
   createDmSettingsService,
   createMemoryAccessService,
@@ -35,6 +37,7 @@ import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/wo
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
@@ -45,9 +48,9 @@ import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-resul
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
- * conversations, its web search, its routines, its emergency stop, its
- * monthly budget, whether it speaks first in channels, and what a new
- * agent's first day heard;
+ * conversations, its web search, its public web read, its routines, its
+ * emergency stop, its monthly budget, whether it speaks first in channels,
+ * and what a new agent's first day heard;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -78,6 +81,10 @@ export function agentSettingRoutes(
   const webSearch = createAgentWebSearchService({
     authorization,
     store: createPostgresAgentWebSearchStore(db),
+  });
+  const publicWebRead = createAgentPublicWebReadService({
+    authorization,
+    store: createPostgresAgentPublicWebReadStore(db),
   });
   const routines = createRoutineService({
     authorization,
@@ -120,6 +127,7 @@ export function agentSettingRoutes(
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
     registerAgentWebSearchRoutes(router, webSearch);
+    registerAgentPublicWebReadRoutes(router, publicWebRead);
     registerRoutineRoutes(router, routines);
     registerAgentEmergencyStopRoutes(router, {
       service: emergencyStop,

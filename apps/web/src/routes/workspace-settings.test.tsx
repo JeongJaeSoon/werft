@@ -457,7 +457,7 @@ describe("워크스페이스 설정", () => {
         .map((id) => document.getElementById(id)?.textContent)
         .join(" ");
     expect(described()).toContain(
-      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
     );
     expect(described()).toContain(
       "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
@@ -474,7 +474,7 @@ describe("워크스페이스 설정", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("true"),
     );
     expect(described()).toContain(
-      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
     );
     expect(region.textContent).not.toContain(
       "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
@@ -568,7 +568,7 @@ describe("워크스페이스 설정", () => {
     expect(region.textContent).toContain("세션이 웹 검색을 쓰지 않습니다.");
     expect(region.textContent).toContain("차단 목록: spam.example.com");
     expect(region.textContent).toContain(
-      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
     );
     expect(region.textContent).toContain(
       "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",

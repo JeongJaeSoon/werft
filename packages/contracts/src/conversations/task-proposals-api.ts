@@ -11,12 +11,14 @@ import {
 } from "./conversation-turns.ts";
 
 // The open task proposals of the agents a person is inside, read across
-// agents. Everything a proposal says comes from its thread, so it is
-// shown only to those who may view that conversation.
+// agents. Everything a proposal says comes from its thread or its routine's
+// channel, so it is shown only to those who may view that conversation.
 
 export const listTaskProposalsQuerySchema = paginationQuerySchema.extend({
   /** One agent's proposals alone, as its own page lists them. */
   agent_id: agentIdSchema.optional(),
+  /** One look-around routine's proposals alone, as its own page lists them. */
+  routine_id: z.uuid().optional(),
 });
 
 export const skipTaskProposalParamsSchema = z.object({
@@ -31,6 +33,15 @@ export const openTaskProposalSchema = z
     id: z.uuid(),
     agent_id: agentIdSchema,
     agent_name: z.string(),
+    /**
+     * The look-around routine whose run proposed it; null for a thread's
+     * proposal, and for a reader who may not read that routine.
+     */
+    routine: z
+      .object({ id: z.uuid(), name: z.string() })
+      .strict()
+      .nullable()
+      .default(null),
     opened_at: timestampSchema,
     expires_at: timestampSchema,
     /** The first line of `goal`. */

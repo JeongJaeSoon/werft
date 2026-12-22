@@ -104,6 +104,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_web_fetch_preflight: "WebFetch 사전 도메인 확인 변경",
   set_web_search: "웹 검색 변경",
   set_agent_web_search: "에이전트 웹 검색 변경",
+  set_public_web_read: "공개 웹 읽기 변경",
+  set_agent_public_web_read: "에이전트 공개 웹 읽기 변경",
   set_personal_mcp_review_all: "개인 계정 MCP 결과 검토 변경",
   set_workspace_permissions: "워크스페이스 권한 변경",
   set_agent_memory_access: "에이전트 기억 설정 변경",

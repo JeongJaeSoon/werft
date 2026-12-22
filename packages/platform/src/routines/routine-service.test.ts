@@ -175,6 +175,7 @@ function world(
   const moves: string[] = [];
   const checks: boolean[] = [];
   const runs: RoutineRunRead[] = [];
+  const summedSince: string[] = [];
   const unused = () => {
     throw new Error("not used by the console");
   };
@@ -206,6 +207,10 @@ function world(
           r.state !== "deleted",
       ),
     runPage: async () => ({ runs, nextCursor: null }),
+    runSums: async (_routineId, since) => {
+      summedSince.push(new Date(since).toISOString());
+      return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
+    },
     createAudited: async (input, audit) => {
       if (audit.idempotencyKey === "used") return { outcome: "conflict" };
       const made = routine({ ...input, createdAt: NOW });
@@ -282,6 +287,7 @@ function world(
     moves,
     checks,
     runs,
+    summedSince,
     threadAsks,
     memberAsks,
   };
@@ -1444,27 +1450,84 @@ describe("what the list and the detail say the caller may do", () => {
 });
 
 describe("a routine's runs", () => {
+  const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
+    id: crypto.randomUUID(),
+    routineId: crypto.randomUUID(),
+    scheduledAt: NOW,
+    state: "ended",
+    reason: null,
+    missedCount: 0,
+    noticeTs: null,
+    sessionId: null,
+    turnSequence: null,
+    sessionTokensAtStart: null,
+    sessionTokensAtEnd: null,
+    sessionTokensNow: null,
+    pausedForTokens: false,
+    pausedForInput: false,
+    proposals: { open: 0, started: 0, expired: 0, withdrawn: 0, unposted: 0 },
+    endedAt: NOW,
+    ...over,
+  });
+
+  test("a look-around routine says how each run's proposals stand, and its month from the first by its own clock; a task routine says neither", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    const task = routine();
+    const { service, runs, summedSince } = world(
+      [readAgent(READER)],
+      [watching, task],
+    );
+    const proposals = {
+      open: 1,
+      started: 2,
+      expired: 3,
+      withdrawn: 4,
+      unposted: 5,
+    };
+    runs.push(run({ proposals }));
+    const read = (id: string) => service.get(person(READER), id, { limit: 20 });
+    const seen = await read(watching.id);
+    expect(seen.runs.map((r) => r.proposals)).toEqual([proposals]);
+    expect(seen.this_month).toMatchObject({
+      runs: 9,
+      proposals: 3,
+      started: 1,
+    });
+    // December 1st, 00:00 in Seoul.
+    expect(summedSince).toEqual(["2026-11-30T15:00:00.000Z"]);
+    const plain = await read(task.id);
+    expect(plain.runs.map((r) => r.proposals)).toEqual([null]);
+    expect(plain.this_month).toBeNull();
+  });
+
+  test("what the month cost is said to those who read the agent's usage alone", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    const { service } = world(
+      [
+        readAgent(READER),
+        readAgent(MANAGER),
+        `usage.agent_read agent ${AGENT} ${MANAGER}`,
+      ],
+      [watching],
+    );
+    const costFor = async (who: string) =>
+      (await service.get(person(who), watching.id, { limit: 20 })).this_month
+        ?.cost_usd;
+    expect([await costFor(READER), await costFor(MANAGER)]).toEqual([
+      null,
+      "0.42",
+    ]);
+  });
+
   test("each run says the tokens it used and the server_down row its missed count", async () => {
     const made = routine();
     const { service, runs } = world([readAgent(READER)], [made]);
-    const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
-      id: crypto.randomUUID(),
-      routineId: made.id,
-      scheduledAt: NOW,
-      state: "ended",
-      reason: null,
-      missedCount: 0,
-      noticeTs: null,
-      sessionId: null,
-      turnSequence: null,
-      sessionTokensAtStart: null,
-      sessionTokensAtEnd: null,
-      sessionTokensNow: null,
-      pausedForTokens: false,
-      pausedForInput: false,
-      endedAt: NOW,
-      ...over,
-    });
     runs.push(
       run({
         state: "open",
@@ -1495,33 +1558,14 @@ describe("a routine's runs", () => {
   test("a run paused for an unanswered request, and a run skipped behind one, say so; no run is blocked for GitHub", async () => {
     const made = routine();
     const { service, runs } = world([readAgent(READER)], [made]);
-    const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
-      id: crypto.randomUUID(),
-      routineId: made.id,
-      scheduledAt: NOW,
-      state: "open",
-      reason: null,
-      missedCount: 0,
-      noticeTs: null,
-      sessionId: null,
-      turnSequence: null,
-      sessionTokensAtStart: null,
-      sessionTokensAtEnd: null,
-      sessionTokensNow: null,
-      pausedForTokens: false,
-      pausedForInput: false,
-      endedAt: null,
-      ...over,
-    });
     runs.push(
-      run({ pausedForInput: true }),
+      run({ state: "open", pausedForInput: true, endedAt: null }),
       run({
         state: "skipped",
         reason: "previous_run_open",
         pausedForInput: true,
-        endedAt: NOW,
       }),
-      run({ state: "ended", endedAt: NOW }),
+      run({}),
     );
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(

@@ -6,6 +6,7 @@ import {
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
   queueOwnerKeySchema,
@@ -3198,10 +3199,12 @@ describe("long work in line waits only behind short work: no count of long work 
     {
       drained,
       completed,
+      reason = TURN_RAN_LONG_REASON,
       ...inLine
     }: InLine & {
       drained: boolean;
       completed?: boolean;
+      reason?: string;
       personAhead?: boolean;
     },
   ) {
@@ -3242,7 +3245,7 @@ describe("long work in line waits only behind short work: no count of long work 
         ? { status: "completed" as const }
         : {
             status: "interrupted" as const,
-            terminalReason: TURN_RAN_LONG_REASON,
+            terminalReason: reason,
           }),
       attemptId,
       startedAt: ago(ranS + 30),
@@ -3644,6 +3647,19 @@ describe("long work in line waits only behind short work: no count of long work 
         long: false,
         carriesYield: undefined,
         order: 0,
+      });
+    });
+
+    test("a long turn stopped because its worker was told to stop comes back as one that yielded, with no drain on its launch", async () => {
+      const left = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        reason: TURN_WORKER_DRAINED_REASON,
+      });
+
+      expect((await readLine()).get(left)).toEqual({
+        long: true,
+        carriesYield: true,
+        order: 1,
       });
     });
 

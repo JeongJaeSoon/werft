@@ -563,6 +563,34 @@ worker:
     # and is not launched when neither is. The same name as
     # runtimeClassName above fails the render.
     runtimeClassName: ""
+    # Docker for sessions whose repository asks for it: a root docker daemon
+    # in a privileged slot of the session's own VM, no host device passed in.
+    # On, the chart makes a namespace for docker sessions alone and two
+    # ValidatingAdmissionPolicies: there, a Pod runs only under
+    # runtimeClassName above, with the worker labels, nothing of the node
+    # and privileged only in its docker slot; in the worker namespace, no
+    # Pod is privileged. Needs runtimeClassName above (a Kata RuntimeClass
+    # whose handler sets privileged_without_host_devices, as kata-deploy
+    # does), networkPolicy.enabled and Kubernetes 1.30 or newer, or the
+    # render fails. The tools of a docker session can read its session
+    # credentials; the isolation page of the docs site says what that is.
+    # Turned off or renamed, the namespace docker leaves is labelled
+    # restricted and stays under the rules until it holds no session; they
+    # are all kept on uninstall.
+    docker:
+      enabled: false
+      namespace:
+        # Empty: <release namespace>-docker. Not the release namespace or a
+        # worker namespace.
+        name: ""
+        # The chart creates it, labelled for Pod Security Admission (enforce
+        # privileged, audit and warn baseline), and keeps it on uninstall.
+        # false: it already exists, labelled so, with the
+        # images.pullSecrets Secrets in it.
+        create: true
+      # The docker slot's image, the one image the docker namespace runs
+      # privileged: <image>@sha256:<digest>. Empty: the chart's.
+      image: ""
   # The level no worker is launched below: reduced, standard or highest.
   # An agent set lower launches at this level, and a session whose worker
   # would land below it (the installation lacks that level's runtime) waits

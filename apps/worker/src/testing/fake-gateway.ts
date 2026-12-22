@@ -42,6 +42,7 @@ import {
   type RuntimeConfig,
   type SessionEventPayload,
   type SessionRuntime,
+  TURN_WORKER_DRAINED_REASON,
   type WorkerEvent,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -776,6 +777,18 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
           409,
           "REVISION_CONFLICT",
           `Events are durable through source_sequence ${this.acceptedThrough}, not ${request.final_source_sequence}`,
+          false,
+        );
+      }
+      // As carriedOnUnsaved: a drain's cut is carried on only once saved.
+      if (
+        request.checkpoint === null &&
+        request.terminal.reason === TURN_WORKER_DRAINED_REASON
+      ) {
+        throw new WorkerGatewayRequestError(
+          409,
+          "CHECKPOINT_UNAVAILABLE",
+          "an interrupted turn must commit a checkpoint with it",
           false,
         );
       }

@@ -5,7 +5,7 @@ import {
   revokeExecutionAtomic,
 } from "@werft-ai/db";
 import { messageOf } from "@werft-ai/platform";
-import { readArgs, withUsage } from "./cli-args.ts";
+import { readArgs, withUsage, writtenReason } from "./cli-args.ts";
 import { runParsedDatabaseCommand } from "./database-command.ts";
 
 // The operator's execution Grant command. Alpha has no Grant management API or
@@ -41,7 +41,7 @@ export function parseGrantsCommand(argv: string[]): GrantsCommand {
   }
   // The reason is the audit record's only account of why; an empty one
   // would leave the owner a stopped session and no explanation.
-  const reason = parsed.values.reason?.trim();
+  const reason = writtenReason(parsed.values.reason);
   if (!reason) throw new Error(`--reason is required\n${USAGE}`);
   return { command, sessionId: sessionId.toLowerCase(), reason };
 }

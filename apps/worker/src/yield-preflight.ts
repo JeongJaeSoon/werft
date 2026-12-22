@@ -1,5 +1,5 @@
 import type { AgentRun } from "@werft-ai/runtime-core";
-import { type BoundaryStopAsk, LONG_RUN_STOP_REASON } from "./boundary-stop.ts";
+import { type BoundaryStopAsk, isOwnStop } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
@@ -38,7 +38,7 @@ export async function stopUncovered(
   host: StopHost,
   ask?: BoundaryStopAsk,
 ): Promise<string | undefined> {
-  const own = ask?.reason === LONG_RUN_STOP_REASON ? ask : undefined;
+  const own = ask !== undefined && isOwnStop(ask.reason) ? ask : undefined;
   const at = (host.now?.() ?? new Date()).getTime();
   const last = own === undefined ? undefined : held.get(own);
   if (last !== undefined && at - last.at < INTERRUPT_CAPTURE_MS) {

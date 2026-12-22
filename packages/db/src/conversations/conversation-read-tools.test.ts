@@ -503,6 +503,29 @@ describe("the read tools' store on PostgreSQL", () => {
       expect(
         rowsOf(await db.execute(sql`SELECT 1 FROM routine_proposals`)),
       ).toEqual([]);
+
+      // A look-around keeps the places the server found, not the named ones.
+      const watching = await leased();
+      const sources = [
+        { kind: "code" as const, repositoryId: "r1", name: "acme/app" },
+      ];
+      await store().recordDecision({
+        turnId: watching.turnId,
+        leaseId: watching.leaseId,
+        runtimeId: watching.runtimeId,
+        decision: {
+          ...decision,
+          sources: [{ kind: "code", repository: "app" }],
+        },
+        sources,
+      });
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT routine_draft -> 'sources' AS sources
+            FROM conversation_turns WHERE id = ${watching.turnId}::uuid`),
+        ),
+      ).toEqual([{ sources }]);
     });
 
     test("the turn's first decision is its record: no other decision, tool call or end changes it, and its end closes the permit", async () => {
