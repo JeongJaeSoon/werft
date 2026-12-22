@@ -1342,6 +1342,7 @@ export const slackOutbox = pgTable(
       .on(table.leaseExpiresAt)
       .where(sql`${table.status} = 'sending'`),
     index("slack_outbox_session_idx").on(table.sessionId),
+    index("slack_outbox_installation_idx").on(table.installationId),
     // The input_fk check on every conversation_inputs delete (the judgment
     // buffer's purge) reads this rather than the whole outbox.
     index("slack_outbox_input_idx")
