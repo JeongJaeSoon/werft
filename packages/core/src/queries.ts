@@ -780,13 +780,18 @@ export function administeredAgentsQuery(client: ApiClient) {
 export function myTeamsQuery(client: ApiClient) {
   return queryOptions(
     queryKeysOf(client).myTeams,
-    (): Promise<ListMyTeamsResponse> =>
-      readEveryPage(
-        (query) =>
-          unwrap(
-            client.GET("/v1/my-teams", { params: { query } }),
-          ) as Promise<ListMyTeamsResponse>,
-      ),
+    async (): Promise<ListMyTeamsResponse> => {
+      // Sent with every page, beside the items.
+      let admins: ListMyTeamsResponse["workspace_admins"];
+      const every = await readEveryPage(async (query) => {
+        const page = (await unwrap(
+          client.GET("/v1/my-teams", { params: { query } }),
+        )) as ListMyTeamsResponse;
+        admins = page.workspace_admins;
+        return page;
+      });
+      return { ...every, ...(admins && { workspace_admins: admins }) };
+    },
   );
 }
 

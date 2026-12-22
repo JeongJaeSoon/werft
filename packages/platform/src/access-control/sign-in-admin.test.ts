@@ -8,9 +8,10 @@ import {
 } from "./sign-in-admin.ts";
 
 describe("requireSignInAdmin", () => {
-  test("all existing settings still require the same manager action, including mixed saves", () => {
+  test("a save of every setting asks for the settings action and the cleanup action", () => {
     expect([...installationConfigActions(INSTALLATION_CONFIG_KEYS)]).toEqual([
       "installation.settings.manage",
+      "session_cleanup.manage",
     ]);
     expect(() =>
       installationConfigActions(["max_turn_seconds", "unregistered"]),

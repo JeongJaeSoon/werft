@@ -32,6 +32,9 @@
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
 //                                                        domain declares for them
+//
+// PLAN_FILES (a JSON list, `matrix`, `files` and `verify`) narrows each domain
+// to those files (narrow).
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -213,7 +216,11 @@ export function readJobs(declaration: string): IntegrationJob[] {
  * start no job for an empty matrix, and a name no entry declares would drop
  * a domain without a word.
  */
-export function matrix(declaration: string, planned: string): MatrixEntry[] {
+export function matrix(
+  declaration: string,
+  planned: string,
+  shardsOf?: ReadonlyMap<string, number>,
+): MatrixEntry[] {
   let names: unknown;
   try {
     names = JSON.parse(planned);
@@ -242,8 +249,9 @@ export function matrix(declaration: string, planned: string): MatrixEntry[] {
   }
   return entries
     .filter((entry) => wanted.includes(entry.domain))
-    .flatMap(({ domain, postgres, localstack, docker, shards }) =>
-      Array.from({ length: shards }, (_, index) => ({
+    .flatMap(({ domain, postgres, localstack, docker, ...entry }) => {
+      const shards = shardsOf?.get(domain) ?? entry.shards;
+      return Array.from({ length: shards }, (_, index) => ({
         domain,
         name: shards === 1 ? domain : `${domain} ${index + 1}/${shards}`,
         shard: index + 1,
@@ -251,8 +259,8 @@ export function matrix(declaration: string, planned: string): MatrixEntry[] {
         postgres,
         localstack,
         docker,
-      })),
-    );
+      }));
+    });
 }
 
 // The top-level directories the domain lists sort; a path anywhere else is
@@ -440,6 +448,40 @@ export function shardFiles(
     if (lightest === shard - 1) mine.add(file);
   }
   return owned.filter((file) => mine.has(file));
+}
+
+/**
+ * A pull request whose plan names files runs only those: each domain keeps the
+ * ones it owns, on as many shards as their share of its weighted time needs.
+ * `files` is that JSON list; empty or unset leaves every domain whole.
+ */
+export function narrow(
+  jobs: IntegrationJob[],
+  assigned: Map<string, string[]>,
+  files: string | undefined,
+): { jobs: IntegrationJob[]; assigned: Map<string, string[]> } {
+  if (!files) return { jobs, assigned };
+  const wanted = new Set(JSON.parse(files) as string[]);
+  const kept = new Map(
+    [...assigned].map(([domain, owned]) => [
+      domain,
+      owned.filter((file) => wanted.has(file)),
+    ]),
+  );
+  return {
+    assigned: kept,
+    jobs: jobs.map((job) => {
+      const weight = (list: string[]) =>
+        list.reduce((sum, file) => sum + (job.weights[file] ?? 1), 0);
+      const mine = kept.get(job.domain)!;
+      const share = weight(mine) / weight(assigned.get(job.domain)!);
+      // At most a shard per file: an empty shard would run the whole suite.
+      return {
+        ...job,
+        shards: Math.min(mine.length, Math.ceil(job.shards * share)),
+      };
+    }),
+  };
 }
 
 /** The job one shard runs: a declared skip belongs to the shard that runs its file. */
@@ -702,9 +744,20 @@ function main(argv: string[]): void {
     }
     return;
   }
+  const planFiles = process.env.PLAN_FILES;
   if (command === "matrix") {
     try {
-      console.log(JSON.stringify(matrix(declaration, domain!)));
+      let shards: Map<string, number> | undefined;
+      if (planFiles) {
+        const { jobs, assigned } = assignSuite(cwd);
+        shards = new Map(
+          narrow(jobs, assigned, planFiles).jobs.map((job) => [
+            job.domain,
+            job.shards,
+          ]),
+        );
+      }
+      console.log(JSON.stringify(matrix(declaration, domain!, shards)));
     } catch (error) {
       console.error((error as Error).message);
       process.exit(1);
@@ -712,13 +765,16 @@ function main(argv: string[]): void {
     return;
   }
   let suite: ReturnType<typeof assignSuite>;
+  let narrowed: ReturnType<typeof narrow>;
   try {
     suite = assignSuite(cwd);
+    narrowed = narrow(suite.jobs, suite.assigned, planFiles);
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);
   }
-  const { jobs, files, assigned } = suite;
+  const { files } = suite;
+  const { jobs, assigned } = narrowed;
   const job = jobs.find((candidate) => candidate.domain === domain);
   if (!job) {
     console.error(`no integration job named ${domain}`);

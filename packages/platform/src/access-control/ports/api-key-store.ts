@@ -24,6 +24,8 @@ export type WorkspaceKey = {
   lastUsedAt: Date | null;
   /** When an admin's apply gave this key, which had none, its expiry. */
   lifetimeAppliedAt: Date | null;
+  /** On a listed key that a workspace admin revoked for its owner. */
+  adminRevocation?: { reason: string };
 };
 
 export type IssueKeyInput = {
@@ -97,6 +99,19 @@ export interface WorkspaceKeyStore {
     filter: KeyListFilter,
     query: PaginationQuery,
   ): Promise<{ items: WorkspaceKey[]; nextCursor: string | null }>;
+  /**
+   * The member's personal keys that still work, newest first; null when the
+   * workspace has no such member.
+   */
+  listOfMember(
+    workspaceId: string,
+    userId: string,
+    query: PaginationQuery,
+  ): Promise<{
+    displayName: string;
+    items: WorkspaceKey[];
+    nextCursor: string | null;
+  } | null>;
   revoke(input: {
     /** Kept in the revoke's transaction as `keyRevokeRefusal` reads it. */
     decision: UnrecordedAllow;
@@ -109,5 +124,10 @@ export interface WorkspaceKeyStore {
      * to an agent may also go by its admins.
      */
     revokerRoles: readonly WorkspaceRole[];
+    /**
+     * An admin revoking a member's personal key: any other key is not found,
+     * and the receipt keeps the reason.
+     */
+    byAdmin?: { ownerUserId: string; reason: string };
   }): Promise<RevokeKeyResult>;
 }

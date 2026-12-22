@@ -63,6 +63,19 @@ describe("memberVerdict", () => {
     });
   });
 
+  test("the primary owner is neither demoted nor disabled", () => {
+    const admin = { userId: ACTOR, role: "admin" } as const;
+    const owner = { ...target("admin"), primaryOwner: true };
+    expect(memberActions(admin, owner)).toEqual({
+      change_role: {
+        admin: { allowed: false, reason: "unchanged" },
+        member: { allowed: false, reason: "primary_owner" },
+      },
+      disable: { allowed: false, reason: "primary_owner" },
+      enable: { allowed: false, reason: "unchanged" },
+    });
+  });
+
   test("a member manages nobody", () => {
     expect(managesMembers("member")).toBe(false);
   });

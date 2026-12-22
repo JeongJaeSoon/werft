@@ -536,6 +536,9 @@ export interface SlackInteractionsStageDeps {
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
+  lookAroundTargets: Parameters<
+    typeof slackTaskProposalStarter
+  >[0]["lookAroundTargets"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];
@@ -573,12 +576,9 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
  * Slack, and the console's route for a press there, both over the one
  * starter. The stores a press reads that only close over `db` are built here.
  */
-export function wireSlackPresses(
-  deps: Omit<SlackInteractionsStageDeps, "outbox">,
-) {
-  const stage = { ...deps, outbox: createPostgresSlackOutboxStore(deps.db) };
+export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
   const proposalStart = consoleTaskProposalStart({
-    ...stage,
+    ...deps,
     links: createPostgresLinkedAccountStore(deps.db),
     agentStore: createPostgresAgentStore(deps.db),
   });
@@ -587,7 +587,7 @@ export function wireSlackPresses(
     proposals: createPostgresTaskProposalStore(deps.db),
   });
   return {
-    interactions: wireSlackInteractions(stage),
+    interactions: wireSlackInteractions(deps),
     proposalStartRoutes: (router: ApiRouter) =>
       registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };

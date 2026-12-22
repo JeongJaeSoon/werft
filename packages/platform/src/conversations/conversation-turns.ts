@@ -1111,9 +1111,6 @@ export function createConversationRuntimeTurns(deps: {
     };
   };
   const leaseMs = deps.leaseMs ?? CONVERSATION_TURN_LEASE_MS;
-  let lastPollAt: Date | null = null;
-  const polledWithin = (withinMs: number): boolean =>
-    lastPollAt !== null && now().getTime() - lastPollAt.getTime() <= withinMs;
 
   return {
     queue: deps.queue,
@@ -1179,7 +1176,6 @@ export function createConversationRuntimeTurns(deps: {
       for (;;) {
         if (input.stop?.aborted === true) return null;
         const at = now();
-        lastPollAt = at;
         const change = watch("next", input.stop);
         try {
           const turn = await deps.queue.lease({
@@ -1285,9 +1281,6 @@ export function createConversationRuntimeTurns(deps: {
       }
       return lost;
     },
-
-    /** Whether a runtime asked for a turn within the last `withinMs`. */
-    runtimePolledWithin: polledWithin,
 
     /** What the runtime last said asking any API process, however long ago. */
     runtimeReport: () => deps.queue.runtimeReport(),

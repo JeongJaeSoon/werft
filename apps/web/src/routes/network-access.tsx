@@ -65,6 +65,7 @@ import {
   RulesLine,
   rulesBody,
 } from "./network-access-rules.tsx";
+import { WorkspacePublicWebRead } from "./public-web-read.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const LIST = "/v1/workspace/egress-destinations";
@@ -216,6 +217,7 @@ function NetworkAccess() {
           <div className="flex flex-col gap-[var(--werft-space-block)]">
             <Text variant="sub">{t("networkAccess.otherPaths")}</Text>
             <OutcomeLine outcome={outcome} live />
+            <WorkspacePublicWebRead onOutcome={setOutcome} />
             <PendingRows
               rows={pending}
               onRows={setPending}

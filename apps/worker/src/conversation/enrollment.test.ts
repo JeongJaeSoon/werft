@@ -316,12 +316,14 @@ describe("obtainRuntimeBearer: what the control host answers", () => {
     expect(await t.run()).toEqual({ token: fromEnvironment, enrolled: false });
   });
 
-  test("with no bearer in the environment either, the process ends", async () => {
+  test("with no bearer in the environment it keeps asking an old control host until one enrols it", async () => {
+    const bearer = secret();
     const t = obtain({
       tokenFile: await door(),
-      answers: [errorBody(404, "NOT_FOUND")],
+      answers: [errorBody(404, "NOT_FOUND"), enrolledBody(bearer)],
     });
-    await expect(t.run()).rejects.toThrow("CONVERSATION_RUNTIME_TOKEN");
+    expect(await t.run()).toEqual({ token: bearer, enrolled: true });
+    expect(t.seen).toHaveLength(2);
   });
 
   test("an outage or a control host not ready is asked again until it answers", async () => {

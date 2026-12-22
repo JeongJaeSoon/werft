@@ -23,8 +23,8 @@ WORKDIR /app
 # Owned by root and only readable by the proxy's user, so a compromised
 # proxy cannot rewrite the code the next start runs.
 COPY apps/egress-proxy/package.json ./
-# The licenses of what this image ships: the Bun base.
-COPY THIRD_PARTY_NOTICES.md ./
+# Werft's license, and the licenses of what this image ships: the Bun base.
+COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./
 COPY apps/egress-proxy/src ./src
 COPY packages/system/package.json ./node_modules/@werft-ai/system/
 COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/redaction.ts packages/system/src/upstream-http.ts ./node_modules/@werft-ai/system/src/

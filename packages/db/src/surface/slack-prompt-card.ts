@@ -97,10 +97,10 @@ export async function promptCardOf(
 }
 
 /**
- * A task proposal's post, or a routine draft's card, as its redraw reads it;
- * null for any other row, or a proposal that is gone. Its starter is named
- * only by their Slack account linked in the post's own team. A routine has
- * no session.
+ * A task proposal's post, a look-around proposal's card or a routine draft's,
+ * as its redraw reads it; null for any other row, or a proposal that is gone.
+ * Its starter is named only by their Slack account linked in the post's own
+ * team. A routine has no session.
  */
 export async function proposalCardOf(
   db: Database,
@@ -109,7 +109,7 @@ export async function proposalCardOf(
   const [item] = await proposalsOfCard(
     db,
     outboxId,
-    sql`o.kind IN ('task_proposal', 'routine_proposal')`,
+    sql`o.kind IN ('task_proposal', 'routine_proposal', 'look_around_proposal')`,
   );
   return item === undefined
     ? null
@@ -153,6 +153,12 @@ async function proposalsOfCard(
           tp.seq
         FROM task_proposals tp
         WHERE tp.turn_id = o.conversation_turn_id
+        UNION ALL
+        SELECT lp.id, lp.state, lp.started_session_id, lp.started_by_user_id,
+          lp.seq
+        FROM task_proposals lp
+        WHERE o.kind = 'look_around_proposal' AND lp.agent_id = o.agent_id
+          AND lp.id = (o.body ->> 'proposal_id')::uuid
         UNION ALL
         SELECT rp.id, rp.state, NULL::uuid, rp.started_by_user_id, 0
         FROM routine_proposals rp

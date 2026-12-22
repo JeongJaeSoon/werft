@@ -335,17 +335,18 @@ export function slackOutboxPresentation(
     return { kind: "instruction", sender };
   }
   const { locale } = claim.body;
-  // A routine run's first line, as Werft's line with its [Pause].
-  if (claim.kind === "routine_notice" && claim.body.routine_id !== undefined) {
+  // A run's first line with its [Pause], or a paused one's [Turn back on].
+  const routineId = claim.body.routine_id ?? claim.body.resume_routine_id;
+  if (claim.kind === "routine_notice" && routineId !== undefined) {
     const text = slackOutboxText(claim.body, guard);
     const line = slackWerftNoticeLine(text, locale, guard);
     const said = line === null ? slackTextSections(text) : [line];
     if (said !== null) {
-      const routineId = claim.body.routine_id;
       const blocks = slackRoutineRunBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
         routineId,
         said,
+        action: claim.body.routine_id === undefined ? "resume" : "pause",
       });
       return { kind: "blocks", blocks, fallback: false };
     }

@@ -583,6 +583,11 @@ integration("authz_decisions on PostgreSQL", () => {
         )
         .orderBy(receipts.createdAt);
     const owner = await joined(workspaceId, "admin");
+    await db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: owner })
+      .where(eq(workspaces.id, workspaceId));
+    expect(await set(await joined(workspaceId, "admin"), 60)).toBe(false);
     expect(await set(await joined(workspaceId, "member"), 60)).toBe(false);
     expect(await set(await joined(workspaceId, "admin", true), 60)).toBe(false);
     for (const days of [29, 3651, 30.5]) {
