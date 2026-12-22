@@ -41,6 +41,8 @@ export const WEB_SESSION_COOKIE_NAME = "__Host-werft_session";
 /** Cookie-path mutations must also carry this header (CSRF). */
 export const CSRF_HEADER_NAME = "x-requested-with";
 export const CSRF_HEADER_VALUE = "werft-web";
+/** On an answer to a request whose written reason had a key in it, stored masked. */
+export const MASKED_HEADER_NAME = "x-werft-masked";
 
 export const LOGIN_LOCKOUT_ATTEMPTS = 5;
 export const LOGIN_LOCKOUT_WINDOW_MINUTES = 15;

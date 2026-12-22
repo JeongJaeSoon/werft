@@ -40,6 +40,7 @@ import {
   agentIdParamsSchema,
   agentMemoryAccessResponseSchema,
   agentProactiveSchema,
+  agentPublicWebReadSchema,
   agentPullRequestResponseSchema,
   agentSkillListSchema,
   agentSkillParamsSchema,
@@ -321,6 +322,8 @@ import {
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
+  publicWebReadRequestSchema,
+  publicWebReadResponseSchema,
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
@@ -715,6 +718,9 @@ const requestComponents = {
   SlackGuestRequest: slackGuestRequestSchema,
   WebFetchPreflightRequest: webFetchPreflightRequestSchema,
   WebSearchRequest: webSearchRequestSchema,
+  PublicWebReadRequest: publicWebReadRequestSchema,
+  PublicWebReadResponse: publicWebReadResponseSchema,
+  AgentPublicWebRead: agentPublicWebReadSchema,
   AgentWebSearchRequest: agentWebSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
   PersonalMcpReviewRequest: personalMcpReviewRequestSchema,
@@ -2841,6 +2847,29 @@ export const API_ROUTE_DECLARATIONS = [
         web_search: true,
         web_search_domains: { kind: "allow", domains: ["docs.example.com"] },
         receipt_id: "019a0000-0000-7000-8000-0000000000c1",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/public-web-read",
+    operationId: "setPublicWebRead",
+    tag: "Workspace settings",
+    summary: "Turn public web read on or off for the workspace (admin)",
+    description:
+      "Off by default. While on, the egress proxy opens a public address that no allowed address lists, for GET, HEAD and OPTIONS requests only, to the sessions of every agent in the workspace. It reads each request under the workspace's certificate authority for inspected HTTPS, so a tool that does not trust that authority fails. It applies to hosts written as names. An IP address opens only when an allowed address lists it. A name that resolves to a private, metadata, link-local, loopback or installation address stays refused, and so does an address a credential is carried to. An allowed address that lists the host keeps deciding it. A change applies from the next new connection, at most 5 s later, and open connections are asked about again every 30 s. The access record of an address opened this way carries `allowed_by` `public:web_read`. One agent can be turned on while the workspace is off (PUT /v1/agents/{id}/public-web-read). Web search is a separate switch. Writes a `set_public_web_read` receipt with the values before and after. The current value is `workspace.settings.public_web_read` in GET /v1/auth/me.",
+    auth: "session",
+    body: "PublicWebReadRequest",
+    requestExample: { public_web_read: true },
+    success: {
+      status: 200,
+      schema: "PublicWebReadResponse",
+      description: "Saved; the value as stored and the receipt's id.",
+      example: {
+        public_web_read: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c2",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -5079,7 +5108,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
-      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
+      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
     scope: "write",
     body: "CreateSessionRequest",
     requestExample: {
@@ -5648,7 +5677,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Enqueue the next input after the current turn",
     description:
-      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. Once every request the session is paused on expired unanswered, a person's input wakes it instead: the parked turn goes on first with them declined, then this input, and the response says `resumed: true`; input from a bot or a key waits for an answer or a resume. A session the platform paused for heavy token use (`pause_reason` `heavy_token_use`) takes input too: a person's input wakes it (`resumed: true`) unless its spend is past the session's cost or token limit, which the response says with `held_by: session_limit`; input from a bot or a key waits for a resume. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
+      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. Once every request the session is paused on expired unanswered, a person's input wakes it instead: the parked turn goes on first with them declined, then this input, and the response says `resumed: true`; input from a bot or a key waits for an answer or a resume. A session the platform paused for heavy token use (`pause_reason` `heavy_token_use`) takes input too: a person's input wakes it (`resumed: true`) unless its spend is past the session's cost or token limit, which the response says with `held_by: session_limit`; input from a bot or a key waits for a resume. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
     scope: "write",
     body: "PostSessionMessageRequest",
     requestExample: { message: "Now add the endpoint to the README." },
@@ -9180,7 +9209,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Open task proposals of the agents the caller is inside",
     description:
-      "The tasks agents proposed in their Slack threads on their own that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. What a proposal says comes from its thread, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`. Otherwise `withheld` is true, those are null and the line keeps its agent and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
+      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. What a proposal says comes from its thread, or was posted in its routine's channel, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. Otherwise `withheld` is true, those are null and the line keeps its agent, its routine and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListTaskProposalsQuery",
     success: {
@@ -9193,6 +9222,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "019a0000-0000-7000-8000-0000000000d1",
             agent_id: "019a0000-0000-7000-8000-0000000000b1",
             agent_name: "Release helper",
+            routine: null,
             opened_at: "2026-11-24T00:00:09.000Z",
             expires_at: "2026-11-25T00:00:09.000Z",
             title: "Bump the lodash advisory fix",
@@ -9736,6 +9766,43 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/agents/{id}/public-web-read",
+    operationId: "getAgentPublicWebRead",
+    tag: "Agents",
+    summary: "Read whether the agent may read unlisted public addresses",
+    description:
+      "`public_web_read` is the agent's own switch; `workspace_public_web_read` is its workspace's. The agent's sessions have public web read when either is on. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentPublicWebRead",
+      description: "The agent's switch and its workspace's.",
+      example: { public_web_read: false, workspace_public_web_read: false },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/public-web-read",
+    operationId: "putAgentPublicWebRead",
+    tag: "Agents",
+    summary: "Turn public web read on or off for one agent (admin)",
+    description:
+      "Saves the agent's own switch; it makes no release. While on, the egress proxy opens a public address that no allowed address lists to the agent's sessions, for GET, HEAD and OPTIONS requests only, as the workspace's switch does (POST /v1/workspaces/{id}/public-web-read). Turning it off changes nothing while the workspace's switch is on. A change writes a `set_agent_public_web_read` receipt with `public_web_read_before` and `public_web_read_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
+    auth: "session",
+    body: "PublicWebReadRequest",
+    requestExample: { public_web_read: true },
+    success: {
+      status: 200,
+      schema: "AgentPublicWebRead",
+      description: "Saved; the setting as it is now.",
+      example: { public_web_read: true, workspace_public_web_read: false },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/agents/{id}/emergency-stop",
     operationId: "emergencyStopAgent",
@@ -9926,7 +9993,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
@@ -9945,10 +10012,12 @@ export const API_ROUTE_DECLARATIONS = [
             session_id: EXAMPLE_SESSION_ID,
             tokens_used: 48210,
             ended_at: "2026-12-14T00:03:12.000Z",
+            proposals: null,
             github_write_blocked_at: null,
           },
         ],
         next_cursor: null,
+        this_month: null,
       },
     },
     errors: [400, 401, 403, 404, 503],
@@ -13524,6 +13593,8 @@ const QUERY_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "`installation` (the default) for the limits and the installation-wide usage, `me` for the per-session limits alone.",
   "GET /v1/usage/summary agent_id":
     "With `scope=agent`, the agent whose sessions to count; refused with any other scope.",
+  "GET /v1/task-proposals routine_id":
+    "Only the proposals this look-around routine's runs made. A routine of an agent the caller is not inside, or none, lists nothing.",
   "GET /v1/usage/outcomes agent_id":
     "With `scope=agent`, the agent whose sessions to count; refused with any other scope.",
   "GET /v1/task-proposals agent_id":

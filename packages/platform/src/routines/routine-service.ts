@@ -42,6 +42,7 @@ import {
   routineCounts,
 } from "./routine-schedule.ts";
 import { runTokensUsed } from "./routine-stop.ts";
+import { instantOf, localDateTimeAt } from "./zoned-time.ts";
 
 const badRequest = (reason: string, message: string) =>
   new SessionServiceError("BAD_REQUEST", message, undefined, {
@@ -527,6 +528,29 @@ export function createRoutineService(deps: {
     return asked;
   };
 
+  /**
+   * The routine's calendar month so far, by its own clock. What it cost is for
+   * those who read the agent's usage, as the agent's own cost is.
+   */
+  const monthOf = async (caller: Caller, routine: RoutineRecord) => {
+    const { year, month } = localDateTimeAt(routine.timeZone, now());
+    const first = { year, month, day: 1, hour: 0, minute: 0 };
+    const sums = await store.runSums(
+      routine.id,
+      instantOf(routine.timeZone, first),
+    );
+    const costs = await wouldAllow(authorization, caller, "usage.agent_read", {
+      kind: "agent",
+      id: routine.agentId,
+    });
+    return {
+      runs: sums.runs,
+      proposals: sums.proposals,
+      started: sums.started,
+      cost_usd: costs ? sums.costUsd : null,
+    };
+  };
+
   const audit = (caller: Caller) => ({
     principal: caller,
     receiptId: crypto.randomUUID(),
@@ -674,6 +698,7 @@ export function createRoutineService(deps: {
       });
       const view = await viewFor(caller, routine.agentId);
       const allowed = await allowedFor(caller, routine.agentId);
+      const lookAround = routine.kind === "look_around";
       return {
         routine: { ...view(routine), allowed: await allowed(routine) },
         runs: page.runs.map((run) => ({
@@ -692,9 +717,11 @@ export function createRoutineService(deps: {
           paused_for_tokens: run.pausedForTokens,
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
+          proposals: lookAround ? run.proposals : null,
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
+        this_month: lookAround ? await monthOf(caller, routine) : null,
       };
     },
 
