@@ -25,8 +25,10 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
   sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
 COPY apps/web ./apps/web
 COPY packages ./packages
+COPY assets/branding/favicon ./assets/branding/favicon
 RUN bun run --cwd apps/web build \
-  && test -f apps/web/dist/index.html
+  && test -f apps/web/dist/index.html \
+  && test -f apps/web/dist/werft-face-32.png
 
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
