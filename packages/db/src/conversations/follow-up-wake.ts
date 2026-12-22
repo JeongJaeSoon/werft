@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type DueFollowUp,
+  type FollowUpCancel,
   type FollowUpDropReason,
   type FollowUpLine,
   type FollowUpRecord,
@@ -19,6 +20,7 @@ import {
   storedSourceSet,
 } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurns } from "../schema.ts";
@@ -27,6 +29,10 @@ import {
   insertTurnPermitIn,
   shareAgentRow,
 } from "./conversation-call-store.ts";
+import {
+  CONVERSATION_TURN_QUEUE_CHANNEL,
+  lockTurnTopic,
+} from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
@@ -56,43 +62,147 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
 const dropped = (reason: FollowUpDropReason) =>
   sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
 
+/** What a follow-up's end does to its try that has not started. */
+export const CANCELLED_TRY = "interrupted";
+
+/**
+ * Ends the try of a follow-up that has not started: one waiting in its
+ * thread's line, or written and not queued yet, which the queue then finds
+ * ended. One a runtime holds is left to run. Under the queue's shared lock
+ * and the topic's, as a lease takes a turn, so a turn is ended here or
+ * handed out, never both; its permit before the turn, as a turn's end takes
+ * them. The follow-up's row is the caller's, locked before.
+ */
+export async function stopUnstartedTry(
+  tx: Database,
+  followUp: { id: string; topic_id: string; woken_turn_id: string | null },
+): Promise<FollowUpCancel["turn"]> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(hashtext('conversation_turn_queue'))`,
+  );
+  await lockTurnTopic(tx, followUp.topic_id);
+  const [open] = rowsOf<{ turn_id: string; state: string }>(
+    await tx.execute(sql`
+      SELECT turn_id::text AS turn_id, state FROM conversation_turn_queue
+      WHERE input_id = ${followUp.id}::uuid AND state IN ('queued', 'leased')
+      ORDER BY attempt DESC
+      LIMIT 1`),
+  );
+  if (open?.state === "leased") return "already_started";
+  const [unqueued] =
+    open !== undefined || followUp.woken_turn_id === null
+      ? []
+      : rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT t.id::text AS id FROM conversation_turns t
+            WHERE t.id = ${followUp.woken_turn_id}::uuid
+              AND t.state = 'running'
+              AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+                WHERE q.turn_id = t.id)`),
+        );
+  const turnId = open?.turn_id ?? unqueued?.id;
+  if (turnId === undefined) return "none";
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id = ${turnId}::uuid FOR UPDATE`);
+  await tx.execute(sql`
+    UPDATE conversation_turns SET state = 'no_decision',
+      ended_at = clock_timestamp(), end_reason = ${CANCELLED_TRY}
+    WHERE id = ${turnId}::uuid AND state = 'running'`);
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id = ${turnId}::uuid`);
+  const left = rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turn_queue SET state = 'ended',
+        outcome = ${JSON.stringify({ outcome: "failed", reason: CANCELLED_TRY })}::jsonb,
+        ended_at = clock_timestamp(), turn_nonce = NULL,
+        turn_ciphertext = NULL
+      WHERE turn_id = ${turnId}::uuid AND state = 'queued'
+      RETURNING turn_id`),
+  );
+  if (left.length > 0) {
+    await notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, turnId);
+  }
+  return "stopped";
+}
+
+type Opened = { id: string; topic_id: string; woken_turn_id: string | null };
+
+/**
+ * Drops the open follow-ups, pending or held, that `which` (SQL over `f`)
+ * names, and with each its try that has not started, as a cancel ends one.
+ * All their rows in id order before any try's locks: one open per thread,
+ * so two drops that meet on a topic meet on its row first and wait there.
+ * Answers how many it dropped.
+ */
+async function dropOpen(
+  tx: Database,
+  which: SQL,
+  reason: FollowUpDropReason,
+): Promise<number> {
+  const open = rowsOf<Opened>(
+    await tx.execute(sql`
+      SELECT f.id::text AS id, f.topic_id::text AS topic_id,
+        f.woken_turn_id::text AS woken_turn_id
+      FROM conversation_follow_ups f
+      WHERE f.state IN ('pending', 'held') AND ${which}
+      ORDER BY f.id
+      FOR UPDATE`),
+  );
+  if (open.length === 0) return 0;
+  // One never woken has no try to end, and takes no queue lock.
+  for (const followUp of open) {
+    if (followUp.woken_turn_id !== null) await stopUnstartedTry(tx, followUp);
+  }
+  const ids = `{${open.map((followUp) => followUp.id).join(",")}}`;
+  await tx.execute(sql`
+    UPDATE conversation_follow_ups SET ${dropped(reason)}
+    WHERE id = ANY(${ids}::uuid[])`);
+  return open.length;
+}
+
 /**
  * Drops the open follow-ups, pending or held, that rest on a post Slack
  * deleted: the post their arming turn answered, or one it read. In the
- * mark's transaction.
+ * mark's transaction, before it takes any outbox or buffer row: the queue's
+ * lock comes before those, as a channel's emergency stop takes them.
  */
 export async function dropFollowUpsOfSource(
   tx: Database,
   mark: { workspaceId: string; teamId: string; channelId: string; ts: string },
 ): Promise<void> {
-  await tx.execute(sql`
-    UPDATE conversation_follow_ups f SET ${dropped("source_deleted")}
-    WHERE f.state IN ('pending', 'held') AND f.workspace_id = ${mark.workspaceId}::uuid
+  await dropOpen(
+    tx,
+    sql`f.workspace_id = ${mark.workspaceId}::uuid
       AND EXISTS (SELECT 1 FROM conversations c
         WHERE c.id = f.conversation_id AND c.team_id = ${mark.teamId}
           AND c.channel_id = ${mark.channelId})
       AND (f.source_ts = ${mark.ts} OR EXISTS (
         SELECT 1 FROM conversation_turns ct
         WHERE ct.id = f.armed_turn_id AND ct.sources IS NOT NULL
-          AND ${conversationTurnHoldsPlace(mark)}))`);
+          AND ${conversationTurnHoldsPlace(mark)}))`,
+    "source_deleted",
+  );
 }
 
 /**
  * Drops an agent's open follow-ups, pending or held, once its Slack app is
  * closed: no channel is left to wake in, and their notes go now, not at
- * their time.
+ * their time. Before the close takes any outbox or buffer row: the queue's
+ * lock comes before those, as a channel's emergency stop takes them.
  */
 export async function dropFollowUpsOfAgent(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
 ): Promise<number> {
-  return rowsOf(
-    await tx.execute(sql`
-      UPDATE conversation_follow_ups SET ${dropped("channel_unreachable")}
-      WHERE state IN ('pending', 'held') AND workspace_id = ${agent.workspaceId}::uuid
-        AND agent_id = ${agent.agentId}::uuid
-      RETURNING id`),
-  ).length;
+  return dropOpen(
+    tx,
+    sql`f.workspace_id = ${agent.workspaceId}::uuid
+      AND f.agent_id = ${agent.agentId}::uuid`,
+    "channel_unreachable",
+  );
 }
 
 type Seen = {
