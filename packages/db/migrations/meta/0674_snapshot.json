@@ -1,5 +1,5 @@
 {
-  "id": "6b7d9fcf-f3ac-4ee4-8ef4-07d5b52c0115",
+  "id": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
   "prevId": "23f55b4e-6166-4ba5-8c49-b16e4afe0f3a",
   "version": "7",
   "dialect": "postgresql",
@@ -9690,22 +9690,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "conversation_runtime_tokens_live_seat_uniq": {
-          "name": "conversation_runtime_tokens_live_seat_uniq",
-          "columns": [
-            {
-              "expression": "seat",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"conversation_runtime_tokens\".\"origin\" = 'enrolled' AND \"conversation_runtime_tokens\".\"revoked_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23297,6 +23281,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "allowed_by": {
+          "name": "allowed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "first_allowed_at": {
           "name": "first_allowed_at",
           "type": "timestamp with time zone",
@@ -23883,7 +23873,7 @@
       "checkConstraints": {
         "egress_bundle_entries_value_check": {
           "name": "egress_bundle_entries_value_check",
-          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[*/ ]' AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
+          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[/ ]' AND (\"egress_bundle_entries\".\"host\" !~ '[*]' OR (\"egress_bundle_entries\".\"host\" ~ '^[*][.][^*]+[.][^*]+$' AND \"egress_bundle_entries\".\"network\" = 'public')) AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
         }
       },
       "isRLSEnabled": false

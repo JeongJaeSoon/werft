@@ -42,6 +42,12 @@ const egressAccessLineSchema = z.object({
 export const sessionEgressAccessSchema = egressAccessLineSchema.extend({
   /** Null for a way out outside a turn, such as the clone a session starts with. */
   turn_id: turnIdSchema.nullable(),
+  /**
+   * What opened a `forward` address other than a row for its exact host: the
+   * wildcard row's host (`*.example.com`). Absent otherwise, and from an api
+   * before the field.
+   */
+  allowed_by: z.string().min(1).optional(),
 });
 
 export const listEgressAccessesQuerySchema = paginationQuerySchema.extend({
