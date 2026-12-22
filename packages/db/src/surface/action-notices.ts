@@ -179,9 +179,7 @@ export async function sessionNoticeThread(
         ...(which === "any"
           ? []
           : [
-              which === "reporting"
-                ? eq(sessionLinks.muted, false)
-                : undefined,
+              which === "reporting" ? eq(sessionLinks.muted, false) : undefined,
               reportsTurns(sql.raw('"session_links"')),
               isNull(sessionLinks.closedAt),
             ]),

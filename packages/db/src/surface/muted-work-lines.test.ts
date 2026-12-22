@@ -262,7 +262,7 @@ test("a muted thread is told once that no one may answer, that work was not save
     await notices.enqueueCallerLimitedNotice(db, {
       sessionId: SESSION,
       requesterAuth: auth,
-      dimension: "concurrency",
+      dimension: "tool",
       onceKey: "once-1",
     });
     // Not among them: a warning while there is room, a stopped repository.
@@ -270,7 +270,7 @@ test("a muted thread is told once that no one may answer, that work was not save
     await notices.enqueueRepositoryStop(db, {
       sessionId: SESSION,
       repository: "o/r",
-      reason: "invalid",
+      reason: "refused",
     });
   };
   await write();
