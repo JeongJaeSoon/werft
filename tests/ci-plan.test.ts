@@ -2006,7 +2006,7 @@ describe("the declared rules choose a pull request's integration domains when th
         declaration,
         alwaysWith: alwaysWith(declaration),
       }).files;
-      expect(files).toEqual([held]);
+      expect(files).toEqual([held!]);
     });
   });
 

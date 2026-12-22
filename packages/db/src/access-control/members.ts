@@ -49,7 +49,11 @@ import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { actorStillMember, leftWithoutAdmin } from "./people-locks.ts";
+import {
+  actorStillMember,
+  isPrimaryOwner,
+  leftWithoutAdmin,
+} from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -295,6 +299,18 @@ async function setAccess(
       !(await keepsAdminSignIn(tx, userId, { workspaceId, role: target.role }))
     ) {
       return { outcome: "emergency_admin" };
+    }
+    // Read after the row locks: naming someone holds those rows to its commit.
+    // Suspending the account reaches every workspace that names it.
+    if (
+      disabled &&
+      (await isPrimaryOwner(
+        tx,
+        userId,
+        scope === "membership" ? workspaceId : null,
+      ))
+    ) {
+      return { outcome: "primary_owner" };
     }
 
     if (scope === "membership") {

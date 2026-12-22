@@ -34,7 +34,10 @@ export const agentsMdSchema = z
     `agents_md exceeds ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes`,
   );
 
-export const AGENT_SAVE_WARNING_VALUES = ["agents_md_long"] as const;
+export const AGENT_SAVE_WARNING_VALUES = [
+  "agents_md_long",
+  "agents_md_secret_lines",
+] as const;
 export type AgentSaveWarning = (typeof AGENT_SAVE_WARNING_VALUES)[number];
 
 /** What a save of these instructions warns about; nothing is refused. */
