@@ -12,8 +12,10 @@ import {
   type SlackNotice,
   type TaskProposalId,
   type TaskProposalState,
+  type UserId,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
+import type { DecisionEntry } from "../access-control/ports/decision-log.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -47,12 +49,19 @@ const CONNECT = "https://console.example/settings/slack";
 
 type Proposal = StartableTaskProposal & { expired: boolean };
 
+/** The repositories the agent may use. */
+const usable = [
+  { id: "sandbox", repo: { owner: "acme", name: "werft-sandbox" } },
+];
+
 let proposal: Proposal;
 let place: ProposalPressPlace | null;
 let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
 let held: SessionLinkRecord | null;
 let openError: Error | null;
+/** What happens to the proposal while its task is opening. */
+let whileOpening: () => void;
 let told: SlackNotice[];
 let authorized: AuthorizationRequest[];
 let starts: string[];
@@ -60,6 +69,7 @@ let reserved: SessionLinkReservation[];
 let opened: { caller: unknown; opening: ThreadOpening }[];
 let dropped: string[];
 let recorded: string[];
+let denials: DecisionEntry[];
 /** The starting reply's text as Slack gives it now; null when it cannot. */
 let replyNow: string | null;
 let reread: { slackUserId: string; ts: string }[];
@@ -140,6 +150,20 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           proposal.state = "expired";
           return true;
         },
+        async reopen({ starter, denial }) {
+          if (
+            proposal.state !== "started" ||
+            proposal.startedByUserId !== starter ||
+            proposal.startedSessionId !== null
+          ) {
+            return false;
+          }
+          proposal.state = "open";
+          proposal.startedByUserId = null;
+          proposal.startReplyTs = null;
+          denials.push(denial);
+          return true;
+        },
         async recordSession({ sessionId }) {
           if (proposal.state !== "started" || proposal.startedSessionId) {
             return false;
@@ -158,7 +182,13 @@ const run = (input = press(), words?: ProposalStarterWords) =>
         },
         async open(caller, link, opening) {
           opened.push({ caller, opening });
+          whileOpening();
           if (openError !== null) throw openError;
+          // As a session start: a repository is known by its id alone.
+          const named = opening.repositoryId;
+          if (named !== undefined && !usable.some(({ id }) => id === named)) {
+            throw new SessionServiceError("GITHUB_REFUSED", "not the agent's");
+          }
           const sessionId = crypto.randomUUID();
           link.sessionId = sessionId;
           return sessionId;
@@ -176,6 +206,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           return spawn;
         },
       },
+      repositoriesOf: async () => usable,
       placeOf: async () => place,
       judgePresser: async () => judgment,
       async tellPresser(_press, notice) {
@@ -252,6 +283,7 @@ beforeEach(() => {
   spawn = allow;
   held = null;
   openError = null;
+  whileOpening = () => {};
   told = [];
   authorized = [];
   starts = [];
@@ -259,6 +291,7 @@ beforeEach(() => {
   opened = [];
   dropped = [];
   recorded = [];
+  denials = [];
   replyNow = null;
   reread = [];
   closed = [];
@@ -322,6 +355,17 @@ describe("a press of a proposal's [Start]", () => {
     expect(recorded).toEqual([proposal.startedSessionId as string]);
     expect(told).toEqual([]);
   });
+
+  test.each(["sandbox", "acme/werft-sandbox", "werft-sandbox"])(
+    "a draft naming a repository the agent may use opens the task on its id: %s",
+    async (named) => {
+      proposal.draft.repository = named;
+      expect(await run()).toBe("started");
+      expect(opened[0]?.opening.repositoryId).toBe("sandbox");
+      expect(told).toEqual([]);
+      expect(recorded).toHaveLength(1);
+    },
+  );
 
   test("a private channel's task is its members'", async () => {
     proposal.shareScope = "private_channel";
@@ -449,12 +493,107 @@ describe("a press of a proposal's [Start]", () => {
     expect(starts).toEqual([]);
   });
 
-  test("a final session refusal takes the link back and tells the presser, the proposal started", async () => {
-    openError = new SessionServiceError("GITHUB_REFUSED", "no access");
-    expect(await run()).toBe("started");
+  test("a final session refusal takes the link back, tells the presser and leaves the proposal open, the reason on the audit log", async () => {
+    openError = new SessionServiceError(
+      "GITHUB_REFUSED",
+      "no access",
+      undefined,
+      {
+        reason_code: "repository_not_allowed",
+      },
+    );
+    expect(await run()).toBe("refused");
     expect(dropped).toHaveLength(1);
     expect(told).toEqual([{ message: "taskRepository" }]);
     expect(recorded).toEqual([]);
+    expect(proposal.state).toBe("open");
+    expect(denials).toEqual([
+      {
+        request: authorized[0] as AuthorizationRequest,
+        decision: expect.objectContaining({
+          outcome: "deny",
+          reason_code: "repository_not_allowed",
+        }),
+      },
+    ]);
+
+    // Anyone who may start it, once what refused it is put right.
+    openError = null;
+    judgment = { status: "allowed", subject: subjectOf(presser()) };
+    expect(await run()).toBe("started");
+    expect(recorded).toHaveLength(1);
+  });
+
+  test.each(["sandbx", "other/werft-sandbox"])(
+    "a draft naming no repository the agent may use is refused and left open: %s",
+    async (named) => {
+      proposal.draft.repository = named;
+      expect(await run()).toBe("refused");
+      expect(opened[0]?.opening.repositoryId).toBe(named);
+      expect(proposal.state).toBe("open");
+    },
+  );
+
+  test("a name two of the agent's repositories share is refused, neither picked", async () => {
+    usable.push({
+      id: "fork",
+      repo: { owner: "other", name: "werft-sandbox" },
+    });
+    proposal.draft.repository = "werft-sandbox";
+    try {
+      expect(await run()).toBe("refused");
+      expect(opened[0]?.opening.repositoryId).toBe("werft-sandbox");
+    } finally {
+      usable.pop();
+    }
+  });
+
+  test("a thread another message took while its task was opening leaves the proposal open", async () => {
+    proposal.state = "started";
+    judgment = { status: "allowed", subject: subjectOf(PRESSER) };
+    proposal.startedByUserId = PRESSER as UserId;
+    held = linkOf({
+      workspaceId: WORKSPACE,
+      installationId: INSTALL,
+      surfaceBindingId: BINDING,
+      surfaceRef: `${CHANNEL}:${THREAD}`,
+      channelId: CHANNEL,
+      threadId: THREAD,
+      openedByTs: "1761300000.999999",
+      agentId: AGENT,
+      releaseId: RELEASE,
+      createdBy: PRESSER,
+    } as SessionLinkReservation);
+    expect(await run()).toBe("refused");
+    expect(proposal.state as TaskProposalState).toBe("open");
+    expect(told).toEqual([{ message: "taskFailed" }]);
+  });
+
+  test("a refusal whose proposal is no longer this press's to reopen is answered as started", async () => {
+    openError = new SessionServiceError("GITHUB_REFUSED", "no access");
+    const other = presser() as UserId;
+    // Another press took it while this one's task was opening.
+    whileOpening = () => {
+      proposal.startedByUserId = other;
+    };
+    expect(await run()).toBe("started");
+    expect(proposal.startedByUserId).toBe(other);
+    expect(denials).toEqual([]);
+  });
+
+  test("a presser with no member behind them is refused as unlinked and told how to connect", async () => {
+    judgment = { status: "allowed", subject: subjectOf(undefined) };
+    expect(await run()).toBe("refused");
+    expect(starts).toEqual([]);
+    expect(told).toEqual([{ message: "taskConnect", link_url: CONNECT }]);
+    expect(proposal.state).toBe("open");
+  });
+
+  test("a refusal for a deleted source leaves the proposal started: nothing is left to start", async () => {
+    openError = new SessionServiceError("SOURCE_DELETED", "gone");
+    expect(await run()).toBe("started");
+    expect(proposal.state).toBe("started");
+    expect(denials).toEqual([]);
   });
 
   test("a refusal waiting may clear tells its starter alone to press again; their next press opens the task, anyone else's is already_started", async () => {

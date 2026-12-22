@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -47,7 +48,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
@@ -116,6 +116,7 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
+  createSlackBotApi,
   drainSlackInbox,
   drainSlackOutbox,
   SLACK_REACTION_SCOPE,
@@ -127,16 +128,19 @@ import {
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
+import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
+  slackApiOptions,
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   flushSlackSpans,
@@ -447,6 +451,7 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
+    outbox: createPostgresSlackOutboxStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
@@ -660,6 +665,7 @@ export function slackConversationTasks(deps: {
       conversations: createPostgresConversationStore(db),
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
+    repositoriesOf: agentRepositoriesOn(db, deps.catalog),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -741,12 +747,22 @@ export function slackRoutineRuns(deps: {
         sessions: store,
         authorization,
       }),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    closeNotice: slackRoutineRunCloser({
+      db,
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      botApi: createSlackBotApi(
+        slackApiOptions({
+          ...deps,
+          apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+        }),
+      ),
+    }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),

@@ -1,4 +1,4 @@
-// worker.namespace against a cluster of the test's making (fake-kube-api.ts):
+// worker.namespace against a cluster of the test's making (kube-api.ts):
 // a new install gets a namespace of its own; an install from before the
 // setting, or one rendered where lookup reads nothing, keeps its workers in
 // the release namespace; an upgrade keeps what its scheduler uses; a move
@@ -7,7 +7,10 @@
 
 import { spawnSync } from "node:child_process";
 
-import { type FakeObject, helmTemplateAgainst } from "./fake-kube-api.ts";
+import {
+  type FakeObject,
+  helmTemplateAgainst,
+} from "../../packages/testkit/src/fakes/kube-api.ts";
 
 type Rendered = {
   apiVersion: string;
@@ -270,6 +273,7 @@ function isolationCheckInRelease(fullname = "ap-werft") {
       PROXY_WAIT_SECONDS: "45",
       CLOSED: variableAddresses(fullname).CLOSED,
       CONTROL: "192.0.2.1:9",
+      IMDS: "169.254.169.254:80",
       RESOLV_CONF: "/etc/resolv.conf",
     };
     const script: string =
@@ -327,6 +331,7 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
       { name: "CLOSED", valueFrom: configMapRef("CLOSED") },
       { name: "HANDOFF", value: `${RELEASE}/job/${targets}` },
       { name: "CONTROL", value: "192.0.2.1:9" },
+      { name: "IMDS", value: "169.254.169.254:80" },
       { name: "RESOLV_CONF", value: "/etc/resolv.conf" },
     ];
     // R1, R2

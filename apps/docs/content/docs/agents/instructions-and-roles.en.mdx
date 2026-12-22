@@ -9,6 +9,7 @@ This page explains how agent administrators define roles and rules in repository
 | --- | --- | --- | --- |
 | `name`, `description` | Agent row | Immediate (no version or release) | No |
 | Card fields | Card | New version and release; applies to new sessions | Settings only |
+| Card `agents_md` | Card | New version and release; a running session from its next turn | System prompt; on a change, ahead of the next turn's input |
 | `AGENTS.md` / `CLAUDE.md` | Repository root | On commit; applies to new sessions (no release needed) | System prompt |
 
 ## Write how to work in the repository file
@@ -43,30 +44,43 @@ Do not change code, because the owning team reviews every change.
 | `capabilities.credential_refs` | | Credential names to use (not values; see [Permissions](/agents/permissions)) |
 | `language` | | Reply language: `follow-user` (default), `ko`, `en`, or `ja` |
 | `rules` | | List of `{id, text, source}` (`source`: `user` or `correction`; not sent to model) |
-| `agents_md` | | The agent's own instructions (Markdown; not sent to model yet) |
+| `agents_md` | | The agent's own instructions (Markdown; sent in a work session's system prompt) |
 
 - **Name & description**: `name` (1–120 chars) and `description` (0–2,000 chars) are agent fields on `POST /v1/agents` and `PATCH /v1/agents/{id}`, not card fields.
 - **Reply language**: Defaults to `follow-user`. `ko`, `en`, or `ja` passes `settings.language` to Claude Agent SDK (not the system prompt) and takes effect once those settings are in use: at once for new sessions, and from the next turn for sessions under way.
 - **Tools & MCP**: Releases pin every built-in runtime tool ([Permissions](/agents/permissions)). Manage MCP servers under [workspace MCP servers](/agents/permissions#workspace-mcp-servers) and disable per agent on its **Settings** tab.
-- **Agent instructions**: `agents_md` holds, in the same form as a `CLAUDE.md`, who the agent is, its role and tone, the work it takes on and what it must not do. Build, test and coding rules stay in the repository's `AGENTS.md`. It is sized like the repository instruction file: over 256 KiB of UTF-8 is refused with `400`, and over 40,000 characters (JavaScript string length) it is stored and the response carries `warnings: ["agents_md_long"]`. The request body may be up to 320 KiB from a console session of a workspace admin and 64 KiB from a member's console session; past that it is `413`. An API key is refused with `403` (`web_session_required`) whatever the size. Changing only the instructions still makes a new version and release. No session or conversation judgment receives it yet.
+- **Agent instructions**: `agents_md` holds, in the same form as a `CLAUDE.md`, who the agent is, its role and tone, the work it takes on and what it must not do. Build, test and coding rules stay in the repository's `AGENTS.md`. It is sized like the repository instruction file: over 256 KiB of UTF-8 is refused with `400`, and over 40,000 characters (JavaScript string length) it is stored and the response carries `warnings: ["agents_md_long"]`. Lines that look like a secret (a token, a key, a value after `password=`, a login in a URL) are stored too, and the response adds `agents_md_secret_lines` to `warnings` and lists their line numbers (from 1, the first 20) in a field of the same name. The warning (`warnings` and `agents_md_secret_lines`) carries only line numbers, never line text. The response's `versions[].card.agents_md` still holds the full instructions as saved. The check is the same one that masks logs and session events. The request body may be up to 320 KiB from a console session of a workspace admin and 64 KiB from a member's console session; past that it is `413`. An API key is refused with `403` (`web_session_required`) whatever the size. Changing only the instructions still makes a new version and release. A work session receives the active release's instructions whole in its system prompt when an attempt starts (a preview session, its own release's). When the instructions change during a session, the next turn's input is preceded by the new instructions whole (or, when they were removed, one line saying so). What the person sent stays as it was. If a turn ends before the engine received its input, that notice is not added again on the next turn; the new instructions reach the next attempt's system prompt. Conversation judgments do not receive them yet.
 - **Compatibility keys**: `role`, `instructions`, `agent_instructions` (not stored), `capabilities.tools`, `tool_policy.default`, built-in names in `tool_policy.per_tool`, and empty or built-in-only `capabilities.forbidden` are ignored; MCP tool names in `capabilities.forbidden` return `400`.
 
 ## What the model reads
 
-The worker appends only two items to the system prompt:
+The worker appends only these three items to the system prompt, in this order:
 
 1. Sessions without a repository: one line stating `out/` collects checkpoint outputs (also written as `AGENTS.md` with linked `CLAUDE.md` in `.git/info/exclude`, never overwriting existing files).
-2. Committed `AGENTS.md` (else `CLAUDE.md`) at repository root; a link or `@AGENTS.md` line is read once.
+2. The card's `agents_md` (agent instructions), whole.
+3. Committed `AGENTS.md` (else `CLAUDE.md`) at repository root; a link or `@AGENTS.md` line is read once.
 
 <Callout type="warn">
-Card `role`, `instructions`, `rules`, `agents_md`, and agent `name`/`description` are not passed to the model. Put model instructions in `AGENTS.md` or `CLAUDE.md`.
+Card `role`, `instructions`, `rules`, and agent `name`/`description` are not passed to the model. Write who the agent is in `agents_md`, and how it works in `AGENTS.md` or `CLAUDE.md`.
 </Callout>
 
 ## Editing cards and versions
 
 Cards are edited only in the console's agent Settings; this is not for API keys or scripts. Changing only the name or description takes effect immediately with no new version or release. Changing the card and pressing **Save** creates a new version, builds a release, and activates it immediately, incrementing `activation_revision`. Saving an unchanged card changes nothing.
 
+## Edit the agent's instructions in the console
+
+View and edit `agents_md` in the **Agent instructions** section of the agent's **Settings** tab. Adding `?tab=instructions` to the address opens the same section. Only people who manage the agent (`agent.manage`) can edit; everyone else can read.
+
+1. The section shows the instructions of the current settings, the release new sessions use, with the day and version number of their last change. When a save is waiting and its instructions differ, it also shows the line differences between the two.
+2. **Edit** starts from the waiting save's instructions, or the current ones when nothing is waiting. Below the field it shows the size of the text in UTF-8 bytes next to how many bytes you can save. A workspace admin can save 262,144 bytes. Any other person who manages the agent (a workspace member) sends the whole request body in 65,536 bytes, so the field shows what is left after the card's other fields (including the connection and JSON escapes such as line breaks). Text longer than that disables the save buttons and says how many bytes to remove, and past 40,000 characters it warns before you save.
+3. **Save** sends the card with only the instructions changed, through the same API as a card save, and the new release is used right away. **Save as draft** makes the release without using it (`activate: false`). An agent that is not published yet has only **Save**, which saves without using it.
+4. After a save it shows the response's warnings: instructions over 40,000 characters, and the numbers of lines that look like a secret. The save goes through even with such lines, so take the secret out of the instructions, put it in a connection's settings, and save again. Do not put secrets in the instructions. The instructions stay in the session record as written.
+5. Open sessions use the new instructions from their next turn. Tools and model stay as they were when each session started.
+
+Earlier instructions are in **Change history**. The **Agent instructions** row of the changes dialog shows the line differences. There is no separate undo for instructions: using earlier settings again from the change history brings back their instructions.
+
 ## Next steps
 
-- [Model connections](/run-server/self-hosting/model-connections): Connections and model lists used by releases
+- [Configure model connections](/run-server/self-hosting/model-connections): Connections and model lists used by releases
 - [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent administrators

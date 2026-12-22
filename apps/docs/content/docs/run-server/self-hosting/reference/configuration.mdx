@@ -193,8 +193,9 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 없음 | 쉼표 구분 imagePullSecrets 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
-| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 단계 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
-| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 전용 VM 단계 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 수준 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([격리](/run-server/self-hosting/explanation/isolation)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
@@ -277,7 +278,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 ## 사용량과 비용 계측
 
 - **계측과 추정**: egress proxy가 `2xx` `/v1/messages` 응답에서 usage를 읽어 `POST /usage`로 보고하고(실패 시 `1`·`5`·`15`초 재시도, 실패 시 `Provider usage went unreported`), API가 micro-dollar 단위로 올려 `provider_usage`에 기록한다. `count_tokens`와 오류 응답은 세지 않는다. usage가 누락되거나 끊긴 응답은 요청 바이트·`max_tokens`·전달 글자 수로 보수 추정해 `estimated=true`로 남긴다.
-- **가격표와 배수**: 플랫폼 내장 Claude([공식 단가](https://platform.claude.com/docs/en/about-claude/pricing))·OpenAI([공식 단가](https://developers.openai.com/api/docs/pricing)) 단가표(`priced_by=table`)를 먼저 찾고, 없으면 내장 LiteLLM snapshot(`priced_by=litellm`, `<provider>/` 접두어 제거 재조회)을 쓴다. 둘 다 없거나 모델 창(4.6 이전 Claude `200K`, 장문맥 미지원 OpenAI `272K`)을 넘으면 `priced_by=unknown`(`cost_usd=0`)으로 기록한다. fast·ultrafast 배수, `inference_geo: "us"`(`1.1`배), web search(`$0.01`/회)가 적용된다.
+- **가격표와 배수**: 플랫폼 내장 Claude([공식 단가](https://platform.claude.com/docs/en/about-claude/pricing))·OpenAI([공식 단가](https://developers.openai.com/api/docs/pricing)) 단가표와 길이 구간 가격표(`priced_by=table`)를 먼저 찾고, 없으면 운영자 단가(`priced_by=admin`)를 쓴다. 이름은 온 그대로 찾으며, 앞의 경로를 떼는 경우는 `anthropic/<Claude 모델>`과 `openai/<OpenAI 모델>` 둘뿐이다([모델 연결](/run-server/self-hosting/model-connections)). 어디에도 없거나 모델 창(4.6 이전 Claude `200K`, 장문맥 미지원 OpenAI `272K`)을 넘으면 `priced_by=unknown`(`cost_usd=0`)으로 기록한다. fast·ultrafast 배수, `inference_geo: "us"`(`1.1`배), web search(`$0.01`/회)가 적용된다.
 - **토큰 누계와 재인가**: `provider_usage` insert trigger가 `input + cache_creation + cache_read + output`을 `sessions.provider_tokens`(최대 `Number.MAX_SAFE_INTEGER`)에 누적한다. 비용·토큰 예산에 닿으면 새 호출은 `403 BUDGET_EXCEEDED`로 거절되고, 열린 교환은 `30`초 주기 재인가에서 끊긴다(repository·object store route는 제외).
 
 ## 지표 역할

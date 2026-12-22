@@ -1,6 +1,8 @@
-import type { UsageDecision } from "@werft-ai/platform";
+import type { StartingRoutine, UsageDecision } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Requester } from "../access-control/index.ts";
+import type { Database } from "../queries.ts";
+import type { sessions } from "../schema.ts";
 
 /**
  * The statuses of the turns a routine asked for in a session, from the turn
@@ -61,4 +63,42 @@ export function usageRecord(usage: UsageDecision | null, requester: Requester) {
               ? requester.slackBotUserId
               : null,
   };
+}
+
+type SessionRequester = Pick<
+  typeof sessions.$inferSelect,
+  "ownerId" | "requesterKind" | "requesterId"
+>;
+
+/** Starting routines for the sessions on one page from the same owner. */
+export async function startingRoutinesOf(
+  db: Database,
+  rows: readonly { session: SessionRequester }[],
+  sources: {
+    readStartingRoutines?: (
+      db: Database,
+      workspaceId: string,
+      ids: string[],
+    ) => Promise<StartingRoutine[]>;
+  },
+) {
+  const routineSessions = rows.filter(
+    ({ session }) => session.requesterKind === "routine",
+  );
+  const first = routineSessions[0];
+  if (first === undefined) return () => ({});
+  const ids = routineSessions.flatMap(
+    ({ session }) => session.requesterId ?? [],
+  );
+  const records =
+    (await sources.readStartingRoutines?.(db, first.session.ownerId, ids)) ??
+    [];
+  return (session: SessionRequester) =>
+    session.requesterKind === "routine"
+      ? {
+          startingRoutine:
+            records.find((routine) => routine.id === session.requesterId) ??
+            null,
+        }
+      : {};
 }

@@ -92,6 +92,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       outcome: "read",
       text: "repository",
     } as ConversationReadToolOutcome,
+    usable: [] as { id: string; repo: { owner: string; name: string } }[],
   };
   const seen = {
     admitted: [] as unknown[],
@@ -154,6 +155,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   };
   const tools = createConversationReadTools({
     store,
+    repositoriesOf: async () => state.usable,
     repositories: {
       async call(held, read) {
         seen.repositoryReads.push({ turn: held, read });
@@ -884,6 +886,71 @@ describe("read_task_progress", () => {
     expect(
       s.seen.eventReads.map((read) => (read as { after: string }).after),
     ).toEqual(["ev_15", "ev_25", "ev_35"]);
+  });
+});
+
+describe("a task draft's repository", () => {
+  const draft = {
+    goal: "fix the build",
+    done_when: "the build passes",
+    reason: "asked",
+  };
+  const spawn = (repository?: string): ConversationDecision => ({
+    tool: "spawn_task",
+    ...draft,
+    ...(repository === undefined ? {} : { repository }),
+  });
+  const propose = (repository: string): ConversationDecision => ({
+    tool: "propose_task",
+    body: "shall I?",
+    ...draft,
+    repository,
+  });
+  const usable = [
+    { id: "sandbox", repo: { owner: "acme", name: "werft-sandbox" } },
+  ];
+  const agentTurn = () =>
+    turnOf({ requester: { kind: "agent", id: crypto.randomUUID() } });
+
+  test.each([
+    ["spawn_task", spawn("werft-sandbox"), undefined],
+    ["propose_task", propose("acme/werft-sandbox"), agentTurn],
+  ])("is written as its id: %s", async (_tool, decision, turn) => {
+    const s = setup(turn?.());
+    s.state.usable = usable;
+    expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      { decision: { repository: "sandbox" } },
+    ]);
+  });
+
+  test("that the agent may not use is refused, and nothing is written", async () => {
+    const s = setup();
+    s.state.usable = usable;
+    expect(await s.decide(spawn("werft"))).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
+  test("is written as given where the agent has no list to judge it by", async () => {
+    const s = setup();
+    expect(await s.decide(spawn("sample-app"))).toEqual({
+      outcome: "accepted",
+    });
+    expect(s.seen.decisions).toMatchObject([
+      { decision: { repository: "sample-app" } },
+    ]);
+  });
+
+  test("left out stays left out", async () => {
+    const s = setup();
+    s.state.usable = usable;
+    await s.decide(spawn());
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({ decision: spawn() }),
+    ]);
   });
 });
 

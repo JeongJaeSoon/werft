@@ -27,16 +27,15 @@ describe("권한 요청의 거부 문구", () => {
     });
   }
 
-  // English says the form's parts in other words ("Why deny?", "Send
-  // denial"), so only Korean and Japanese share the button's word with them.
+  // English words the field in other terms ("Why deny?"), so only Korean and
+  // Japanese share the button's word with it.
   for (const { name, catalog } of [
     { name: "ko", catalog: sessionsKo },
     { name: "ja", catalog: sessionsJa },
   ]) {
-    test(`${name}: 거부 폼의 라벨과 보내기 버튼도 버튼과 같은 낱말로 시작한다`, () => {
+    test(`${name}: 거부 이유 칸의 라벨도 버튼과 같은 낱말로 시작한다`, () => {
       const word = catalog["session.answer.deny"];
       expect(catalog["session.answer.denyReason"].startsWith(word)).toBe(true);
-      expect(catalog["session.answer.denySubmit"].startsWith(word)).toBe(true);
     });
   }
 });

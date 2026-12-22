@@ -1,12 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { WorkerScope } from "@werft-ai/contracts";
-import {
-  createWorkerGateway,
-  receiptActorOf,
-  type SessionCatalog,
-  type WorkerGateway,
-  type WorkerPrincipal,
-} from "@werft-ai/platform";
+import { receiptActorOf, type WorkerGateway } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -19,7 +12,6 @@ import { holdPushFollowUp } from "./action/push-follow-ups.ts";
 import {
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
-  createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -31,39 +23,18 @@ import {
   receipts,
   sessions,
   turns,
-  unassignedSessions,
   users,
 } from "./schema.ts";
-import { launchSession } from "./testing/launches.ts";
 import {
-  fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
-} from "./testing/spec-pins.ts";
+  deliverTurn,
+  finalizeTurn,
+  testWorkerGateway,
+  type TestWorker as Worker,
+} from "./testing/gateway.ts";
+import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 // A Slack push approval that lands while a turn runs waits for the turn to end,
 // and becomes a turn only if no pull request was opened by then.
@@ -77,20 +48,8 @@ integration("push follow-ups on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "push_follow_up_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog,
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       pending: createPostgresWorkerPendingStore(db),
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 60_000,
-        sleep: async () => {},
-      },
     });
   }, 60_000);
 
@@ -99,102 +58,26 @@ integration("push follow-ups on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  type Worker = { principal: WorkerPrincipal; scope: WorkerScope };
-
   const limits = { storageLimitBytes: 1e15 };
 
-  async function runningTurn(): Promise<{
-    ownerId: string;
-    sessionId: string;
-    worker: Worker;
-    turnId: string;
-  }> {
+  async function runningTurn() {
     const partition = `push-follow-up-${crypto.randomUUID()}`;
     const ownerId = crypto.randomUUID();
-    const accepted = await createPostgresSessionUnitOfWork(
-      db,
-    ).acceptInputAtomic({
-      limits,
+    const sessionId = await partitionedSession(db, partition, {
       principal: { ownerId },
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
       message: "make a file and open a pull request",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, sessionId));
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
-    const worker: Worker = {
-      principal: {
-        kind: "session",
-        attemptId: claimed.attempt_id,
-        sessionId: claimed.session_id,
-        leaseEpoch: claimed.lease_epoch,
-        executionGeneration: claimed.execution_generation,
-        authRevision: claimed.auth_revision,
-      },
-      scope: {
-        session_id: claimed.session_id,
-        turn_id: null,
-        attempt_id: claimed.attempt_id,
-        lease_epoch: claimed.lease_epoch,
-        execution_generation: claimed.execution_generation,
-        auth_revision: claimed.auth_revision,
-      },
-    };
-    const next = await gateway.nextInput(worker.principal, worker.scope);
-    if (!next.input) throw new Error("no input delivered");
-    return { ownerId, sessionId, worker, turnId: next.input.turn_id };
+    const { worker } = await claimLaunch(db, gateway, sessionId);
+    const turnId = await deliverTurn(gateway, worker);
+    return { ownerId, sessionId, worker, turnId };
   }
 
-  function finalize(
+  const finalize = (
     worker: Worker,
     turnId: string,
     checkpointRevision: number | null,
-    status: "completed" | "failed" = "completed",
-  ) {
-    return gateway.finalize(worker.principal, {
-      ...worker.scope,
-      turn_id: turnId,
-      finalize_key: `${worker.scope.attempt_id}:${turnId}`,
-      final_source_sequence: 0,
-      terminal: {
-        status,
-        reason: null,
-        result: null,
-        usage: null,
-      },
-      checkpoint:
-        checkpointRevision === null
-          ? null
-          : {
-              revision: checkpointRevision,
-              manifest_ref: `manifests/${worker.scope.session_id}/${checkpointRevision}`,
-              manifest_sha256: "c".repeat(64),
-            },
-    });
-  }
+    status?: "completed" | "failed",
+  ) => finalizeTurn(gateway, worker, turnId, checkpointRevision, status);
 
   const turnsOf = (sessionId: string) =>
     db

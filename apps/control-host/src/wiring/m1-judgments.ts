@@ -37,11 +37,15 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
   agents: Parameters<typeof createUnsolicitedConversationTurns>[0]["agents"] &
     Pick<AgentStore, "get">;
   catalog: Parameters<typeof createUnsolicitedConversationTurns>[0]["catalog"] &
-    Pick<SessionCatalog, "connections">;
+    Pick<SessionCatalog, "connections"> &
+    SlackProposalStartDeps["catalog"];
   /** The key the turn queue seals what it holds with. */
   secretKey: Parameters<typeof createPostgresConversationTurnQueue>[1];
   /** What a reply read as starting its thread's proposal starts it with. */
-  proposals: Omit<SlackProposalStartDeps, "db" | "links" | "logger">;
+  proposals: Omit<
+    SlackProposalStartDeps,
+    "db" | "links" | "logger" | "catalog"
+  >;
   logger: ExecutorDeps["logger"] &
     Parameters<typeof createM1JudgmentRunner>[0]["logger"] &
     SlackProposalStartDeps["logger"];
@@ -131,6 +135,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
     }),
     proposals: slackReplyProposalStarter({
       ...deps.proposals,
+      catalog: deps.catalog,
       db: deps.db,
       links: createPostgresLinkedAccountStore(deps.db),
       logger: deps.logger,

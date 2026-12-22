@@ -66,6 +66,7 @@ const integration = enabled ? describe : describe.skip;
 const WORKER_IMAGE = process.env.BUN_TEST_IMAGE ?? "oven/bun:1.4.5";
 const SHELL_IMAGE = process.env.DOCKER_BACKEND_TEST_IMAGE ?? "busybox:1.36";
 const PROXY_SOURCE = resolve(import.meta.dir, "..", "apps/egress-proxy");
+const SYSTEM_SOURCE = resolve(import.meta.dir, "..", "packages/system");
 const MESSAGE = "hello from the scheduler";
 
 const dockerHost = await testDockerHost();
@@ -447,7 +448,10 @@ integration(
             `EGRESS_AUTHORIZER_TOKEN=${AUTHORIZER_BEARER}`,
           ],
           HostConfig: {
-            Binds: [`${PROXY_SOURCE}:/app:ro`],
+            Binds: [
+              `${PROXY_SOURCE}:/app:ro`,
+              `${SYSTEM_SOURCE}:/node_modules/@werft-ai/system:ro`,
+            ],
             ExtraHosts: ["host.docker.internal:host-gateway"],
             NetworkMode: outerNetwork,
           },

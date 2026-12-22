@@ -47,6 +47,7 @@ const SHARE: SessionShareView = {
 };
 
 const DETAIL: SessionDetail = {
+  routine_source: null,
   id: SESSION,
   title: null,
   title_deleted_at: null,
@@ -224,34 +225,48 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
       ),
       "POST",
       path,
-      { justification: "  incident 42 ", limit: 10 },
+      {
+        justification_category: "legal_request",
+        justification: "  incident 42 ",
+        justification_reference: " SEC-42 ",
+        limit: 10,
+      },
     );
     expect(response.status).toBe(200);
-    expect(asked).toEqual({ justification: "incident 42", limit: 10 });
+    expect(asked).toEqual({
+      justification_category: "legal_request",
+      justification: "incident 42",
+      justification_reference: "SEC-42",
+      limit: 10,
+    });
     expect(auditReadResponseSchema.parse(await response.json())).toEqual({
       session: DETAIL,
       turns: { items: [], next_cursor: null },
     });
   });
 
-  test("a read without a reason is refused before the service", async () => {
-    let reached = false;
+  test("a missing or blank part of the reason reaches the policy as left out", async () => {
+    const asked: unknown[] = [];
     const api = app(
       {},
       {
-        auditRead: async () => {
-          reached = true;
-          throw new Error("unreachable");
+        auditRead: async (_caller, _id, input) => {
+          asked.push(JSON.parse(JSON.stringify(input)));
+          return { session: DETAIL, turns: { items: [], next_cursor: null } };
         },
       },
     );
-    for (const body of [{}, { justification: "   " }]) {
-      expect((await call(api, "POST", path, body)).status).toBe(400);
+    for (const body of [
+      {},
+      { justification: "   ", justification_reference: "" },
+    ]) {
+      expect((await call(api, "POST", path, body)).status).toBe(200);
     }
+    expect(asked).toEqual([{ limit: 50 }, { limit: 50 }]);
     expect(
       (await call(api, "POST", path, { justification: "x", pad: PAD })).status,
     ).toBe(413);
-    expect(reached).toBe(false);
+    expect(asked).toHaveLength(2);
   });
 
   test("a reason Postgres would not keep as sent is refused before the service", async () => {

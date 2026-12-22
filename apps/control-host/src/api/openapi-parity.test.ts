@@ -19,6 +19,7 @@ import type {
   AgentService,
   AgentUsageService,
   AgentWorkspaceMcpService,
+  ApiConnectionService,
   ApiKeyService,
   AuditLogService,
   AuthorizationPolicy,
@@ -47,6 +48,7 @@ import type {
   InviteService,
   InviteStore,
   JudgmentReviewService,
+  LaunchRecordReadService,
   LinkedAccountService,
   MemberService,
   MemoryAccessService,
@@ -119,6 +121,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
+import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -155,6 +158,7 @@ import {
   registerSettingsConsoleRoutes,
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
+import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
@@ -262,6 +266,7 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerEgressAccessRoutes(router, {} as EgressAccessReadService);
+      registerLaunchRecordRoutes(router, {} as LaunchRecordReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
         router,
@@ -306,6 +311,7 @@ function apiApp() {
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerEgressCaRoutes(router, {} as EgressCaService);

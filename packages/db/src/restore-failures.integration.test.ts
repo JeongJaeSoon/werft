@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type {
-  SessionCatalog,
-  WorkerGateway,
-  WorkerPrincipal,
-} from "@werft-ai/platform";
+import type { WorkerGateway, WorkerPrincipal } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -32,7 +28,12 @@ import {
   RESTORE_FAILURE_LIMIT,
   RUNTIME_RETIRED_REASON,
 } from "./sessions/restore-failures.ts";
-import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
+import {
+  deliverTurn,
+  finalizeTurn,
+  testWorkerGateway,
+  workerOf,
+} from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
   planLaunchFor,
@@ -41,40 +42,20 @@ import {
 } from "./testing/launches.ts";
 import {
   newPartitionedSession,
+  sessionRow as readSession,
   type PartitionedSession as Session,
 } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
-const MANIFEST_SHA = "c".repeat(64);
 
 const SPEC = {
   image: "sha256:worker",
   queue: TEST_QUEUE,
   resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
 };
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 integration("startup failures before ready on PostgreSQL", () => {
   let database: TempDatabase;
@@ -86,7 +67,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "restore_fail_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
-    gateway = testWorkerGateway(db, catalog, {
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       checkpointProtocol: {
         async requestCheckpoint() {
           throw new Error("not used");
@@ -151,11 +132,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     return waitingIds(demand).includes(session.sessionId);
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
 
   async function queuedTurns(sessionId: string) {
     return (
@@ -217,25 +194,7 @@ integration("startup failures before ready on PostgreSQL", () => {
   async function checkpointedSession(name: string): Promise<Session> {
     const session = await newSession(name);
     const { worker } = await claimReserved(session);
-    const next = await gateway.nextInput(worker.principal, worker.scope);
-    if (!next.input) throw new Error("no input delivered");
-    await gateway.finalize(worker.principal, {
-      ...worker.scope,
-      turn_id: next.input.turn_id,
-      finalize_key: `${worker.scope.attempt_id}:${next.input.turn_id}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "completed",
-        reason: null,
-        result: null,
-        usage: null,
-      },
-      checkpoint: {
-        revision: 0,
-        manifest_ref: `manifests/${session.sessionId}/0`,
-        manifest_sha256: MANIFEST_SHA,
-      },
-    });
+    await finalizeTurn(gateway, worker, await deliverTurn(gateway, worker), 0);
     await gateway.release(worker.principal, {
       ...worker.scope,
       reason: "idle",
@@ -1070,23 +1029,7 @@ integration("startup failures before ready on PostgreSQL", () => {
         ?.attention,
     ).toBeNull();
     if (!next.input) throw new Error("no input delivered");
-    await gateway.finalize(worker.principal, {
-      ...worker.scope,
-      turn_id: next.input.turn_id,
-      finalize_key: `${worker.scope.attempt_id}:${next.input.turn_id}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "completed",
-        reason: null,
-        result: null,
-        usage: null,
-      },
-      checkpoint: {
-        revision: 0,
-        manifest_ref: `manifests/${session.sessionId}/0`,
-        manifest_sha256: MANIFEST_SHA,
-      },
-    });
+    await finalizeTurn(gateway, worker, next.input.turn_id, 0);
     // Its idle exit.
     await gateway.release(worker.principal, {
       ...worker.scope,

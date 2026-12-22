@@ -194,7 +194,8 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | 標準レベルの worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
-| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 最高レベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[隔離](/run-server/self-hosting/explanation/isolation)） |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
@@ -277,7 +278,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 ## 使用量とコスト計測 [#사용량과-비용-계측]
 
 - **計測と推定**: egress proxy が `2xx` の `/v1/messages` 応答から usage を読んで `POST /usage` へ報告し（失敗時は `1`・`5`・`15` 秒で再試行、最終失敗時は `Provider usage went unreported`）、API が micro-dollar 単位で切り上げて `provider_usage` へ記録します。`count_tokens` とエラー応答は課金しません。usage 欠落や途中切断はリクエストバイト数・`max_tokens`・送信文字数で保守推定し `estimated=true` を付けます。
-- **単価表と倍率**: 内蔵の Claude（[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)）・OpenAI（[公式単価](https://developers.openai.com/api/docs/pricing)）単価表（`priced_by=table`）を優先し、なければ同梱 LiteLLM snapshot（`priced_by=litellm`、`<provider>/` 除去再照会）を使います。いずれも未掲載かモデルの窓を超える（4.6 以前 Claude `200K`、長文脈非対応 OpenAI `272K`）は `priced_by=unknown`（`cost_usd=0`）とします。fast・ultrafast 倍率、`inference_geo: "us"`（`1.1` 倍）、web search（`$0.01`/回）を適用します。
+- **単価表と倍率**: 内蔵の Claude（[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)）・OpenAI（[公式単価](https://developers.openai.com/api/docs/pricing)）単価表と長さ区間の価格表（`priced_by=table`）を優先し、なければ運用者単価（`priced_by=admin`）を使います。名前は届いたとおりに引き、前の経路を外すのは `anthropic/<Claude モデル>` と `openai/<OpenAI モデル>` の 2 つだけです（[モデル接続](/run-server/self-hosting/model-connections)）。いずれも未掲載かモデルの窓を超える（4.6 以前 Claude `200K`、長文脈非対応 OpenAI `272K`）は `priced_by=unknown`（`cost_usd=0`）とします。fast・ultrafast 倍率、`inference_geo: "us"`（`1.1` 倍）、web search（`$0.01`/回）を適用します。
 - **トークン累計と再認可**: `provider_usage` insert trigger が `input + cache_creation + cache_read + output` を `sessions.provider_tokens`（最大 `Number.MAX_SAFE_INTEGER`）へ加算します。予算に達すると新規呼び出しを `403 BUDGET_EXCEEDED` で拒否し、既存ストリームも `30` 秒周期の再認可で切断します（repository・object store route は除外）。
 
 ## 指標ロール [#지표-역할]

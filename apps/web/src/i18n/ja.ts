@@ -9,6 +9,7 @@ import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
+import { agentInstructionsJa } from "./agent-instructions.ts";
 import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
@@ -271,7 +272,7 @@ export const slackJa = {
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
-    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはチームの月間予算で決まります。",
+    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
     "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
@@ -520,6 +521,7 @@ export const ja: Record<MessageKey, string> = {
   ...githubJa,
   ...githubUserLinkJa,
   ...agentGitHubJa,
+  ...agentInstructionsJa,
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,

@@ -90,7 +90,7 @@ export type FollowUpSetting =
  * woken turn, in a channel thread whose audience is known to be this
  * organization's: a Slack bot, an unasked turn, a routine and an operator
  * never set one. `author` is the person who asked: for a woken turn, the
- * first of its chain. The team's budget must take the agent's own work.
+ * first of its chain. The agent's budget must take its own work.
  */
 export function followUpSetting(
   input: {
@@ -99,7 +99,7 @@ export function followUpSetting(
     place: "channel" | "dm";
     sharing: SlackChannelSharing | null;
     author: SlackUserKind | null;
-    teamBudgetTakes: boolean;
+    agentBudgetTakes: boolean;
     thread: readonly FollowUpThreadEvent[];
   },
   rearm: typeof WOKEN_TURN_REARM = WOKEN_TURN_REARM,
@@ -120,7 +120,7 @@ export function followUpSetting(
     author: input.author,
   });
   if (unheard !== null) return refused(unheard);
-  if (!input.teamBudgetTakes) return refused("budget_refused");
+  if (!input.agentBudgetTakes) return refused("budget_refused");
   if (woken && followUpChainWaits(input.thread, rearm)) {
     return refused("waits_for_person");
   }

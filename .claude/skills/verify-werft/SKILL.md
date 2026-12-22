@@ -44,6 +44,7 @@ PR마다 등급 하나를 정한다. 검증 sticky comment(`<!-- test-results --
 
 - **자기 스택만.** `up.sh`가 새 compose project(`verify-ap-<run id>`)와 installation id를 만들고, 모든 단계가 그 project에만 compose를 건다. 기본 project `werft`이나 다른 사람의 스택은 몰지도 내리지도 않는다.
 - **보호 대상.** 4620 데모 스택(`verify-ap-20261031-094644-90075`)과 `werft-fresh`는 verify 스크립트가 모두 거절한다. 직접 친 `docker compose`는 아무도 거절하지 않는다.
+- **데모에 시험 에이전트를 남기지 않는다.** 4620 데모(`demo.94soon.dev`)처럼 시험 뒤에도 남는 설치에서 확인하려고 에이전트를 만들면, 만드는 것은 worker가 한다. VL은 4620에서 읽기만 하고 에이전트를 만들지 않는다. worker는 이름과 slug를 `verify-`로 시작하고, 같은 worker가 끝에 지운다. 확인이 중간에 실패해도 지우는 단계는 돌린다. 자기가 만든 에이전트라 member 계정으로도 지울 수 있다. 지우지 못했으면 보고에 slug를 적고 Dev Lead가 지운다. 콘솔의 "삭제"나 `DELETE /v1/agents/{id}`를 쓰고 DB는 고치지 않는다. 삭제는 되돌릴 수 없고 그 에이전트의 key와 Slack 연결을 함께 폐기하므로, 직접 만든 id만 지운다. 데모 확인을 다른 worker에게 넘길 때는 이 줄을 spec에 함께 적는다.
 - **실제 모델 없이.** 항상 `--fake-model`이다. 세션은 프롬프트에 적은 GATE-SPEC 대본대로 돈다(`docs/quickstart.md` § 스크립트된 프롬프트). 실제 Claude(`local.sh up` 옵션 없음)는 유료라 이 스킬은 쓰지 않는다.
 - **비밀값을 출력하지 않는다.** API key는 변수에만 담고 길이만 보인다. 첫 owner 설정 링크의 token은 이 run의 빈 스택이 낸 일회용 값이고 `state.env`(700 디렉터리)에만 있다.
 - **자격 값을 명령에 쓰지 않는다.** 명령 텍스트에 비밀번호 JSON 리터럴이 있으면 agent-guard PreToolUse hook이 "secret-like value detected in shell command"로 그 호출을 거부한다. bootstrap·login·초대 수락·웹 key 발급은 `web-user.mjs`가 run 디렉터리의 값으로 보내고, 화면 로그인·수락은 `browser.mjs`가 같은 값을 칸에 넣는다.
@@ -154,7 +155,7 @@ node scripts/verify/web-user.mjs "$RUN" key owner personal sessions:read,session
 node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분. 장면만: … "$RUN" b d
 ```
 
-- 스크립트가 모든 도구를 쓰는 에이전트 하나를 따로 만든다. 표지 파일은 저장소의 보통 파일(`marker-<장면>.txt`)이라 권한을 묻지 않는다.
+- 스크립트가 모든 도구를 쓰는 에이전트 하나를 따로 만들고 끝날 때 지운다. 표지 파일은 저장소의 보통 파일(`marker-<장면>.txt`)이라 권한을 묻지 않는다.
 - worker 컨테이너는 끝나면 scheduler가 지운다. 그래서 스크립트가 `docker events`로 이 run의 worker가 뜨자마자 `docker logs -f`를 붙여 `evidence/stop-resume-<시각>/worker-*.log`에 남기고, 같은 events로 종료 시각과 종료 코드를 읽는다. 장면마다 세션 이벤트 스트림과 `summary.json`도 남는다.
 - `docker stop`은 `-t 120`으로 보낸다. 제품이 worker를 내릴 때의 유예(local-docker의 stop timeout, Pod의 `terminationGracePeriodSeconds`)와 같다. worker 컨테이너에는 StopTimeout이 없어 그냥 `docker stop`은 10초 뒤 SIGKILL이다.
 - 이 스택의 fake-messages는 요청 본문을 남기지 않는다(`/requests`에는 대본 id와 단계만 있다). 그래서 입력 맨 앞 줄은 다음 턴 대본의 `probe`로 본다. fake가 받은 요청에서 "줄의 끝 + 빈 줄 + 그 턴 입력의 첫머리"를 찾아 답 끝에 `[probe:found]`나 `[probe:missing]`를 붙이므로, 둘이 맞붙어 있을 때만 found다. 끊긴 줄은 turn의 `prepended_turn_id`도 본다. 줄이 없어야 하는 장면은 배경 멈춤 줄이 missing이고 `prepended_turn_id`가 null이다. 대본이 몇 번째 단계까지 갔는지는 `/requests?spec=`에서 읽는다. 그 control 포트는 worker가 닿는 곳에 없으므로 fake-messages 컨테이너 안에서 읽는다.

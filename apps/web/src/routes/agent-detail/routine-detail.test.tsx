@@ -136,7 +136,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAttribute("href"),
     ).toBe(`/sessions/${sessionId}`);
     expect(rows[1]?.textContent).toContain("실패");
-    expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).toContain("에이전트 예산이 모자랐습니다");
     // A run skipped behind a paused one says why, on its own row only.
     const behindInput = "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.";
     expect(rows[3]?.textContent).toContain(behindInput);
@@ -337,7 +337,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       text: "실패",
       dot: "failed",
     });
-    expect(rows[1]?.textContent).not.toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).not.toContain("에이전트 예산이 모자랐습니다");
     const head = document.querySelector(
       "[data-slot=page-header]",
     ) as HTMLElement;
@@ -569,6 +569,37 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     ).toBeDefined();
     expect(screen.queryByText(refusal)).toBeNull();
   });
+});
+
+describe("끝난 한 번짜리", () => {
+  for (const [locale, state, line] of [
+    ["ko", "끝남", "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요."],
+    [
+      "en",
+      "Ended",
+      "This one-time run is over. To run it again, make a new one.",
+    ],
+    [
+      "ja",
+      "終了",
+      "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
+    ],
+  ] as const) {
+    test(`${locale}: says ended beside its name, with one line in place of a switch`, async () => {
+      const ended = routine({
+        state: "ended",
+        next_run_at: null,
+        allowed: { pause: false, resume: false, delete: true },
+      });
+      renderAt(detailAt(ended.id), page(ended), locale);
+      expect(await screen.findByText(line)).toBeDefined();
+      const head = document.querySelector(
+        "[data-slot=page-header]",
+      ) as HTMLElement;
+      expect(stateOf(head)).toEqual({ text: state, dot: "idle" });
+      expect(within(head).queryByRole("button")).toBeNull();
+    });
+  }
 });
 
 describe("speaks other languages", () => {

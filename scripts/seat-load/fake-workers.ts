@@ -104,7 +104,6 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   WEB_SESSION_COOKIE_NAME,
-  type WorkerScope,
 } from "@werft-ai/contracts";
 import {
   createDatabaseAgentAuthority,
@@ -175,13 +174,11 @@ import {
   api503ByRoute,
   api503Key,
   api503Totals,
-  beatWhileLeased,
   countLockWaits,
   dist,
   type Grade,
   HumanLine,
   isProxyRefusal,
-  LeaseClock,
   type LockWait,
   lockWaitTable,
   noData,
@@ -190,12 +187,11 @@ import {
   phaseSummary,
   proxy503ByPath,
   Reservoir,
-  replyKind,
   requestGrade,
   rssByConnections,
-  sendUntilSettled,
   waitSummary,
 } from "./worker-metrics.ts";
+import { lognormal, type Role, runSession } from "./worker-session.ts";
 
 const args = new Map<string, string>();
 for (let i = 2; i < Bun.argv.length; i += 2)
@@ -246,14 +242,6 @@ if (ROLE === "run" && BACKEND === "kubernetes") {
 const WORKER_PROCS = Number(
   args.get("--worker-procs") ?? Math.ceil(SESSIONS / 200),
 );
-const HEARTBEAT_MS = 2_000;
-const POLL_MS = 1_000;
-// apps/worker/src/worker-host.ts CLAIM_RETRY_MS, GATEWAY_RETRY_MS, and the
-// claim timeout (WORKER_TIMEOUTS.claimTimeoutMs) in apps/worker/src/config.ts.
-const CLAIM_RETRY_MS = 1_000;
-const GATEWAY_RETRY_MS = 500;
-const CLAIM_TIMEOUT_MS = 60_000;
-const NEXT_INPUT_WAIT_MS = 20_000;
 const API_HOST = "api.werft-scale.invalid";
 const SINK_HOST = "sink.werft-scale.invalid";
 // A digest reference, which the Kubernetes backend requires; nothing pulls it.
@@ -348,12 +336,6 @@ const lagTimer = setInterval(() => {
   loopLag.push(Math.max(0, now - lagLast - 100));
   lagLast = now;
 }, 100);
-const lognormal = (median: number, sigma: number) => {
-  const u = 1 - Math.random();
-  const v = Math.random();
-  const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  return Math.min(median * Math.exp(sigma * z), median * 10);
-};
 
 // ------------------------------------------------------------- fake worker
 type Launch = {
@@ -408,15 +390,10 @@ let stopping = false;
 
 class FakeWorker {
   stopped = false;
-  // Ownership is gone (refused as lost, or the lease given up): nothing
-  // more is sent, not even the release.
-  private lost = false;
-  private lease = new LeaseClock(0, 0);
   private readonly links: Link[];
   // The --egress-conns connections, to the sink: kept ones and downloads.
   private readonly kept: Link[] = [];
   private readonly downloads: SlowDownload[] = [];
-  private turnsLeft: number;
   constructor(
     private readonly launch: WorkerLaunch,
     private readonly proxyPort: number,
@@ -424,7 +401,6 @@ class FakeWorker {
     private readonly sinkPort: number,
     private readonly hooks: WorkerHooks,
   ) {
-    this.turnsLeft = launch.turnsLeft;
     this.links = Array.from(
       { length: CONNS },
       () =>
@@ -436,7 +412,7 @@ class FakeWorker {
 
   // Claim and next-input on the first link, the heartbeat on the second and
   // the poll on the third, folded onto fewer links when --conns is smaller.
-  private link(role: 0 | 1 | 2) {
+  private link(role: Role) {
     return this.links[Math.min(role, this.links.length - 1)] as Link;
   }
 
@@ -460,7 +436,7 @@ class FakeWorker {
 
   /** A person's message was accepted: one more turn before the session ends. */
   moreTurns() {
-    this.turnsLeft += 1;
+    this.launch.turnsLeft += 1;
   }
 
   openLinks() {
@@ -503,24 +479,7 @@ class FakeWorker {
     }
   }
 
-  private leaseLeft() {
-    return this.lease.left(performance.now());
-  }
-
-  private loseOwnership(gaveUp: boolean) {
-    if (this.lost || this.stopped) return;
-    this.lost = true;
-    if (gaveUp) counters.heartbeat_gap_over_20s += 1;
-    else counters.lease_lost += 1;
-    this.stop();
-  }
-
-  private async call(
-    role: 0 | 1 | 2,
-    path: string,
-    token: string,
-    body: unknown,
-  ) {
+  private async call(role: Role, path: string, token: string, body: unknown) {
     const t = performance.now();
     try {
       const reply = await this.link(role).post(
@@ -550,199 +509,32 @@ class FakeWorker {
   }
 
   async run() {
-    const { executionId, generation, sessionId, nonce } = this.launch;
-    // worker-host.ts `claim`: a retryable failure is sent again a second
-    // later until the claim timeout, then the worker leaves.
-    const claimBy = performance.now() + CLAIM_TIMEOUT_MS;
-    let claimSentAt = 0;
-    const claim = await sendUntilSettled(
-      () => {
-        claimSentAt = performance.now();
-        return this.call(0, "/bootstrap-claim", nonce, {
-          execution_id: executionId,
-          execution_generation: generation,
-          credential: { kind: "launch_nonce", nonce },
-        });
-      },
-      {
-        intervalMs: CLAIM_RETRY_MS,
-        giveUp: () => this.stopped || performance.now() >= claimBy,
-        onRetry: () => {
-          counters.claim_retries += 1;
-        },
-      },
-    );
-    if (claim.kind !== "ok") {
-      counters.claim_failed += 1;
-      return this.stop();
-    }
-    const claimed: Record<string, unknown> = JSON.parse(claim.reply.body);
-    this.lease = new LeaseClock(
-      claimSentAt,
-      Number(claimed.lease_remaining_ms ?? DEFAULT_LEASE_TTL_MS),
-    );
-    counters.claims += 1;
-    this.hooks.claimed(sessionId);
-    const token = String(claimed.session_credential);
-    const scope: WorkerScope = {
-      session_id: String(claimed.session_id),
-      turn_id: null,
-      attempt_id: String(claimed.attempt_id),
-      lease_epoch: Number(claimed.lease_epoch),
-      execution_generation: Number(claimed.execution_generation),
-      auth_revision: Number(claimed.auth_revision),
-    };
-    this.egress();
-    let lastBeat = performance.now();
-    // apps/worker/src/heartbeat.ts: the lease runs from when the accepted
-    // beat went out, and is given up the safety margin before it ends,
-    // whether or not a beat is still waiting for its answer.
-    const beats = beatWhileLeased({
-      intervalMs: HEARTBEAT_MS,
-      leaseLeft: () => this.leaseLeft(),
+    const { launch } = this;
+    const { sessionId } = launch;
+    await runSession({
+      ...launch,
+      send: (role, path, token, body) => this.call(role, path, token, body),
       stopped: () => this.stopped,
-      beat: () => {
-        const sentAt = performance.now();
-        return this.call(1, "/heartbeat", token, {
-          ...scope,
-          attempt_state: "running",
-        }).then(
-          (reply) => {
-            if (this.stopped) return;
-            if (reply.status !== 200) {
-              counters.heartbeat_failed += 1;
-              if (replyKind(reply) === "lost") this.loseOwnership(false);
-              return;
-            }
-            this.lease.renew(
-              sentAt,
-              Number(JSON.parse(reply.body).lease_remaining_ms),
-            );
-            const now = performance.now();
-            if (now - lastBeat > 2 * HEARTBEAT_MS)
-              counters.heartbeat_late_over_4s += 1;
-            lastBeat = now;
-          },
-          () => {
-            if (!this.stopped) counters.heartbeat_failed += 1;
-          },
-        );
+      draining: () => stopping,
+      stop: () => this.stop(),
+      count: (what) => {
+        counters[what] += 1;
       },
-    }).then((ended) => {
-      if (ended === "gave_up") this.loseOwnership(true);
+      turnMs: () => lognormal(TURN_SEC, 0.6) * 1000,
+      idleMs: IDLE_SEC * 1000,
+      // Read at each turn's end: moreTurns raises it while the session runs.
+      get turns() {
+        return launch.turnsLeft;
+      },
+      defaultLeaseMs: DEFAULT_LEASE_TTL_MS,
+      releaseReason: "fake worker done",
+      claimed: () => {
+        this.hooks.claimed(sessionId);
+        this.egress();
+      },
+      finalized: () => this.hooks.finalized(sessionId),
+      done: () => this.hooks.done(sessionId),
     });
-    let idleSince = performance.now();
-    while (!this.stopped && !stopping) {
-      // worker-host.ts next-input poll: `withRetry` every half second.
-      const asked = await sendUntilSettled(
-        () =>
-          this.call(0, "/next-input", token, {
-            ...scope,
-            turn_id: null,
-            wait_ms: NEXT_INPUT_WAIT_MS,
-          }),
-        {
-          intervalMs: GATEWAY_RETRY_MS,
-          giveUp: () => this.stopped || stopping,
-          onRetry: () => {
-            counters.next_input_retries += 1;
-          },
-        },
-      );
-      if (asked.kind === "lost") this.loseOwnership(false);
-      if (asked.kind !== "ok") break;
-      const next: Record<string, unknown> = JSON.parse(asked.reply.body);
-      if (next.draining === true) break;
-      const input = next.input as { turn_id: string } | null;
-      if (input === null) {
-        if (performance.now() - idleSince > IDLE_SEC * 1000) {
-          counters.workers_exited_idle += 1;
-          break;
-        }
-        continue;
-      }
-      const turnScope = { ...scope, turn_id: input.turn_id };
-      let turning = true;
-      const polls = (async () => {
-        while (!this.stopped && turning) {
-          await Bun.sleep(POLL_MS);
-          if (this.stopped || !turning) break;
-          await this.call(2, "/pending-control", token, {
-            ...turnScope,
-            answers_after: 0,
-          }).catch(() => undefined);
-        }
-      })();
-      const turnEnds = performance.now() + lognormal(TURN_SEC, 0.6) * 1000;
-      while (!this.stopped && performance.now() < turnEnds)
-        await Bun.sleep(250);
-      turning = false;
-      await polls;
-      if (this.stopped) break;
-      // worker-host.ts finalize: `withRetry` every half second with the same
-      // key until ownership is lost or the worker abandons the turn.
-      const finalizeKey = `${scope.attempt_id}:${input.turn_id}`;
-      const finalized = await sendUntilSettled(
-        () =>
-          this.call(0, "/finalize", token, {
-            ...turnScope,
-            finalize_key: finalizeKey,
-            final_source_sequence: 0,
-            terminal: {
-              status: "completed",
-              reason: null,
-              result: { text: "done" },
-              usage: null,
-            },
-            checkpoint: null,
-          }),
-        {
-          intervalMs: GATEWAY_RETRY_MS,
-          giveUp: () => this.stopped,
-          onRetry: () => {
-            counters.finalize_retries += 1;
-          },
-        },
-      );
-      if (finalized.kind !== "ok") {
-        counters.finalize_failed += 1;
-        if (finalized.kind === "lost") this.loseOwnership(false);
-        break;
-      }
-      counters.turns_finalized += 1;
-      idleSince = performance.now();
-      this.turnsLeft -= 1;
-      this.hooks.finalized(sessionId);
-      // The session is done with: its worker gives the slot back now rather
-      // than idling until the scheduler asks for it.
-      if (this.turnsLeft <= 0) {
-        this.hooks.done(sessionId);
-        break;
-      }
-    }
-    // The real worker sends its release once, within its stop grace
-    // (worker-host.ts `release`); here it is sent again half a second apart
-    // until the lease runs out, so a slot is not left to lease expiry
-    // because of one refused answer.
-    if (!this.stopped && !this.lost) {
-      const released = await sendUntilSettled(
-        () =>
-          this.call(0, "/release", token, {
-            ...scope,
-            reason: "fake worker done",
-          }),
-        {
-          intervalMs: GATEWAY_RETRY_MS,
-          giveUp: () => this.stopped || this.leaseLeft() <= 0,
-          onRetry: () => {
-            counters.release_retries += 1;
-          },
-        },
-      );
-      if (released.kind !== "ok") counters.release_failed += 1;
-    }
-    this.stop();
-    await beats;
   }
 }
 

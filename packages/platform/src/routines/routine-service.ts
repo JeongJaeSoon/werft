@@ -241,6 +241,9 @@ export function createRoutineService(deps: {
     };
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const owner = manager || madeBy(caller, routine);
+      if (routine.state === "ended") {
+        return { pause: false, resume: false, delete: owner };
+      }
       return {
         pause: owner || (await startableIn(routine)) !== null,
         resume: manager || (await makerMayResume(routine)),

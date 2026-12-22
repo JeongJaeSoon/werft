@@ -77,7 +77,7 @@ Only Luna rules send data to OpenAI. Each rule is paired with each piece of matc
 
 PR bodies and review bodies are never sent (and review bodies are not stored). PR titles, file contents, and conversations are tagged as untrusted input, and achievement titles and links are populated by the platform directly from evidence.
 
-Luna pricing is $0.10 per million input tokens, with free output.
+Luna pricing is $0.10 per million input tokens and $0.125 per million cache-write tokens, with free output. For requests with more than 272,000 input tokens, these rates are $0.20 and $0.25.
 
 | Evidence | Input per pair | Estimated cost per pair |
 | --- | --- | --- |

@@ -57,10 +57,11 @@ Worker namespace
 {{- $check := include "ap.isolationCheckTargets" . | fromJson }}
 
 Worker isolation
-  A Pod with the worker labels just tried the api and the cluster DNS. Its last log line
-  is the verdict: isolated, reachable (workers are not isolated: the CNI does not enforce
-  NetworkPolicy, or networkPolicy.enabled is false) or unproven. No verdict fails the
-  release, but a Pod that does not finish within 240 seconds (a slow image pull, Pending,
+  A Pod with the worker labels just tried the api, the cluster DNS and the cloud metadata
+  address. Its last log line is the verdict: isolated, reachable (workers are not isolated:
+  the CNI does not enforce NetworkPolicy, or networkPolicy.enabled is false), imds_open (only
+  the metadata address answered: the node IMDS setting is missing) or unproven. No verdict
+  fails the release, but a Pod that does not finish within 240 seconds (a slow image pull, Pending,
   a quota) fails the hook, and the release with it.
 
     kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
@@ -70,6 +71,15 @@ Worker isolation
 
     kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check-vm
 {{- end }}
+{{- end }}
+{{- $lowest := include "ap.workerLowestIsolation" . }}
+{{- $classes := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- $missing := ternary "worker.vm.runtimeClassName" "worker.runtimeClassName" (eq $lowest "highest") }}
+{{- if or (and (eq $lowest "standard") (not $classes.standard)) (and (eq $lowest "highest") (not $classes.vm)) }}
+
+Lowest worker level
+  WARNING: worker.lowestIsolation is {{ $lowest }} and {{ $missing }} is empty. No worker
+  launches below {{ $lowest }}, so sessions that need that runtime wait until it is named.
 {{- end }}
 {{- if and (not .Values.api.autoscaling.enabled) (lt (int .Values.api.replicas) 2) }}
 

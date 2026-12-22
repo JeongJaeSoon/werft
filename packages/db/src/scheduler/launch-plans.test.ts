@@ -647,6 +647,73 @@ describe("the plan a launch is reserved from", () => {
     expect(await db.select().from(workerLaunches)).toEqual([]);
   });
 
+  test("a plan made before the installation's lowest level was raised is not used, and the session is planned again", async () => {
+    const who = await waiting("reduced");
+    const reduced = {
+      agentLevel: "reduced" as const,
+      level: "reduced" as const,
+      runtime: "default" as const,
+    };
+    await store.recordLaunchPlan(plan(who, reduced));
+    const RAISED: InstalledIsolation = { ...BOTH, lowest: "standard" };
+    expect(
+      await reserve(who.sessionId, { launchPlan: { installed: RAISED } }),
+    ).toBeNull();
+    expect(await db.select().from(workerLaunches)).toEqual([]);
+    expect(await toPlan(RAISED)).toEqual([who.sessionId]);
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, {
+          ...reduced,
+          runtime: "standard",
+          decidedBy: "installation",
+          installed: RAISED,
+        }),
+      ),
+    ).toBe("written");
+    expect(await toPlan(RAISED)).toEqual([]);
+    const rows = await plansOf(who.sessionId);
+    expect(rows.map((row) => row.installedLowest).sort()).toEqual([
+      "reduced",
+      "standard",
+    ]);
+    const intent = await reserve(who.sessionId, {
+      launchPlan: { installed: RAISED },
+    });
+    expect(intent?.runtime).toBe("standard");
+  });
+
+  test("a raised lowest level that decides the same writes a new plan, and the launch is reserved from it", async () => {
+    const who = await waiting("standard");
+    await store.recordLaunchPlan(plan(who, { agentLevel: "standard" }));
+    const RAISED: InstalledIsolation = { ...BOTH, lowest: "standard" };
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, { agentLevel: "standard", installed: RAISED }),
+      ),
+    ).toBe("written");
+    const intent = await reserve(who.sessionId, {
+      launchPlan: { installed: RAISED },
+    });
+    expect(intent?.runtime).toBe("standard");
+  });
+
+  test("a hold under a highest lowest level is not listed again where a standard runtime is there", async () => {
+    const who = await waiting("standard");
+    const FLOOR_HIGHEST: InstalledIsolation = {
+      ...STANDARD_ONLY,
+      lowest: "highest",
+    };
+    await store.recordLaunchPlan(
+      hold(who, {
+        agentLevel: "standard",
+        level: "standard",
+        installed: FLOOR_HIGHEST,
+      }),
+    );
+    expect(await toPlan(FLOOR_HIGHEST)).toEqual([]);
+  });
+
   test("a plan made for another installation is not used", async () => {
     const who = await waiting("standard");
     await store.recordLaunchPlan(plan(who, { agentLevel: "standard" }));

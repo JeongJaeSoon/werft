@@ -3,8 +3,6 @@ import {
   apiErrorResponseSchema,
   auditReadResponseSchema,
   bootstrapResponseSchema,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   countSessionsResponseSchema,
   createSessionResponseSchema,
   listAdminSessionsResponseSchema,
@@ -23,13 +21,9 @@ import {
   createPostgresInviteStore,
   createPostgresMemberStore,
   createPostgresPendingRequests,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
   createPostgresSessionShareStore,
-  createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
-  DatabaseIdentityStore,
   deletedSources,
   memberships,
   memberTeamMembers,
@@ -43,7 +37,7 @@ import {
   fixtureTeam,
   holdFixtureTeam,
 } from "@werft-ai/db/testing/fixture-team";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import { MemoryLogSink } from "@werft-ai/observability";
 import {
   type Caller,
   callerFor,
@@ -61,20 +55,20 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { testCatalog } from "../testing/catalog.ts";
+import {
+  asCookie,
+  litellmCatalog,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
 import {
   allowRepositories,
   releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
+import type { createApiApp } from "./app.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
@@ -92,24 +86,7 @@ const PASSWORD = "an adequately long password";
 // Long enough that only the share change's NOTIFY can end a stream in time.
 const KEEPALIVE_MS = 30_000;
 
-const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-});
+const catalog: SessionCatalog = litellmCatalog();
 
 // Design 4.6 on every session surface: outside the share a session does not
 // exist, owner and admin included.
@@ -118,6 +95,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
   let notifier: PostgresSessionNotifier;
   const sink = new MemoryLogSink();
 
@@ -125,125 +103,95 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "session_shares_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [sink] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials: createPostgresCredentialBindingStore(db),
-      sessions: createPostgresSessionShareStore(db),
-      decisions: createPostgresDecisionLog(db),
-    });
-    const service = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization,
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: sessionReleases(db, catalog),
-    });
-    notifier = new PostgresSessionNotifier(database.url, logger);
-    await notifier.start();
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, service);
-        registerPauseRoutes(router, service);
-        registerReceiptRoutes(router, service);
-        registerSessionShareRoutes(
-          router,
-          createSessionShareService({
-            authorization,
-            store: createPostgresSessionShareStore(db),
-          }),
-          service,
-        );
-        registerMemberRoutes(
-          router,
-          createMemberService({
-            authorization,
-            store: createPostgresMemberStore(db),
-            sessions: createPostgresSessionShareStore(db),
-          }),
-          createInviteService({
-            authorization,
-            store: createPostgresInviteStore(db),
-          }),
-        );
-        registerUsageRoutes(
-          router,
-          createUsageService({
-            authorization,
-            reader: createPostgresUsageReader(db),
-            limits: {
-              executionSeats: { seats: 10, basis: "configured" },
-              storageLimitBytes: 1e15,
-              maxTurnSeconds: 3600,
-              sessionCostLimitUsd: 1_000,
-              sessionTokenLimit: null,
-              providerMaxRetries: 2,
-            },
-          }),
-        );
-        registerPendingRoutes(
-          router,
-          createPendingRequestService({
-            authorization,
-            store: createPostgresPendingRequests(db),
-          }),
-        );
-        registerInterruptRoutes(
-          router,
-          createInterruptService({
-            authorization,
-            store: createPostgresTurnInterrupts(db),
-          }),
-        );
-        registerEventRoutes(router, service, {
-          wakeup: notifier,
-          keepaliveMs: KEEPALIVE_MS,
-          logger,
+    ({ app, send } = testApiApp(
+      db,
+      ({ db, logger }) => {
+        const authorization = createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+          agents: createDatabaseAgentAuthority(db),
+          credentials: createPostgresCredentialBindingStore(db),
+          sessions: createPostgresSessionShareStore(db),
+          decisions: createPostgresDecisionLog(db),
         });
+        const service = createSessionService({
+          ...sessionDeps(db),
+          authorization,
+          catalog,
+          releases: sessionReleases(db, catalog),
+        });
+        notifier = new PostgresSessionNotifier(database.url, logger);
+        return {
+          authorization,
+          routes: (router) => {
+            registerSessionRoutes(router, service);
+            registerPauseRoutes(router, service);
+            registerReceiptRoutes(router, service);
+            registerSessionShareRoutes(
+              router,
+              createSessionShareService({
+                authorization,
+                store: createPostgresSessionShareStore(db),
+              }),
+              service,
+            );
+            registerMemberRoutes(
+              router,
+              createMemberService({
+                authorization,
+                store: createPostgresMemberStore(db),
+                sessions: createPostgresSessionShareStore(db),
+              }),
+              createInviteService({
+                authorization,
+                store: createPostgresInviteStore(db),
+              }),
+            );
+            registerUsageRoutes(
+              router,
+              createUsageService({
+                authorization,
+                reader: createPostgresUsageReader(db),
+                limits: {
+                  executionSeats: { seats: 10, basis: "configured" },
+                  storageLimitBytes: 1e15,
+                  maxTurnSeconds: 3600,
+                  sessionCostLimitUsd: 1_000,
+                  sessionTokenLimit: null,
+                  providerMaxRetries: 2,
+                },
+              }),
+            );
+            registerPendingRoutes(
+              router,
+              createPendingRequestService({
+                authorization,
+                store: createPostgresPendingRequests(db),
+              }),
+            );
+            registerInterruptRoutes(
+              router,
+              createInterruptService({
+                authorization,
+                store: createPostgresTurnInterrupts(db),
+              }),
+            );
+            registerEventRoutes(router, service, {
+              wakeup: notifier,
+              keepaliveMs: KEEPALIVE_MS,
+              logger,
+            });
+          },
+        };
       },
-    });
+      sink,
+    ));
+    await notifier.start();
   }, 60_000);
 
   afterAll(async () => {
     await notifier?.close();
     await pool?.end();
     await database?.drop();
-  });
-
-  const send = async (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ): Promise<Response> =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
   const codeOf = async (response: Response) =>
     apiErrorResponseSchema.parse(await response.json()).error;
@@ -862,6 +810,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         outcome: authzDecisions.outcome,
         reasonCode: authzDecisions.reasonCode,
         justification: authzDecisions.justification,
+        category: authzDecisions.justificationCategory,
+        reference: authzDecisions.justificationReference,
       })
       .from(authzDecisions)
       .where(
@@ -943,29 +893,50 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(receipt?.result).toEqual({ scope: "private" });
   });
 
-  test("an audit read needs a reason, is kept each time and changes nothing", async () => {
+  const auditReason = (justification: string) => ({
+    justification_category: "incident_support",
+    justification,
+    justification_reference: "INC-7",
+  });
+
+  test("an audit read keeps its category and reference on the decision, and changes nothing", async () => {
     const path = `/v1/sessions/${sessionId}/audit-read`;
     const before = await db
       .select({ revision: sessions.revision, updatedAt: sessions.updatedAt })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
-    for (const body of [{}, { justification: "  " }]) {
-      const refused = await send("POST", path, asCookie(cookies.owner), body);
-      expect(refused.status).toBe(400);
-    }
+    const refused = await send("POST", path, asCookie(cookies.owner), {
+      ...auditReason("incident 41"),
+      justification_reference: "  ",
+    });
+    expect(refused.status).toBe(403);
+    expect((await codeOf(refused)).details).toEqual({
+      reason_code: "justification_required",
+    });
     for (const reason of ["incident 42", "incident 43"]) {
-      const read = await send("POST", path, asCookie(cookies.owner), {
-        justification: reason,
-      });
+      const read = await send(
+        "POST",
+        path,
+        asCookie(cookies.owner),
+        auditReason(reason),
+      );
       expect(read.status).toBe(200);
       const body = auditReadResponseSchema.parse(await read.json());
       expect(body.session.id).toBe(sessionId);
       expect(body.turns.items.length).toBeGreaterThan(0);
     }
     const kept = await decisionsOf("session.audit_read", "owner");
-    expect(kept.map((row) => [row.outcome, row.justification])).toEqual([
-      ["allow", "incident 42"],
-      ["allow", "incident 43"],
+    expect(
+      kept.map((row) => [
+        row.outcome,
+        row.justification,
+        row.category,
+        row.reference,
+      ]),
+    ).toEqual([
+      ["deny", "incident 41", "incident_support", null],
+      ["allow", "incident 42", "incident_support", "INC-7"],
+      ["allow", "incident 43", "incident_support", "INC-7"],
     ]);
     // Read-only: the read opens nothing else on the session.
     for (const [surface, call] of surfaces) {
@@ -979,16 +950,41 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(after).toEqual(before);
+    // The owner is the bootstrapped admin, so the primary owner: another admin
+    // is refused, and the refusal is kept.
+    const other = await send(
+      "POST",
+      path,
+      asCookie(cookies.admin),
+      auditReason("incident 44"),
+    );
+    expect(other.status).toBe(403);
+    expect((await codeOf(other)).details).toEqual({ reason_code: "role" });
+    expect(await decisionsOf("session.audit_read", "admin")).toEqual([
+      {
+        outcome: "deny",
+        reasonCode: "role",
+        justification: "incident 44",
+        category: "incident_support",
+        reference: "INC-7",
+      },
+    ]);
     // A member is no auditor, reason or not: outside the share the session
     // is not there, and inside it the role refuses.
-    const member = await send("POST", path, asCookie(cookies.outsider), {
-      justification: "curious",
-    });
+    const member = await send(
+      "POST",
+      path,
+      asCookie(cookies.outsider),
+      auditReason("curious"),
+    );
     expect(member.status).toBe(404);
     await widenedBefore();
-    const inside = await send("POST", path, asCookie(cookies.outsider), {
-      justification: "curious",
-    });
+    const inside = await send(
+      "POST",
+      path,
+      asCookie(cookies.outsider),
+      auditReason("curious"),
+    );
     expect(inside.status).toBe(403);
     expect((await codeOf(inside)).details).toEqual({ reason_code: "role" });
     await shareOver("creator", { scope: "private" });
@@ -1011,9 +1007,12 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .set({ sources: { direct: [place], inherited: [] } })
       .where(eq(turns.id, first.id));
     const turnOne = async (justification: string) => {
-      const read = await send("POST", path, asCookie(cookies.owner), {
-        justification,
-      });
+      const read = await send(
+        "POST",
+        path,
+        asCookie(cookies.owner),
+        auditReason(justification),
+      );
       expect(read.status).toBe(200);
       const item = auditReadResponseSchema
         .parse(await read.json())

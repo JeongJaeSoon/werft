@@ -280,6 +280,27 @@ describe("a routine's pause line", () => {
     );
   });
 
+  test("one-time routine skipped for its maker says it was skipped, not paused", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world),
+    );
+    const ended = { ...made, state: "ended" as const };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(ended, pausedRun(ended, "place_unreachable"), "maker_unseen");
+    const [line] = await lines();
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: made.name,
+        cause: "once_maker_unseen",
+        count: 0,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
   test("a place_unreachable run that did not find the thread gone keeps the plain pause words", async () => {
     const made = await createPostgresRoutineStore(db).create(
       routineInput(world, { threadTs: "100.000100" }),
