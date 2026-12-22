@@ -3,7 +3,7 @@ import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen } = await appHarness();
+const { renderAt, screen, waitFor } = await appHarness();
 
 const SESSION_ID = "7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const AT = "2026-11-29T06:00:00.000Z";
@@ -37,8 +37,8 @@ const detail = {
   },
 } as SessionDetail;
 
-function show(session: Partial<SessionDetail>) {
-  renderAt(`/sessions/${SESSION_ID}`, {
+function routes(session: Partial<SessionDetail>) {
+  return {
     "GET /v1/auth/me": () => json(200, me()),
     "GET /v1/connections": () => json(200, { items: [] }),
     [`GET /v1/sessions/${SESSION_ID}`]: () =>
@@ -51,26 +51,43 @@ function show(session: Partial<SessionDetail>) {
           reject(new DOMException("aborted", "AbortError")),
         ),
       ),
-  });
+  };
+}
+
+/** The details tab's value for a label, once the tab is drawn. */
+async function detailsRow(label: string) {
+  const tab = await screen.findByRole("tabpanel", { name: "상세" });
+  const term = [...tab.querySelectorAll("dt")].find(
+    (one) => one.textContent === label,
+  );
+  return term?.nextElementSibling ?? null;
 }
 
 describe("a closed session's kept workspace", () => {
-  test("shows until when it is kept", async () => {
+  test("the retention date is a details line, not a notice above the progress", async () => {
     const until = new Date(Date.now() + 10 * 86_400_000);
     until.setUTCHours(6, 0, 0, 0);
-    show({ workspace_retained_until: until.toISOString() });
-    const box = await screen.findByRole("region", { name: "작업 공간 보관" });
+    renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      routes({ workspace_retained_until: until.toISOString() }),
+    );
     const month = Number(
       new Intl.DateTimeFormat("en", {
         month: "numeric",
         timeZone: "Asia/Seoul",
       }).format(until),
     );
-    expect(box.textContent).toContain(`작업 공간은 ${month}월 `);
-    expect(box.textContent).toContain("까지 보관합니다");
+    await waitFor(async () =>
+      expect((await detailsRow("작업 공간 보관"))?.textContent).toMatch(
+        new RegExp(`^${month}월 .*까지$`),
+      ),
+    );
+    // Nothing between the head and the chat says it.
+    expect(screen.queryByRole("region", { name: "작업 공간 보관" })).toBeNull();
+    expect(document.body.textContent).not.toContain("작업 공간은");
   });
 
-  test("shows beside why the task closed and who closed it", async () => {
+  test("stays beside why the task closed, which keeps its own place", async () => {
     const task: SessionTask = {
       closing: { event_rules: true, idle_days: 14, quiet_after_limit_days: 7 },
       limits: null,
@@ -83,12 +100,17 @@ describe("a closed session's kept workspace", () => {
       closed_reason: "abandoned",
       closed_by: "idle_rule",
     };
-    show({ task, workspace_retained_until: "2099-01-01T00:00:00.000Z" });
-    const kept = await screen.findByRole("region", { name: "작업 공간 보관" });
-    const closed = screen.getByRole("region", { name: "닫힌 이유" });
+    renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      routes({ task, workspace_retained_until: "2099-01-01T00:00:00.000Z" }),
+    );
+    const closed = await screen.findByRole("region", { name: "닫힌 이유" });
     expect(closed.textContent).toContain("닫는 조건에 따라 저절로 닫혔습니다.");
-    expect(closed.contains(kept) || kept.contains(closed)).toBe(false);
-    expect(kept.textContent).toContain("까지 보관합니다");
+    await waitFor(async () =>
+      expect((await detailsRow("작업 공간 보관"))?.textContent).toContain(
+        "까지",
+      ),
+    );
   });
 
   test.each([
@@ -105,9 +127,9 @@ describe("a closed session's kept workspace", () => {
         workspace_retained_until: "2099-01-01T00:00:00.000Z",
       },
     ],
-  ])("shows nothing when %s", async (_, session) => {
-    show(session);
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByRole("region", { name: "작업 공간 보관" })).toBeNull();
+  ])("has no line when %s", async (_, session) => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(session));
+    await waitFor(async () => expect(await detailsRow("시작")).not.toBeNull());
+    expect(await detailsRow("작업 공간 보관")).toBeNull();
   });
 });

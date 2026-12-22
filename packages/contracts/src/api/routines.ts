@@ -179,6 +179,9 @@ export const routineRunSchema = z
         "thread_work_stopped",
         "budget_refused",
         "membership_unconfirmed",
+        "unchanged",
+        "source_unreadable",
+        "awaited_input",
       ])
       .nullable(),
     missed_count: z.int().min(0),

@@ -38,7 +38,7 @@ export const workspaceKo = {
   "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
   "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
   "workspace.webFetchHint":
-    "켜 두면 worker가 api.anthropic.com에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 꺼야 WebFetch가 동작합니다.",
+    "기본은 꺼짐입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
   "workspace.webFetchSavedOn":
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
@@ -242,7 +242,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
   "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
   "workspace.webFetchHint":
-    "While on, the worker must reach api.anthropic.com. Turn it off for WebFetch to work where the model connection is not Anthropic or that host is blocked.",
+    "Off by default. While on, WebFetch sends the host name to api.anthropic.com before it reads an address, and the worker must reach that host. Where the model connection is not Anthropic or that host is blocked, WebFetch fails while this is on.",
   "workspace.webFetchSavedOn":
     "Sessions that start or resume from now on check the domain with Anthropic before WebFetch.",
   "workspace.webFetchSavedOff":
@@ -449,7 +449,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webFetch": "WebFetch の事前ドメイン確認(Anthropic)",
   "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
   "workspace.webFetchHint":
-    "オンの場合、worker から api.anthropic.com に接続できる必要があります。モデル接続が Anthropic でない環境や、このホストを遮断している環境では、オフにしないと WebFetch が動作しません。",
+    "既定はオフです。オンにすると、WebFetch はアドレスを読む前に api.anthropic.com にホスト名を問い合わせ、worker からそのホストに接続できる必要があります。モデル接続が Anthropic でない環境や、このホストを遮断している環境では、オンのあいだ WebFetch が失敗します。",
   "workspace.webFetchSavedOn":
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":

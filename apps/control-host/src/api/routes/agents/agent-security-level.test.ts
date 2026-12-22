@@ -60,7 +60,11 @@ const routesOf = (service: AgentService) => {
   return app;
 };
 
-type Installed = { standard: boolean; highest: boolean };
+type Installed = {
+  standard: boolean;
+  highest: boolean;
+  lowest?: "reduced" | "standard" | "highest";
+};
 const EVERYTHING: Installed = { standard: true, highest: true };
 const NOTHING: Installed = { standard: false, highest: false };
 
@@ -394,6 +398,36 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
       { security_level: "reduced", security_level_before: "standard" },
       { security_level: "standard", security_level_before: "reduced" },
     ]);
+  });
+
+  test("a level below the installation's lowest is refused whole, with its own reason; the level an agent already has is not", async () => {
+    const { workspaceId, admin, service, agentId } = await world({
+      ...EVERYTHING,
+      lowest: "standard",
+    });
+    const before = await rowOf(agentId);
+    const refused = await patchAs(service, admin, agentId, {
+      name: "renamed",
+      security_level: "reduced",
+    });
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details).toMatchObject({
+      field: "security_level",
+      reason_code: "isolation_level_below_lowest",
+    });
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await updates(workspaceId)).toEqual([]);
+
+    const kept = await patchAs(service, admin, agentId, {
+      name: "renamed",
+      security_level: "standard",
+    });
+    expect(kept.status).toBe(200);
+    const raised = await patchAs(service, admin, agentId, {
+      security_level: "highest",
+    });
+    expect(raised.status).toBe(200);
+    expect((await rowOf(agentId)).level).toBe("highest");
   });
 
   test("the store writes the level only under the workspace that owns the agent", async () => {
