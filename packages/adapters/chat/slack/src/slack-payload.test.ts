@@ -599,6 +599,26 @@ describe("Slack payload fixtures: cards", () => {
           }),
         ]),
       ),
+      "look-around": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: {
+              ...draft(null, null),
+              sources: [
+                { kind: "code", name: "acme/app" },
+                { kind: "issues", name: "acme/app" },
+                { kind: "ci", name: "acme/app" },
+                { kind: "connector", name: "tracker" },
+                { kind: "past_tasks" },
+              ],
+            },
+          }),
+        ]),
+      ),
       expired: slackExpiredRoutineProposalMessage({
         locale: "ko",
         text,

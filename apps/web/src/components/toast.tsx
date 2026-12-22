@@ -18,6 +18,8 @@ const ERROR_SHOWN_MS = 8000;
 // the screen's edge from md.
 const PLACE =
   "pointer-events-none fixed inset-x-4 bottom-(--toast-bottom) z-[60] flex justify-center [--toast-bottom:calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))] sm:inset-x-auto sm:right-6 md:[--toast-bottom:var(--werft-space-6)]";
+const TOP_PLACE =
+  "pointer-events-none fixed inset-x-4 top-4 z-[60] flex justify-center sm:inset-x-auto sm:right-6";
 
 export type NotifyOptions = {
   /** Only shown, when a live region on the page already says the same. */
@@ -26,6 +28,11 @@ export type NotifyOptions = {
   readonly tone?: "error";
   /** An error the person must act on stays until dismissed. */
   readonly persistent?: boolean;
+  /**
+   * For a notice no screen raised: it stands at the top, clear of a screen's
+   * own, and stays until dismissed.
+   */
+  readonly at?: "top";
 };
 
 /**
@@ -132,7 +139,8 @@ function Toast({
   readonly onDone: () => void;
 }) {
   const error = options.tone === "error";
-  const persistent = error && options.persistent === true;
+  const top = options.at === "top";
+  const persistent = top || (error && options.persistent === true);
   const region = useRef<HTMLElement | null>(null);
   const setRegion = (node: HTMLElement | null) => {
     region.current = node;
@@ -169,7 +177,7 @@ function Toast({
       document.querySelector<HTMLElement>("main")?.focus();
   };
   const place = {
-    className: PLACE,
+    className: top ? TOP_PLACE : PLACE,
     ref: setRegion,
     style:
       liftPx > 0
@@ -190,32 +198,36 @@ function Toast({
     };
   }, [text, onDone, error, persistent]);
   const box = "pointer-events-auto max-w-sm shadow-pop";
+  const card =
+    "rounded-card border bg-popover px-4 py-3 text-popover-foreground";
+  const close = persistent ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="-my-1 -me-2 flex-none"
+      aria-label={dismissLabel}
+      onClick={dismiss}
+    >
+      <X aria-hidden="true" />
+    </Button>
+  ) : null;
   const body = !shown ? null : error ? (
     <Alert variant="red" className={`${box} bg-popover`}>
       {/* The alert's content column stacks its children: the row keeps the
           dismiss button beside the words. */}
       <div className="flex items-start gap-2">
         <AlertDescription className="min-w-0 flex-1">{shown}</AlertDescription>
-        {persistent ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-my-1 -me-2 flex-none"
-            aria-label={dismissLabel}
-            onClick={dismiss}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        ) : null}
+        {close}
       </div>
     </Alert>
+  ) : top ? (
+    <div className={`${box} ${card} flex items-start gap-2`}>
+      <Text className="min-w-0 flex-1">{shown}</Text>
+      {close}
+    </div>
   ) : (
-    <Text
-      className={`${box} rounded-card border bg-popover px-4 py-3 text-popover-foreground`}
-    >
-      {shown}
-    </Text>
+    <Text className={`${box} ${card}`}>{shown}</Text>
   );
   return createPortal(
     options.silent && !error ? (

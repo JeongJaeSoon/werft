@@ -165,6 +165,13 @@ When you mention the agent in a channel and ask for something to repeat at set t
 - If someone without permission to turn on scheduled runs in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a scheduled run (workspace admins, the agent's admins and members of its managing team) can turn it on. Someone who may only use the agent cannot.
 - After the draft's open time passes, it expires and the card's **Start** button disappears.
 
+Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.
+
+- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results, a workspace MCP server or the agent's past tasks, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card.
+- Once turned on, its runs only read. Work it finds is posted in the channel as a proposal, and starts only when a person presses **Start** on that proposal. Even if you asked in a thread, proposals go to the channel.
+- No draft is made in a channel another organization shares. If the channel was shared after the draft was made, pressing **Start** turns nothing on.
+- Its runs and places follow the same rules as a [look-around routine](/integrations/slack-use) made in the console or through the API.
+
 ### Mentions from other bots
 
 All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
