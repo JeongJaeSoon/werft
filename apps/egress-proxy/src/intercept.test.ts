@@ -10,6 +10,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
+import { createConnectionRequests } from "./connection-request.ts";
 import {
   addressKeys,
   addressMemory,
@@ -94,7 +95,16 @@ const authority = {
   rules: {} as Record<string, unknown[]>,
   leaf: null as (() => Served) | null,
   leafAsked: [] as string[],
+  /** The key headers of each host an API connection is on for. */
+  connections: {} as Record<string, string[]>,
+  /** The answer to a request on such a connection, and what each asked. */
+  swap: (): Served => ({ status: 503 }),
+  asked: [] as Array<Record<string, unknown>>,
 };
+
+/** The key the fake authorizer hands out; no service's shape. */
+const realKey = `not-a-real-key-${crypto.randomUUID()}`;
+const upstreamHeaders: Headers[] = [];
 
 let authorizer: ReturnType<typeof Bun.serve>;
 let upstream: ReturnType<typeof Bun.serve>;
@@ -152,6 +162,11 @@ const startProxy = (
       token: crypto.randomUUID(),
       logger: recording,
     }),
+    connectionRequests: createConnectionRequests({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: recording,
+    }),
     forwardAllow: createForwardAllow({
       authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
       token: crypto.randomUUID(),
@@ -181,6 +196,7 @@ beforeAll(async () => {
       const body = (await request.json().catch(() => null)) as {
         host?: string;
         public_key?: string;
+        features?: string[];
       } | null;
       const host = body?.host ?? "";
       if (path === "/leaf") {
@@ -198,6 +214,11 @@ beforeAll(async () => {
           not_after: new X509Certificate(leaf).validToDate.toISOString(),
         });
       }
+      if (path === "/connection-request") {
+        authority.asked.push(body as Record<string, unknown>);
+        const served = authority.swap();
+        return Response.json(served.body ?? {}, { status: served.status });
+      }
       if (path !== "/forward") return new Response(null, { status: 404 });
       if (!(host in names) || host === "unlisted.example.com") {
         return Response.json({ decision: "deny", reason: "not_listed" });
@@ -209,6 +230,10 @@ beforeAll(async () => {
         deny: ["db.internal"],
         credential_hosts: [],
         ...(rules === undefined ? {} : { rules }),
+        ...(authority.connections[host] !== undefined &&
+        body?.features?.includes("api-connections")
+          ? { connection: { headers: authority.connections[host] } }
+          : {}),
       });
     },
   });
@@ -220,7 +245,31 @@ beforeAll(async () => {
       const url = new URL(request.url);
       received.push(`${request.method} ${url.pathname}${url.search}`);
       receivedHosts.push(request.headers.get("host") ?? "");
+      upstreamHeaders.push(new Headers(request.headers));
       if (server.upgrade(request, { data: undefined })) return undefined;
+      const sent = request.headers.get("authorization") ?? "";
+      if (url.pathname === "/echo-header") {
+        return new Response("ok", { headers: { "x-you-sent": sent } });
+      }
+      if (url.pathname === "/echo-body") {
+        // The key arrives in two chunks of a chunked answer.
+        const text = new TextEncoder().encode(`you sent ${sent}`);
+        return new Response(
+          new ReadableStream({
+            async start(controller) {
+              controller.enqueue(text.slice(0, 24));
+              await Bun.sleep(20);
+              controller.enqueue(text.slice(24));
+              controller.close();
+            },
+          }),
+        );
+      }
+      if (url.pathname === "/compressed") {
+        return new Response(Bun.gzipSync(sent), {
+          headers: { "content-encoding": "gzip" },
+        });
+      }
       // Said aloud, as the proxy keeps an upstream connection only then.
       return new Response("ok", { headers: { connection: "keep-alive" } });
     },
@@ -242,6 +291,16 @@ beforeEach(() => {
   };
   authority.leaf = null;
   authority.leafAsked.length = 0;
+  authority.connections = {};
+  authority.swap = () => ({
+    status: 200,
+    body: {
+      decision: "allow",
+      headers: { authorization: `Bearer ${realKey}` },
+    },
+  });
+  authority.asked.length = 0;
+  upstreamHeaders.length = 0;
   dialled.length = 0;
   dialledTls.length = 0;
   reported.length = 0;
@@ -355,6 +414,88 @@ const refusal = (message: string) => {
   const body = `egress denied: ${message}\n`;
   return `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
 };
+
+describe("a tunnel to an API connection's address", () => {
+  beforeEach(() => {
+    // No entry narrows it: the connection alone has its requests read.
+    authority.rules = {};
+    authority.connections = { "api.example.com": ["authorization"] };
+  });
+
+  const withStandIn = (path: string) =>
+    get(
+      path,
+      "authorization: Bearer werft_fake_stand_in",
+      "cookie: own=1",
+      "x-api-key: own",
+    );
+
+  test("[보안] the upstream gets the answered key and none of the client's credentials", async () => {
+    const answer = await ask(withStandIn("/v1/items?q=secret-word&flag"));
+    expect(answer).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(answer).not.toContain(realKey);
+    expect(Object.fromEntries(upstreamHeaders[0] ?? [])).toMatchObject({
+      authorization: `Bearer ${realKey}`,
+      "accept-encoding": "identity",
+    });
+    expect(upstreamHeaders[0]?.has("cookie")).toBe(false);
+    expect(upstreamHeaders[0]?.has("x-api-key")).toBe(false);
+    expect(authority.asked).toEqual([
+      {
+        token,
+        client: "127.0.0.1",
+        host: "api.example.com",
+        port: 443,
+        methods: ["GET"],
+        path: "/v1/items",
+        raw_path: "/v1/items",
+        recorded_path: "/v1/items?q=***&flag",
+        headers: { authorization: "Bearer werft_fake_stand_in" },
+      },
+    ]);
+    expect(lines.join("\n")).not.toContain(realKey);
+    expect(lines.join("\n")).not.toContain("secret-word");
+  });
+
+  test("[보안] a refusal or an unread answer sends nothing upstream", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "deny", reason: "foreign_key" },
+    });
+    expect(await ask(withStandIn("/"))).toBe(
+      refusal(
+        "this address takes only the key Werft gave the session",
+      ),
+    );
+    for (const served of [
+      { status: 503 },
+      { status: 200, body: { decision: "allow" } },
+      // A header the connection does not name is not the authorizer's to set.
+      {
+        status: 200,
+        body: { decision: "allow", headers: { host: "elsewhere.invalid" } },
+      },
+    ]) {
+      authority.swap = () => served;
+      expect(await ask(withStandIn("/"))).toStartWith("HTTP/1.1 503 ");
+    }
+    expect(dialled).toEqual([]);
+    expect(received).toEqual([]);
+  });
+
+  test("[보안] a key the upstream sends back never reaches the client", async () => {
+    const inHeader = await ask(withStandIn("/echo-header"));
+    expect(inHeader).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(inHeader).not.toContain("x-you-sent");
+    expect(inHeader).not.toContain(realKey);
+    for (const path of ["/echo-body", "/compressed"]) {
+      const answer = await ask(withStandIn(path));
+      expect(answer).not.toContain(realKey.slice(0, 20));
+      expect(answer).not.toContain("content-encoding");
+    }
+    expect(lines.join("\n")).not.toContain(realKey);
+  });
+});
 
 describe("a tunnel to an address whose entries name methods or paths", () => {
   test("a socket this proxy accepted is upgraded as the TLS server", async () => {

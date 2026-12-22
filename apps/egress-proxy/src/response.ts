@@ -22,6 +22,7 @@
  */
 
 import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
+import { createEchoGuard } from "./echo-guard.ts";
 import {
   type BodyFramer,
   createBodyFramer,
@@ -83,8 +84,15 @@ export function createResponseRewriter(
   {
     headOnly,
     keepOpen = () => false,
-  }: { headOnly: boolean; keepOpen?: () => boolean },
+    secrets = [],
+  }: {
+    headOnly: boolean;
+    keepOpen?: () => boolean;
+    /** Keys the request carried: none of them reaches the client. */
+    secrets?: readonly string[];
+  },
 ): ResponseRewriter {
+  const guard = secrets.length === 0 ? null : createEchoGuard(secrets);
   let buffer: Uint8Array = NOTHING;
   /** Head bytes already handed on: the interim heads before this one. */
   let consumed = 0;
@@ -97,11 +105,77 @@ export function createResponseRewriter(
   let body: BodyFramer | null = null;
   /** Anything past the body is the upstream's, and nobody's to receive. */
   const bodyBytes = (bytes: Uint8Array): Uint8Array | { error: string } => {
-    if (body === null) return bytes;
+    if (body === null) {
+      guard?.body(bytes);
+      return bytes;
+    }
     const taken = body.take(bytes);
     if ("error" in taken) return { error: `response ${taken.error}` };
     if (taken.dropped > 0) overran = true;
     return taken.forward;
+  };
+  const step: ResponseRewriter["push"] = (chunk) => {
+    if (done) {
+      const bytes = bodyBytes(chunk);
+      return bytes instanceof Uint8Array ? { bytes } : bytes;
+    }
+    // Only what is returned reaches the client: heads assembled in a push
+    // that then fails never do, and must not count as started.
+    const handOver = (out: Uint8Array[]) => {
+      if (out.length > 0) started = true;
+      return { bytes: join(out) };
+    };
+    buffer = concat(buffer, chunk);
+    const out: Uint8Array[] = [];
+    for (;;) {
+      const end = headEnd(buffer);
+      const size = consumed + (end < 0 ? buffer.byteLength : end - 4);
+      if (size > maxHeadBytes) {
+        return {
+          error: `response head is larger than ${maxHeadBytes} bytes`,
+        };
+      }
+      if (end < 0) return handOver(out);
+      const lines = splitLines(buffer.subarray(0, end - 4));
+      const status = statusOf(lines[0] ?? NOTHING);
+      if (status === null) return { error: "malformed response status line" };
+      // The request's Upgrade never reaches the upstream, so a switch is
+      // an answer to something nobody asked for.
+      if (status === 101) return { error: "unexpected 101 response" };
+      // A coded body cannot be read for the key.
+      if (guard !== null && coded(lines)) {
+        return { error: "response is compressed, though asked not to be" };
+      }
+      const kept = withoutHopFields(
+        guard === null
+          ? lines
+          : lines.filter((line, index) => index === 0 || !guard.echoes(line)),
+      );
+      if (typeof kept === "string") return { error: kept };
+      consumed += end;
+      buffer = buffer.slice(end);
+      if (status < 200) {
+        out.push(kept, CRLF);
+        continue;
+      }
+      const framing = framingOf(lines, status, headOnly);
+      if (typeof framing === "string") return { error: framing };
+      body =
+        framing.kind === "close"
+          ? null
+          : createBodyFramer(framing, guard?.body);
+      const rest = bodyBytes(buffer);
+      if (!(rest instanceof Uint8Array)) return rest;
+      // The status line passes as the upstream wrote it, and HTTP/1.0
+      // without `keep-alive` — which the proxy strips — means close.
+      const http11 = ascii(lines[0] ?? NOTHING).startsWith("HTTP/1.1 ");
+      upstreamKeeps = body !== null && http11 && saysKeepAlive(lines);
+      closes = body === null || !http11 || !keepOpen();
+      out.push(kept, closes ? CLOSE : CRLF, rest);
+      buffer = NOTHING;
+      done = true;
+      return handOver(out);
+    }
   };
   return {
     get closes() {
@@ -120,58 +194,23 @@ export function createResponseRewriter(
       return started;
     },
     push(chunk) {
-      if (done) {
-        const bytes = bodyBytes(chunk);
-        return bytes instanceof Uint8Array ? { bytes } : bytes;
-      }
-      // Only what is returned reaches the client: heads assembled in a push
-      // that then fails never do, and must not count as started.
-      const handOver = (out: Uint8Array[]) => {
-        if (out.length > 0) started = true;
-        return { bytes: join(out) };
-      };
-      buffer = concat(buffer, chunk);
-      const out: Uint8Array[] = [];
-      for (;;) {
-        const end = headEnd(buffer);
-        const size = consumed + (end < 0 ? buffer.byteLength : end - 4);
-        if (size > maxHeadBytes) {
-          return {
-            error: `response head is larger than ${maxHeadBytes} bytes`,
-          };
-        }
-        if (end < 0) return handOver(out);
-        const lines = splitLines(buffer.subarray(0, end - 4));
-        const status = statusOf(lines[0] ?? NOTHING);
-        if (status === null) return { error: "malformed response status line" };
-        // The request's Upgrade never reaches the upstream, so a switch is
-        // an answer to something nobody asked for.
-        if (status === 101) return { error: "unexpected 101 response" };
-        const kept = withoutHopFields(lines);
-        if (typeof kept === "string") return { error: kept };
-        consumed += end;
-        buffer = buffer.slice(end);
-        if (status < 200) {
-          out.push(kept, CRLF);
-          continue;
-        }
-        const framing = framingOf(lines, status, headOnly);
-        if (typeof framing === "string") return { error: framing };
-        body = framing.kind === "close" ? null : createBodyFramer(framing);
-        const rest = bodyBytes(buffer);
-        if (!(rest instanceof Uint8Array)) return rest;
-        // The status line passes as the upstream wrote it, and HTTP/1.0
-        // without `keep-alive` — which the proxy strips — means close.
-        const http11 = ascii(lines[0] ?? NOTHING).startsWith("HTTP/1.1 ");
-        upstreamKeeps = body !== null && http11 && saysKeepAlive(lines);
-        closes = body === null || !http11 || !keepOpen();
-        out.push(kept, closes ? CLOSE : CRLF, rest);
-        buffer = NOTHING;
-        done = true;
-        return handOver(out);
-      }
+      const result = step(chunk);
+      return guard === null || "error" in result
+        ? result
+        : guard.release(result.bytes, body?.complete ?? false);
     },
   };
+}
+
+/** A transfer or content coding other than chunked framing. */
+function coded(lines: Uint8Array[]): boolean {
+  return lines.slice(1).some((line) => {
+    const field = fieldOf(line);
+    const value = field?.value.toLowerCase();
+    return field?.name === "content-encoding"
+      ? value !== "identity"
+      : field?.name === "transfer-encoding" && value !== "chunked";
+  });
 }
 
 /**

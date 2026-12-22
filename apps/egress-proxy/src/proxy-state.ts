@@ -18,8 +18,10 @@ import type { UnlistedOpen } from "./unlisted.ts";
 
 /**
  * A CONNECT this proxy ends TLS on, because an entry for its address names
- * methods or paths: every request read inside is judged by `rules` and sent
- * only to an address the CONNECT was judged at (intercept.ts).
+ * methods or paths, or an API connection has a key for it: every request read
+ * inside is judged by `rules` and sent only to an address the CONNECT was
+ * judged at (intercept.ts). With `opened.connection`, each is also asked
+ * about.
  */
 export type Inspected = InspectedAuthority & {
   rules: readonly EntryRule[];

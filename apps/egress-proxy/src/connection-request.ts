@@ -1,0 +1,173 @@
+import type { ProxyLogger } from "./logger.ts";
+import { maskedTarget } from "./masked-target.ts";
+import { messageOf } from "./message-of.ts";
+import { parseField } from "./request.ts";
+import type { UnlistedReply } from "./unlisted.ts";
+
+/**
+ * A request on a connection to an API connection's address: the authorizer is
+ * asked about each one, and the head that goes upstream carries only the key
+ * headers it answers with. The client's own credentials are never sent there.
+ */
+
+/** Dropped from every such request, whatever the connection names. */
+const DROPPED = [
+  "accept-encoding",
+  "authorization",
+  "cookie",
+  "x-api-key",
+  "openai-organization",
+  "openai-project",
+];
+
+const ASK_TIMEOUT_MS = 5_000;
+
+const REFUSALS: Record<string, string> = {
+  stale: "this session can no longer use its connections",
+  not_connected: "no API connection is on for this address",
+  foreign_key: "this address takes only the key Werft gave the session",
+  two_connections: "the request names the keys of two connections",
+  method: "the connection does not allow this method",
+  path: "the connection does not allow this path",
+  traversal:
+    "the path has a dot or empty segment, a backslash or an encoded separator",
+  place: "no key is used where guests or other organizations take part",
+  no_key: "no key is stored for this connection",
+  key_unusable: "the stored key cannot be used",
+};
+
+export type ConnectionQuestion = {
+  token: string;
+  client: string;
+  host: string;
+  port: number;
+  methods: readonly string[];
+  path: string;
+  rawPath: string;
+  /** The request head as it would go upstream. */
+  head: string;
+};
+
+export type ConnectionAnswer =
+  /** `secrets` are the key values the head now carries. */
+  { kind: "send"; head: string; secrets: string[] } | UnlistedReply;
+
+export type ConnectionRequests = (
+  question: ConnectionQuestion,
+  slots: readonly string[],
+) => Promise<ConnectionAnswer>;
+
+const unread: UnlistedReply = {
+  kind: "reply",
+  status: 503,
+  message: "egress denied: the connection could not be checked",
+  head: "retry-after: 1\r\n",
+};
+
+/** The answer's key headers; null unless every one is a slot's one line. */
+function keyHeadersOf(
+  value: unknown,
+  slots: readonly string[],
+): Array<[string, string]> | null {
+  if (typeof value !== "object" || value === null) return null;
+  const headers = Object.entries(value);
+  return headers.every(
+    ([name, sent]) =>
+      slots.includes(name) && typeof sent === "string" && !/[\r\n]/.test(sent),
+  )
+    ? (headers as Array<[string, string]>)
+    : null;
+}
+
+export function createConnectionRequests(options: {
+  authorizerUrl: string;
+  token: string;
+  logger: ProxyLogger;
+}): ConnectionRequests {
+  const url = new URL("/connection-request", options.authorizerUrl);
+  return async (question, slots) => {
+    const { head, path, rawPath, ...asked } = question;
+    const [line = "", ...rest] = head.slice(0, -4).split("\r\n");
+    const fields = rest.map((text) => ({ text, field: parseField(text) }));
+    const values: Record<string, string> = {};
+    for (const { field } of fields) {
+      if (field === undefined || !slots.includes(field.name)) continue;
+      // Sent twice, it is no one stand-in, and the authorizer refuses it.
+      const before = values[field.name];
+      values[field.name] =
+        before === undefined ? field.value : `${before}, ${field.value}`;
+    }
+    const where = { host: question.host, port: question.port };
+    let body: { decision?: unknown; reason?: unknown; headers?: unknown };
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          ...asked,
+          path,
+          raw_path: rawPath,
+          recorded_path: maskedTarget(
+            question.host,
+            rawPath,
+            line.split(" ")[1] ?? "",
+          ),
+          headers: values,
+        }),
+        redirect: "error",
+        signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new Error(`the authorizer answered ${response.status}`);
+      }
+      body = (await response.json()) as typeof body;
+    } catch (error) {
+      options.logger.warn("A connection request could not be checked", {
+        ...where,
+        reason: messageOf(error),
+      });
+      return unread;
+    }
+    if (body.decision === "deny" && typeof body.reason === "string") {
+      options.logger.warn("Egress denied", {
+        ...where,
+        method: question.methods[0],
+        reason: `connection_${body.reason}`,
+      });
+      return {
+        kind: "reply",
+        status: 403,
+        message: `egress denied: ${REFUSALS[body.reason] ?? "the connection refused it"}`,
+      };
+    }
+    const keys =
+      body.decision === "allow" ? keyHeadersOf(body.headers, slots) : null;
+    if (keys === null) return unread;
+    const lines = [
+      line,
+      ...fields
+        .filter(
+          ({ field }) =>
+            field === undefined ||
+            !(DROPPED.includes(field.name) || slots.includes(field.name)),
+        )
+        .map(({ text }) => text),
+      // Identity, so the answer can be read for the key coming back.
+      "accept-encoding: identity",
+      ...keys.map(([name, value]) => `${name}: ${value}`),
+    ];
+    const secrets = keys.flatMap(([, value]) => {
+      const bare = value.replace(/^Bearer /, "");
+      return [bare, encodeURIComponent(bare)];
+    });
+    return {
+      kind: "send",
+      head: `${lines.join("\r\n")}\r\n\r\n`,
+      secrets: [...new Set(secrets)],
+    };
+  };
+}

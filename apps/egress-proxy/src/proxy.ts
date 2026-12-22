@@ -2,6 +2,7 @@ import type { Socket, TCPSocketListener } from "bun";
 import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
+import type { ConnectionRequests } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressLines, type EgressWho } from "./egress-identity.ts";
@@ -200,6 +201,11 @@ export type EgressProxyOptions = {
    * refused.
    */
   leaves?: LeafCerts;
+  /**
+   * Asked about each request on a connection to an API connection's address
+   * (connection-request.ts); unset, such a request is refused.
+   */
+  connectionRequests?: ConnectionRequests;
   /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
   who?: EgressWho;
   /**
@@ -857,6 +863,40 @@ export async function startEgressProxy(
       await intercept?.begin(socket, request, opened, opened.rules, left);
       return;
     }
+    // What goes upstream. An API connection's request is asked about on its
+    // own, before anything is dialled: the head then carries the keys the
+    // answer names, and no credential the client sent.
+    let head = request.kind === "forward" ? request.head : "";
+    let secrets: readonly string[] = [];
+    const slots = inspect?.opened.connection?.headers;
+    if (slots !== undefined && request.kind === "forward") {
+      const answer = await options.connectionRequests?.(
+        {
+          token: inspect?.token ?? "",
+          client: state.remote,
+          host: request.host,
+          port: request.port,
+          methods: request.methods,
+          path: request.path,
+          rawPath: request.rawPath,
+          head,
+        },
+        slots,
+      );
+      if (closed()) return;
+      if (answer?.kind !== "send") {
+        reply(
+          socket,
+          answer?.status ?? 503,
+          answer?.message ??
+            "egress denied: the connection is not checked here",
+          answer?.head,
+        );
+        return;
+      }
+      ({ head, secrets } = answer);
+      expiry = Date.now() + dispatchTimeoutMs;
+    }
     // Every address in the decision passed the same policy, so a dead first
     // answer (dual stack, round robin) is a reason to try the next one, not
     // to fail the request.
@@ -894,8 +934,9 @@ export async function startEgressProxy(
             budget,
             request.kind === "forward"
               ? createResponseRewriter(MAX_HEAD_BYTES, {
-                  headOnly: request.head.startsWith("HEAD "),
+                  headOnly: head.startsWith("HEAD "),
                   keepOpen: () => reusable(socket),
+                  secrets,
                 })
               : null,
             resend,
@@ -1034,11 +1075,11 @@ export async function startEgressProxy(
     }
     state.phase = "piping";
     state.resend =
-      upstream.kept && resendable(request.head, laneOf(request))
+      upstream.kept && resendable(head, laneOf(request))
         ? { bytes: 0, chunks: [] }
         : null;
     upstream.adopt();
-    forward(socket, upstream.socket, new TextEncoder().encode(request.head));
+    forward(socket, upstream.socket, new TextEncoder().encode(head));
     releaseEarly(socket, upstream.socket);
   }
 
