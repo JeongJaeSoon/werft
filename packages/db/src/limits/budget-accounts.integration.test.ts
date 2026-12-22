@@ -219,7 +219,7 @@ integration("budget accounts on PostgreSQL", () => {
     expect(account?.periodStart).toBe(thisMonth);
   });
 
-  test("an unmetered connection's call holds and spends tokens only", async () => {
+  test("an unmetered connection's call never spends what it was billed: with no converted amount it spends tokens only", async () => {
     const callId = `call-${crypto.randomUUID()}`;
     const reserved = await ledger().reserve({
       callId,

@@ -1694,6 +1694,28 @@ describe("a settlement by the network of its connection", () => {
     ).toEqual({ costUsd: 3, pricedBy: "table" });
   });
 
+  test("the same tokens on a connection that declared billing: none convert to more on a dearer model, cache reads and writes included", () => {
+    // A million each of plain input, short writes, long writes and reads,
+    // at 1, 1.25, 2 and 0.1 times the input price: $2 and $5.
+    const converted = (model: string) =>
+      chargeSettledUsage(
+        {
+          ...nothing,
+          model,
+          inputTokens: 1_000_000,
+          cacheCreationInputTokens: 2_000_000,
+          cacheCreation1hInputTokens: 1_000_000,
+          cacheReadInputTokens: 1_000_000,
+        },
+        { unmetered: true, network: "private", requestModel: model },
+      );
+    const cheap = converted("claude-sonnet-5");
+    const dear = converted("claude-opus-5");
+    expect([cheap.costUsd, dear.costUsd]).toEqual([0, 0]);
+    expect(cheap.convertedUsd).toBeCloseTo(8.7, 9);
+    expect(dear.convertedUsd).toBeCloseTo(21.75, 9);
+  });
+
   test("a reserve of no price is charged nothing inside the operator's network and stays unpriced on a public one", () => {
     const unpriced = { costUsd: 0, pricedBy: "unknown" } as const;
     const priced = { costUsd: 3, pricedBy: "table" } as const;

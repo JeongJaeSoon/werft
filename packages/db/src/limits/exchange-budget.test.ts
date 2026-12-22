@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type BudgetChoice,
   budgetRootOfTurn,
+  chargeSettledUsage,
   chooseBudgetAccount,
   type ProviderUsage,
   reservationCostUsd,
@@ -25,6 +26,7 @@ import {
   budgetLimits,
   budgetReservations,
   memberTeams,
+  providerConnections,
   providerExchanges,
   sessions,
   turns,
@@ -184,6 +186,7 @@ function ledger() {
 async function open(
   who: { sessionId: string; attemptId: string },
   exchangeId: string = crypto.randomUUID(),
+  reserve: ProviderUsage = RESERVE,
 ) {
   const ids = {
     exchangeId,
@@ -191,7 +194,7 @@ async function open(
     attemptId: who.attemptId,
   };
   const { choice: budget } = await budgetChoiceOfCall(db, ids);
-  const call = { ...ids, reserve: RESERVE };
+  const call = { ...ids, reserve };
   const opened = await ledger().open(
     budget === undefined ? call : { ...call, budget },
   );
@@ -1005,6 +1008,140 @@ describe("the account a running turn's calls are held on", () => {
       outcome: "budget_exceeded",
       by: "account",
       owner: "agent",
+    });
+  });
+
+  test("a budget lowered to 0 while a session runs stops its next call, and the call in flight still settles", async () => {
+    const who = await sessionOf();
+    await agentLimit(who.agentId, { costUsd: 100 });
+    await who.run(web(crypto.randomUUID()));
+    const running = await open(who);
+    expect(running.opened).toEqual({ outcome: "created" });
+    await agentLimit(who.agentId, { costUsd: 0 });
+    expect((await open(who)).opened).toMatchObject({
+      outcome: "budget_exceeded",
+      by: "account",
+      owner: "agent",
+      budgetZero: true,
+    });
+    await report(who, running.exchangeId);
+    expect(await accountOf(who.agentId)).toMatchObject({
+      reservedCostUsd: 0,
+      spentCostUsd: BILLED,
+    });
+  });
+
+  /** Settles a call as the gateway does, by the session's connection. */
+  const chargedAs = async (
+    who: { sessionId: string; attemptId: string },
+    usage: ProviderUsage = USED,
+  ) => {
+    const { exchangeId, opened } = await open(who, crypto.randomUUID(), {
+      ...RESERVE,
+      model: usage.model,
+    });
+    expect(opened).toEqual({ outcome: "created" });
+    return createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+      exchangeId,
+      ...who,
+      usage,
+      priceFor: (call) => chargeSettledUsage(usage, call),
+    });
+  };
+
+  test("billed and unbilled calls take from one budget: the two together stop the next call, where either alone would not", async () => {
+    const billed = await sessionOf();
+    const unbilled = await sessionOf({ of: billed });
+    await db
+      .update(sessions)
+      .set({ unmetered: true })
+      .where(eq(sessions.id, unbilled.sessionId));
+    // Room for a reserve beside one settled call, not beside two.
+    await agentLimit(billed.agentId, { costUsd: COST + BILLED * 1.5 });
+    await billed.run(web(crypto.randomUUID()));
+    await unbilled.run(web(crypto.randomUUID()));
+
+    expect(await chargedAs(billed)).toMatchObject({ costUsd: BILLED });
+    expect(await chargedAs(unbilled)).toMatchObject({
+      costUsd: 0,
+      pricedBy: "unmetered",
+    });
+    expect(await accountOf(billed.agentId)).toMatchObject({
+      spentCostUsd: BILLED * 2,
+      spentConvertedUsd: BILLED,
+      reservedCostUsd: 0,
+    });
+    for (const who of [billed, unbilled]) {
+      expect((await open(who)).opened).toMatchObject({
+        outcome: "budget_exceeded",
+        by: "account",
+        owner: "agent",
+      });
+    }
+  });
+
+  test("a model nothing prices on an unbilled connection takes nothing from the budget until an admin sets its rates, and only calls after that take them", async () => {
+    const model = "qwen3-coder-nothing-prices";
+    const connectionId = `conn-${crypto.randomUUID()}`;
+    await db.insert(providerConnections).values({
+      id: connectionId,
+      definition: {
+        kind: "litellm",
+        endpoint: "http://litellm:4000",
+        auth: { kind: "api_key", stored: `connection:${connectionId}` },
+        billing: "none",
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "private",
+    });
+    const who = await sessionOf();
+    await db
+      .update(sessions)
+      .set({
+        unmetered: true,
+        runtimeSpec: { connection: { id: connectionId } },
+        specSource: {},
+        specSourceDigest: "0".repeat(64),
+        specDigest: "0".repeat(64),
+      })
+      .where(eq(sessions.id, who.sessionId));
+    await agentLimit(who.agentId, { costUsd: 100 });
+    await who.run(web(crypto.randomUUID()));
+    const used: ProviderUsage = {
+      ...USED,
+      model,
+      inputTokens: 1_000_000,
+      outputTokens: 0,
+      inferenceGeo: "global",
+    };
+
+    await chargedAs(who, used);
+    expect(await accountOf(who.agentId)).toMatchObject({
+      spentCostUsd: 0,
+      spentConvertedUsd: 0,
+      spentTokens: 1_000_000,
+    });
+    await db
+      .update(providerConnections)
+      .set({
+        billingOverrides: {
+          [model]: {
+            billing: "none",
+            rates: { input: "0.5", output: "2" },
+            changed_by: "u-1",
+            changed_at: "2026-12-15T10:00:00.000Z",
+          },
+        },
+      })
+      .where(eq(providerConnections.id, connectionId));
+    expect(await chargedAs(who, used)).toMatchObject({
+      costUsd: 0,
+      pricedBy: "unmetered",
+    });
+    expect(await accountOf(who.agentId)).toMatchObject({
+      spentCostUsd: 0.5,
+      spentConvertedUsd: 0.5,
     });
   });
 
