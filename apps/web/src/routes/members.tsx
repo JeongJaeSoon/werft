@@ -35,6 +35,8 @@ import {
   Page,
   RadioGroup,
   RadioGroupItem,
+  RowMenu,
+  RowMenuItem,
   SegmentedControl,
   SegmentedControlItem,
   StatusText,
@@ -67,7 +69,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame } from "../components/member-table.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { RoleBadge } from "../components/role-badge.tsx";
-import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
