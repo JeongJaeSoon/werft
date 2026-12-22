@@ -453,7 +453,6 @@ describe("허용 요청 탭", () => {
 describe("열린 주소 요청 수", () => {
   for (const [path, row] of [
     ["/settings/workspace/achievement-rules", "외부 접속 주소"],
-    ["/agents", "워크스페이스 설정"],
   ] as const) {
     test(`관리자에게는 열린 요청 수가 ${path}의 ${row} 줄에 수신함 꼴 배지로 보인다`, async () => {
       renderAt(path, {

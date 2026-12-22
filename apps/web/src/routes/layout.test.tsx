@@ -253,7 +253,7 @@ describe("app shell", () => {
 
   for (const [path, title] of [
     ["/inbox", "수신함 · Werft"],
-    ["/agents", "에이전트 · Werft"],
+    ["/agents", "에이전트 관리 · Werft"],
     ["/settings/preferences", "언어·테마 · Werft"],
   ] as const) {
     test(`${path} names itself in the browser tab: ${title}`, async () => {
@@ -921,7 +921,7 @@ describe("app shell", () => {
       "성과",
       "구성원·팀",
       "워크스페이스 설정",
-      "OOwner · 어드민",
+      "OWOwner · 어드민",
     ]);
   });
 
@@ -1281,7 +1281,7 @@ describe("focus after a page change", () => {
     try {
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
       const user = await setupUser();
-      const link = within(nav).getByRole("link", { name: "에이전트" });
+      const link = within(nav).getByRole("link", { name: "에이전트 관리" });
       link.focus();
       expect(outlineOf(link)).toBe("solid");
       await user.click(link);

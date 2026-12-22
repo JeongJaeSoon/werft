@@ -35,7 +35,7 @@ describe("More", () => {
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
     expect(rows(section("내 계정"))).toEqual([
-      ["OOwnerowner@example.com어드민", null],
+      ["OWOwnerowner@example.com어드민", null],
       ["내 팀", "/teams"],
       ["언어·테마", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
@@ -69,7 +69,8 @@ describe("More", () => {
     const field = await screen.findByRole("button", {
       name: "에이전트, 세션, 화면 찾기",
     });
-    await setupUser().click(field);
+    const user = await setupUser();
+    await user.click(field);
     expect(await screen.findByRole("dialog", { name: "검색" })).toBeTruthy();
   });
 
