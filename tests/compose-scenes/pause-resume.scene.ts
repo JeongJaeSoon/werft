@@ -12,7 +12,8 @@ import {
  * A session on the worker image, paused and resumed, on the stack
  * tests/e2e/run.sh --compose-scenes started: what the API answers and what
  * the database holds agree at each step, and the resumed worker finishes a
- * turn in the workspace the first one left.
+ * turn in the workspace the first one left. tests/e2e/alpha-path.e2e.ts
+ * pauses and resumes too, but a worker-path PR can run this job without e2e.
  */
 const api = new Api(await e2eStack());
 afterAll(deleteMadeAgents);
@@ -39,7 +40,13 @@ test(
   "pause → resume → a turn ends, in the API and the database",
   async () => {
     const created = await api.createSession(
-      scripted("cs-pause-1", [bash("echo kept > kept.txt")], "written"),
+      // The file holds what the shell computes, a value neither command
+      // names: an error that echoes a command cannot pass for it.
+      scripted(
+        "cs-pause-1",
+        [bash('echo "$((6 * 7))-kept" > kept.txt')],
+        "written",
+      ),
     );
     expect(created.status).toBe(201);
     const sessionId = created.body.session_id;
@@ -83,7 +90,8 @@ test(
           event.event === "tool_result" && event.data.turn_id === sent.turn_id,
       )
     ).at(-1);
-    expect(JSON.stringify(read?.data.data)).toContain("kept");
+    expect(read?.data.data.is_error).not.toBe(true);
+    expect(JSON.stringify(read?.data.data)).toContain("42-kept");
     await api.sessionUntil(sessionId, "is idle", (s) => s.status === "idle");
     expect(await row(sessionId)).toBe("active idle");
   },
