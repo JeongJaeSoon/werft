@@ -27,7 +27,6 @@ import {
   Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { Lock } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
@@ -45,6 +44,7 @@ import {
 } from "../auth/guard.tsx";
 import { FormRow } from "../components/form-row.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -1258,12 +1258,7 @@ function CleanupRow({
           </Button>
         )}
       </div>
-      {withheld === undefined ? null : (
-        <Text id={`${id}-withheld`} variant="sub">
-          <Lock aria-hidden="true" className="mr-1 inline size-4" />
-          {withheld}
-        </Text>
-      )}
+      <LockedNote id={`${id}-withheld`} reason={withheld} />
       <Notes
         id={`${id}-notes`}
         lines={[

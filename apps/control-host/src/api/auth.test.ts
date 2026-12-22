@@ -1268,6 +1268,45 @@ describe("primary owner transfer", () => {
     expect(workspace.primaryOwnerUserId).toBe(owner.id);
   });
 
+  test("a transfer names its workspace, has a bounded body and counts wrong passwords", async () => {
+    const h = harness();
+    const { join, transfer } = await seated(h);
+    const next = await join("admin");
+    const elsewhere = await h.app.request(
+      `/v1/workspaces/${crypto.randomUUID()}/primary-owner`,
+      {
+        method: "POST",
+        headers: { Cookie: cookieOf(await h.login()), ...BROWSER },
+      },
+    );
+    expect(elsewhere.status).toBe(404);
+    const oversized = await transfer({ user_id: "x".repeat(65 * 1024) });
+    expect(oversized.status).toBe(413);
+    // One session: signing in again would clear the failures.
+    const cookie = cookieOf(await h.login());
+    const workspaceId = h.identity.workspaces[0]?.id;
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const wrong = await h.app.request(
+        `/v1/workspaces/${workspaceId}/primary-owner`,
+        {
+          method: "POST",
+          headers: {
+            Cookie: cookie,
+            "Content-Type": "application/json",
+            ...BROWSER,
+          },
+          body: JSON.stringify({
+            user_id: next.userId,
+            current_password: `wrong-${crypto.randomUUID()}`,
+          }),
+        },
+      );
+      statuses.push(wrong.status);
+    }
+    expect(statuses).toContain(429);
+  });
+
   test("me dates the primary owner's naming for 14 days, and a failed read leaves it out", async () => {
     const h = harness();
     await h.bootstrap();

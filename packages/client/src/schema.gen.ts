@@ -22418,11 +22418,17 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "user_id": "7b0c3f1a-2d4e-4f8a-9c1b-5e6d7a8b9c0d",
+                 *       "current_password": "the password you sign in with"
+                 *     }
+                 */
                 "application/json": components["schemas"]["TransferPrimaryOwnerRequest"];
             };
         };
         responses: {
-            /** @description No content */
+            /** @description The role has moved. */
             204: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

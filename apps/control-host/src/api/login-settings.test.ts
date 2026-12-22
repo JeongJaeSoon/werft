@@ -18,6 +18,7 @@ import {
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
+import { adminIsPrimaryOwner } from "./test-support/primary-owner.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
@@ -118,6 +119,7 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
   } as unknown as LoginSettingsStore;
   const admin = createLoginSettingsAdmin({
     authorization: createAuthorizationPolicy({
+      identity: adminIsPrimaryOwner,
       agents: { agentOf: async () => null, isAdmin: async () => false },
       decisions: { record: async () => {} },
     }),

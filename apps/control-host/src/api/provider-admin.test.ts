@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/testkit/fakes/oidc";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { type ProviderLogin, ProviderLoginError } from "./provider-login.ts";
+import { adminIsPrimaryOwner } from "./test-support/primary-owner.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
@@ -135,6 +136,7 @@ function service(
   const started: Parameters<ProviderLogin["startTest"]>[0][] = [];
   const admin = createProviderAdmin({
     authorization: createAuthorizationPolicy({
+      identity: adminIsPrimaryOwner,
       agents: { agentOf: async () => null, isAdmin: async () => false },
       decisions: { record: async () => {} },
     }),

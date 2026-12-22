@@ -600,7 +600,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         "PATCH",
         "/v1/login-settings",
         { emergency_admin_user_id: userId },
-        as(memberCookie),
+        as(ownerCookie),
       );
     const held = await demote();
     expect(held.status).toBe(409);

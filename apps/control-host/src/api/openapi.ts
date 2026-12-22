@@ -2618,7 +2618,11 @@ export const API_ROUTE_DECLARATIONS = [
       "Moves the role at once. The other person does not have to accept it, and you stay an admin. Send your current password, which counts against your login failure window. An account that signs in only with a provider has no password to send: the operator moves the role with `admin set-primary-owner`. The change is in the audit log as a `transfer_primary_owner` receipt that names both people. Naming yourself changes nothing.",
     auth: "session",
     body: "TransferPrimaryOwnerRequest",
-    success: { status: 204 },
+    requestExample: {
+      user_id: "7b0c3f1a-2d4e-4f8a-9c1b-5e6d7a8b9c0d",
+      current_password: "the password you sign in with",
+    },
+    success: { status: 204, description: "The role has moved." },
     errors: [400, 401, 403, 404, 409, 413, 429, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     errorNotes: {

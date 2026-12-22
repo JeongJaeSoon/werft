@@ -69420,6 +69420,10 @@
           "required": true,
           "content": {
             "application/json": {
+              "example": {
+                "user_id": "7b0c3f1a-2d4e-4f8a-9c1b-5e6d7a8b9c0d",
+                "current_password": "the password you sign in with"
+              },
               "schema": {
                 "$ref": "#/components/schemas/TransferPrimaryOwnerRequest"
               }
@@ -69428,7 +69432,7 @@
         },
         "responses": {
           "204": {
-            "description": "No content",
+            "description": "The role has moved.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
