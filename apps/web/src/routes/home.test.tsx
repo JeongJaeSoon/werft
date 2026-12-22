@@ -906,6 +906,10 @@ describe("현황", () => {
     expect(
       screen.getByText("워크스페이스가 지금 어떤지와 관리자가 볼 일입니다."),
     ).toBeTruthy();
+    // The idle card's fixed sentence wraps: Japanese was cut at 390px.
+    expect(screen.getByText("다음 말을 기다리는 세션").className).not.toContain(
+      "truncate",
+    );
     for (const gone of [
       "한눈에 보기",
       "전체 사용량",

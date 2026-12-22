@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
   workAgent,
@@ -541,6 +542,61 @@ describe("the phone's tab line", () => {
     expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
       "2",
     );
+  });
+
+  const administered =
+    (agents: readonly ReturnType<typeof workAgent>[]) => () => {
+      // The answer holds whole agents, without the list's card fields.
+      const base = agentServer().detail().agent;
+      return json(200, {
+        items: agents.map(({ id, name }) => ({ ...base, id, name })),
+      });
+    };
+
+  test("a member counts the setup of the agents they administer alone", async () => {
+    const mine = workAgent("내 것", { summary: { slack_action: "install" } });
+    const quiet = workAgent("다 됨");
+    const other = workAgent("남의 것", {
+      summary: { slack_action: "install" },
+    });
+    renderAt("/dm", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/pending-requests": () => json(200, answerable(0)),
+      "GET /v1/administered-agents": administered([mine, quiet]),
+      "GET /v1/agents": () =>
+        json(200, { items: [mine, quiet, other], next_cursor: null }),
+    });
+    await within(await tabBar()).findByRole("link", {
+      name: "수신함 할 일 1개",
+    });
+  });
+
+  test("a member whose agents' setup read failed draws no 0", async () => {
+    const { api } = renderAt("/dm", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/pending-requests": () => json(200, answerable(0)),
+      "GET /v1/administered-agents": administered([workAgent("내 것")]),
+      "GET /v1/agents": () =>
+        json(500, { error: { code: "INTERNAL", message: "no" } }),
+    });
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inbox = within(bar).getByRole("link", { name: /^수신함/ });
+    expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+  });
+
+  test("a member who administers no agent has no setup to wait for", async () => {
+    renderAt("/dm", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/pending-requests": () => json(200, answerable(0)),
+      "GET /v1/administered-agents": administered([]),
+    });
+    await within(await tabBar()).findByRole("link", {
+      name: "수신함 할 일 0개",
+    });
   });
 
   test("a list cut short says there are more", async () => {
