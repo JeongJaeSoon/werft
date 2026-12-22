@@ -1390,31 +1390,58 @@ describe("docker sessions", () => {
     expect(await api.list(NS, "pods")).toEqual([]);
   });
 
-  test("a session that moves between docker and not starts on a new claim on the other side, and its old claim goes", async () => {
+  test("a session that moves between docker and not gets a new claim on the other side, keeps the old one, and goes back to it", async () => {
     const { api, backend } = dockerSetup();
     const first = intentFor().intent;
     await backend.ensureExecution(first);
+    await backend.terminate(first);
     const claim = claimOf(first.sessionId);
-    // Still mounted: the old claim stays for a later launch.
     const second = { ...first, docker: true, generation: 2 };
     await backend.ensureExecution(second);
-    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([claim]);
-    await backend.terminate(first);
     await backend.terminate(second);
-    const third = { ...first, docker: true, generation: 3 };
-    await backend.ensureExecution(third);
-    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([]);
+    // Never removed by a launch: what the old one holds past the last
+    // checkpoint is not known to be anywhere else.
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([claim]);
     expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([
       claim,
     ]);
-    await backend.terminate(third);
-    const fourth = { ...first, generation: 4 };
-    await backend.ensureExecution(fourth);
-    expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([]);
-    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([claim]);
+    const third = { ...first, generation: 3 };
+    await backend.ensureExecution(third);
     expect(await names(api, NS, "pods")).toEqual([
-      podNameFor(fourth, INSTALLATION),
+      podNameFor(third, INSTALLATION),
     ]);
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([claim]);
+    expect(await names(api, DOCKER_NS, "persistentvolumeclaims")).toEqual([
+      claim,
+    ]);
+  });
+
+  test("the workspace reclaim sees a moved session's claims on both sides and removes each once the session leaves them", async () => {
+    const { api, backend } = dockerSetup();
+    const first = intentFor().intent;
+    await backend.ensureExecution(first);
+    await backend.terminate(first);
+    const second = { ...first, docker: true, generation: 2 };
+    await backend.ensureExecution(second);
+    const claim = claimOf(first.sessionId);
+    const listed = await backend.listWorkspaces();
+    expect(listed.map(({ id, sessionId }) => ({ id, sessionId }))).toEqual([
+      { id: claim, sessionId: first.sessionId },
+      { id: `${DOCKER_NS}/${claim}`, sessionId: first.sessionId },
+    ]);
+    // As the reclaim asks once the session is stopped: by id and owner.
+    const owner = { sessionId: first.sessionId };
+    expect(
+      await backend.removeWorkspace(`${DOCKER_NS}/${claim}`, owner),
+    ).toEqual({ outcome: "in_use" });
+    await backend.terminate(second);
+    for (const { id } of listed) {
+      expect(await backend.removeWorkspace(id, owner)).toEqual({
+        outcome: "removed",
+      });
+    }
+    expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
+    expect(await api.list(DOCKER_NS, "persistentvolumeclaims")).toEqual([]);
   });
 
   test("a workspace in the docker namespace is listed under it and removed there", async () => {

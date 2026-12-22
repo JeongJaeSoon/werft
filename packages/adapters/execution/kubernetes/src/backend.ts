@@ -185,7 +185,6 @@ export class KubernetesBackend implements ExecutionBackend {
     // Refuses limits this host would refuse before a nonce is spent on them.
     podFor(config, intent, "", "", proxyAddress);
     await this.ensureWorkspace(intent.sessionId, config);
-    await this.removeOtherWorkspaces(intent);
     const pvcCapacityBytes = await workspaceCapacity(
       client,
       config.namespace,
@@ -728,27 +727,6 @@ export class KubernetesBackend implements ExecutionBackend {
       name,
     );
     return there === null ? current : previous;
-  }
-
-  /**
-   * A session that moved between docker and not leaves its claim on the
-   * other side; the new one starts from the last checkpoint, so the old one
-   * goes. One still mounted stays until a later launch.
-   */
-  private async removeOtherWorkspaces(
-    intent: Pick<LaunchIntent, "docker" | "sessionId">,
-  ): Promise<void> {
-    const name = workspaceClaimNameFor(intent.sessionId, this.config);
-    const others =
-      intent.docker === true
-        ? this.workerNamespaces()
-        : this.dockerNamespaces();
-    for (const namespace of others) {
-      await this.removeWorkspace(
-        namespace === this.config.namespace ? name : `${namespace}/${name}`,
-        { sessionId: intent.sessionId },
-      );
-    }
   }
 
   /** The Pod under `name`, this namespace first. */
