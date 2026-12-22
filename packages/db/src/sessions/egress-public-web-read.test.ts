@@ -297,6 +297,7 @@ describe("the proxy's question while public web read is on", () => {
       network: "public",
       deny: ["db.internal"],
       credential_hosts: [],
+      web_read: true,
       rules: [
         {
           kind: "allow",

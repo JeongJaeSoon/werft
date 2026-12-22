@@ -66,7 +66,7 @@ A model connection address is the one exception. When you list the `host:port` o
 
 ### Cloud internal addresses [#cloud-internal]
 
-The ranges below look public but answer only inside their cloud, so they are judged **private addresses**.
+The ranges below are public addresses that answer only inside their cloud. **Public web read does not connect to them.** An allowed address you enter and a registered model connection open them like any public address.
 
 | Address | What it is | Document |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ The ranges below look public but answer only inside their cloud, so they are jud
 | `199.36.153.8/30`, `2600:2d00:2:2000::/56` | `private.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
 | `199.36.153.4/30`, `2600:2d00:2:1000::/56` | `restricted.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
 
-Public web read and public entries do not open them, and a name that resolves to one is refused with `resolves_to_private`. If you need one, enter its IP address as for any private address and confirm **Allow private address**. Code that calls an HTTPS service by name does not get there through an IP address entry.
+If you need one where public web read is on, add its name to the allowed addresses.
 
 ### Import an address set [#import-sets]
 

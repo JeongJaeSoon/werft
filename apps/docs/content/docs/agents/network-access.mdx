@@ -66,7 +66,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 
 ### 클라우드 내부 주소 [#cloud-internal]
 
-아래 대역은 공개 대역처럼 보이지만 그 클라우드 안에서만 닿으므로 **사설 주소**로 판정한다.
+아래 대역은 공개 대역에 있지만 그 클라우드 안에서만 닿는다. **공개 웹 읽기로는 이 주소에 접속하지 않는다.** 직접 적은 허용 주소와 등록한 모델 연결은 다른 공개 주소처럼 열린다.
 
 | 주소 | 무엇 | 문서 |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 | `199.36.153.8/30`, `2600:2d00:2:2000::/56` | `private.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
 | `199.36.153.4/30`, `2600:2d00:2:1000::/56` | `restricted.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
 
-공개 웹 읽기와 공개 주소 줄로는 열리지 않고, 이 주소로 풀리는 이름은 `resolves_to_private`로 거절된다. 써야 하면 다른 사설 주소처럼 IP 주소를 적고 **사설 주소 허용**을 확인한다. HTTPS 서비스를 이름으로 부르는 코드는 IP 주소 줄로는 닿지 않는다.
+공개 웹 읽기가 켜진 곳에서 이 주소가 필요하면 그 이름을 허용 주소에 더한다.
 
 ### 묶음 가져오기 [#import-sets]
 

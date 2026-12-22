@@ -1,5 +1,8 @@
 import { isIP } from "node:net";
-import type { EgressDestinationNetwork } from "@werft-ai/contracts";
+import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
+  type EgressDestinationNetwork,
+} from "@werft-ai/contracts";
 import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
@@ -30,6 +33,8 @@ export type EgressForwardAnswer =
       credential_hosts: string[];
       /** A private row is asked about again once its connection stands. */
       recheck?: true;
+      /** Public web read opened it: the proxy dials no cloud-internal address. */
+      web_read?: true;
       /**
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
@@ -329,6 +334,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           deny: [...deny],
           credential_hosts: credentialHosts,
           ...(found.network === "private" ? { recheck: true as const } : {}),
+          ...(found.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
+            ? { web_read: true as const }
+            : {}),
           // `find` names rules only to a proxy that said it holds them.
           ...(found.rules === undefined
             ? {}
