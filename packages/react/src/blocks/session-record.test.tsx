@@ -99,10 +99,11 @@ const request = (patch: Record<string, unknown>): PendingRequest =>
 
 const client = createApiClient({
   baseUrl: "https://console.test",
-  fetch: (async () => new Response(null, { status: 404 })) as typeof fetch,
+  fetch: (async () =>
+    new Response(null, { status: 404 })) as unknown as typeof fetch,
 });
 
-const inProvider = (node: ReactNode, locale = "ko") =>
+const inProvider = (node: ReactNode, locale: "ko" | "en" | "ja" = "ko") =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <WerftProvider
@@ -124,7 +125,7 @@ function record(props: {
   events?: SessionEventFrame[];
   turns?: TurnSummary[];
   requests?: PendingRequest[];
-  locale?: string;
+  locale?: "ko" | "en" | "ja";
 }) {
   const view = inProvider(
     <SessionRecord
@@ -336,7 +337,12 @@ describe("when a session finished", () => {
 
   test("it ended at the last stopped or failed status, else its last event, else its last change", () => {
     const status = (id: string, at: string, phase: string) =>
-      frame(id, at, { event: "status", data: { phase } }, null);
+      frame(
+        id,
+        at,
+        { event: "status", data: { phase } } as SessionEventFrame["payload"],
+        null,
+      );
     const base = session({
       last_event_at: "2026-12-19T02:00:00.000Z",
       updated_at: "2026-12-19T02:30:00.000Z",
