@@ -2,14 +2,16 @@ import type { LimitsResponse } from "@werft-ai/contracts";
 import {
   Badge,
   Card,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Meter,
   Section,
   StatCard,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
@@ -238,44 +240,49 @@ export function InstallationLimits({
         {...(member ? { description: asOf(messages.memberNote) } : {})}
       >
         <Card flush>
-          <GridTable
-            aria-label={messages.limits}
-            columns="minmax(0,1fr) max-content max-content minmax(0,1.6fr)"
-            narrowAt={480}
-            narrowColumns="minmax(0,1fr) max-content max-content"
-            align={["start", "end", "end", "start"]}
-          >
-            <GridTableHeader>
-              <GridTableColumnHeader>{messages.item}</GridTableColumnHeader>
-              <GridTableColumnHeader>{messages.current}</GridTableColumnHeader>
-              <GridTableColumnHeader>{messages.limit}</GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {messages.note}
-              </GridTableColumnHeader>
-            </GridTableHeader>
-            {rows.map(([item, now, limit, note]) => (
-              <GridTableRow key={item}>
-                <GridTableCell>{item}</GridTableCell>
-                <GridTableCell className="tabular-nums">
-                  {fixed.includes(now) ? (
-                    now
-                  ) : (
-                    <Value loading={loading}>{now}</Value>
-                  )}
-                </GridTableCell>
-                <GridTableCell className="tabular-nums">
-                  {fixed.includes(limit) ? (
-                    limit
-                  ) : (
-                    <Value loading={loading}>{limit}</Value>
-                  )}
-                </GridTableCell>
-                <GridTableCell hideNarrow className="text-muted-foreground">
-                  {note}
-                </GridTableCell>
-              </GridTableRow>
-            ))}
-          </GridTable>
+          <TableContainer label={messages.limits}>
+            <Table compact={true} aria-label={messages.limits}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">{messages.item}</TableHead>
+                  <TableHead scope="col" variant="numeric">
+                    {messages.current}
+                  </TableHead>
+                  <TableHead scope="col" variant="numeric">
+                    {messages.limit}
+                  </TableHead>
+                  <TableHead scope="col" className="max-md:hidden">
+                    {messages.note}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map(([item, now, limit, note]) => (
+                  <TableRow key={item}>
+                    {/* Sentences here wrap: nothing in this table is cut. */}
+                    <TableCell className="whitespace-normal">{item}</TableCell>
+                    <TableCell variant="numeric">
+                      {fixed.includes(now) ? (
+                        now
+                      ) : (
+                        <Value loading={loading}>{now}</Value>
+                      )}
+                    </TableCell>
+                    <TableCell variant="numeric">
+                      {fixed.includes(limit) ? (
+                        limit
+                      ) : (
+                        <Value loading={loading}>{limit}</Value>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-muted-foreground max-md:hidden">
+                      {note}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         </Card>
       </Section>
       {messages.loading ? (
