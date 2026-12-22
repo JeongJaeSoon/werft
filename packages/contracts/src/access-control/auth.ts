@@ -281,6 +281,11 @@ export const authMeResponseSchema = z
          * Absent from a server that has no such role.
          */
         primary_owner: z.boolean().exactOptional(),
+        /**
+         * When a transfer or the operator made them the primary owner, for
+         * 14 days after it. The console shows a notice from it.
+         */
+        primary_owner_since: z.iso.datetime().exactOptional(),
       })
       .strict()
       .nullable(),
@@ -414,6 +419,9 @@ export const memberParamsSchema = z
 export const issuePasswordResetRequestSchema = z
   .object({ current_password: passwordSchema })
   .strict();
+/** Proved again, as a password reset link is: a session alone moves nothing. */
+export const transferPrimaryOwnerRequestSchema =
+  issuePasswordResetRequestSchema.extend({ user_id: userIdSchema });
 export const issuePasswordResetResponseSchema = z
   .object({
     user_id: userIdSchema,

@@ -196,6 +196,10 @@ export interface TeamStore {
     userId: string,
     query: PaginationQuery,
   ): Promise<TeamPage<Pick<Team, "id" | "name"> & { role: TeamMemberRole }>>;
+  /** The workspace's live admins by name, which any member may read. */
+  workspaceAdmins(
+    workspaceId: string,
+  ): Promise<{ displayName: string | null; primaryOwner: boolean }[]>;
   /** Whether listJoined would name this team for this person. */
   isMember(
     workspaceId: string,

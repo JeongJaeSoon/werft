@@ -6,7 +6,6 @@ import {
   type LoginProviderSecretSlot,
   type LoginProviderSecretSummary,
   type LoginProviderStore,
-  MANAGEMENT_ROLES,
   type SecretKey,
   type SecretSlot,
   secretOwnerRef,
@@ -39,6 +38,7 @@ import {
   writeOperatorReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { lockPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 export const LOGIN_CLIENT_SECRET_PURPOSE = "login_client_secret";
@@ -610,10 +610,10 @@ export function createPostgresLoginProviderAdminStore(
         if (!row) return { outcome: "not_found" as const };
         // Asked again under the locks a demotion, an offboarding or a
         // membership turned back on takes: the account, then every membership
-        // of it. A pass is written only while the session still lands on an
-        // admin of the workspace the policy approved, as resolveWebSession
-        // would read it. After the provider row, as a sign-in through it
-        // takes them.
+        // of it. A pass is written only while the session still lands on the
+        // workspace the policy approved, as resolveWebSession would read it,
+        // and the person is its primary owner. After the provider row, as a
+        // sign-in through it takes them.
         const [account] = await tx
           .select({ id: users.id })
           .from(users)
@@ -632,9 +632,11 @@ export function createPostgresLoginProviderAdminStore(
           : null;
         if (
           lands?.workspaceId !== input.audit.workspaceId ||
-          !(MANAGEMENT_ROLES["installation.settings.manage"] ?? []).includes(
-            lands.role,
-          )
+          !(await lockPrimaryOwner(
+            tx,
+            input.audit.workspaceId,
+            input.audit.userId,
+          ))
         ) {
           return { outcome: "refused" as const };
         }

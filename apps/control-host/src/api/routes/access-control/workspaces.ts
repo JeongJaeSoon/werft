@@ -68,7 +68,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change audit retention",
+        "Only the primary owner can change audit retention",
       );
     }
     const body = await parseJsonBody(context, auditRetentionRequestSchema);
