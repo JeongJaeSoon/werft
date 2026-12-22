@@ -3,9 +3,9 @@ import {
   type SessionWakeup,
   timestampSchema,
 } from "@werft-ai/contracts";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { attempts, events, sessions, turns } from "../schema.ts";
+import { attempts, events, sessions, turns, users } from "../schema.ts";
 
 // Written out as events_wakeup_idx's predicate is, never as bound values, so
 // the planner can use that index.
@@ -79,6 +79,7 @@ export async function sessionWakeups(
       attemptId: events.attemptId,
       payload: events.payload,
       createdAt: events.createdAt,
+      turnId: events.turnId,
     })
     .from(events)
     .where(
@@ -95,6 +96,36 @@ export async function sessionWakeups(
       ),
     )
     .orderBy(asc(events.id));
+  // The notice that set `at`: the first, when the same time was set twice.
+  const setRow = (attemptId: string, at: string) =>
+    notices.find((row) => {
+      if (row.attemptId !== attemptId) return false;
+      const notice = noticeOf(row.payload);
+      return notice?.subtype === "wakeup_set" && notice.at === at;
+    });
+  const earliestOf = (attemptId: string) =>
+    pendingWakeups(
+      notices
+        .filter((row) => row.attemptId === attemptId)
+        .map((row) => row.payload),
+      true,
+    )[0];
+  const askers = await askersOf(
+    executor,
+    latest.flatMap((attempt) => {
+      const at = earliestOf(attempt.attemptId);
+      const turnId =
+        at === undefined ? null : setRow(attempt.attemptId, at)?.turnId;
+      return turnId == null ? [] : [turnId];
+    }),
+  );
+  const stamped = (attemptId: string, at: string) => {
+    const row = setRow(attemptId, at);
+    return {
+      set_at: row?.createdAt.toISOString() ?? null,
+      asked_by: row?.turnId == null ? null : (askers.get(row.turnId) ?? null),
+    };
+  };
   for (const attempt of latest) {
     const own = notices.filter((row) => row.attemptId === attempt.attemptId);
     const pending = pendingWakeups(
@@ -107,6 +138,7 @@ export async function sessionWakeups(
       found.set(attempt.sessionId, {
         state: ended ? "paused" : "next",
         at: earliest,
+        ...stamped(attempt.attemptId, earliest),
       });
       continue;
     }
@@ -123,10 +155,38 @@ export async function sessionWakeups(
         attempt.lastDeliveredAt > last.createdAt
       )
     ) {
-      found.set(attempt.sessionId, { state: "paused", at: dropped.at });
+      found.set(attempt.sessionId, {
+        state: "paused",
+        at: dropped.at,
+        ...stamped(attempt.attemptId, dropped.at),
+      });
     }
   }
   return found;
+}
+
+/**
+ * The person each turn was asked by, by their name now. A turn a routine, an
+ * agent, a key or a Slack bot opened has none.
+ */
+async function askersOf(
+  executor: Database,
+  turnIds: readonly number[],
+): Promise<Map<number, { display_name: string }>> {
+  const asked = new Map<number, { display_name: string }>();
+  if (turnIds.length === 0) return asked;
+  const rows = await executor
+    .select({ id: turns.id, name: users.displayName })
+    .from(turns)
+    .innerJoin(users, eq(users.id, turns.actorId))
+    .where(
+      and(
+        inArray(turns.id, [...new Set(turnIds)]),
+        or(isNull(turns.requesterKind), eq(turns.requesterKind, "user")),
+      ),
+    );
+  for (const row of rows) asked.set(row.id, { display_name: row.name });
+  return asked;
 }
 
 /** The line before a turn's input when the wakeups the engine set are gone. */

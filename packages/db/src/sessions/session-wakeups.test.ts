@@ -7,7 +7,7 @@ import { conversationSessionSourceParticipation } from "../conversations/index.t
 import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, events, sessions, turns } from "../schema.ts";
+import { attempts, events, sessions, turns, users } from "../schema.ts";
 import { newPartitionedSession, queuedSession } from "../testing/sessions.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
 import { deliveredTurnInput } from "./cut-off-input.ts";
@@ -60,11 +60,13 @@ async function notice(
   attemptId: string,
   subtype: "wakeup_set" | "wakeup_fired" | "wakeup_dropped",
   at: string,
+  turnId?: number,
 ) {
   sequence += 1;
   await db.insert(events).values({
     sessionId,
     attemptId,
+    turnId,
     sourceSequence: sequence,
     type: "system",
     payload: {
@@ -76,6 +78,12 @@ async function notice(
   });
 }
 
+// The state tests below read what stands; when it was set and by whom is
+// read in its own describe.
+const stateAndAt = (
+  wakeup: { state: string; at: string } | null | undefined,
+) => (wakeup ? { state: wakeup.state, at: wakeup.at } : (wakeup ?? null));
+
 describe("a session list row's wakeup", () => {
   const reader = () => createPostgresSessionReader(db);
 
@@ -85,7 +93,10 @@ describe("a session list row's wakeup", () => {
       { limit: 50 },
       { userId: null, apiKeyId: null },
     );
-    return page.items.map((item) => ({ id: item.id, wakeup: item.wakeup }));
+    return page.items.map((item) => ({
+      id: item.id,
+      wakeup: stateAndAt(item.wakeup),
+    }));
   }
 
   test("is null for a session whose engine set none", async () => {
@@ -107,7 +118,7 @@ describe("a session list row's wakeup", () => {
       { id: s.sessionId, wakeup: { state: "next", at: EIGHT } },
     ]);
     const detail = await reader().getSession(s.ownerId, s.sessionId);
-    expect(detail?.wakeup).toEqual({ state: "next", at: EIGHT });
+    expect(stateAndAt(detail?.wakeup)).toEqual({ state: "next", at: EIGHT });
 
     await notice(s.sessionId, a, "wakeup_fired", EIGHT);
     expect(await listed(s.ownerId)).toEqual([
@@ -247,6 +258,117 @@ describe("a session list row's wakeup", () => {
     expect(await reader().getSession(mine.ownerId, theirs.sessionId)).toBe(
       null,
     );
+  });
+});
+
+describe("when a wakeup was set and who asked", () => {
+  const WROTE_NINE = "2027-01-15T07:30:00.000Z";
+  const WROTE_EIGHT = "2027-01-15T07:40:00.000Z";
+
+  async function person(displayName: string): Promise<string> {
+    const id = crypto.randomUUID();
+    await db.insert(users).values({
+      id,
+      email: `${id}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName,
+    });
+    return id;
+  }
+
+  /** The session's first turn, asked by `actorId` as a `requesterKind`. */
+  async function turnAskedBy(
+    sessionId: string,
+    actorId: string | null,
+    requesterKind: string | null,
+  ): Promise<number> {
+    const [turn] = await db
+      .update(turns)
+      .set({ actorId, requesterKind })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
+      .returning({ id: turns.id });
+    if (turn === undefined) throw new Error("turn not found");
+    return turn.id;
+  }
+
+  async function wrote(
+    sessionId: string,
+    attemptId: string,
+    at: string,
+    createdAt: string,
+    turnId: number,
+  ) {
+    await notice(sessionId, attemptId, "wakeup_set", at, turnId);
+    await db
+      .update(events)
+      .set({ createdAt: new Date(createdAt) })
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          sql`${events.payload} ->> 'at' = ${at}`,
+        ),
+      );
+  }
+
+  const wakeupOf = async (s: { ownerId: string; sessionId: string }) => {
+    const detail = await createPostgresSessionReader(db).getSession(
+      s.ownerId,
+      s.sessionId,
+    );
+    const page = await createPostgresSessionReader(db).listSessions(
+      s.ownerId,
+      { limit: 50 },
+      { userId: null, apiKeyId: null },
+    );
+    expect(page.items[0]?.wakeup).toEqual(detail?.wakeup);
+    return detail?.wakeup;
+  };
+
+  test("a person's turn gives the time and their name", async () => {
+    const s = await newPartitionedSession(db, "asked");
+    const a = await attempt(s.sessionId, "running", "2027-01-15T07:00:00.000Z");
+    const turnId = await turnAskedBy(s.sessionId, await person("서윤"), "user");
+    await wrote(s.sessionId, a, NINE, WROTE_NINE, turnId);
+
+    expect(await wakeupOf(s)).toEqual({
+      state: "next",
+      at: NINE,
+      set_at: WROTE_NINE,
+      asked_by: { display_name: "서윤" },
+    });
+  });
+
+  test("a routine's turn names no one", async () => {
+    const s = await newPartitionedSession(db, "asked-routine");
+    const a = await attempt(s.sessionId, "running", "2027-01-15T07:00:00.000Z");
+    const turnId = await turnAskedBy(
+      s.sessionId,
+      await person("서윤"),
+      "routine",
+    );
+    await wrote(s.sessionId, a, NINE, WROTE_NINE, turnId);
+
+    expect(await wakeupOf(s)).toEqual({
+      state: "next",
+      at: NINE,
+      set_at: WROTE_NINE,
+      asked_by: null,
+    });
+  });
+
+  test("two set in one worker give the time of the one shown", async () => {
+    const s = await newPartitionedSession(db, "asked-two");
+    const a = await attempt(s.sessionId, "running", "2027-01-15T07:00:00.000Z");
+    const turnId = await turnAskedBy(s.sessionId, null, null);
+    await wrote(s.sessionId, a, NINE, WROTE_NINE, turnId);
+    await wrote(s.sessionId, a, EIGHT, WROTE_EIGHT, turnId);
+
+    expect(await wakeupOf(s)).toEqual({
+      state: "next",
+      at: EIGHT,
+      set_at: WROTE_EIGHT,
+      asked_by: null,
+    });
   });
 });
 
