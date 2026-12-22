@@ -140,7 +140,7 @@ describe("a look-around's line once it paused for ignored runs", () => {
       };
       const shown = slackOutboxPresentation(claim);
       expect(shown.kind).toBe("blocks");
-      const blocks = (shown as { blocks: { type: string }[] }).blocks;
+      const blocks = (shown as { blocks: unknown[] }).blocks;
       expect(blocks.at(-1)).toEqual({
         type: "actions",
         elements: [

@@ -2177,6 +2177,16 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         "pause_routine",
         "resume_routine",
       ]);
+      const [resumed] = await db
+        .select({ actor: schema.receipts.actor })
+        .from(schema.receipts)
+        .where(
+          sql`${schema.receipts.targetRef} -> 'resource' ->> 'id' = ${routine.id} AND ${schema.receipts.operation} = 'resume_routine'`,
+        );
+      expect(resumed?.actor).toMatchObject({
+        principal: { kind: "installation" },
+        actor_user_id: fixture.ownerId,
+      });
     });
 
     test("[Turn back on] in a private channel: the press itself says its presser is in the channel", async () => {

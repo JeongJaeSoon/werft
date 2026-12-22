@@ -1322,6 +1322,7 @@ describe("what the list and the detail say the caller may do", () => {
     startIn(BINDING, READER),
     startIn(BINDING, MAKER),
     manageAgent(MANAGER),
+    resumeAgent(MANAGER),
     readAgent(MAKER),
     readAgent(MANAGER),
     readAgent(READER),

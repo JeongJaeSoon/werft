@@ -214,6 +214,10 @@ export function createRoutineService(deps: {
    */
   const allowedFor = async (caller: Caller, agentId: string) => {
     const manager = await manages(caller, agentId);
+    const resumer = await wouldAllow(authorization, caller, "routine.resume", {
+      kind: "agent",
+      id: agentId,
+    });
     const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
     /** The routine's live channel, when the caller may start work there. */
     const startableIn = (routine: RoutineRecord) => {
@@ -259,7 +263,7 @@ export function createRoutineService(deps: {
       }
       return {
         pause: owner || (await startableIn(routine)) !== null,
-        resume: manager || (await makerMayResume(routine)),
+        resume: resumer || (await makerMayResume(routine)),
         delete: owner,
       };
     };

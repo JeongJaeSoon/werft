@@ -28,7 +28,6 @@ const installation = (scopes: SessionScope[]): Principal => ({
 const person = (role: WorkspaceRole): Principal => ({
   kind: "user",
   id: PERSON,
-  owner_id: WORKSPACE,
   workspace_id: WORKSPACE,
   role,
   scopes: [...scopesForRole(role)],

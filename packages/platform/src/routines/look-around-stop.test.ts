@@ -104,7 +104,7 @@ describe("stopIgnoredLookArounds", () => {
     });
     await stopIgnoredLookArounds(f.deps, [f.runIds[2] as string]);
     expect(f.pauses).toEqual([[f.routine.id, AT - 1]]);
-    expect(f.told).toEqual([[f.routine.id, f.runIds[2], "ignored"]]);
+    expect(f.told).toEqual([[f.routine.id, f.runIds[2] as string, "ignored"]]);
     expect(f.logged).toEqual([
       { routine_id: f.routine.id, run_id: f.runIds[2] },
     ]);
