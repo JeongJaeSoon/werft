@@ -131,6 +131,7 @@ beforeEach(async () => {
     { version: WERFT_VERSION },
     {
       statusStore: createPostgresWerftStatusStore(db),
+      repositoryCommands: schema.createPostgresRepositoryCommandStore(db),
       responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
       authorization: createAuthorizationPolicy({
         identity: schema.createDatabaseIdentityReader(db),
@@ -756,7 +757,55 @@ describe("the built-in werft MCP server on stored rows", () => {
       (
         listed.body as { result: { tools: Array<{ name: string }> } }
       ).result.tools.map((tool) => tool.name),
-    ).toEqual(werftMcpToolNames(werftParts));
+    ).toEqual(
+      werftMcpToolNames(werftParts).filter(
+        (name) => name !== "report_repository_commands",
+      ),
+    );
+  });
+
+  test("the signed werft grant can report only commands delivered on its running turn", async () => {
+    const { token, claim } = await seeded({ github: null, werft: true });
+    const report = (args: unknown) =>
+      relay(
+        token,
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "report_repository_commands", arguments: args },
+        },
+        "werft",
+      );
+    const args = { repository: "web", outcome: "refused" };
+    expect((await report(args)).body).toMatchObject({
+      error: { message: "Unknown tool" },
+    });
+    const [turn] = await db
+      .select()
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, claim.session_id));
+    if (!turn) throw new Error("missing turn");
+    await db
+      .update(schema.attempts)
+      .set({ reportsRepositoryCommands: true })
+      .where(eq(schema.attempts.id, claim.attempt_id));
+    await db.insert(schema.sessionRepositoryCommands).values({
+      sessionId: claim.session_id,
+      turnId: turn.id,
+      attemptId: claim.attempt_id,
+      repositoryId: "web",
+      configCommit: "abc",
+      configHash: "a",
+      moment: "session_start",
+      canReport: true,
+    });
+    expect((await report({ ...args, repository: "other" })).body).toMatchObject(
+      { result: { isError: true } },
+    );
+    expect((await report(args)).body).toMatchObject({
+      result: { structuredContent: { outcome: "refused" } },
+    });
   });
 
   test("a grant for one built-in server does not open the other", async () => {

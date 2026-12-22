@@ -57,6 +57,7 @@ import {
   createPostgresPushIntents,
   createPostgresPushRequests,
   createPostgresRepositoryAttachments,
+  createPostgresRepositoryCommandStore,
   createPostgresRepositoryPins,
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
@@ -1773,6 +1774,7 @@ const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   {
     statusStore: createPostgresWerftStatusStore(db),
+    repositoryCommands: createPostgresRepositoryCommandStore(db),
     responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
     authorization,
   },

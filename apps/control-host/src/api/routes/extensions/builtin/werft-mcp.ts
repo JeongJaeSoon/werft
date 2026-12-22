@@ -2,6 +2,8 @@ import {
   type AuthorizationPolicy,
   docsPart,
   guidePart,
+  type RepositoryCommandStore,
+  repositoryCommandsPart,
   statusPart,
   type WerftMcpPart,
   type WerftMcpPartContext,
@@ -12,6 +14,7 @@ import { installedWerftDocs } from "../../../werft-docs.ts";
 /** What a part may read beyond the context. */
 export type WerftMcpPartDeps = {
   statusStore: WerftStatusStore;
+  repositoryCommands: RepositoryCommandStore;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -39,5 +42,6 @@ export function werftMcpParts(
     // The usage guide, its tool for an engine that takes no skill, and the
     // prompts for common checks.
     guidePart(context),
+    repositoryCommandsPart(deps.repositoryCommands),
   ];
 }
