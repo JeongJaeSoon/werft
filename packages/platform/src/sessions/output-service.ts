@@ -81,12 +81,14 @@ export function createSessionOutputService(deps: {
                 bytes: output.bytes,
                 sha256: null,
                 omitted: output.omitted,
+                lines: null,
               }
             : {
                 path: output.path,
                 bytes: output.bytes,
                 sha256: output.sha256,
                 omitted: null,
+                lines: output.lines ?? null,
               },
         ),
       };

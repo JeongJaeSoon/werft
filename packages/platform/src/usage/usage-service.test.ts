@@ -11,6 +11,7 @@ import {
   memberLimitsResponseSchema,
   scopesForRole,
   sessionUsageResponseSchema,
+  USAGE_PERIOD_MAX_DAYS,
   type UsageToolsResponse,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
@@ -221,6 +222,7 @@ function service(
           until: period.until ?? readAt,
           sessionCount: 3,
           costUsd: "1.250000",
+          sessionByRequester: { personUsd: "1.000000", agentUsd: "0.250000" },
           providerTokens: 42,
           incompleteTurnCount,
           runSeconds: 90,
@@ -323,6 +325,7 @@ function service(
           outputTokens: 2,
           cacheReadInputTokens: 3,
           cacheCreationInputTokens: 4,
+          cacheCreation1hInputTokens: 3,
           unknownPrice: { callCount: 0, tokens: 0 },
         };
         return {
@@ -360,8 +363,10 @@ function service(
             outputTokens: 4,
             cacheReadInputTokens: 6,
             cacheCreationInputTokens: 8,
+            cacheCreation1hInputTokens: 6,
             costUsd: "1.250000",
             unknownPrice: { callCount: 0, tokens: 0 },
+            sessionByRequester: { personUsd: "1.000000", agentUsd: "0.250000" },
           },
         };
       },
@@ -410,7 +415,10 @@ function service(
           nextCursor: "next",
         };
       },
-      usageToolDays: async () => [{ date: "2026-10-01", calls: 1 }],
+      usageToolDays: async (filter, tools) => {
+        askedDays.push({ filter, tools });
+        return [{ date: "2026-10-01", calls: 1, failed: 1 }];
+      },
       usageOutcomes: async (filter, period) => {
         asked.push(filter);
         const figures = {
@@ -449,6 +457,7 @@ function service(
 }
 
 const askedCalls: UsageToolCallsFilter[] = [];
+const askedDays: unknown[] = [];
 
 const query = (scope: "installation" | "me") =>
   usageSummaryQuerySchema.parse({ scope, since: "2026-10-01" });
@@ -649,6 +658,7 @@ describe("usage service", () => {
       testCaller(WORKSPACE),
     ]) {
       asked.length = 0;
+      askedDays.length = 0;
       queueFlowAsked.length = 0;
       for (const read of [
         () => service().getInstallationLimits(caller),
@@ -667,6 +677,7 @@ describe("usage service", () => {
         expect((error as SessionServiceError).code).toBe("FORBIDDEN");
       }
       expect(asked).toEqual([]);
+      expect(askedDays).toEqual([]);
       expect(queueFlowAsked).toEqual([]);
     }
     asked.length = 0;
@@ -774,12 +785,21 @@ describe("usage service", () => {
 
   test("tools for scope=me count what the caller started, as the summary does, with a description only where one was declared", async () => {
     asked.length = 0;
+    askedDays.length = 0;
     const body = await service().getUsageTools(
       user("member"),
       toolsQuery("me"),
     );
     const me = { kind: "user" as const, ownerId: WORKSPACE, userId: USER };
+    // Every tool's days: the same scope and period, no name.
+    expect(askedDays).toEqual([
+      {
+        filter: me,
+        tools: { period: { since: new Date("2026-10-01T00:00:00Z") } },
+      },
+    ]);
     expect(usageToolsResponseSchema.parse(body)).toEqual({
+      per_day: [{ date: "2026-10-01", calls: 1, failed: 1 }],
       tools: [
         tool("Bash", { calls: 3 }),
         tool("mcp__docs__find", { calls: 3, description: "Finds a page" }),
@@ -800,6 +820,33 @@ describe("usage service", () => {
       ],
     });
     expect(asked).toEqual([me, me]);
+  });
+
+  test("tools over a period longer than USAGE_PERIOD_MAX_DAYS answer as before, without per_day", async () => {
+    const until = new Date("2026-10-01T00:00:00Z");
+    const period = (days: number) =>
+      usageToolsQuerySchema.parse({
+        scope: "installation",
+        since: new Date(until.getTime() - days * 86_400_000).toISOString(),
+        until: until.toISOString(),
+      });
+    askedDays.length = 0;
+    const longer = await service().getUsageTools(
+      user("admin"),
+      period(USAGE_PERIOD_MAX_DAYS + 1),
+    );
+    expect(askedDays).toEqual([]);
+    expect(usageToolsResponseSchema.parse(longer)).not.toHaveProperty(
+      "per_day",
+    );
+    const bounded = await service().getUsageTools(
+      user("admin"),
+      period(USAGE_PERIOD_MAX_DAYS),
+    );
+    expect(askedDays).toHaveLength(1);
+    const { per_day: perDay, ...rest } = bounded;
+    expect(perDay).toEqual([{ date: "2026-10-01", calls: 1, failed: 1 }]);
+    expect(longer).toEqual(rest);
   });
 
   test("tool calls read the caller's scope and show sessions as the caller sees them", async () => {
@@ -1104,6 +1151,7 @@ describe("usage service", () => {
       session_count: 3,
       cost_usd: "1.250000",
       cost_complete: true,
+      session_by_requester: { person_usd: "1.000000", agent_usd: "0.250000" },
       token_count: 42,
       unknown_price: { call_count: 0, token_count: 0 },
       admin_zeroed: { call_count: 0, token_count: 0, models: [] },
@@ -1270,15 +1318,34 @@ describe("usage service", () => {
       output_tokens: 2,
       cache_read_input_tokens: 3,
       cache_creation_input_tokens: 4,
+      // A part of the cache writes: token_count stays the four columns.
+      cache_creation_1h_input_tokens: 3,
       token_count: 10,
       cost_usd: "0.250000",
       unknown_price: { call_count: 0, token_count: 0 },
     });
     expect(response.totals).toMatchObject({
+      cache_creation_1h_input_tokens: 6,
       token_count: 20,
       cost_usd: "1.250000",
     });
     expect(response.totals.conversation).toBeUndefined();
+    const paged = usageBreakdownResponseSchema.parse(
+      await service().getUsageBreakdown(
+        user("admin"),
+        usageBreakdownQuerySchema.parse({
+          scope: "installation",
+          since: "2026-10-01",
+          by: "agent",
+          limit: 1,
+        }),
+      ),
+    );
+    expect(paged.rest).toMatchObject({
+      row_count: 1,
+      cache_creation_input_tokens: 4,
+      cache_creation_1h_input_tokens: 3,
+    });
     expect(response.rows[0]?.conversation).toEqual({
       call_count: 3,
       cost_usd: "0.060000",
@@ -1304,6 +1371,41 @@ describe("usage service", () => {
     expect(sumUsd([])).toBe("0");
   });
 
+  // A reader from before the split gives none, and the field stays out
+  // rather than read as $0 for both sides.
+  test("the summary and the breakdown totals carry the sessions' split by requester, and only when the reader gives it", async () => {
+    const split = { person_usd: "1.000000", agent_usd: "0.250000" };
+    const summary = usageSummaryResponseSchema.parse(
+      await service().getUsageSummary(user("admin"), query("installation")),
+    );
+    expect(summary.session_by_requester).toEqual(split);
+    const grouped = usageSummaryResponseSchema.parse(
+      await service().getUsageSummary(
+        user("admin"),
+        usageSummaryQuerySchema.parse({
+          scope: "installation",
+          since: "2026-10-01",
+          group_by: "user",
+        }),
+      ),
+    );
+    expect(grouped.session_by_requester).toBeUndefined();
+    const breakdown = usageBreakdownResponseSchema.parse(
+      await service().getUsageBreakdown(
+        user("admin"),
+        usageBreakdownQuerySchema.parse({
+          scope: "installation",
+          since: "2026-10-01",
+          by: "agent",
+        }),
+      ),
+    );
+    expect(breakdown.totals.session_by_requester).toEqual(split);
+    for (const row of breakdown.rows) {
+      expect(row).not.toHaveProperty("session_by_requester");
+    }
+  });
+
   test("breakdown token counts stop at the largest safe integer as provider_tokens does", async () => {
     const max = Number.MAX_SAFE_INTEGER;
     // One session at the cap plus one more call, and two sessions at it.
@@ -1313,6 +1415,7 @@ describe("usage service", () => {
       outputTokens: 1,
       cacheReadInputTokens: Number("18014398509481982"),
       cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
       costUsd: "0.000000",
       unknownPrice: { callCount: 0, tokens: 0 },
     };
@@ -1419,6 +1522,7 @@ describe("usage service", () => {
         outputTokens: token,
         cacheReadInputTokens: token,
         cacheCreationInputTokens: token,
+        cacheCreation1hInputTokens: token,
         unknown: count,
       });
     const notRead = async () => {
@@ -1492,6 +1596,9 @@ describe("usage service", () => {
               cache_creation_input_tokens: stopped(
                 tokens.cacheCreationInputTokens,
               ),
+              cache_creation_1h_input_tokens: stopped(
+                tokens.cacheCreation1hInputTokens,
+              ),
               token_count: stopped(
                 tokens.inputTokens +
                   tokens.outputTokens +
@@ -1512,6 +1619,7 @@ describe("usage service", () => {
               outputTokens: 1,
               cacheReadInputTokens: 0,
               cacheCreationInputTokens: 0,
+              cacheCreation1hInputTokens: 0,
               unknown: max + 5,
             },
           ],
@@ -1531,6 +1639,7 @@ describe("usage service", () => {
       outputTokens: 0,
       cacheReadInputTokens: 0,
       cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
       costUsd,
       unknownPrice: unknown,
     });

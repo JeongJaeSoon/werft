@@ -166,6 +166,12 @@ fi
 # The install's hook judges too, with the addresses the isolation-check-targets
 # hook handed over, though no Service of the release existed when it rendered.
 isolation_verdict isolated
+# What kind's network lets through is not held, only that the Pod was given
+# its node's address and tried both ports.
+for port in 10250 22; do
+  grep -E "^(WARNING  |ok       )node port ${port} |^UNKNOWN  node port ${port} was not determined: the connection failed" <<<"$isolation_log" ||
+    fail "the isolation check did not try the node's port ${port}"
+done
 handoff_matches
 pass
 
