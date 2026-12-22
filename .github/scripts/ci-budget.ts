@@ -64,7 +64,7 @@ export function layerOf(path: string, text: string): "unit" | "integration" {
     : "unit";
 }
 
-const unescape = (text: string) =>
+const unescapeXml = (text: string) =>
   text
     .replaceAll("&quot;", '"')
     .replaceAll("&apos;", "'")
@@ -85,7 +85,7 @@ export function junitTimes(xml: string) {
     const time = /\btime="([\d.]+)"/.exec(tag)?.[1];
     // A file's own suite names the file; a describe inside it does not.
     if (name !== undefined && name === file && time !== undefined)
-      files.push({ file: unescape(file), seconds: Number(time) });
+      files.push({ file: unescapeXml(file), seconds: Number(time) });
   }
   return { total, files };
 }
@@ -174,7 +174,9 @@ export function summaryOf(over: Over[]): string {
     "",
     "| Over budget | Took | Budget |",
     "|---|---|---|",
-    ...over.map(({ what, took, budget }) => `| ${what} | ${took} | ${budget} |`),
+    ...over.map(
+      ({ what, took, budget }) => `| ${what} | ${took} | ${budget} |`,
+    ),
     "",
   ].join("\n");
 }
@@ -239,7 +241,9 @@ function check(args: string[]) {
     runCreatedAt: run.created_at,
   });
   for (const { what, took, budget } of over)
-    console.log(`::warning title=ci-budget::${what} took ${took}, over ${budget}`);
+    console.log(
+      `::warning title=ci-budget::${what} took ${took}, over ${budget}`,
+    );
   console.log(`${over.length} over budget`);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryOf(over));
