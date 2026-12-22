@@ -7,8 +7,13 @@
 # for the proxy, the API, the database and another worker, and one docker
 # session Pod running dockerd as root in its VM.
 #
-#   HYPERVISOR=qemu|clh DOCKER_DISK=loop|direct WORKER_KINDS="docker-kata kata runc gvisor" \
-#     OUT_DIR=<dir> deploy/kata-check/run.sh
+#   HYPERVISOR=qemu|clh DOCKER_DISK=loop|direct CNI=flannel|calico \
+#     WORKER_KINDS="docker-kata kata runc gvisor" OUT_DIR=<dir> deploy/kata-check/run.sh
+#
+# CNI picks who enforces the policies: k3s's flannel with its embedded
+# NetworkPolicy controller, or Calico from its own manifest as released. On
+# Calico a third mutation (M3) lets the docker Pod send from any source, the
+# setting Calico's source check answers to, and N4 must then arrive.
 #
 # WORKER_KINDS picks what is tried: docker-kata is the docker session Pod and
 # every scene; kata, runc and gvisor are plain workers (plain.yaml, the
@@ -37,6 +42,12 @@ esac
 DOCKER_DISK="${DOCKER_DISK:-loop}"
 case "$DOCKER_DISK" in loop | direct) ;; *)
   echo "DOCKER_DISK must be loop or direct, not '${DOCKER_DISK}'" >&2
+  exit 1
+  ;;
+esac
+CNI="${CNI:-flannel}"
+case "$CNI" in flannel | calico) ;; *)
+  echo "CNI must be flannel or calico, not '${CNI}'" >&2
   exit 1
   ;;
 esac
@@ -72,6 +83,8 @@ KATA_CHART_SHA256="196daadcab44690df4c17bc406c3ddb40f5909e1c320d34e5b56e15fde457
 KUBECTL_IMAGE="quay.io/kata-containers/kubectl@sha256:1bf71c9b5c7d08e7f7e36eb7e5924139b1e63fb09fab05dc0de34a760ff343f3"
 HELM_VERSION="v4.3.0"
 HELM_SHA256="86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb"
+CALICO_URL="https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml"
+CALICO_SHA256="3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"
 GVISOR_URL="https://storage.googleapis.com/gvisor/releases/release/20261214/x86_64/gvisor.tar.bz2"
 GVISOR_SHA512="d35b77097cb495e00b506532a66fd0459563cf20aee32df660eed4c51da48f4f39af2551b30cdca0d4e68c51c421ea78a92da22d6e6d4655d756887df9298181"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
@@ -93,6 +106,7 @@ fi
 if has_kind docker-kata; then
   SETUP+=(docker-pod inner)
   SCENES+=(controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n10 m1 n10-off n9 n4 n3 m2)
+  [ "$CNI" = calico ] && SCENES+=(m3)
 fi
 ALL="slot hostnet bridge"
 
@@ -230,11 +244,27 @@ step_k3s() {
   sudo install -m 0755 "$work/helm/helm" /usr/local/bin/helm
   if has_kind gvisor; then install_gvisor "$work"; fi
   # Flannel and the embedded NetworkPolicy controller are k3s defaults.
+  local cni=()
+  [ "$CNI" = calico ] && cni=(--flannel-backend=none --disable-network-policy)
   sudo systemd-run --unit=k3s --property=Restart=no /usr/local/bin/k3s server \
     --disable=traefik --disable=servicelb --disable=metrics-server \
-    --write-kubeconfig-mode=644
+    --write-kubeconfig-mode=644 "${cni[@]}"
+  if [ "$CNI" = calico ]; then install_calico "$work"; fi
   retry 30 kubectl wait --for=condition=Ready node --all --timeout=20s
   kubectl get node -o wide
+}
+
+# Calico's manifest as released, its address pool set to k3s's Pod range and
+# nothing else changed; its Felix settings go to the artifact.
+install_calico() {
+  local work=$1
+  retry 30 kubectl get node
+  curl -fsSLo "$work/calico.yaml" "$CALICO_URL"
+  verify_sha256 "$work/calico.yaml" "$CALICO_SHA256"
+  yq '(select(.kind == "DaemonSet" and .metadata.name == "calico-node") | .spec.template.spec.containers[] | select(.name == "calico-node") | .env) += [{"name": "CALICO_IPV4POOL_CIDR", "value": "10.42.0.0/16"}]' \
+    "$work/calico.yaml" | kubectl apply --server-side --force-conflicts -f - >/dev/null
+  kubectl -n kube-system rollout status daemonset/calico-node --timeout=600s
+  kubectl -n kube-system rollout status deployment/calico-kube-controllers --timeout=600s
 }
 
 step_kata() {
@@ -709,6 +739,16 @@ scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answ
   kubectl apply -f "$OUT_DIR/applied-on.yaml"
 }
 
+scene_m3() { # mutation (Calico): with source spoofing allowed for the docker Pod, a borrowed source arrives
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Any"}}'
+  kubectl -n "$DOCKER_NS" annotate pod "$POD" --overwrite 'cni.projectcalico.org/allowedSourcePrefixes=["0.0.0.0/0"]'
+  sleep 15
+  arrive M3 slot "${POD_CIDR%.*}.250" "an unused Pod-range" arrived
+  arrive M3 slot 192.0.2.10 "an outside" arrived
+  kubectl -n "$DOCKER_NS" annotate pod "$POD" 'cni.projectcalico.org/allowedSourcePrefixes-'
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Disabled"}}'
+}
+
 # --- report ----------------------------------------------------------------
 
 collect() { # diagnostics, whether or not a step failed
@@ -722,6 +762,9 @@ collect() { # diagnostics, whether or not a step failed
   kubectl -n "$RELEASE" exec proxy -c squid -- cat /var/log/squid/access.log >"$d/proxy-access.log" 2>&1
   kubectl get netpol -A -o yaml >"$d/netpol.yaml" 2>&1
   kubectl get validatingadmissionpolicybinding -o yaml >"$d/bindings.yaml" 2>&1
+  # Which rule dropped what: the packet counts of the node's filter rules.
+  sudo iptables-save -c 2>&1 | tee "$d/iptables.txt" >/dev/null
+  [ "$CNI" = calico ] && kubectl get felixconfiguration -o yaml >"$d/felix.yaml" 2>&1
   sudo journalctl -u k3s -n 400 --no-pager 2>&1 | tee "$d/k3s-journal.txt" >/dev/null
   in_slot sh -c 'echo "## /dev"; ls /dev; echo "## /proc/partitions"; cat /proc/partitions; echo "## mounts"; cat /proc/mounts' >"$d/guest-docker-slot.txt" 2>&1
 }
@@ -759,7 +802,7 @@ kinds_table() {
 
 summary() {
   {
-    echo "## Kata docker NetworkPolicy check (${HYPERVISOR}, docker disk ${DOCKER_DISK}, workers: ${WORKER_KINDS})"
+    echo "## Kata docker NetworkPolicy check (${CNI}, ${HYPERVISOR}, docker disk ${DOCKER_DISK}, workers: ${WORKER_KINDS})"
     echo
     echo "| setup step | result |"
     echo "| --- | --- |"
@@ -771,9 +814,9 @@ summary() {
     echo
     echo "| scene | verdict |"
     echo "| --- | --- |"
-    for s in C DNS N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 M1 M2; do echo "| ${s} | $(verdict "$s") |"; done
+    for s in C DNS N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 M1 M2 M3; do echo "| ${s} | $(verdict "$s") |"; done
     echo
-    echo "M1 and M2 are the mutations: \"as expected\" there means the way opened once its rule was gone."
+    echo "M1, M2 and M3 (Calico only) are the mutations: \"as expected\" there means the way opened once its rule was gone."
     echo
     kinds_table
     echo
