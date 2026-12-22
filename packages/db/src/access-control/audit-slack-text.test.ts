@@ -57,6 +57,21 @@ async function session(
   return id;
 }
 
+test("audit read fills a turn whose Slack source was deleted", async () => {
+  const workspaceId = randomUUID();
+  const id = await session(workspaceId, "slack", "derived");
+  await db
+    .update(schema.turns)
+    .set({ message: "deleted in Slack", terminalReason: "because" })
+    .where(eq(schema.turns.sessionId, id));
+  const read = (ownerId: string) =>
+    auditReads(db).auditDeletedTexts(ownerId, id, ["1"]);
+  expect([...(await read(workspaceId))]).toEqual([
+    ["1", { message: "deleted in Slack", terminal_reason: "because" }],
+  ]);
+  expect(await read(randomUUID())).toEqual(new Map());
+});
+
 test("audit reads hide Slack text only once the primary owner turns it on, with a receipt", async () => {
   const workspaceId = randomUUID();
   await db
@@ -74,20 +89,6 @@ test("audit reads hide Slack text only once the primary owner turns it on, with 
   const ids = [fromSlack, named, fromWeb];
 
   expect(await auditHiddenTitles(db, workspaceId, ids)).toBeNull();
-
-  // The instruction every other read leaves out once Slack deleted it.
-  const deleted = () =>
-    auditReads(db).auditDeletedTexts(workspaceId, fromSlack, ["1"]);
-  await db
-    .update(schema.turns)
-    .set({ message: "deleted in Slack", terminalReason: "because" })
-    .where(eq(schema.turns.sessionId, fromSlack));
-  expect([...(await deleted())]).toEqual([
-    ["1", { message: "deleted in Slack", terminal_reason: "because" }],
-  ]);
-  expect(
-    await auditReads(db).auditDeletedTexts(randomUUID(), fromSlack, ["1"]),
-  ).toEqual(new Map());
 
   const set = (userId: string) =>
     createPostgresAuditSlackTextSetting(db).setAuditSlackTextHidden({
@@ -107,6 +108,15 @@ test("audit reads hide Slack text only once the primary owner turns it on, with 
   expect(await auditHiddenTitles(db, workspaceId, ids)).toEqual(
     new Set([fromSlack]),
   );
+  // Another workspace with the switch on learns nothing about these.
+  const elsewhere = randomUUID();
+  await db.insert(schema.workspaces).values({
+    id: elsewhere,
+    slug: `ws-${elsewhere}`,
+    name: "ws",
+    settings: { audit_slack_text_hidden: true },
+  });
+  expect(await auditHiddenTitles(db, elsewhere, ids)).toEqual(new Set());
   const receipts = await db
     .select({ id: schema.receipts.id, result: schema.receipts.result })
     .from(schema.receipts)
