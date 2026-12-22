@@ -3477,8 +3477,8 @@
     {
       "idx": 671,
       "version": "7",
-      "when": 1797898238041,
-      "tag": "0671_proposal_channel_mention_only",
+      "when": 1797896480897,
+      "tag": "0671_workspace_primary_owner",
       "breakpoints": true
     }
   ]
