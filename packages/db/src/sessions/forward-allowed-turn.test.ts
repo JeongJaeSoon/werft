@@ -482,6 +482,37 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
     ]);
   });
 
+  test("[보안] a name a wildcard row opened goes on the access log as the name reached, with the row that opened it", async () => {
+    const { fence, answer } = await forwarding();
+    const [session] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, fence.sessionId));
+    await fixtureEgressEntry(db, {
+      workspaceId: session?.workspaceId ?? "",
+      host: "*.docs.example.com",
+    });
+    expect(await answer("cdn.docs.example.com")).toMatchObject({
+      answer: { decision: "allow" },
+    });
+    expect(await answer("api.example.com")).toMatchObject({
+      answer: { decision: "allow" },
+    });
+    expect(
+      await db
+        .select({
+          host: egressAccesses.host,
+          allowedBy: egressAccesses.allowedBy,
+        })
+        .from(egressAccesses)
+        .where(eq(egressAccesses.sessionId, fence.sessionId))
+        .orderBy(egressAccesses.host),
+    ).toEqual([
+      { host: "api.example.com", allowedBy: null },
+      { host: "cdn.docs.example.com", allowedBy: "*.docs.example.com" },
+    ]);
+  });
+
   test("with the access row's write failing, an allowed address is answered no allow and no row is left", async () => {
     const { fence, answer } = await forwarding();
     await client.exec(`
