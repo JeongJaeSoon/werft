@@ -9,6 +9,11 @@ import { rowsOf } from "../statement-rows.ts";
  * or went there and did not fail. A notice that went to another channel, or
  * failed, leaves the welcome owed.
  *
+ * The channel's introduction takes the welcome's place too: while it waits or
+ * goes out, and once it is posted or greeted. One closed with nothing posted
+ * (silent, expired, withdrawn, recorded, guests present) leaves the welcome
+ * owed.
+ *
  * The welcome's key is `deployment-welcome:<agent>:<home binding>`
  * (`deploymentWelcomeKey`); a home that heard under an older binding or key is
  * found when the welcome is enqueued, so it stays in this list until then.
@@ -43,6 +48,12 @@ export function createPostgresWelcomeDueStore(db: Database): WelcomeDueStore {
               AND (n.id IS NULL
                 OR (n.channel_id = b.external_surface_id AND n.status <> 'failed')),
               false)
+            AND NOT EXISTS (
+              SELECT 1 FROM channel_introductions ci
+              WHERE ci.installation_id = b.installation_id
+                AND ci.channel_id = b.external_surface_id
+                AND ci.state IN ('awaiting_join', 'awaiting_approval', 'queued',
+                  'turn_queued', 'posting', 'posted', 'greeted'))
             AND NOT EXISTS (
               SELECT 1 FROM slack_outbox o
               WHERE o.dedupe_key = 'deployment-welcome:' || lower(b.agent_id::text)

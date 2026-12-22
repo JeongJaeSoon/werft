@@ -11,6 +11,7 @@ import {
   agentReleases,
   agents,
   agentVersions,
+  channelIntroductions,
   memberTeams,
   slackApps,
   slackInstallations,
@@ -244,6 +245,50 @@ test("a notice that went to another channel, or failed, leaves the welcome owed"
   await noticed(elsewhere, "C0HOME000", "failed");
   expect(await dueIds()).toEqual([elsewhere.agentId]);
 });
+
+// The home's introduction, written in `state` as its pass leaves it there.
+async function introduced(
+  w: Awaited<ReturnType<typeof world>>,
+  state: (typeof channelIntroductions.$inferInsert)["state"],
+) {
+  const awaits = state === "awaiting_join" || state === "awaiting_approval";
+  await db.insert(channelIntroductions).values({
+    installationId: w.installationId,
+    channelId: "C0HOME000",
+    workspaceId: w.workspaceId,
+    agentId: w.agentId,
+    inviterSlackUserId: state === "awaiting_join" ? null : "U0PERSON",
+    state,
+    queuedAt: awaits ? null : new Date(),
+    turnId: ["turn_queued", "recorded", "posting", "posted", "silent"].includes(
+      state,
+    )
+      ? randomUUID()
+      : null,
+  });
+}
+
+test.each<[string, boolean]>([
+  ["awaiting_join", false],
+  ["awaiting_approval", false],
+  ["queued", false],
+  ["turn_queued", false],
+  ["posting", false],
+  ["posted", false],
+  ["greeted", false],
+  ["silent", true],
+  ["expired", true],
+  ["withdrawn", true],
+  ["recorded", true],
+  ["guests_present", true],
+])(
+  "a home whose introduction is %s: welcome owed is %p",
+  async (state, owed) => {
+    const w = await world();
+    await introduced(w, state as never);
+    expect(await dueIds()).toEqual(owed ? [w.agentId] : []);
+  },
+);
 
 test("pages come in agent id order after the cursor", async () => {
   const ids = (await Promise.all([world(), world(), world()]))
