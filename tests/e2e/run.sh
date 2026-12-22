@@ -30,6 +30,11 @@
 # tests/compose-scenes in place of the suites, for CI's `compose-scenes`
 # (tests/compose-scenes/run.sh, which checks the teardown after).
 #
+#   tests/e2e/run.sh --otel-ingest
+#
+# tests/otel-ingest on a stack with trace export on, to a collector that
+# writes to $E2E_OUT/otel, and the conversation runtime on: CI's `otel-ingest`.
+#
 # Needs Docker Engine 28+ (the worker network's isolated gateway mode) and
 # bun. Leaves nothing behind unless E2E_KEEP=1: the compose project, the
 # worker containers, networks and volumes the scheduler made for this run's
@@ -84,10 +89,12 @@ local_model=""
 conformance=""
 shard=""
 scenes=""
+otel=""
 case "$*" in
   "") unset E2E_MODEL_MODE ;;
   "--shard 1"|"--shard 2"|"--shard 3") unset E2E_MODEL_MODE; shard="${2}" ;;
   --compose-scenes) unset E2E_MODEL_MODE; scenes=1 ;;
+  --otel-ingest) unset E2E_MODEL_MODE; otel=1 ;;
   "--conformance claude_agent_sdk")
     # The engine-parametrized suite (tests/conformance) on the same stack
     # lifecycle: one engine's worker image, its fake provider, the scripted
@@ -108,7 +115,7 @@ case "$*" in
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-3}" ;;
   --local-model) local_model=1; model_overlay=infra/compose.local-model.yml; export E2E_MODEL_MODE=local
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-25}" ;;
-  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --real-model | --local-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
+  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --otel-ingest | --real-model | --local-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
 esac
 # The shared worker network is for load runs: its workers reach each other,
 # so no suite that relies on network isolation between sessions runs there.
@@ -185,6 +192,22 @@ mkdir -p "$out/workers"
 # What a later teardown check names (tests/compose-scenes/run.sh).
 echo "$project" >"$out/project"
 
+# --otel-ingest: trace export on, to the collector of tests/otel-ingest,
+# and the conversation runtime on with a bearer of this run's own. Only this
+# stack's; the compose defaults stay as they are.
+otel_files=()
+if [ -n "$otel" ]; then
+  otel_files=(-f infra/compose.conversation-runtime.yml -f tests/otel-ingest/compose.yml)
+  mkdir -p "$out/otel"
+  OTEL_INGEST_OUT="$(cd "$out/otel" && pwd)"
+  OTEL_INGEST_USER="$(id -u):$(id -g)"
+  CONVERSATION_RUNTIME_TOKEN="otel-ingest-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  export OTEL_INGEST_OUT OTEL_INGEST_USER CONVERSATION_RUNTIME_TOKEN
+  export OTEL_TRACES_EXPORTER=otlp
+  export OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+  export TRACE_INGEST_URL=http://api:4319
+fi
+
 # The project name, which stack-cleanup requires: no other stack has it.
 export EXECUTION_INSTALLATION_ID="$project"
 export API_IMAGE="werft-control-host:${project}"
@@ -202,7 +225,7 @@ volume_label="${EXECUTION_VOLUME_LABEL_NAMESPACE:-werft}.installation=${EXECUTIO
 dc() {
   docker compose -p "$project" -f infra/compose.yml -f tests/e2e/compose.yml \
     -f tests/e2e/compose.cleanup.yml ${slack_files[@]+"${slack_files[@]}"} \
-    -f "$model_overlay" \
+    ${otel_files[@]+"${otel_files[@]}"} -f "$model_overlay" \
     ${E2E_COMPOSE_OVERRIDE:+-f "$E2E_COMPOSE_OVERRIDE"} \
     ${E2E_COMPOSE_CACHE:+-f "$E2E_COMPOSE_CACHE"} --profile apps "$@"
 }
@@ -303,7 +326,7 @@ claude_version="$(dc logs --no-color worker 2>/dev/null | sed -n 's/.*| //p' | t
 sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p' \
   packages/adapters/runtimes/claude/package.json)"
 {
-  echo "command: tests/e2e/run.sh${real_model:+ --real-model}${local_model:+ --local-model}${conformance:+ --conformance ${conformance}}${shard:+ --shard ${shard}}${scenes:+ --compose-scenes}"
+  echo "command: tests/e2e/run.sh${real_model:+ --real-model}${local_model:+ --local-model}${conformance:+ --conformance ${conformance}}${shard:+ --shard ${shard}}${scenes:+ --compose-scenes}${otel:+ --otel-ingest}"
   echo "tested_sha: ${sha} (uncommitted paths: ${dirty})"
   echo "docker_engine: ${docker_version}"
   echo "api_image: ${API_IMAGE} $(image_id "$API_IMAGE")"
@@ -402,6 +425,8 @@ elif [ -n "$real_model$local_model" ]; then
   suites=(./tests/e2e/real-model.e2e.ts)
 elif [ -n "$scenes" ]; then
   suites=(./tests/compose-scenes/*.scene.ts)
+elif [ -n "$otel" ]; then
+  suites=(./tests/otel-ingest/*.scene.ts)
 else
   # The MCP suites first: the other suites leave their sessions holding
   # every execution slot.

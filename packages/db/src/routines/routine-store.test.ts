@@ -332,6 +332,9 @@ describe("routine store", () => {
       "thread_work_stopped",
       "budget_refused",
       "membership_unconfirmed",
+      "unchanged",
+      "source_unreadable",
+      "awaited_input",
     ] as const;
     const recorded: unknown[] = [];
     for (const reason of reasons) {

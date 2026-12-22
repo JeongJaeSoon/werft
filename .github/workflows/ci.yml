@@ -12,7 +12,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, web-e2e, web-snapshots]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, otel-ingest, web-e2e, web-snapshots]
       update_snapshots:
         description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a person commits them)'
         type: boolean
@@ -70,6 +70,7 @@ jobs:
       # A main push plans it only for a commit a release needs, which runs it
       # whatever a reused PR run did.
       compose_scenes: ${{ steps.plan.outputs.compose_scenes }}
+      otel: ${{ steps.plan.outputs.otel }}
       web_e2e: ${{ steps.plan.outputs.web_e2e }}
       site: ${{ steps.plan.outputs.site }}
       quickstart: ${{ steps.plan.outputs.quickstart }}
@@ -323,7 +324,13 @@ jobs:
       - uses: ./.github/actions/bun-setup
       - id: install
         run: scripts/bun-install.sh --frozen-lockfile
-      - run: bun run typecheck
+      # A pull request typechecks the packages its merge changed and the ones
+      # that depend on them (everything when a root or typecheck config
+      # changed); a main push and a manual run typecheck everything.
+      - if: github.event_name == 'pull_request'
+        run: bun scripts/changed.ts typecheck --base HEAD^1
+      - if: github.event_name != 'pull_request'
+        run: bun run typecheck
       - if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun run lint
       - if: '!cancelled() && steps.install.outcome == ''success'''
@@ -701,7 +708,7 @@ jobs:
   # Heavy jobs stay cancellable; this required gate rejects missing or cancelled results.
   # The scenario and the guides reach it as the verdicts of their own gates.
   integration:
-    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack, compose-scenes, web-e2e, web-snapshots]
+    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
     if: >-
       always()
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -776,11 +783,12 @@ jobs:
                 "sdk-pack-smoke": ($plan.sdk_pack == "true"),
                 "ui-pack": ($plan.ui_pack == "true"),
                 "compose-scenes": ($plan.compose_scenes == "true"),
+                "otel-ingest": ($plan.otel == "true"),
                 "web-e2e": ($plan.web_e2e == "true"),
                 "web-snapshots": ($plan.web_e2e == "true")
               } as $expected
             | (["all", "integration"] | index($only) != null)
-              and (["k8s", "sdk_pack", "ui_pack", "compose_scenes", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["k8s", "sdk_pack", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
           ' <<<"$RESULTS" >/dev/null; then
@@ -1486,6 +1494,45 @@ jobs:
         with:
           name: compose-scenes-record
           path: ${{ runner.temp }}/compose-scenes
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Trace ingest on the compose stack (tests/otel-ingest), read at a collector
+  # the api exports to: a session worker's spans arrive through the ingest
+  # listener; the conversation runtime's lane takes a span only under the
+  # turn's lease (403 for another lease) and a live runtime token (401 once it
+  # is rotated out), and a refused span never reaches the collector. A pull
+  # request runs it for its own paths (ci-plan.sh is_otel_path), a main push
+  # only for a commit a release needs; `integration` holds the result to that
+  # plan.
+  otel-ingest:
+    needs: [changes, main-push-delay]
+    if: >-
+      needs.changes.outputs.otel == 'true'
+      && contains(fromJSON('["all","otel-ingest"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/image-cache
+      - name: Trace ingest against the compose stack
+        env:
+          E2E_COMPOSE_OVERRIDE: tests/e2e/compose.ci-mirror.yml
+          E2E_COMPOSE_CACHE: tests/e2e/compose.ci-cache.yml
+          E2E_OUT: ${{ runner.temp }}/otel-ingest
+        run: tests/e2e/run.sh --otel-ingest
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: otel-ingest-record
+          path: ${{ runner.temp }}/otel-ingest
           if-no-files-found: ignore
           retention-days: 14
 

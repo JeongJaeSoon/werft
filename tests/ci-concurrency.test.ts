@@ -536,15 +536,18 @@ describe("ci.yml main push group", () => {
       [
         "agent-sdk-compat",
         "check-part",
+        "compose-scenes",
         "conformance",
         "docs",
         "e2e",
         "helm-chart",
         "integration-domain",
         "k8s-smoke",
+        "otel-ingest",
         "quickstart",
         "sdk-pack-smoke",
         "ui-pack",
+        "web-e2e",
         "workspace-quota",
       ].sort(),
     );
@@ -558,6 +561,9 @@ describe("ci.yml main push group", () => {
       helm: "true",
       k8s: "true",
       conformance: "true",
+      compose_scenes: "true",
+      otel: "true",
+      web_e2e: "true",
       reused: "",
       dropped: "",
     };
