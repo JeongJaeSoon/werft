@@ -277,7 +277,7 @@ function courses(): Try[][] {
   return out;
 }
 
-test("every course of a web input's tries ends where the try table says: three tries at most, one out at a time, a try its writer never queued queued again once, one never taken in 30 min the last, each try marked done once, and no Slack call", async () => {
+test("every course of a web input's tries ends where the try table says: three tries at most, one out at a time, a try its writer never queued queued again once, one never taken in 2 min the last, each try marked done once, and no Slack call", async () => {
   const cases = courses();
   for (const course of cases) {
     const name = course.map((step) => `${step.run}/${step.lost}`).join(" → ");
