@@ -1778,32 +1778,6 @@ export function createPostgresSessionReader(
                   : query.last_turn_cut_off === "true"
                     ? LAST_TURN_CUT_OFF
                     : not(LAST_TURN_CUT_OFF),
-                query.agent_id
-                  ? inArray(
-                      sessions.agentReleaseId,
-                      db
-                        .select({ id: agentReleases.id })
-                        .from(agentReleases)
-                        .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-                        .where(
-                          and(
-                            eq(agentReleases.agentId, query.agent_id),
-                            // An agent the viewer may not use, or is outside,
-                            // filters like one that is not there, save one
-                            // the holding team holds, named on its sessions.
-                            agentNamedInSession(
-                              db,
-                              agents.workspaceId,
-                              {
-                                userId: viewer.userId,
-                                keyAgentId: viewer.keyAgentId ?? null,
-                              },
-                              agents.id,
-                            ),
-                          ),
-                        ),
-                    )
-                  : undefined,
                 cursor
                   ? sql`(${sessions.createdAt}, ${sessions.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
                   : undefined,

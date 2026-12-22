@@ -712,6 +712,45 @@ describe("GET /v1/sessions validation", () => {
     ]);
   });
 
+  test("counts take agent_id as the list does and refuse one that is not an id", async () => {
+    const seen: unknown[] = [];
+    const reader = app(
+      {
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return {
+            counts: {
+              queued: 0,
+              running: 0,
+              needs_input: 0,
+              idle: 0,
+              failed: 0,
+              stopped: 0,
+              cut_off: 0,
+            },
+            total: 0,
+          };
+        },
+      },
+      undefined,
+      allowing,
+    );
+    const headers = { Authorization: bearerFor("owner-a") };
+    const agent = crypto.randomUUID();
+    expect(
+      (
+        await reader.request(`/v1/sessions/counts?agent_id=${agent}`, {
+          headers,
+        })
+      ).status,
+    ).toBe(200);
+    expect(seen).toEqual([{ agent_id: agent }]);
+    expect(
+      (await reader.request("/v1/sessions/counts?agent_id=nope", { headers }))
+        .status,
+    ).toBe(400);
+  });
+
   test("accepts lists of public statuses and admission states on list and counts", async () => {
     const seen: unknown[] = [];
     const counts = {

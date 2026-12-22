@@ -334,6 +334,43 @@ describe("the fleet reads the sessions the list shows", () => {
     ]);
   });
 
+  test("session counts narrow to one agent like the list", async () => {
+    const reader = createPostgresSessionReader(db);
+    const counted = async (viewer: SessionViewer, agent_id: string) => {
+      const { counts, total } = await reader.countSessions(
+        ws,
+        { agent_id },
+        viewer,
+      );
+      const listed = await reader.listSessions(
+        ws,
+        { agent_id, limit: 100 },
+        viewer,
+      );
+      return { counts, total, listed: listed.items.length };
+    };
+    const creator = viewerOf(requester);
+    const a = await counted(creator, agentA);
+    expect(a.counts).toMatchObject({ needs_input: 2, running: 0, idle: 2 });
+    expect([a.total, a.listed]).toEqual([4, 4]);
+    const b = await counted(creator, agentB);
+    expect(b.counts).toMatchObject({ needs_input: 1, idle: 0 });
+    expect([b.total, b.listed]).toEqual([1, 1]);
+    // The channel's session is in agent A's count only for a confirmed member.
+    expect(
+      (await counted(viewerOf(member, [privConv]), agentA)).counts.needs_input,
+    ).toBe(2);
+    expect((await counted(viewerOf(member), agentA)).counts.needs_input).toBe(
+      1,
+    );
+    // An agent nobody has, or one the viewer is outside, counts nothing.
+    expect((await counted(creator, randomUUID())).total).toBe(0);
+    expect(await counted(viewerOf(stranger), agentA)).toMatchObject({
+      total: 0,
+      listed: 0,
+    });
+  });
+
   test("an agent whose sessions are all idle has no current task", async () => {
     const creator = viewerOf(requester);
     const byAgent = await fleet().agentFleet(ws, [agentA, agentB], creator);

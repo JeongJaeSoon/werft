@@ -1035,6 +1035,10 @@ const sessionFilterQuerySchema = z.object({
     description:
       "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.",
   }),
+  agent_id: agentIdSchema.optional().meta({
+    description:
+      "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
+  }),
   q: z.string().trim().min(1).max(SESSION_SEARCH_MAX_CHARS).optional().meta({
     description:
       "Matches a session whose title contains it, ignoring case, or whose id starts with it.",
@@ -1045,10 +1049,6 @@ export const listSessionsQuerySchema = paginationQuerySchema
     last_turn_cut_off: z.enum(["true", "false"]).optional().meta({
       description:
         "Keeps the sessions whose `last_turn_cut_off` is this value. With `status=idle`, `true` lists what `counts.cut_off` counts and `false` the rest of `counts.idle`.",
-    }),
-    agent_id: agentIdSchema.optional().meta({
-      description:
-        "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.",
     }),
   })
   .extend(sessionFilterQuerySchema.shape);

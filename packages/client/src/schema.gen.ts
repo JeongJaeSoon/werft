@@ -7292,11 +7292,6 @@ export interface components {
              * @enum {string}
              */
             last_turn_cut_off?: "true" | "false";
-            /**
-             * Format: uuid
-             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.
-             */
-            agent_id?: string;
             /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
             status?: string;
             /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
@@ -7306,6 +7301,11 @@ export interface components {
              * @enum {string}
              */
             relation?: "all" | "started" | "shared" | "administered";
+            /**
+             * Format: uuid
+             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             */
+            agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
@@ -7502,6 +7502,11 @@ export interface components {
              * @enum {string}
              */
             relation?: "all" | "started" | "shared" | "administered";
+            /**
+             * Format: uuid
+             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             */
+            agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
@@ -32406,10 +32411,10 @@ export interface operations {
                 /** @description How many items a page holds at most. */
                 limit?: number;
                 last_turn_cut_off?: "true" | "false";
-                agent_id?: string;
                 status?: string;
                 admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
+                agent_id?: string;
                 q?: string;
             };
             header?: never;
@@ -32744,6 +32749,7 @@ export interface operations {
                 status?: string;
                 admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
+                agent_id?: string;
                 q?: string;
             };
             header?: never;

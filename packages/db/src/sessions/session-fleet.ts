@@ -12,13 +12,14 @@ import {
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
+  agentNamedInSession,
   sessionRelationIs,
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
+import { agentReleases, agents, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
@@ -61,6 +62,32 @@ function filterSessions(
           ),
         ),
     hideCleanedUp ? not(sessionCleanedUp(sessions.id)) : undefined,
+    query.agent_id === undefined
+      ? undefined
+      : inArray(
+          sessions.agentReleaseId,
+          db
+            .select({ id: agentReleases.id })
+            .from(agentReleases)
+            .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+            .where(
+              and(
+                eq(agentReleases.agentId, query.agent_id),
+                // An agent the viewer may not use, or is outside, filters
+                // like one that is not there, save one the holding team
+                // holds, named on its sessions.
+                agentNamedInSession(
+                  db,
+                  agents.workspaceId,
+                  {
+                    userId: viewer.userId,
+                    keyAgentId: viewer.keyAgentId ?? null,
+                  },
+                  agents.id,
+                ),
+              ),
+            ),
+        ),
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),
@@ -78,8 +105,7 @@ function filterSessions(
 
 /**
  * What GET /v1/sessions, its counts and the fleet's lists all read, so a count
- * is always the list read to its end with the same filters; agent_id is the
- * list's alone.
+ * is always the list read to its end with the same filters.
  */
 export function sessionFilter(
   db: Database,
