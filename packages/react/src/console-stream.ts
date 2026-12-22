@@ -11,11 +11,13 @@ import {
   consoleFrameFilter,
   consoleFrameKey,
   consoleFramesKey,
+  meQuery,
   pendingRequestsQuery,
   scopedKey,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
+  workspacePermissionsQuery,
 } from "@werft-ai/core";
 import { useEffect, useState } from "react";
 import { useWerft } from "./provider.tsx";
@@ -267,21 +269,23 @@ export function useConsoleStream(enabled = true): { live: boolean } {
       readConsoleAgain(queryClient, client, ids),
     );
     let cover: ReturnType<typeof setInterval> | undefined;
+    const resync = () => {
+      void queryClient.invalidateQueries(meQuery(client));
+      void queryClient.invalidateQueries(workspacePermissionsQuery(client));
+      readConsoleAgain(queryClient, client, []);
+    };
     void subscribeConsoleEvents(client, {
       signal: stop.signal,
       onState: (state) => {
         setLive(state === "open");
         clearInterval(cover);
         if (state === "open") {
-          cover = setInterval(
-            () => readConsoleAgain(queryClient, client, []),
-            CONSOLE_COVER_MS,
-          );
+          cover = setInterval(resync, CONSOLE_COVER_MS);
         }
       },
       onEvent: (event) => {
         if (event.event === "resync") {
-          readConsoleAgain(queryClient, client, []);
+          resync();
           return;
         }
         applyConsoleChanges(queryClient, client, event.data.items);
