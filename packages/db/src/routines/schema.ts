@@ -73,6 +73,9 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "thread_work_stopped",
   "budget_refused",
   "membership_unconfirmed",
+  "unchanged",
+  "source_unreadable",
+  "awaited_input",
 ] as const satisfies readonly RoutineSkipReason[];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",
@@ -280,6 +283,9 @@ export const routineRuns = pgTable(
     // A skipped run only: the work it would have joined was paused on a
     // request nobody answered when its time came.
     awaitingInput: boolean("awaiting_input").notNull().default(false),
+    // A look-around run only: the mark of change each place it watches had
+    // when its time came, which the next time compares with.
+    marks: jsonb().$type<{ sourceId: string; mark: string | null }[]>(),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

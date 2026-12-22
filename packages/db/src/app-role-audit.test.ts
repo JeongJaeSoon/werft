@@ -720,6 +720,7 @@ describe("launch plans and the role the apps connect as", () => {
     ["agent_level", "'highest'"],
     ["installed_standard", "false"],
     ["installed_highest", "true"],
+    ["installed_lowest", "'highest'"],
     ["session_id", "gen_random_uuid()"],
     ["created_at", "now()"],
   ])("what a plan decided is not its to change: %s", async (column, value) => {
