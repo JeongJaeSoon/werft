@@ -409,6 +409,17 @@ describe("a light checkpoint", () => {
     expect(await read("left-behind.txt")).toBe("stale\n");
   });
 
+  test("leaves the workspace alone when the claim has no repository", async () => {
+    const from = await session(everyKindOfChange);
+    claimed = { repository: null };
+    const next = await replacement(from);
+
+    const failed = await next.restore().catch((error) => error);
+
+    expect(String(failed)).toContain("which this claim has not");
+    expect(await read("left-behind.txt")).toBe("stale\n");
+  });
+
   test("waits out a remote that does not answer, then restores", async () => {
     const from = await session(everyKindOfChange);
     let waits = 0;
@@ -567,6 +578,23 @@ describe("a light checkpoint whose base commit is gone", () => {
       (await stat(join(workspace, "untouched.txt"))).mode & 0o111,
     ).not.toBe(0);
   });
+
+  test.skipIf(!procfs)(
+    "is refused, not quietly short, when an untracked file cannot be written back",
+    async () => {
+      const from = await session(everyKindOfChange);
+      await rewriteRemote(rewritten);
+      // The branch now has a link where the session's folder was.
+      await symlink(scratch, join(other, "notes"));
+      await git(other, "add", "--all");
+      await git(other, "commit", "--quiet", "-m", "a link");
+      await git(other, "push", "--quiet", origin, "rewritten:main");
+      const next = await replacement(from);
+
+      await expect(next.restore()).rejects.toThrow();
+      expect(existsSync(join(scratch, "new.txt"))).toBe(false);
+    },
+  );
 
   test("puts what was only staged beside the file it was edited in", async () => {
     const from = await session(async () => {
