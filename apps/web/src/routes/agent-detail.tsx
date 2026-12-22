@@ -71,6 +71,7 @@ import {
   type Placed,
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
+import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
   SettingsTab,
@@ -306,6 +307,9 @@ function AgentView({
           manages={manages}
           mounted={hasShown("conversations")}
         />
+      </TabsContent>
+      <TabsContent {...tabPanel("proposals")}>
+        <ProposalsTab agentId={agent.id} mounted={hasShown("proposals")} />
       </TabsContent>
     </Tabs>
   );

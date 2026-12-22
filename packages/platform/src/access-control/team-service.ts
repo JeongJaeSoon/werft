@@ -285,6 +285,13 @@ export function createTeamService(deps: {
       return {
         items: page.items.map(({ id, name, role }) => ({ id, name, role })),
         next_cursor: page.nextCursor,
+        // Names alone: who to ask. The member list stays the admins'.
+        workspace_admins: (await store.workspaceAdmins(workspaceId)).map(
+          (admin) => ({
+            display_name: admin.displayName,
+            primary_owner: admin.primaryOwner,
+          }),
+        ),
       };
     },
 

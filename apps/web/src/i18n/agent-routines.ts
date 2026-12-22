@@ -29,6 +29,8 @@ export const agentRoutinesKo = {
   "agent.routines.state.unknown": "알 수 없음",
   "agent.routines.paused.person": "사람이 멈췄습니다.",
   "agent.routines.paused.misses": "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
+  "agent.routines.paused.ignored":
+    "제안을 낸 회차가 세 번 이어서 시작되지 않아 스스로 멈췄습니다.",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, 회차마다 새 스레드",
   "agent.routines.place.thread": "{channel}의 한 스레드",
@@ -197,6 +199,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.paused.person": "Paused by a person.",
   "agent.routines.paused.misses":
     "Paused itself after runs in a row could not run.",
+  "agent.routines.paused.ignored":
+    "Paused itself after three runs in a row proposed work no one started.",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, a new thread each run",
   "agent.routines.place.thread": "A thread in {channel}",
@@ -369,6 +373,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.paused.person": "人が停止しました。",
   "agent.routines.paused.misses":
     "実行できない回が続いたため自動で停止しました。",
+  "agent.routines.paused.ignored":
+    "提案を出した回が3回続けて開始されなかったため自動で停止しました。",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}、回ごとに新しいスレッド",
   "agent.routines.place.thread": "{channel} のスレッド",

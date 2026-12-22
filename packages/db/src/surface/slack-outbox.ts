@@ -73,8 +73,8 @@ import {
   lockedDeletedSource,
   lockedTurnReadDeleted,
   outboxSources,
+  proposalStateOfTurn,
   servedTitle,
-  taskProposalStateOfTurn,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
 import { providerThrottledNow } from "../limits/index.ts";
@@ -162,7 +162,7 @@ import {
   reportsWorkOnly,
 } from "./link-posting.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
+import { passesMute } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelShared } from "./slack-channel-left.ts";
 import {
@@ -178,8 +178,12 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
-import { promptCardOf, proposalCardOf } from "./slack-prompt-card.ts";
-import { ms, type Raw, released } from "./slack-shared.ts";
+import {
+  introductionCardOf,
+  promptCardOf,
+  proposalCardOf,
+} from "./slack-prompt-card.ts";
+import { ms, type Raw, released, SENT_CARD } from "./slack-shared.ts";
 import {
   createPostgresSlackThreadStatusStore,
   touchSlackThreadStatus,
@@ -287,9 +291,9 @@ const channelNotWaiting = (row: SQL) => sql`(
 // the link it names (a row from before the column: its session's link in its
 // thread) still taking it, and for an input notice its request still
 // waiting: a card's own request, or, for a turn's notice from before the
-// cards, any of its turn's; for a task proposal's post, its proposal not
-// expired. Checked again at claim, since a row can wait out a backoff after
-// any of it changed.
+// cards, any of its turn's; for a task or routine proposal's post, its
+// proposal not expired. Checked again at claim, since a row can wait out
+// a backoff after any of it changed.
 const addressed = (
   db: Database,
   alias: "c" | '"slack_outbox"',
@@ -454,7 +458,7 @@ const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 // Whether link `l` still takes the row: not revoked, and either the cleanup's
 // line or unmuted and posting its kind. A closed link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL AND (${cleanupNoticeRow(row)} OR (NOT l.muted
+  l.revoked_at IS NULL AND (${passesMute(row)} OR (NOT l.muted
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
     WHEN 'input_notice' THEN ${postsPrompts(sql.raw("l"))}
@@ -500,8 +504,8 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
-// A task proposal's [Start] stays up until its proposal expired; a started
-// one's post is marked by the start itself, once its session opened.
+// A task or routine proposal's [Start] stays up until it expired; a started
+// one's post is marked by the start itself, once it opened its work.
 const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
@@ -512,17 +516,12 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
-  WHEN ${row}.kind = 'task_proposal' THEN ${taskProposalStateOfTurn(
+  WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
   ELSE true END
 )`;
 };
-
-// The sent cards a redraw may still be owed, not one emptied (settle_idx).
-const SENT_CARD = sql`
-  o.kind IN ('input_notice', 'task_proposal') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
-  AND o.settle_state IS DISTINCT FROM 'abandoned' AND o.body ->> 'text' <> ''`;
 
 // Every CardChoice: the card still waits on its request.
 const CHOICES = sql.raw(
@@ -728,6 +727,7 @@ function createPostgresSlackCardSettleStore(
     },
 
     proposal: (claim) => proposalCardOf(db, claim.id),
+    introduction: (claim) => introductionCardOf(db, claim.id),
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(

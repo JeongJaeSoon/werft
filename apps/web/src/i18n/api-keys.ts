@@ -100,6 +100,7 @@ export const apiKeysKo = {
   "apiKeys.approveYes": "승인 가능",
   "apiKeys.approveNo": "승인 불가",
   "apiKeys.revokedAt": "폐기됨 {at}",
+  "apiKeys.revokedByAdmin": "관리자가 폐기함 · {reason}",
   "apiKeys.revoke": "폐기",
   "apiKeys.revokeFor": "{key} 폐기",
   "apiKeys.revokeTitle": "ID {id} 키를 폐기할까요?",
@@ -216,6 +217,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.approveYes": "Can approve",
   "apiKeys.approveNo": "Cannot approve",
   "apiKeys.revokedAt": "Revoked {at}",
+  "apiKeys.revokedByAdmin": "Revoked by an admin · {reason}",
   "apiKeys.revoke": "Revoke",
   "apiKeys.revokeFor": "Revoke {key}",
   "apiKeys.revokeTitle": "Revoke key ID {id}?",
@@ -241,7 +243,7 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.guide.agent.actsAs":
     "人ではなく、キー自体として動作します。このキーで開始したセッションはキーのものになります。",
   "apiKeys.guide.agent.issuerLeaves":
-    "発行者が離れても有効なままです。不要になったら自分で取り消してください。",
+    "発行者が離れても有効なままです。不要になったら自分で失効させてください。",
   "apiKeys.guide.agent.sessions":
     "選択したエージェントのセッションにのみアクセスできます。セッションを開始するときも、そのエージェントの設定を指定する必要があります。",
   "apiKeys.guide.agent.startSession":
@@ -329,15 +331,16 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.beyondLifetime": "最大有効期間の外",
   "apiKeys.approveYes": "承認可",
   "apiKeys.approveNo": "承認不可",
-  "apiKeys.revokedAt": "{at}に取り消し",
-  "apiKeys.revoke": "取り消し",
-  "apiKeys.revokeFor": "{key}を取り消し",
-  "apiKeys.revokeTitle": "キー ID {id} を取り消しますか？",
+  "apiKeys.revokedAt": "{at}に失効",
+  "apiKeys.revokedByAdmin": "管理者が失効させました · {reason}",
+  "apiKeys.revoke": "失効",
+  "apiKeys.revokeFor": "{key}を失効",
+  "apiKeys.revokeTitle": "キー ID {id} を失効させますか？",
   "apiKeys.keyId": "ID {id}",
   "apiKeys.idLabel": "ID",
   "apiKeys.copyIdFailed":
     "コピーできませんでした。ID を選択して手動でコピーしてください。",
   "apiKeys.revokeConsequence":
     "このキーを使っているものはすぐに動作しなくなります。この操作は元に戻せません。",
-  "apiKeys.revoked": "キーを取り消しました。",
+  "apiKeys.revoked": "キーを失効させました。",
 };

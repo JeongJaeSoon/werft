@@ -3,11 +3,13 @@ import { randomUUID } from "node:crypto";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   admitsBudgetReserve,
+  agentWorkBudget,
   assertBudgetAmount,
   type BudgetChoice,
   type BudgetRoot,
   budgetRefusalReason,
   budgetRootOfTurn,
+  budgetTakesAgentWork,
   chooseBudgetAccount,
 } from "./budget-accounts.ts";
 
@@ -619,5 +621,22 @@ describe("admitsBudgetReserve", () => {
         reserve,
       }),
     ).toBe(true);
+  });
+});
+
+describe("agentWorkBudget", () => {
+  const read = (costUsd: number, agentStopped: boolean) => ({
+    limit: { costUsd },
+    usage: { costUsd: { agentStopped } },
+  });
+
+  test.each([
+    ["no agent to read is none", null, "none"],
+    ["a budget of 0 is none, though it stops the work", read(0, true), "none"],
+    ["a budget that takes the work is takes", read(100, false), "takes"],
+    ["a budget that stopped the work is short", read(100, true), "short"],
+  ] as const)("%s", (_name, budget, expected) => {
+    expect(agentWorkBudget(budget)).toBe(expected);
+    expect(budgetTakesAgentWork(budget)).toBe(expected === "takes");
   });
 });

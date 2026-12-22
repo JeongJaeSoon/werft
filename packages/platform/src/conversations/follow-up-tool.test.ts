@@ -1,0 +1,450 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  ConversationId,
+  ConversationRuntimeId,
+  ConversationTopicId,
+  ConversationTurnId,
+  ConversationTurnLeaseId,
+  SlackChannelSharing,
+  SlackUserKind,
+} from "@werft-ai/contracts";
+import type { FollowUpToolArgs } from "@werft-ai/contracts/follow-ups";
+import {
+  createFollowUpTool,
+  type FollowUpChain,
+  QUIET_FOLLOW_UP_CHAIN,
+} from "./follow-up-tool.ts";
+import type {
+  ConversationReadToolStore,
+  ConversationToolAdmission,
+  ConversationToolTurn,
+} from "./ports/conversation-read-tool-store.ts";
+import type {
+  FollowUpArm,
+  FollowUpArmInput,
+  FollowUpArming,
+  FollowUpCancelInput,
+  FollowUpRecord,
+} from "./ports/follow-up-store.ts";
+import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
+
+const id = () => crypto.randomUUID();
+const NOW = Date.parse("2026-12-16T09:00:00.000Z");
+const SET: FollowUpToolArgs = {
+  action: "set",
+  after_minutes: 60,
+  note: "Check whether the PR was reviewed.",
+};
+const TAKES = {
+  limit: { costUsd: 100 },
+  usage: { costUsd: { agentStopped: false } },
+};
+
+function turnOf(
+  requester: { kind: string; id: string },
+  place: ConversationToolTurn["place"] = {
+    kind: "channel",
+    teamId: "T1",
+    channelId: "C1",
+    private: false,
+  },
+): ConversationToolTurn {
+  return {
+    turnId: id() as ConversationTurnId,
+    workspaceId: id(),
+    agentId: id(),
+    conversationId: id() as ConversationId,
+    topicId: id() as ConversationTopicId,
+    requester,
+    installationId: id(),
+    place,
+    thread: null,
+  };
+}
+
+const person = () => turnOf({ kind: "user", id: id() });
+const agentTurn = () => turnOf({ kind: "agent", id: id() });
+
+function rig(
+  turn: ConversationToolTurn,
+  options: {
+    admission?: ConversationToolAdmission;
+    arming?: Partial<FollowUpArming> | null;
+    sharing?: SlackChannelSharing | null | "unbound";
+    budget?: typeof TAKES | null;
+    arm?: (input: FollowUpArmInput) => FollowUpArm;
+    open?: boolean;
+    chain?: FollowUpChain;
+    noChains?: boolean;
+    token?: ConversationRuntimeToken;
+  } = {},
+) {
+  const seen = {
+    admitted: [] as string[],
+    admit: [] as Parameters<ConversationReadToolStore["admit"]>[0][],
+    arming: [] as { workspaceId: string; turnId: string }[],
+    budgetOf: [] as [string, string][],
+    armingRead: 0,
+    armed: [] as FollowUpArmInput[],
+    cancelled: [] as FollowUpCancelInput[],
+  };
+  const arming: FollowUpArming | null =
+    options.arming === null
+      ? null
+      : {
+          wokenFor: null,
+          sourceTs: "1765875600.000100",
+          authorKind: "member" as SlackUserKind,
+          ...options.arming,
+        };
+  const tool = createFollowUpTool({
+    store: {
+      admit: async (input) => {
+        seen.admitted.push(input.tool);
+        seen.admit.push(input);
+        return options.admission ?? { outcome: "admitted", turn };
+      },
+    },
+    followUps: {
+      armingOf: async (input) => {
+        seen.arming.push(input);
+        seen.armingRead += 1;
+        return arming;
+      },
+      armAtomic: async (input) => {
+        seen.armed.push(input);
+        return (
+          options.arm?.(input) ?? {
+            outcome: "armed",
+            followUp: {
+              dueAt: NOW + input.afterMinutes * 60_000,
+            } as FollowUpRecord,
+            replacedNote: null,
+          }
+        );
+      },
+      cancelAtomic: async (input) => {
+        seen.cancelled.push(input);
+        return options.open === true
+          ? { followUp: {} as FollowUpRecord, turn: "none" }
+          : null;
+      },
+    },
+    sharingOf: async () =>
+      options.sharing === undefined ? "internal" : options.sharing,
+    budgets: {
+      get: async (workspaceId, agentId) => {
+        seen.budgetOf.push([workspaceId, agentId]);
+        return (options.budget === undefined ? TAKES : options.budget) as never;
+      },
+    },
+    ...(options.noChains === true
+      ? {}
+      : {
+          chains: {
+            chainOf: async () =>
+              options.chain ?? { thread: [], lastPersonAt: NOW },
+          },
+        }),
+    now: () => new Date(NOW),
+  });
+  const call = (args: FollowUpToolArgs) =>
+    tool.call({
+      runtimeId: id() as ConversationRuntimeId,
+      turnId: turn.turnId,
+      leaseId: id() as ConversationTurnLeaseId,
+      args,
+      ...(options.token === undefined ? {} : { token: options.token }),
+    });
+  return { call, seen };
+}
+
+describe("a person's call in a channel's thread", () => {
+  test("sets the thread's follow-up: the one who asked, the post it rests on, the time and the note", async () => {
+    const turn = person();
+    const { call, seen } = rig(turn);
+    expect(await call(SET)).toEqual({
+      outcome: "set",
+      due_at: new Date(NOW + 60 * 60_000).toISOString(),
+      replaced_note: null,
+    });
+    expect(seen.admitted).toEqual(["set_follow_up"]);
+    expect(seen.armed).toHaveLength(1);
+    expect(seen.armed[0]).toMatchObject({
+      workspaceId: turn.workspaceId,
+      armedTurnId: turn.turnId,
+      askedBy: { kind: "user", id: turn.requester.id },
+      sourceTs: "1765875600.000100",
+      afterMinutes: 60,
+      note: SET.note,
+    });
+  });
+
+  test("a Slack person's call is set as theirs", async () => {
+    const turn = turnOf({ kind: "slack_user", id: "U123" });
+    const { call, seen } = rig(turn);
+    expect((await call(SET)).outcome).toBe("set");
+    expect(seen.armed[0]?.askedBy).toEqual({ kind: "slack_user", id: "U123" });
+  });
+
+  test("hands back the note of the one it replaced in the thread", async () => {
+    const { call } = rig(person(), {
+      arm: () => ({
+        outcome: "armed",
+        followUp: { dueAt: NOW + 60_000 } as FollowUpRecord,
+        replacedNote: "Look at the deploy.",
+      }),
+    });
+    expect(await call(SET)).toMatchObject({
+      outcome: "set",
+      replaced_note: "Look at the deploy.",
+    });
+  });
+
+  test("the store is asked about the turn's own workspace and agent, under the runtime's token", async () => {
+    const turn = person();
+    const token = { id: id(), seat: "seat-a", origin: "env" as const };
+    const { call, seen } = rig(turn, { token });
+    expect((await call(SET)).outcome).toBe("set");
+    expect(seen.admit[0]?.token).toEqual(token);
+    expect(seen.arming).toEqual([
+      { workspaceId: turn.workspaceId, turnId: turn.turnId },
+    ]);
+    expect(seen.budgetOf).toEqual([[turn.workspaceId, turn.agentId]]);
+    expect(seen.armed[0]?.holder.token).toEqual(token);
+  });
+
+  test("365 days ahead is set; a minute past it is refused with the latest time, and nothing is written", async () => {
+    const year = 365 * 24 * 60;
+    const within = rig(person());
+    expect((await within.call({ ...SET, after_minutes: year })).outcome).toBe(
+      "set",
+    );
+    const past = rig(person());
+    expect(await past.call({ ...SET, after_minutes: year + 1 })).toEqual({
+      outcome: "refused",
+      reason: "too_far",
+      latest_at: new Date(NOW + year * 60_000).toISOString(),
+    });
+    expect(past.seen.armed).toEqual([]);
+  });
+
+  test("cancels the thread's open follow-up as the agent, and says when none was set", async () => {
+    const turn = person();
+    const open = rig(turn, { open: true });
+    expect(await open.call({ action: "cancel" })).toEqual({
+      outcome: "cancelled",
+    });
+    expect(open.seen.cancelled).toEqual([
+      {
+        workspaceId: turn.workspaceId,
+        target: { agentId: turn.agentId, topicId: turn.topicId },
+        by: { kind: "agent" },
+      },
+    ]);
+    const none = rig(turn);
+    expect(await none.call({ action: "cancel" })).toEqual({
+      outcome: "none_set",
+    });
+    expect(none.seen.armed).toEqual([]);
+  });
+});
+
+describe("a turn that may not set one is refused, and nothing is written", () => {
+  test("a Slack bot's, an operator's, an unknown kind's and the agent's unasked turn: tool_not_allowed, set or cancel", async () => {
+    for (const turn of [
+      turnOf({ kind: "slack_bot", id: "B1" }),
+      turnOf({ kind: "operator", id: "me@host" }),
+      turnOf({ kind: "routine", id: id() }),
+      turnOf({ kind: "toString", id: id() }),
+      // The agent's own turn that no follow-up woke: an overheard post's.
+      agentTurn(),
+    ]) {
+      for (const args of [SET, { action: "cancel" } as const]) {
+        const { call, seen } = rig(turn);
+        expect(await call(args)).toEqual({
+          outcome: "refused",
+          reason: "tool_not_allowed",
+        });
+        expect(seen.armed).toEqual([]);
+        expect(seen.cancelled).toEqual([]);
+      }
+    }
+  });
+
+  test("a DM's turn: dm_not_supported", async () => {
+    const turn = turnOf(
+      { kind: "user", id: id() },
+      { kind: "dm", personUserId: id() },
+    );
+    const { call, seen } = rig(turn);
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "dm_not_supported",
+    });
+    expect(seen.armed).toEqual([]);
+  });
+
+  test("where it may not be heard: a shared channel, a channel not bound now, Slack not saying, a guest, a stranger, an author not kept", async () => {
+    const cases: [Parameters<typeof rig>[1], string][] = [
+      [{ sharing: "external" }, "external_shared_channel"],
+      [{ sharing: "unbound" }, "audience_unconfirmed"],
+      [{ sharing: null }, "audience_unconfirmed"],
+      [{ arming: { authorKind: "guest" } }, "guest_author"],
+      [{ arming: { authorKind: "external" } }, "external_author"],
+      [{ arming: { authorKind: null } }, "audience_unconfirmed"],
+    ];
+    for (const [options, reason] of cases) {
+      const { call, seen } = rig(person(), options);
+      expect(await call(SET)).toEqual({ outcome: "refused", reason });
+      expect(seen.armed).toEqual([]);
+    }
+  });
+
+  test("an agent budget that does not take the agent's own work, or one of 0: budget_refused", async () => {
+    for (const options of [
+      { budget: null },
+      ...[0, 100].map((costUsd) => ({
+        budget: {
+          limit: { costUsd },
+          usage: { costUsd: { agentStopped: true } },
+        },
+      })),
+    ] as Parameters<typeof rig>[1][]) {
+      const { call, seen } = rig(person(), options);
+      expect(await call(SET)).toEqual({
+        outcome: "refused",
+        reason: "budget_refused",
+      });
+      expect(seen.armed).toEqual([]);
+    }
+  });
+
+  test("a call with no post to rest on is no person's: tool_not_allowed", async () => {
+    const { call, seen } = rig(person(), { arming: { sourceTs: null } });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    });
+    expect(seen.armed).toEqual([]);
+  });
+
+  test("a turn woken by a follow-up a person cancelled: cancelled_by_person", async () => {
+    const { call } = rig(person(), {
+      arm: () => ({ outcome: "cancelled_by_person" }),
+    });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "cancelled_by_person",
+    });
+  });
+});
+
+describe("a woken turn", () => {
+  const asker = { kind: "slack_user" as const, id: "U9" };
+
+  test("with no chain read, its thread is quiet: thread_quiet, set or not, and nothing is held", async () => {
+    expect(await QUIET_FOLLOW_UP_CHAIN.chainOf(agentTurn())).toEqual({
+      thread: [],
+      lastPersonAt: null,
+    });
+    const { call, seen } = rig(agentTurn(), {
+      arming: { wokenFor: asker },
+      noChains: true,
+    });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "thread_quiet",
+    });
+    expect(seen.armed).toEqual([]);
+    expect(seen.cancelled).toEqual([]);
+  });
+
+  test("a week after a person's last post: thread_quiet; a moment before it: set for the one who asked first", async () => {
+    const week = 7 * 24 * 60 * 60_000;
+    const quiet = rig(agentTurn(), {
+      arming: { wokenFor: asker },
+      chain: { thread: [], lastPersonAt: NOW - week },
+    });
+    expect(await quiet.call(SET)).toEqual({
+      outcome: "refused",
+      reason: "thread_quiet",
+    });
+    const heard = rig(agentTurn(), {
+      arming: { wokenFor: asker },
+      chain: { thread: [], lastPersonAt: NOW - week + 1 },
+    });
+    expect((await heard.call(SET)).outcome).toBe("set");
+    expect(heard.seen.armed[0]?.askedBy).toEqual(asker);
+  });
+
+  test("the same quiet shape three times with no person between: waits_for_person", async () => {
+    const quietTurn = {
+      by: "woken_turn",
+      decision: "no_reply",
+      answerText: null,
+    } as const;
+    const { call, seen } = rig(agentTurn(), {
+      arming: { wokenFor: asker },
+      chain: {
+        thread: [{ by: "person" }, quietTurn, quietTurn, quietTurn],
+        lastPersonAt: NOW,
+      },
+    });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "waits_for_person",
+    });
+    expect(seen.armed).toEqual([]);
+  });
+
+  test("its author was judged when the chain began: set with none kept on the woken turn", async () => {
+    const { call, seen } = rig(agentTurn(), {
+      arming: { wokenFor: asker, authorKind: null },
+    });
+    expect((await call(SET)).outcome).toBe("set");
+    expect(seen.armed).toHaveLength(1);
+  });
+
+  test("may cancel its thread's follow-up", async () => {
+    const { call } = rig(agentTurn(), {
+      arming: { wokenFor: asker },
+      open: true,
+      noChains: true,
+    });
+    expect(await call({ action: "cancel" })).toEqual({ outcome: "cancelled" });
+  });
+});
+
+describe("the call's lease and count", () => {
+  test("past the turn's tool calls: tool_call_limit, and the turn is read no further", async () => {
+    const { call, seen } = rig(person(), {
+      admission: { outcome: "tool_call_limit" },
+    });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "tool_call_limit",
+    });
+    expect(seen.armingRead).toBe(0);
+    expect(seen.armed).toEqual([]);
+  });
+
+  test("a turn not held, its lease over, or none: told as such, and nothing is written", async () => {
+    for (const outcome of [
+      "not_holder",
+      "lease_expired",
+      "unknown_turn",
+    ] as const) {
+      const { call, seen } = rig(person(), { admission: { outcome } });
+      expect(await call(SET)).toEqual({ outcome });
+      expect(seen.armingRead).toBe(0);
+      expect(seen.armed).toEqual([]);
+    }
+  });
+
+  test("a turn the store no longer has: unknown_turn", async () => {
+    const { call, seen } = rig(person(), { arming: null });
+    expect(await call(SET)).toEqual({ outcome: "unknown_turn" });
+    expect(seen.armed).toEqual([]);
+  });
+});

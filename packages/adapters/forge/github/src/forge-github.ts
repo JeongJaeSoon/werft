@@ -34,7 +34,6 @@ import {
   type GitHubSkillReader,
   type GitHubSkillRepository,
   type GitHubTreeEntry,
-  type GitHubWorkflowRun,
   type GitTreeEntry,
   type RegisteredGitHubConnection,
   type RepoBundle,
@@ -42,7 +41,9 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { ciReadsOf } from "./ci-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
+import { onceFailure, statusOf } from "./once-failure.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -206,7 +207,7 @@ export function createGitHubConnection(
       fetch: (url: string, init: RequestInit) =>
         (options.fetch ?? fetch)(url, {
           ...init,
-          redirect: "error",
+          redirect: init.redirect ?? "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         }),
     },
@@ -446,6 +447,36 @@ export function createGitHubConnection(
           throw onceFailure(logger, "pull request read", error);
         }
       },
+      async itemState(number) {
+        try {
+          const { status, data } = await once.request(
+            "GET /repos/{owner}/{repo}/issues/{issue_number}",
+            {
+              ...target,
+              issue_number: number,
+              headers,
+              request: { redirect: "manual" },
+            },
+          );
+          if ((status as number) === 301) {
+            // A renamed repository's issues answer so too.
+            const repository = await once.request("GET /repos/{owner}/{repo}", {
+              ...target,
+              headers,
+              request: { redirect: "manual" },
+            });
+            if (repository.status === 200) return "transferred";
+            if ((repository.status as number) === 301) return "renamed";
+          } else if (data.state === "open" || data.state === "closed") {
+            return data.state;
+          }
+          throw new Error("no state in the issue");
+        } catch (error) {
+          // 410: deleted, or its repository keeps no issues.
+          if ([404, 410].includes(statusOf(error) ?? 0)) return "not_found";
+          throw onceFailure(logger, "issue read", error);
+        }
+      },
       async listPullRequestFileStatuses(number, pages) {
         const statuses: string[] = [];
         let rateLimit = rateLimitOf(undefined);
@@ -658,59 +689,17 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
-      async getWorkflowRun(runId): Promise<GitHubWorkflowRun> {
-        const { data } = await quiet("workflow run lookup", () =>
-          client.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}", {
-            ...target,
-            run_id: runId,
-            headers,
-          }),
-        );
-        return {
-          id: Number(data.id),
-          path: data.path,
-          head_branch: data.head_branch ?? null,
-          status: data.status ?? null,
-          conclusion: data.conclusion ?? null,
-          html_url: data.html_url,
-        };
-      },
-      async getCommitCi(sha, perPage) {
-        const [checks, runs] = await Promise.all([
-          quiet("check run lookup", () =>
-            client.request(
-              "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
-              { ...target, ref: sha, per_page: perPage, headers },
-            ),
-          ),
-          quiet("workflow run lookup", () =>
-            client.request("GET /repos/{owner}/{repo}/actions/runs", {
-              ...target,
-              head_sha: sha,
-              per_page: perPage,
-              headers,
-            }),
-          ),
-        ]);
-        return {
-          checkRuns: checks.data.check_runs.map((run) => ({
-            name: run.name,
-            status: run.status ?? null,
-            conclusion: run.conclusion ?? null,
-            html_url: run.html_url ?? null,
-          })),
-          workflowRuns: runs.data.workflow_runs.map((run) => ({
-            id: Number(run.id),
-            name: run.name ?? run.path,
-            status: run.status ?? null,
-            conclusion: run.conclusion ?? null,
-            html_url: run.html_url,
-          })),
-          truncated:
-            checks.data.total_count > checks.data.check_runs.length ||
-            runs.data.total_count > runs.data.workflow_runs.length,
-        };
-      },
+      ...ciReadsOf({
+        client,
+        once,
+        quiet,
+        failed: (what, error) => onceFailure(logger, what, error),
+        send: options.fetch ?? fetch,
+        apiBase,
+        target,
+        headers,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      }),
       async rerunWorkflow(runId, failedOnly) {
         await quiet("workflow rerun", () =>
           request(
@@ -975,17 +964,6 @@ async function appHeaders(auth: AppAuth) {
   const { token } = await auth({ type: "app" });
   return { authorization: `bearer ${token}` };
 }
-
-const statusOf = (error: unknown): number | undefined =>
-  typeof (error as { status?: unknown })?.status === "number"
-    ? (error as { status: number }).status
-    : undefined;
-
-const requestIdOf = (error: unknown): string | null => {
-  const id = (error as { response?: { headers?: Record<string, unknown> } })
-    ?.response?.headers?.["x-github-request-id"];
-  return typeof id === "string" ? id.slice(0, 64) : null;
-};
 
 /**
  * The installation that covers `repo` and what it grants, or null when the
@@ -1854,32 +1832,6 @@ export function createRegisteredGitHubConnections(
 }
 
 // The status, the error's class and GitHub's reason (githubReason), never the
-/** A one-request call's failure, logged, with the response's rate limit. */
-function onceFailure(
-  logger: Logger | undefined,
-  what: string,
-  error: unknown,
-): GitHubCallError {
-  const status = statusOf(error) ?? null;
-  const requestId = requestIdOf(error);
-  logger?.warn("GitHub request failed", {
-    request: what,
-    ...(status === null ? {} : { status }),
-    error: error instanceof Error ? error.name : "response",
-    ...(requestId === null ? {} : { github_request_id: requestId }),
-  });
-  return new GitHubCallError(
-    what,
-    status,
-    requestId,
-    rateLimitOf(
-      (error as { response?: { headers?: Record<string, unknown> } })?.response
-        ?.headers,
-    ),
-    githubRetryAt(error, new Date()),
-  );
-}
-
 // error itself: an octokit error carries the request, whose headers hold the
 // JWT or the token.
 function failure(

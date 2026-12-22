@@ -243,6 +243,7 @@ function harness(
     maxBodyLength: options.maxBodyLength ?? 65_536,
     ...repository.reads,
     dispatchWorkflow: unused,
+    itemState: unused,
     getWorkflowRun: unused,
     getCommitCi: unused,
     rerunWorkflow: unused,
@@ -293,6 +294,9 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: async (number) => {
       calls.push(`read ${number}`);
       if (readStatus !== null) {

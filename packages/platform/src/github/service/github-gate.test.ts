@@ -104,6 +104,7 @@ function fakeApi(): GitHubApi {
   return {
     maxBodyLength: 65_536,
     getRepository: unused,
+    itemState: unused,
     getBranchHead: unused,
     readTree: unused,
     readBlob: unused,
@@ -114,6 +115,9 @@ function fakeApi(): GitHubApi {
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: unused,
     updatePullRequestBody: unused,
     setPullRequestState: unused,

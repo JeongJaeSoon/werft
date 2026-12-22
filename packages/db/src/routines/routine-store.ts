@@ -9,7 +9,9 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  type LookAroundProposalStanding,
   type LookAroundRunMark,
+  type LookAroundStopStore,
   nextFailStreak,
   type RoutineCreateInput,
   type RoutinePausedReason,
@@ -116,7 +118,7 @@ const MOVE_OPERATIONS = {
   on: "resume_routine",
   deleted: "delete_routine",
 } as const satisfies Record<Exclude<RoutineState, "ended">, ReceiptOperation>;
-const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
+export const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
 
 const ms = (at: Instant) => new Date(at).getTime();
 const msOrNull = (at: Instant | null) => (at === null ? null : ms(at));
@@ -190,6 +192,7 @@ const resumedSet = (nextRunAt: number | null, makerChecked: boolean) =>
   sql`paused_reason = NULL,
     next_run_at = ${instant(nextRunAt)}::timestamptz,
     consecutive_misses = 0,
+    resumed_at = now(),
     maker_checked = maker_checked OR ${makerChecked}`;
 const deletedSet = sql`paused_reason = NULL, deleted_at = now()`;
 
@@ -256,7 +259,7 @@ async function recordResult(
   };
 }
 
-async function insertRoutine(
+export async function insertRoutine(
   executor: Database,
   input: RoutineCreateInput,
 ): Promise<RoutineRecord> {
@@ -780,5 +783,66 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         });
         return { routine, receiptId };
       }),
+  };
+}
+
+/**
+ * Where a look-around routine's runs stand since it last came on. An expired
+ * proposal was ignored, or left out when its card never went up in Slack for
+ * anyone to answer; one open, started or withdrawn stands as it is.
+ */
+export function createPostgresLookAroundStops(
+  db: Database,
+): LookAroundStopStore {
+  return {
+    async standingsOfRun(runId) {
+      const [held] = rowsOf<RoutineRow & { resumed_at: Instant | null }>(
+        await db.execute(sql`
+          SELECT ro.* FROM routines ro
+          JOIN routine_runs r ON r.routine_id = ro.id
+          WHERE r.id = ${runId}::uuid
+            AND ro.kind = 'look_around' AND ro.state = 'on'`),
+      );
+      if (held === undefined) return null;
+      const runs = rowsOf<RunRow & { standings: LookAroundProposalStanding[] }>(
+        await db.execute(sql`
+          SELECT r.*, coalesce(json_agg(
+              CASE WHEN p.state = 'expired' AND p.pressed_at IS NULL
+                THEN 'ignored' ELSE p.state END
+              ORDER BY p.id) FILTER (WHERE p.id IS NOT NULL), '[]'::json)
+            AS standings
+          FROM routine_runs r
+          LEFT JOIN task_proposals p ON p.routine_run_id = r.id
+            AND (p.state <> 'expired' OR EXISTS (SELECT 1 FROM slack_outbox card
+              WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text
+                AND card.status = 'sent'))
+          WHERE r.routine_id = ${held.id}::uuid
+            AND (${held.resumed_at}::timestamptz IS NULL
+              OR r.created_at >= ${held.resumed_at}::timestamptz)
+          GROUP BY r.id
+          ORDER BY r.scheduled_at, r.created_at, r.id`),
+      );
+      return {
+        routine: routineOf(held),
+        resumedAt: msOrNull(held.resumed_at),
+        runs: runs.map(({ standings, ...run }) => ({
+          run: runOf(run),
+          standings,
+        })),
+      };
+    },
+
+    async pauseIgnored(routineId, resumedAt) {
+      const [row] = rowsOf<RoutineRow>(
+        await db.execute(sql`
+          UPDATE routines SET state = 'paused', ${pausedSet("ignored")}
+          WHERE id = ${routineId}::uuid
+            AND kind = 'look_around' AND state = 'on'
+            AND date_trunc('milliseconds', resumed_at)
+              IS NOT DISTINCT FROM ${instant(resumedAt)}::timestamptz
+          RETURNING *`),
+      );
+      return row === undefined ? null : routineOf(row);
+    },
   };
 }

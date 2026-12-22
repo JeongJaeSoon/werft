@@ -65,6 +65,8 @@ export const shellKo = {
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
+  "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
+  "shell.primaryOwner.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
   "shell.noDiskQuota.test": "시험 모드: 디스크 quota 없음, 운영 불가",
   "shell.noDiskQuota":
@@ -141,6 +143,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
+  "shell.primaryOwner": "You are now the primary owner of this workspace.",
+  "shell.primaryOwner.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
   "shell.noDiskQuota.test": "Test mode: no disk quota, not for production",
   "shell.noDiskQuota":
@@ -217,6 +221,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",
+  "shell.primaryOwner":
+    "このワークスペースのプライマリーオーナーになりました。",
+  "shell.primaryOwner.close": "閉じる",
   "shell.lostCheckpoints.closeFailed": "閉じられませんでした。",
   "shell.noDiskQuota.test": "試験モード: ディスク quota なし、運用不可",
   "shell.noDiskQuota":

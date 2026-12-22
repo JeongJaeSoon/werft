@@ -22,7 +22,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentBudgetStore,
   type AgentStore,
-  budgetTakesAgentWork,
+  agentWorkBudget,
   CHANNEL_INTRODUCTION_OPEN_MS,
   type ChannelIntroductionPassDeps,
   type ChannelIntroductionPassResult,
@@ -50,6 +50,7 @@ import {
   readIntroductionChannel,
   type SlackChannelMembers,
   slackChannelNoticeText,
+  slackGreetingText,
 } from "../wiring/chat-slack.ts";
 import { slackApiOptions } from "../wiring/slack-api.ts";
 
@@ -116,6 +117,9 @@ export function channelIntroductionTurnIssues(deps: {
                 outcome: "issued",
                 expiresAt: woke.expiresAt,
                 place: woke.place,
+                // An introduction proposes through its own drafts, never the
+                // proposal tool, and the result below drops this.
+                listen: "mention",
               }
             : { outcome: "duplicate" };
         },
@@ -150,7 +154,8 @@ export function channelIntroductionTurnIssues(deps: {
 /**
  * How the pass writes an introduction's turn: only for an agent whose release
  * runs here on a connection it has, and whose own budget takes its own
- * work; otherwise it waits for a later pass, within its day. The
+ * work; otherwise it waits for a later pass, within its day, but for an
+ * agent with no budget at all, which is greeted and asked nothing. The
  * turn, the agent's own, is written with its permit in the topic every try
  * runs in, and queued as `scheduled`, never handed out past its day. It may
  * introduce the agent or stay quiet, and starts nothing.
@@ -172,15 +177,19 @@ export function createChannelIntroductionWakes(deps: {
     const detail = await deps.agents.get(intro.workspaceId, intro.agentId);
     const release = detail?.active_release ?? null;
     if (detail === null || release === null) return { outcome: "wait" };
+    const budget = agentWorkBudget(
+      await deps.budgets.get(intro.workspaceId, intro.agentId),
+    );
+    // An agent with a budget of 0 is greeted, no model asked. A budget the
+    // month's use has stopped the agent's work at passes: it waits.
+    if (budget === "none") return { outcome: "no_budget" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
     if (
+      budget === "short" ||
       connection === undefined ||
       typeof model !== "string" ||
-      !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds) ||
-      !budgetTakesAgentWork(
-        await deps.budgets.get(intro.workspaceId, intro.agentId),
-      )
+      !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds)
     ) {
       return { outcome: "wait" };
     }
@@ -270,10 +279,14 @@ export function slackChannelIntroductions(deps: {
   logger: Pick<StructuredLogger, "info" | "warn">;
   /** How long one pass may run, past which its claims are taken over. */
   claimMs: number;
+  /** How long the tasks a post offers stay open once it is posted. */
+  openForMs: () => Promise<number>;
 }) {
   const { db, catalog } = deps;
   const store = createPostgresChannelIntroductionTurns(db, {
     noticeText: slackChannelNoticeText(),
+    openForMs: deps.openForMs,
+    greetingText: slackGreetingText,
   });
   const slack = createSlackBotApi(slackApiOptions(deps));
   const botToken = (workspaceId: string, agentId: string) =>

@@ -27,6 +27,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { followUpCancelledKey } from "./follow-up-notices.ts";
 import {
   createPostgresMentionTurnRetries,
   MENTION_LATE_NOTICE_KEY_PREFIX,
@@ -456,6 +457,38 @@ test("the waiting line is keyed under the retry line's prefix, so no slack role 
 
   expect((await retries.attemptOf(waited.turn))?.wentOut).toBe(false);
   expect((await retries.attemptOf(answered.turn))?.wentOut).toBe(true);
+});
+
+test("a stored decision is already a turn effect before the reply reaches the outbox", async () => {
+  const { turn } = await tryOf({
+    ageMs: 30_000,
+    state: "ended",
+    reason: "lease_expired",
+  });
+  await client.query(
+    `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
+       ended_at = now()
+     WHERE id = $1`,
+    [turn],
+  );
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  expect((await retries.attemptOf(turn))?.wentOut).toBe(true);
+});
+
+test("a try that set a follow-up and cancelled it, leaving only the cancel line, is still tried again when it ends with no decision", async () => {
+  const { turn } = await tryOf({
+    ageMs: 30_000,
+    line: followUpCancelledKey(""),
+  });
+
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  expect((await retries.attemptOf(turn))?.wentOut).toBe(false);
 });
 
 test("a call reported past the call wait after its try ended is something of the try, but not of a try its lease's end closed: what the model reports of that one later is cost alone, and the try is tried again", async () => {

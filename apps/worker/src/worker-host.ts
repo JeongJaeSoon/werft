@@ -8,7 +8,6 @@ import type {
   ParkDeclinedRequest,
   ReleaseRequest,
   ReleaseResponse,
-  TranscriptReport,
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -35,8 +34,9 @@ import {
 import { noteTurnCoAuthor } from "./attribution-repair.ts";
 import {
   askAfterPoll,
+  boundaryEnd,
+  DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
-  stoppedTurnReason,
 } from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
@@ -81,6 +81,7 @@ import {
   type ClaimedLease,
   clearTurnTimers,
   concernsTurn,
+  countStop,
   cuttable,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
@@ -100,6 +101,7 @@ import {
   type Turn,
   type TurnOutcome,
   terminalOf,
+  transcriptReportOf,
   unknownOutcome,
   unsavedTerminal,
   type WorkerHostOptions,
@@ -518,7 +520,7 @@ export class WorkerHost {
           not_found_beats: beats,
         }),
       onControlPending: () => this.pending?.poll(true),
-      transcript: () => this.transcriptReport(),
+      transcript: () => transcriptReportOf(this.checkpoints, this.mirrorError),
     });
     this.options.gateway.holdWhile?.(() => this.ownershipUnconfirmed);
 
@@ -600,6 +602,7 @@ export class WorkerHost {
       else this.stop({ kind: "failed", reason: releaseReason(error) });
       this.logger.error("worker.failed", { reason: describe(error) });
       await this.shutdown(run);
+      countStop(this.logger, this.stopping);
       return {
         outcome: this.stopping?.kind === "lost" ? "lease_lost" : "failed",
         reason: describe(error),
@@ -608,7 +611,7 @@ export class WorkerHost {
     }
     await this.shutdown(run);
     // Read after the shutdown: the lease can still be lost while it runs.
-    const stop = this.stopping ?? { kind: "drain", reason: "loop ended" };
+    const stop = countStop(this.logger, this.stopping);
     return {
       outcome:
         stop.kind === "lost"
@@ -1086,7 +1089,7 @@ export class WorkerHost {
         if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
           // A drain asked for the slot captures as a signalled one does.
           await (next.reason === "BUDGET_EXCEEDED"
-            ? this.owedCapture.captureOwedWhenQuiet(run, "before_idle_exit")
+            ? this.owedCapture.captureBeforeBudgetExit(run)
             : this.owedCapture.captureOwedAtOnce(run, "gateway"));
           if (this.stopping !== undefined) return;
         }
@@ -1814,14 +1817,12 @@ export class WorkerHost {
     // own end first keeps that end, and what it held is settled after all.
     const parked = parking !== undefined && reported.status === "interrupted";
     if (parking !== undefined && !parked) this.pending?.unpark();
-    // Likewise stopped at a boundary only when that cut is what ended it.
     const ask = interruptTurn?.boundaryStop;
-    const stopped = ask?.cut === true && reported.status === "interrupted";
+    const cutEnd = boundaryEnd(ask, reported);
+    const stopped = cutEnd !== undefined;
     const settlement: Settlement = parked
       ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
-      : stopped
-        ? { ...reported, reason: stoppedTurnReason(ask.reason) }
-        : reported;
+      : (cutEnd ?? reported);
     this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
@@ -1862,15 +1863,17 @@ export class WorkerHost {
           this.turn?.turnId === turnId ? this.turn.spans : NO_TURN_SPANS
         ).beginCheckpoint();
         checkpointSpan = span;
-        const rawCapturing = this.owedCapture
-          .capture(
-            run,
-            parked ? { pendingApprovals: parking.approvals } : undefined,
-          )
-          .catch((error: unknown) => {
-            span.fail(describe(error));
-            throw error;
-          });
+        const rawCapturing = (
+          ask?.reason === DRAIN_STOP_REASON && stopped
+            ? this.owedCapture.captureCut(run)
+            : this.owedCapture.capture(
+                run,
+                parked ? { pendingApprovals: parking.approvals } : undefined,
+              )
+        ).catch((error: unknown) => {
+          span.fail(describe(error));
+          throw error;
+        });
         const capturing =
           interruptTurn === undefined
             ? rawCapturing
@@ -2422,6 +2425,7 @@ export class WorkerHost {
    * no checkpoint leaves the drain as it was.
    */
   private async drainPark(): Promise<void> {
+    if (this.engine !== undefined) this.approvals.standForDrain(this.engine);
     for (;;) {
       const run = this.engine;
       const turn = this.turn;
@@ -2762,15 +2766,6 @@ export class WorkerHost {
   }
 
   /** Absent while the port binds no mirror, so such a worker beats unchanged. */
-  private transcriptReport(): TranscriptReport | undefined {
-    const mirror = this.checkpoints.mirror?.();
-    if (mirror === undefined) return undefined;
-    return {
-      persisted_at: mirror.persistedAt?.toISOString() ?? null,
-      mirror_error: this.mirrorError ?? null,
-    };
-  }
-
   private onWarning(warning: RuntimeWarning): void {
     if (warning.kind !== "transcript_mirror_failed") return;
     // Latched for the run like the ledger's own: the engine has given up on

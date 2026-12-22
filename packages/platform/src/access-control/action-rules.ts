@@ -50,7 +50,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "workspace.read": { judged: "workspace_read", readOnly: true },
   "workspace.manage": { roles: MANAGERS },
   "workspace.emergency_stop": { roles: MANAGERS },
-  "audit_retention.manage": { roles: MANAGERS },
+  "audit_retention.manage": { roles: MANAGERS, primaryOwner: true },
   "audit_log.read": { roles: MANAGERS },
   "member.manage": { roles: MANAGERS, outOfShare: true },
   "team.manage": { roles: MANAGERS },
@@ -82,6 +82,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // Making a routine and stopping it are judged as a start in its channel;
   // this turns one on again or deletes it, beside the one who made it.
   "routine.manage": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
+  // The same people turn one on again; this alone is let through on Slack.
+  "routine.resume": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
   "session.read": { scope: "sessions:read", readOnly: true },
   "session.submit": { scope: "sessions:write" },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
@@ -114,6 +116,9 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "egress_destination.read": { roles: MANAGERS, agentAdmin: true },
   "egress_request.create": { roles: MANAGERS, agentAdmin: true },
   "installation.settings.manage": { roles: MANAGERS },
+  "login_method.manage": { roles: MANAGERS, primaryOwner: true },
+  "session_cleanup.manage": { roles: MANAGERS, primaryOwner: true },
+  "primary_owner.transfer": { roles: MANAGERS, primaryOwner: true },
   "achievement_rule.manage": { roles: MANAGERS },
   "achievement.review": { roles: MANAGERS, agentAdmin: true },
   "memory.read": {},

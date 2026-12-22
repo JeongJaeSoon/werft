@@ -147,14 +147,29 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
 /**
- * Whether an agent's budget, as read, takes its own work: not once a part of
- * it has stopped that work, which a budget of 0 always has. The judgment is
- * the one a reserve of nothing gets, read from the same account.
+ * Whether an agent's budget, as read, takes its own work: not once that work
+ * has stopped, which a budget of 0 always has. The judgment is the one a
+ * reserve of nothing gets, read from the same account.
  */
 export function budgetTakesAgentWork(
-  read: { usage: { costUsd: { agentStopped: boolean } } } | null,
+  read: Parameters<typeof agentWorkBudget>[0],
 ): boolean {
-  return read !== null && !read.usage.costUsd.agentStopped;
+  return agentWorkBudget(read) === "takes";
+}
+
+/**
+ * How an agent's budget, as read, stands for its own work: `takes` it,
+ * `short` (the month's use has stopped that work, which passes), or `none`
+ * (a budget of 0, which only a person raises).
+ */
+export function agentWorkBudget(
+  read: {
+    limit: { costUsd: number };
+    usage: { costUsd: { agentStopped: boolean } };
+  } | null,
+): "takes" | "short" | "none" {
+  if (read === null || read.limit.costUsd === 0) return "none";
+  return read.usage.costUsd.agentStopped ? "short" : "takes";
 }
 
 /**

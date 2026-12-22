@@ -45,6 +45,13 @@ export type GateStep = {
   /** An empty delta this often while `holdMs` holds (FakeReply.holdBeatMs). */
   holdBeatMs?: number;
   input: Record<string, unknown>;
+  /**
+   * More of the input, read from the conversation: each value is a pattern,
+   * and the field takes the first group of its first match in the user
+   * texts, each up to its spec (which holds the pattern itself). For an id
+   * only the prompt can tell; no match leaves it out.
+   */
+  read?: Record<string, string>;
   tool: string;
   /** What auto mode's check says of this call (FakeReply.verdicts). */
   verdict?: "flagged" | "not_flagged" | "unavailable";
@@ -302,6 +309,22 @@ export function finalOf(spec: GateSpec, carried: unknown): string {
   return `${spec.final} [probe:${found ? "found" : "missing"}]`;
 }
 
+function inputOf(
+  step: GateStep,
+  messages: readonly Message[],
+): Record<string, unknown> {
+  const said = messages
+    .filter((message) => message?.role === "user")
+    .flatMap(blocksOf)
+    .map((block) => block.text?.split(SPEC_MARKER)[0])
+    .join("\n");
+  const read = Object.entries(step.read ?? {}).map(([field, pattern]) => [
+    field,
+    new RegExp(pattern).exec(said)?.[1],
+  ]);
+  return { ...step.input, ...Object.fromEntries(read) };
+}
+
 /** The spec is followed by whatever the engine appends to a prompt. */
 export function firstJsonObject(text: string): string {
   let depth = 0;
@@ -421,7 +444,7 @@ export function replyFor(
   const scripted =
     next === undefined || toolUseId === undefined
       ? textReply(finalOf(spec, [request.body.system, messages]))
-      : toolReply(next.tool, next.input, toolUseId);
+      : toolReply(next.tool, inputOf(next, messages), toolUseId);
   const reply = {
     ...scripted,
     ...(spec.thinking === true
