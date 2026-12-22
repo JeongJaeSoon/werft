@@ -332,7 +332,10 @@ export function slackOutboxPresentation(
   const { locale } = claim.body;
   // A proposal's words over its [Start], as plain text that mentions no one.
   // Without the button it is no proposal, so it never goes as text alone.
-  if (claim.kind === "task_proposal" && claim.body.proposal_id !== undefined) {
+  if (
+    (claim.kind === "task_proposal" || claim.kind === "look_around_proposal") &&
+    claim.body.proposal_id !== undefined
+  ) {
     const { blocks } = slackTaskProposalMessage({
       locale: locale ?? DEFAULT_USER_LOCALE,
       proposalId: claim.body.proposal_id,

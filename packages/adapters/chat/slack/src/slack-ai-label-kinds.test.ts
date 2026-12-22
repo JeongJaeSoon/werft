@@ -38,6 +38,8 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   task_proposal: true,
   channel_introduction: true,
   publish_notice: true,
+  look_around_post: true,
+  look_around_proposal: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -345,11 +347,12 @@ describe("the AI line on outbox rows", () => {
     );
   });
 
-  test("a task proposal goes out as its words in plain text over its proposal's [Start], the AI line last, and never as text alone", () => {
+  for (const kind of ["task_proposal", "look_around_proposal"] as const) {
+  test(`a ${kind} goes out as its words in plain text over its proposal's [Start], the AI line last, and never as text alone`, () => {
     const proposalId = crypto.randomUUID() as TaskProposalId;
     const words =
       "The nightly build keeps failing, <@U0A>. I can look into it.";
-    const claim = row("task_proposal", {
+    const claim = row(kind, {
       sessionId: null,
       sessionLinkId: null,
       body: { text: words, locale: "en", proposal_id: proposalId },
@@ -385,6 +388,7 @@ describe("the AI line on outbox rows", () => {
     const bare = slackOutboxPresentation(claim, undefined, undefined);
     expect(bare.kind === "blocks" ? bare.blocks.length : 0).toBe(2);
   });
+  }
 
   test("a row with no requester has the AI line alone, never a mention", async () => {
     const [sent] = await deliver(

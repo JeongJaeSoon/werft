@@ -59,6 +59,11 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     routine_id: crypto.randomUUID(),
   },
   channel_introduction: { text: "Hi, I can help here.\n\n1. Triage issues" },
+  look_around_post: { text: "Two things to look at from this run." },
+  look_around_proposal: {
+    text: "Issue #7 has been open a week. I can fix it.",
+    proposal_id: crypto.randomUUID() as TaskProposalId,
+  },
   publish_notice: {
     ...publishNoticeBody({
       agentName: "Ops",

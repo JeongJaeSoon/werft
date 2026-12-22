@@ -3515,6 +3515,13 @@
       "when": 1797926340709,
       "tag": "0676_task_proposal_look_around",
       "breakpoints": true
+    },
+    {
+      "idx": 677,
+      "version": "7",
+      "when": 1797930988745,
+      "tag": "0677_look_around_outbox_kinds",
+      "breakpoints": true
     }
   ]
 }

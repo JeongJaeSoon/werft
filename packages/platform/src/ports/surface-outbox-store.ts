@@ -93,6 +93,14 @@ import type {
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
  * person and run of lowered launches (`isolationLoweredDmKey`).
+ * `look_around_post`: the one post at the top of a look-around routine's
+ * channel (`threadTs` "") listing what its run proposed, when it proposed
+ * more than one, with no session; keyed once per run. Each proposal's card
+ * then goes in its thread. Ends with the AI line.
+ * `look_around_proposal`: one proposal of a look-around run, its words over
+ * its [Start] (`body.proposal_id`), with no session: in the run's post's
+ * thread, or, when the run proposed it alone, at the top of the channel
+ * (`threadTs` ""). Keyed once per proposal. Ends with the AI line.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -116,6 +124,8 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "publish_notice",
   "channel_scope_notice",
   "agent_admin_dm",
+  "look_around_post",
+  "look_around_proposal",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -152,6 +162,8 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
   channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
   agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
+  look_around_post: { send: "direct", aiLabelled: true, look: "answer" },
+  look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -287,7 +299,7 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
-  /** On a `task_proposal`: the proposal its [Start] names. */
+  /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
