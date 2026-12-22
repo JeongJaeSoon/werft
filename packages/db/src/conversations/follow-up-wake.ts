@@ -54,11 +54,12 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   WHERE woke.woken_turn_id = ${turnId})`;
 
 const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), end_reason = ${reason}`;
+  sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
 
 /**
- * Drops the pending follow-ups that rest on a post Slack deleted: the post
- * their arming turn answered, or one it read. In the mark's transaction.
+ * Drops the open follow-ups, pending or held, that rest on a post Slack
+ * deleted: the post their arming turn answered, or one it read. In the
+ * mark's transaction.
  */
 export async function dropFollowUpsOfSource(
   tx: Database,
@@ -66,7 +67,7 @@ export async function dropFollowUpsOfSource(
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE conversation_follow_ups f SET ${dropped("source_deleted")}
-    WHERE f.state = 'pending' AND f.workspace_id = ${mark.workspaceId}::uuid
+    WHERE f.state IN ('pending', 'held') AND f.workspace_id = ${mark.workspaceId}::uuid
       AND EXISTS (SELECT 1 FROM conversations c
         WHERE c.id = f.conversation_id AND c.team_id = ${mark.teamId}
           AND c.channel_id = ${mark.channelId})
@@ -77,8 +78,9 @@ export async function dropFollowUpsOfSource(
 }
 
 /**
- * Drops an agent's pending follow-ups once its Slack app is closed: no
- * channel is left to wake in, and their notes go now, not at their time.
+ * Drops an agent's open follow-ups, pending or held, once its Slack app is
+ * closed: no channel is left to wake in, and their notes go now, not at
+ * their time.
  */
 export async function dropFollowUpsOfAgent(
   tx: Database,
@@ -87,7 +89,7 @@ export async function dropFollowUpsOfAgent(
   return rowsOf(
     await tx.execute(sql`
       UPDATE conversation_follow_ups SET ${dropped("channel_unreachable")}
-      WHERE state = 'pending' AND workspace_id = ${agent.workspaceId}::uuid
+      WHERE state IN ('pending', 'held') AND workspace_id = ${agent.workspaceId}::uuid
         AND agent_id = ${agent.agentId}::uuid
       RETURNING id`),
   ).length;

@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   FollowUpEndReason,
+  FollowUpHoldReason,
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
 import type { Principal } from "../../access-control/index.ts";
@@ -28,7 +29,7 @@ export type FollowUpRecord = {
   askedBy: FollowUpAskedBy;
   sourceTs: string;
   dueAt: number;
-  /** Kept only while pending. */
+  /** Kept only while open: pending or held. */
   note: string | null;
   state: FollowUpState;
   endReason: FollowUpEndReason | null;
@@ -36,6 +37,8 @@ export type FollowUpRecord = {
   wokenTurnId: ConversationTurnId | null;
   createdAt: number;
   endedAt: number | null;
+  /** When it was held; null unless it is held now. */
+  heldAt: number | null;
 };
 
 export type FollowUpArmInput = {
@@ -53,7 +56,7 @@ export type FollowUpArm =
   | {
       outcome: "armed";
       followUp: FollowUpRecord;
-      /** The note of the one it replaced in its thread, if one was pending. */
+      /** The note of the one it replaced in its thread, if one was open. */
       replacedNote: string | null;
     }
   | { outcome: "unknown_turn" }
@@ -82,7 +85,7 @@ export type FollowUpCancel = {
 /** Why a follow-up could not wake. */
 export type FollowUpDropReason = Exclude<
   FollowUpEndReason,
-  "cancelled_by_person" | "cancelled_by_agent"
+  "cancelled_by_person" | "cancelled_by_agent" | FollowUpHoldReason
 >;
 
 /** A reason no turn wakes that is read outside the store. */
@@ -178,12 +181,14 @@ export type FollowUpListed = FollowUpRecord & {
 export type FollowUpConversation = {
   conversationId: ConversationId;
   closed: boolean;
+  /** Its open follow-ups: pending and held. */
   pending: number;
 };
 
 export type FollowUpPageInput = {
   workspaceId: string;
   agentId: string;
+  /** `pending`: the open ones, pending and held. */
   state: "pending" | "ended" | null;
   /** Only these conversations' follow-ups; null for every one. */
   conversationIds: readonly ConversationId[] | null;
@@ -194,22 +199,22 @@ export type FollowUpPageInput = {
 export type FollowUpAudit = { principal: Principal; receiptId: string };
 
 /**
- * The follow-ups an agent's turns set, one pending per thread. A row leaves
- * `pending` once and keeps no note after. Whether the caller may set or
- * cancel one is judged before these are called.
+ * The follow-ups an agent's turns set, one open per thread: pending, or held
+ * for a person. A row ends once and keeps no note after. Whether the caller
+ * may set or cancel one is judged before these are called.
  */
 export interface FollowUpStore {
   /**
    * Sets a follow-up in the thread of `armedTurnId`, read in `workspaceId`,
    * due `afterMinutes` from the database's now (raised to the earliest).
-   * One pending there already is `replaced`, never refused: two sets at
+   * One open there already is `replaced`, never refused: two sets at
    * once each succeed, one after the other. A turn woken by a follow-up a
    * person cancelled sets none: the person's cancel ends the chain.
    */
   armAtomic(input: FollowUpArmInput): Promise<FollowUpArm>;
   /**
-   * Ends the pending follow-up the target names as `cancelled`, once, and
-   * its try waiting in the thread's line with it; null when none is pending
+   * Ends the open follow-up the target names as `cancelled`, once, and
+   * its try waiting in the thread's line with it; null when none is open
    * there, as when it ended already.
    */
   cancelAtomic(input: FollowUpCancelInput): Promise<FollowUpCancel | null>;
@@ -251,7 +256,7 @@ export interface FollowUpStore {
   ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
   /** One follow-up of the workspace; null for any other. */
   find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
-  /** The conversations the agent's follow-ups are in, with pending counts. */
+  /** The conversations the agent's follow-ups are in, with open counts. */
   conversations(
     workspaceId: string,
     agentId: string,

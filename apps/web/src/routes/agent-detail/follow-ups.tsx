@@ -53,6 +53,7 @@ export const FOLLOW_UP_PAGE_SIZE = 50;
 // An open line's state; a value a later server adds still lists, as unknown.
 const OPEN_STATE_LABEL = {
   pending: "agent.followUps.state.pending",
+  held: "agent.followUps.state.held",
 } as const satisfies Partial<Record<FollowUp["state"], MessageKey>>;
 
 const ENDED_STATE_LABEL = {
@@ -74,6 +75,7 @@ const REASON_LABEL = {
   budget_refused: "agent.followUps.reason.budget_refused",
   waits_for_person: "agent.followUps.reason.waits_for_person",
   server_down: "agent.followUps.reason.server_down",
+  thread_quiet: "agent.followUps.reason.thread_quiet",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
 const labelOf = (
@@ -185,7 +187,7 @@ export function FollowUpsSection({
     return null;
   }
   const mayCancel = (row: FollowUp) =>
-    row.state === "pending" &&
+    (row.state === "pending" || row.state === "held") &&
     (manages ||
       (me !== undefined &&
         row.asked_by.kind === "user" &&
@@ -322,7 +324,9 @@ function FollowUpTable({
         </GridTableColumnHeader>
       </GridTableHeader>
       {rows.map((row) => {
-        const time = row.ended_at ?? row.due_at;
+        // A held one has no next reminder: it waits for a person.
+        const time = row.state === "held" ? null : (row.ended_at ?? row.due_at);
+        const reason = labelOf(REASON_LABEL, row.end_reason);
         return (
           <GridTableRow key={row.id} data-state={row.state}>
             <GridTableCell className="min-w-0">
@@ -341,11 +345,12 @@ function FollowUpTable({
                       {row.note}
                     </Text>
                   )}
-                  <Text variant="meta">
+                  <Text variant="meta" className="whitespace-normal">
                     {t(
                       labelOf(OPEN_STATE_LABEL, row.state) ??
                         "agent.followUps.state.unknown",
                     )}
+                    {reason ? ` · ${t(reason)}` : null}
                   </Text>
                 </RowLines>
               ) : (
@@ -356,16 +361,16 @@ function FollowUpTable({
                         "agent.followUps.state.unknown",
                     )}
                   </span>
-                  {labelOf(REASON_LABEL, row.end_reason) ? (
+                  {reason ? (
                     <Text variant="meta" className="whitespace-normal">
-                      {t(labelOf(REASON_LABEL, row.end_reason) as MessageKey)}
+                      {t(reason)}
                     </Text>
                   ) : null}
                 </RowLines>
               )}
             </GridTableCell>
-            <GridTableCell cardLabel={column.time}>
-              <TableTime value={time} locale={locale} />
+            <GridTableCell cardLabel={time ? column.time : undefined}>
+              {time ? <TableTime value={time} locale={locale} /> : null}
             </GridTableCell>
             <GridTableCell cardLabel={column.asker} className="min-w-0">
               <Text as="span" className="min-w-0 truncate">
@@ -399,9 +404,15 @@ function FollowUpTable({
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={t("agent.followUps.cancelOf", {
-                    time: new Date(row.due_at).toLocaleString(locale),
-                  })}
+                  aria-label={
+                    row.state === "held"
+                      ? t("agent.followUps.cancelHeldOf", {
+                          time: new Date(row.created_at).toLocaleString(locale),
+                        })
+                      : t("agent.followUps.cancelOf", {
+                          time: new Date(row.due_at).toLocaleString(locale),
+                        })
+                  }
                   aria-disabled={cancelling === row.id || undefined}
                   onClick={() => onCancel(row.id)}
                 >

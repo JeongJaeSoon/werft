@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   FOLLOW_UP_END_REASON_VALUES,
+  FOLLOW_UP_HOLD_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,
   type FollowUpEndReason,
   type FollowUpState,
@@ -31,10 +32,10 @@ import {
 
 /**
  * A follow-up an agent's turn set in its thread, to wake a turn of the
- * agent's own there at `due_at`. One is pending per thread: setting another
- * replaces it. It leaves `pending` once, and its note, the agent's own
- * words, is kept only while pending. Its place is its arming turn's, and it
- * goes with that turn, or with the turn it woke.
+ * agent's own there at `due_at`. One is open (pending, or held for a person)
+ * per thread: setting another replaces it. It ends once, and its note, the
+ * agent's own words, is kept only while open. Its place is its arming
+ * turn's, and it goes with that turn, or with the turn it woke.
  */
 export const conversationFollowUps = pgTable(
   "conversation_follow_ups",
@@ -60,6 +61,8 @@ export const conversationFollowUps = pgTable(
       .notNull()
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // When it was held; set only while held.
+    heldAt: timestamp("held_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -88,9 +91,9 @@ export const conversationFollowUps = pgTable(
       columns: [table.wokenTurnId],
       foreignColumns: [conversationTurns.id],
     }).onDelete("cascade"),
-    uniqueIndex("conversation_follow_ups_pending_uniq")
+    uniqueIndex("conversation_follow_ups_open_uniq")
       .on(table.agentId, table.topicId)
-      .where(sql`${table.state} = 'pending'`),
+      .where(sql`${table.state} IN ('pending', 'held')`),
     index("conversation_follow_ups_due_idx")
       .on(table.dueAt)
       .where(sql`${table.state} = 'pending'`),
@@ -124,8 +127,10 @@ export const conversationFollowUps = pgTable(
       "conversation_follow_ups_shape_check",
       sql`${table.dueAt} > ${table.createdAt}
         AND (${table.endedByUserId} IS NULL OR ${table.endReason} IS NOT DISTINCT FROM 'cancelled_by_person')
+        AND (${table.heldAt} IS NOT NULL) = (${table.state} = 'held')
         AND CASE ${table.state}
         WHEN 'pending' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
+        WHEN 'held' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN (${sql.raw(sqlList(FOLLOW_UP_HOLD_REASON_VALUES))}) AND ${table.endedAt} IS NULL
         WHEN 'woken' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.wokenTurnId} IS NOT NULL
         WHEN 'replaced' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
         WHEN 'cancelled' THEN ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL

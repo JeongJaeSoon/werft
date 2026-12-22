@@ -37,6 +37,7 @@ function itemOf(row: FollowUpListed, noteShown: boolean): FollowUpItem {
     due_at: iso(row.dueAt),
     created_at: iso(row.createdAt),
     ended_at: row.endedAt === null ? null : iso(row.endedAt),
+    held_at: row.heldAt === null ? null : iso(row.heldAt),
     asked_by:
       row.askedBy.kind === "user"
         ? { kind: "user", user_id: row.askedBy.id }

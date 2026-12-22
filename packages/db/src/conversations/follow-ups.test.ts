@@ -33,6 +33,10 @@ import {
 } from "../testing/follow-ups.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
+import {
+  dropFollowUpsOfAgent,
+  dropFollowUpsOfSource,
+} from "./follow-up-wake.ts";
 import { createPostgresFollowUpStore } from "./follow-ups.ts";
 
 describe("follow-ups", () => {
@@ -302,7 +306,7 @@ describe("follow-ups", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("a second pending follow-up in one thread is refused by the table", async () => {
+  test("a second open follow-up in one thread is refused by the table", async () => {
     const turnId = await followUpTurn(db, world, topicId);
     await armed(turnId);
     await expect(
@@ -316,7 +320,7 @@ describe("follow-ups", () => {
          FROM conversation_turns WHERE id = $2`,
         [randomUUID(), turnId],
       ),
-    ).rejects.toThrow(/conversation_follow_ups_pending_uniq/);
+    ).rejects.toThrow(/conversation_follow_ups_open_uniq/);
   });
 
   test("the table refuses a note past pending, pending with none, a due time not after its set, a reason of the wrong kind, a woken one with a reason, a pending one with an end, and states, reasons and places it does not know", async () => {
@@ -337,6 +341,19 @@ describe("follow-ups", () => {
         "shape",
       ],
       ["end_reason = 'server_down'", "shape"],
+      ["state = 'held'", "shape"],
+      ["held_at = now()", "shape"],
+      ["state = 'held', end_reason = 'thread_quiet'", "shape"],
+      [
+        "state = 'cancelled', note = NULL, ended_at = now(), end_reason = 'cancelled_by_agent', held_at = now()",
+        "shape",
+      ],
+      ["state = 'held', end_reason = 'server_down'", "shape"],
+      ["state = 'held', end_reason = 'thread_quiet', note = NULL", "shape"],
+      [
+        "state = 'held', end_reason = 'waits_for_person', ended_at = now()",
+        "shape",
+      ],
       [
         "state = 'dropped', note = NULL, ended_at = now(), end_reason = 'server_down', ended_by_user_id = gen_random_uuid()",
         "shape",
@@ -1070,5 +1087,190 @@ describe("follow-ups", () => {
       "SELECT count(*)::int AS n FROM conversation_follow_ups",
     );
     expect(count.rows).toEqual([{ n: 0 }]);
+  });
+
+  describe("a follow-up held for a person", () => {
+    async function seedHeld(id: string, reason: string) {
+      await client.query(
+        "UPDATE conversation_follow_ups SET state = 'held', end_reason = $2, held_at = now() WHERE id = $1",
+        [id, reason],
+      );
+    }
+
+    async function held(reason: "waits_for_person" | "thread_quiet") {
+      const { followUp } = await armed(await followUpTurn(db, world, topicId));
+      await seedHeld(followUp.id, reason);
+      const record = await store().find(world.workspaceId, followUp.id);
+      if (record === null) throw new Error("not held");
+      return record;
+    }
+
+    const heldAts = async () =>
+      (
+        await client.query<{ held_at: string | null }>(
+          "SELECT held_at::text AS held_at FROM conversation_follow_ups ORDER BY created_at, state",
+        )
+      ).rows.map((row) => row.held_at);
+
+    test("a set in the thread, a cancel by the agent or a person, and a drop each clear the time", async () => {
+      const first = await held("thread_quiet");
+      await armed(await followUpTurn(db, world, topicId), { note: "next" });
+      expect(await heldAts()).toEqual([null, null]);
+      expect(await rows()).toMatchObject([
+        { id: first.id, state: "replaced" },
+        { state: "pending" },
+      ]);
+
+      const second = await held("waits_for_person");
+      expect(second.heldAt).not.toBeNull();
+      const byAgent = await store().cancelAtomic({
+        workspaceId: world.workspaceId,
+        target: { id: second.id },
+        by: { kind: "agent" },
+      });
+      expect(byAgent?.followUp).toMatchObject({
+        state: "cancelled",
+        heldAt: null,
+      });
+
+      const third = await held("thread_quiet");
+      expect(third.heldAt).not.toBeNull();
+      const byPerson = await store().cancelAudited(
+        {
+          workspaceId: world.workspaceId,
+          id: third.id,
+          userId: await newUser(),
+        },
+        audit(),
+      );
+      expect(byPerson?.followUp).toMatchObject({
+        state: "cancelled",
+        heldAt: null,
+      });
+
+      const fourth = await held("waits_for_person");
+      expect(fourth.heldAt).not.toBeNull();
+      await dropFollowUpsOfAgent(db, {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+      });
+      expect(await heldAts()).toEqual([null, null, null, null, null]);
+      const dropped = await store().find(world.workspaceId, fourth.id);
+      expect(dropped).toMatchObject({ state: "dropped", heldAt: null });
+    });
+
+    test("a held one keeps its thread's one open place: the table refuses a pending one beside it", async () => {
+      const record = await held("waits_for_person");
+      await expect(
+        client.query(
+          `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+             conversation_id, topic_id, armed_turn_id, asked_by_kind,
+             asked_by_id, source_ts, due_at, note, state)
+           SELECT $1, workspace_id, agent_id, conversation_id, topic_id,
+             armed_turn_id, 'slack_user', 'U0ASKER', '1700000000.000200',
+             now() + interval '1 hour', 'again', 'pending'
+           FROM conversation_follow_ups WHERE id = $2`,
+          [randomUUID(), record.id],
+        ),
+      ).rejects.toThrow(/conversation_follow_ups_open_uniq/);
+    });
+
+    test("a set in its thread replaces it and hands back its note: the new one alone is open", async () => {
+      const record = await held("thread_quiet");
+      const next = await armed(await followUpTurn(db, world, topicId), {
+        note: "look again",
+      });
+      expect(next.replacedNote).toBe("check whether the pull request merged");
+      expect(await rows()).toMatchObject([
+        { id: record.id, state: "replaced", note: null, end_reason: null },
+        { id: next.followUp.id, state: "pending", note: "look again" },
+      ]);
+    });
+
+    test("the agent's take-back in its thread ends it", async () => {
+      const record = await held("waits_for_person");
+      expect(
+        await store().cancelAtomic({
+          workspaceId: world.workspaceId,
+          target: { agentId: world.agentId, topicId },
+          by: { kind: "agent" },
+        }),
+      ).toMatchObject({
+        followUp: { id: record.id, state: "cancelled", note: null },
+        turn: "none",
+      });
+    });
+
+    test("a cancel from the console ends it with a receipt that says it was held", async () => {
+      const record = await held("thread_quiet");
+      const person = await newUser();
+      const cancelled = await store().cancelAudited(
+        { workspaceId: world.workspaceId, id: record.id, userId: person },
+        audit(),
+      );
+      expect(cancelled?.followUp).toMatchObject({
+        state: "cancelled",
+        endReason: "cancelled_by_person",
+        endedByUserId: person,
+        note: null,
+      });
+      expect(cancelled?.receiptId).toEqual(expect.any(String));
+      expect(await cancelReceipts()).toMatchObject([
+        { result: { state_before: "held", state_after: "cancelled" } },
+      ]);
+    });
+
+    test("the open list and its count hold it with the pending; the ended list does not", async () => {
+      const record = await held("thread_quiet");
+      const list = (state: "pending" | "ended") =>
+        store().page({
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          state,
+          conversationIds: null,
+          cursor: undefined,
+          limit: 50,
+        });
+      expect((await list("pending")).items.map((item) => item.id)).toEqual([
+        record.id,
+      ]);
+      expect((await list("ended")).items).toEqual([]);
+      expect(
+        await store().conversations(world.workspaceId, world.agentId),
+      ).toMatchObject([{ conversationId: world.conversationId, pending: 1 }]);
+    });
+
+    test("a deleted post it rests on and its agent's closed app drop it, its note gone", async () => {
+      const onPost = await held("thread_quiet");
+      await dropFollowUpsOfSource(db, {
+        workspaceId: world.workspaceId,
+        teamId: FOLLOW_UP_TEAM,
+        channelId: FOLLOW_UP_CHANNEL,
+        ts: onPost.sourceTs,
+      });
+      const other = await followUpThread(db, world, "1700000000.000900");
+      const { followUp } = await armed(await followUpTurn(db, world, other));
+      await seedHeld(followUp.id, "waits_for_person");
+      expect(
+        await dropFollowUpsOfAgent(db, {
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+        }),
+      ).toBe(1);
+      expect(await rows()).toMatchObject([
+        {
+          id: onPost.id,
+          state: "dropped",
+          end_reason: "source_deleted",
+          note: null,
+        },
+        {
+          id: followUp.id,
+          state: "dropped",
+          end_reason: "channel_unreachable",
+          note: null,
+        },
+      ]);
+    });
   });
 });
