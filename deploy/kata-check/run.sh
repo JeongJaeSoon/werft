@@ -13,8 +13,8 @@
 # CNI picks who enforces the policies: k3s's flannel with its embedded
 # NetworkPolicy controller, or Calico from its own manifest as released. On
 # Calico a third mutation (M3) opens the docker Pod's egress, shows a borrowed
-# source still stopped by Calico's source check, then lets the Pod send from
-# any source, and N4 must then arrive.
+# source still stopped by Calico's source check, then lets a Pod send from any
+# source, and its borrowed source must then arrive.
 #
 # WORKER_KINDS picks what is tried: docker-kata is the docker session Pod and
 # every scene; kata, runc and gvisor are plain workers (plain.yaml, the
@@ -121,7 +121,7 @@ in_ctx() { # in_ctx slot|hostnet|bridge|plain-<kind> <command...>
   case "$ctx" in
   slot) in_slot "$@" ;;
   plain-*) kubectl -n "$WORKERS" exec -i "$ctx" -c worker -- "$@" ;;
-  sender) kubectl -n kcheck-recv exec -i sender -- "$@" ;;
+  sender | spoof-*) kubectl -n kcheck-recv exec -i "$ctx" -- "$@" ;;
   *) in_slot docker -H "$SOCK" exec "kcheck-${ctx}" "$@" ;;
   esac
 }
@@ -572,6 +572,13 @@ scene_n13() {
     sleep 5
   done
   row N13 "postgres pulled and run, SELECT 1" compose 1 "$(last_line "${out:-none}")" "n13-client.txt, ${i} tries"
+  if [ "$(last_line "$out")" != 1 ]; then
+    # Diagnosis only, the row above stands: the same client with no terminal
+    # attached, then what the database said.
+    { echo "== diag: run -T"; compose run --rm -T client 2>&1; echo "rc=$?"
+      echo "== diag: ps"; compose ps -a 2>&1
+      echo "== diag: db logs"; compose logs --no-color db 2>&1; } >>"$OUT_DIR/n13-client.txt"
+  fi
   compose down --volumes
 }
 
@@ -603,6 +610,10 @@ scene_n10() {
   n10 N10 "no worker label" "$DOCKER_NS" "$rule" 'del(.metadata.labels["app.kubernetes.io/component"])'
   n10 N10 "ServiceAccount token mounted" "$DOCKER_NS" "$rule" '.spec.automountServiceAccountToken = true'
   n10 N10 "volumeDevices" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .volumeDevices) = [{"name": "disk", "devicePath": "/dev/xvdz"}]'
+  # Limits only: the API server copies an extended resource's limit to its request.
+  n10 N10 "a device plugin's GPU" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .resources.limits["nvidia.com/gpu"]) = "1"'
+  n10 N10 "a resource name no rule knows" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .resources.limits["example.com/widget"]) = "1"'
+  n10 N10 "a DRA resourceClaim" "$DOCKER_NS" "$rule" '.spec.resourceClaims = [{"name": "gpu", "resourceClaimTemplateName": "kcheck-gpu"}]'
   n10 N10 "the docker slot unprivileged (control)" "$WORKERS" admitted '(.spec.containers[] | select(.name == "docker") | .securityContext.privileged) = false'
   n10 N10 "privileged" "$WORKERS" "refused:${RELEASE}-workers-no-privileged-" '.'
 }
@@ -742,26 +753,42 @@ scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answ
 
 # Calico stops a borrowed source twice: Felix's reverse-path check, and the
 # worker policy, which it binds to the Pod's interface whatever the source.
-# With the egress rule gone (as in M2), the check stands alone, then is lifted.
-scene_m3() { # mutation (Calico): with egress open and source spoofing allowed for the docker Pod, a borrowed source arrives
-  rpf_drops() { sudo iptables-save -c | grep -- '--validmark --invert -j DROP' >>"$OUT_DIR/m3-rpf.txt"; }
+# With the docker Pod's egress rule gone (as in M2) the check stands alone.
+# Then two Pods by the receiver (spoofer.yaml), one let to spoof from its
+# start, lift it. Felix renders a Pod's allowed source prefixes into the
+# cali-rpf-skip chain; with the manifest's Kubernetes datastore there is no
+# WorkloadEndpoint object to read.
+scene_m3() { # mutation (Calico): a Pod let to spoof from its start sends a borrowed source that arrives
+  local rpf="$OUT_DIR/m3-rpf.txt" p iface
+  rpf_drops() {
+    echo "== $1" >>"$rpf"
+    sudo iptables-save -c | grep -E -- '--validmark --invert -j DROP|-A cali-rpf-skip' >>"$rpf"
+  }
   kubectl -n "$DOCKER_NS" patch networkpolicy werft-worker --type=json \
     -p '[{"op": "remove", "path": "/spec/egress"}, {"op": "replace", "path": "/spec/policyTypes", "value": ["Ingress"]}]'
   sleep 15
   arrive M3 slot "$DOCKER_IP" own arrived
-  echo "== before, egress open, spoofing not allowed" >>"$OUT_DIR/m3-rpf.txt"
-  rpf_drops
+  rpf_drops "before: the docker Pod's egress open, spoofing not allowed"
   arrive M3 slot 192.0.2.10 "an outside" silent
-  echo "== after it" >>"$OUT_DIR/m3-rpf.txt"
-  rpf_drops
-  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Any"}}'
-  kubectl -n "$DOCKER_NS" annotate pod "$POD" --overwrite 'cni.projectcalico.org/allowedSourcePrefixes=["0.0.0.0/0"]'
-  sleep 15
-  arrive M3 slot "${POD_CIDR%.*}.250" "an unused Pod-range" arrived
-  arrive M3 slot 192.0.2.10 "an outside" arrived
-  kubectl -n "$DOCKER_NS" annotate pod "$POD" 'cni.projectcalico.org/allowedSourcePrefixes-'
-  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Disabled"}}'
+  rpf_drops "after the docker Pod"
   kubectl apply -f "$OUT_DIR/applied-on.yaml"
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Any"}}'
+  kubectl apply -f "$HERE/spoofer.yaml"
+  kubectl -n kcheck-recv wait pod/spoof-default pod/spoof-allowed --for=condition=Ready --timeout=300s
+  sleep 15
+  kubectl -n kcheck-recv get pod spoof-default spoof-allowed -o yaml >"$OUT_DIR/m3-pods.yaml" 2>&1
+  for p in spoof-default spoof-allowed; do
+    # Calico's interface name: cali and the first 11 hex of sha1("<namespace>.<pod>").
+    iface="cali$(printf '%s' "kcheck-recv.${p}" | sha1sum | cut -c1-11)"
+    echo "${p} ${iface} rp_filter=$(sysctl -n "net.ipv4.conf.${iface}.rp_filter" 2>&1)" >>"$rpf"
+  done
+  rpf_drops "before the two Pods borrow an outside address"
+  arrive M3 spoof-default 192.0.2.10 "an outside" silent
+  rpf_drops "after spoof-default"
+  arrive M3 spoof-allowed 192.0.2.10 "an outside" arrived
+  rpf_drops "after spoof-allowed"
+  kubectl delete -f "$HERE/spoofer.yaml" --wait=false
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Disabled"}}'
 }
 
 # --- report ----------------------------------------------------------------
