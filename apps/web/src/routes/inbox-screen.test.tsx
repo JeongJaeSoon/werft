@@ -311,6 +311,8 @@ describe("inbox screen", () => {
     expect(raw.open).toBe(false);
     expect(raw.textContent).toContain('"timeout_ms": 30000');
     expect(input.lastElementChild?.contains(raw)).toBe(true);
+    // Among the values the tool reads like them, not like code.
+    expect(value.closest("dl")?.querySelector(".font-mono")).toBeFalsy();
   });
 
   test("allow sends one answer, the row leaves, the next row is picked and holds the keyboard", async () => {
