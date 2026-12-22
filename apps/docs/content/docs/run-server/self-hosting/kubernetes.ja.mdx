@@ -374,6 +374,50 @@ Docker Compose の設置にはこの値がありません。Docker の user name
 - **隔離の範囲**: ノード上の権限を下げるだけで、egress 規則の代わりにはなりません。worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。
 - **確認範囲**: この値が worker Pod に `hostUsers: false` として載るところまでは Werft のテストで確認しています。実際の user namespace 上で worker のターンが動くこと、および gVisor と併用した場合はまだ実測していません。
 
+### 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
+
+リポジトリが docker を使うセッションは、そのセッションの Kata VM の中で root の docker デーモンを動かします。docker スロットは privileged ですが、ホストのデバイスは受け取らず、VM の外へは出られません。`worker.vm.docker.enabled: true` はそのセッションが動く場所を用意します。docker セッションを実際に起動する処理はまだ入っていないため、今は有効にしてもセッションは docker なしで起動します。
+
+```yaml
+worker:
+  vm:
+    runtimeClassName: kata-qemu
+    docker:
+      enabled: true
+```
+
+有効にすると、chart は次のものを描きます。
+
+- **専用の namespace**: `worker.vm.docker.namespace.name` です。空なら `<release namespace>-docker` です。Pod Security Admission のラベルは enforce `privileged`、audit・warn `baseline` です。`namespace.create: false` なら運用者がその namespace を作り、このラベルを付けます。中には scheduler の Role、worker の ServiceAccount、worker の NetworkPolicy を置きます。NetworkPolicy は egress proxy にだけ出し、`networkPolicy.worker.allowDirectGateway` を有効にしても api への直接の経路は描きません。
+- **拒否ルール二つ（ValidatingAdmissionPolicy）**: 専用 namespace のポリシーは次の Pod を拒否します。誰が作っても同じです。
+  - `worker.vm.runtimeClassName` でない、または指定のない Pod
+  - worker ラベルのない Pod
+  - host の network・PID・IPC・port を使う Pod
+  - PVC・ephemeral・emptyDir 以外のボリュームやデバイスを付けた Pod
+  - ephemeral コンテナのある Pod
+  - `docker` コンテナ以外で privileged の Pod
+  - worker コンテナの制限が外れた Pod
+  - worker ServiceAccount でない、またはトークンをマウントする Pod
+  - `docker` コンテナが `worker.vm.docker.image`（digest で固定）でない Pod
+
+  worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置では、このルールは worker ラベルの Pod にだけかかります。
+
+必要なものは三つです。
+
+- kata-deploy で入れた Kata Containers: handler で `privileged_without_host_devices` が有効であること。
+- Kubernetes 1.30 以上
+- NetworkPolicy を強制する CNI
+
+chart は次の場合にレンダリングを拒否します。
+
+- `worker.vm.runtimeClassName` が空。
+- `networkPolicy.enabled: false`。
+- Kubernetes が 1.30 未満。
+- 専用 namespace の名前が release namespace または worker namespace と同じ。
+- クラスターを読めるのに、その RuntimeClass がない。
+
+無効にするか namespace の名前を変えると、離れる namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後、もう一度アップグレードすると namespace だけが残ります。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。namespace、拒否ルール、binding は uninstall の後も残ります。すべて消すには、先に namespace を消してからルールを消します。
+
 ## 確認 [#확인]
 
 1. クラスタ内の api 準備状態（`/readyz` の本文と `200`、`/docs` の `200`）を確認します。30 回以内に ready にならなければスクリプト自身が起動した port-forward の PID を停止して失敗で終了します。
