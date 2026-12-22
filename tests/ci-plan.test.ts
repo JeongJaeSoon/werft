@@ -1688,6 +1688,18 @@ describe("the declared rules choose a pull request's integration domains when th
     return reached;
   };
 
+  // The domains each path selects; the domains share most of their paths, and
+  // each selection parses the declaration again.
+  const selectedByPath = new Map<string, string[]>();
+  const selects = (path: string) => {
+    let domains = selectedByPath.get(path);
+    if (!domains) {
+      domains = selectDomains(declaration, [path]).domains;
+      selectedByPath.set(path, domains);
+    }
+    return domains;
+  };
+
   test.each(readJobs(declaration).map(({ domain }) => domain))(
     "every path the %s domain's test files reach selects it",
     (domain) => {
@@ -1697,7 +1709,7 @@ describe("the declared rules choose a pull request's integration domains when th
         (path) =>
           !/^[^/]+\/$/.test(path) &&
           path !== "apps/docs/" &&
-          !selectDomains(declaration, [path]).domains.includes(domain),
+          !selects(path).includes(domain),
       );
       expect(missing).toEqual([]);
     },
@@ -1919,10 +1931,18 @@ describe("the declared rules choose a pull request's integration domains when th
     test("a real control-host change plans the domains that hold it", () => {
       const path = "apps/control-host/src/cli/keys.ts";
       expect(existsSync(join(repo, path))).toBe(true);
+      // Only the group's files: the real reach of every suite file took 24 s
+      // in CI, and the group comes in whatever those files reach.
+      const groupOnly = new Map(
+        [...domains].map(([domain, files]) => [
+          domain,
+          files.filter((file) => group!.files.includes(file)),
+        ]),
+      );
       const { domains: planned } = selectByReach({
         cwd: repo,
         declaration,
-        domains,
+        domains: groupOnly,
         changed: [path],
       });
       expect(planned).toEqual(
