@@ -306,6 +306,7 @@ export {
   unfinishedTurnMark,
   type WaitingTurnAlias,
   waitingTurnColumns,
+  withoutNullNotes,
   workerLaunchesJoined,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";

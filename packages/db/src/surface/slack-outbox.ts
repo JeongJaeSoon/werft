@@ -144,6 +144,7 @@ import {
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  withoutNullNotes,
   workerLaunchesJoined,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -1423,12 +1424,10 @@ export function createPostgresSlackOutboxStore(
           turnRowId,
           status,
           attemptId: _,
-          workspaceToolsSkipped,
           cutTurnRetry,
           ...row
         }): SurfaceUnansweredTurn => ({
-          ...row,
-          ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+          ...withoutNullNotes(row),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
           state: status === "completed" ? "completed" : "failed",
           events: said

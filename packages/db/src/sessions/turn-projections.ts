@@ -227,6 +227,22 @@ export const turnNoteColumns = {
   egressDenied: egressDeniedOfTurn,
 };
 
+/** A row without the notes its turn has none of. */
+export function withoutNullNotes<
+  Row extends {
+    workspaceToolsSkipped:
+      | SurfaceUnansweredTurn["workspaceToolsSkipped"]
+      | null;
+    egressDenied: SurfaceUnansweredTurn["egressDenied"];
+  },
+>({ workspaceToolsSkipped, egressDenied, ...row }: Row) {
+  return {
+    ...row,
+    ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+    ...(egressDenied === null ? {} : { egressDenied }),
+  };
+}
+
 /** Who asked `session`'s first turn, if a person did. */
 export const firstTurnActor = (session: Expression) =>
   sql`(SELECT st.actor_id FROM turns st
