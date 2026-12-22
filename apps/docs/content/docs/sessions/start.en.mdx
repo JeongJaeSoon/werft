@@ -241,6 +241,8 @@ For a session forked from another session's checkpoint, the detail's `forked_fro
 
 `wakeup`, in the list and the detail, shows a wakeup the agent set for itself to check back later, as the session's latest worker holds it. `{ "state": "next", "at": ... }` means that worker is running and the wakeup is still set; `at` is the earliest one. `{ "state": "paused", "at": ... }` means a wakeup did not run: the worker ended with it still set, or the worker dropped it (the session went idle, a person stopped its turn, …) and no turn has started since. A wakeup does not carry over to a new worker, so send the session a message to go on. The first input a new worker takes starts with a line naming the times that did not run, so the agent can set them again if it still needs them. It is `null` when none is set, for a closed session, and once those records were archived.
 
+When an agent schedules its own check for later, the web console shows a **Next reminder {time}** line in the session conversation. The reply from that check is labeled **Reminder**. If the check did not run, a **Reminders paused** line explains why. Beside the work status in the session list, the console shows **Watching · Next reminder {time}** while the check is pending, or **Reminders paused** if it did not run.
+
 ## Share scope [#공유-범위]
 
 Any signed-in person who can view a session can read its share scope ([`getSessionShare`](/reference/http-api/sessions/getSessionShare)). Reading and changing it ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)) both require web login. An API key gets `403 FORBIDDEN` (`reason_code: web_session_required`).
