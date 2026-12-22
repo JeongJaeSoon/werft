@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
+import { useMinute } from "@werft-ai/react/components";
 import {
   Avatar,
   Badge,
   Button,
+  ItemCount,
   PageHeader,
   PhoneMenu,
   PhoneMenuRow,
@@ -10,6 +12,7 @@ import {
   Section,
 } from "@werft-ai/ui";
 import { LogOut, Search, Users } from "lucide-react";
+import type { ReactNode } from "react";
 import { useMe, useRole } from "../auth/guard.tsx";
 import { personInitials } from "../components/agent-avatar.tsx";
 import {
@@ -20,6 +23,7 @@ import {
 } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { useHomeTodos } from "./home-todos.tsx";
 import { useShellLogout } from "./layout.tsx";
 
 // The phone's way to the teams page, in the account menu's words for it.
@@ -82,6 +86,7 @@ export function MoreScreen() {
             {items.map((item) => (
               <li key={item.to}>
                 <MenuLink
+                  end={item.to === "/" ? <TodoCount /> : undefined}
                   item={item}
                   note={
                     item === WORKSPACE_SETTINGS_ITEM && !manages
@@ -122,11 +127,25 @@ export function MoreScreen() {
   );
 }
 
+/** The overview's to-do count, the same rows it lists. */
+function TodoCount() {
+  const { todos } = useHomeTodos(useMinute(true));
+  return (
+    <ItemCount
+      count={todos.length > 0 ? todos.length : undefined}
+      countLabel={undefined}
+      tone="attention"
+    />
+  );
+}
+
 export function MenuLink({
   item,
   note,
   to = item.to,
+  end,
 }: {
+  readonly end?: ReactNode;
   readonly item: NavItem;
   readonly note?: MessageKey | undefined;
   /** Where the row leads, when not to the item's own page. */
@@ -139,6 +158,7 @@ export function MenuLink({
       lead={<PhoneMenuTile icon={<item.icon aria-hidden="true" />} />}
       title={t(item.label)}
       description={note ? t(note) : undefined}
+      end={end}
       chevron={true}
     >
       <Link to={to}>{t(item.label)}</Link>

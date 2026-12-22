@@ -74,6 +74,23 @@ describe("More", () => {
     expect(await screen.findByRole("dialog", { name: "검색" })).toBeTruthy();
   });
 
+  test("the overview row on more counts the to-dos", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () =>
+        json(200, {
+          limits: {},
+          usage: { mentions_waiting: { count: 2 } },
+        }),
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "현황" }).closest("li")?.textContent,
+      ).toContain("1"),
+    );
+  });
+
   test("a row opens its page", async () => {
     const { history } = renderAt("/more", {
       "GET /v1/auth/me": () => json(200, me()),
