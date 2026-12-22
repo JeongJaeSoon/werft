@@ -52,6 +52,10 @@ const ALIGN: readonly GridTableColumnAlign[] = [
   "action",
 ];
 
+/** The revoke was turned down, so the key is as it was. */
+const refused = (error: ApiError) =>
+  error.status === 403 || error.status === 404;
+
 /** One member's personal keys, for an admin to revoke one of. */
 export function MemberKeysScreen() {
   const { t } = useI18n();
@@ -194,6 +198,7 @@ function MemberKeys() {
             notify(t("members.keys.revoked", { key: nameOf(revoking) }));
             await queryClient.invalidateQueries({ queryKey });
           }}
+          onUnconfirmed={() => void queryClient.invalidateQueries({ queryKey })}
           fallbackFocus={() => heading.current}
         />
       )}
@@ -208,6 +213,7 @@ function RevokeDialog({
   memberName,
   onClose,
   onRevoked,
+  onUnconfirmed,
   fallbackFocus,
 }: {
   readonly userId: string;
@@ -216,6 +222,7 @@ function RevokeDialog({
   readonly memberName: string;
   readonly onClose: () => void;
   readonly onRevoked: () => Promise<void>;
+  readonly onUnconfirmed: () => void;
   readonly fallbackFocus: () => HTMLElement | null;
 }) {
   const { t, locale } = useI18n();
@@ -238,6 +245,10 @@ function RevokeDialog({
     onSuccess: async () => {
       await onRevoked();
       onClose();
+    },
+    // The server may have revoked the key and only its answer got lost.
+    onError: (error) => {
+      if (!refused(error)) onUnconfirmed();
     },
   });
   const confirm = () => {
@@ -300,7 +311,7 @@ function RevokeDialog({
       </Field>
       {failure ? (
         <FormError>
-          {failure.status === 403 || failure.status === 404
+          {refused(failure)
             ? t(errorKey(failure.code))
             : t("members.keys.revokeFailed")}
         </FormError>

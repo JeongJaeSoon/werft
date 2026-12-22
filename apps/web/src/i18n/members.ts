@@ -104,7 +104,7 @@ export const membersKo = {
   "members.keys.reasonRequired": "이유를 적으세요.",
   "members.keys.reasonTooLong": "{max}자까지 적을 수 있습니다.",
   "members.keys.revokeFailed":
-    "폐기하지 못했습니다. 키는 아직 쓸 수 있습니다. 잠시 뒤 다시 시도하세요.",
+    "폐기됐는지 확인하지 못했습니다. 목록을 다시 불러와 확인하세요.",
   "members.keys.revoked": "{key} 키를 폐기했습니다.",
   "members.edit.title": "구성원 편집",
   "members.edit.disabledNote":
@@ -226,7 +226,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.keys.reasonRequired": "Enter a reason.",
   "members.keys.reasonTooLong": "Use {max} characters or fewer.",
   "members.keys.revokeFailed":
-    "The key was not revoked and still works. Try again in a moment.",
+    "Could not confirm whether the key was revoked. Reload the list and check.",
   "members.keys.revoked": "Revoked the key {key}.",
   "members.edit.title": "Edit member",
   "members.edit.disabledNote":
@@ -352,7 +352,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.keys.reasonRequired": "理由を入力してください。",
   "members.keys.reasonTooLong": "{max}文字以内で入力してください。",
   "members.keys.revokeFailed":
-    "失効できませんでした。キーはまだ使えます。しばらくしてからもう一度お試しください。",
+    "失効できたか確認できませんでした。一覧を読み込み直して確認してください。",
   "members.keys.revoked": "{key}を失効させました。",
   "members.edit.title": "メンバーを編集",
   "members.edit.disabledNote":

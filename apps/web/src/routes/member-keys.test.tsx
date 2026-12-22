@@ -164,22 +164,72 @@ describe("a member's personal API keys", () => {
     });
   });
 
-  test("a failed revoke keeps the dialog and what was typed", async () => {
+  test("an unanswered revoke claims nothing, keeps what was typed and reads the list again", async () => {
     const user = await setupUser();
-    renderAt(
-      PAGE,
-      routes(() => apiError(503, "UNAVAILABLE", "down")),
-    );
+    // The key went, and the answer that said so was lost.
+    let names = ["deploy check", "laptop"];
+    renderAt(PAGE, {
+      ...routes(),
+      [LIST]: () => json(200, listed(names)),
+      [REVOKE]: () => {
+        names = ["laptop"];
+        return apiError(503, "UNAVAILABLE", "down");
+      },
+    });
     const dialog = await ask(user);
     const box = within(dialog).getByRole("textbox") as HTMLTextAreaElement;
     await user.type(box, "leaked");
     await confirm(user, dialog);
     expect(
       await within(dialog).findByText(
-        "폐기하지 못했습니다. 키는 아직 쓸 수 있습니다. 잠시 뒤 다시 시도하세요.",
+        "폐기됐는지 확인하지 못했습니다. 목록을 다시 불러와 확인하세요.",
       ),
     ).toBeDefined();
     expect(box.value).toBe("leaked");
+    await waitFor(() =>
+      expect(screen.queryByText("deploy check") === null).toBe(true),
+    );
+  });
+
+  test("a revoke the server forbids says so", async () => {
+    const user = await setupUser();
+    renderAt(
+      PAGE,
+      routes(() => apiError(403, "FORBIDDEN", "no")),
+    );
+    const dialog = await ask(user);
+    await user.type(within(dialog).getByRole("textbox"), "leaked");
+    await confirm(user, dialog);
+    expect(
+      await within(dialog).findByText(ko["error.FORBIDDEN"]),
+    ).toBeDefined();
+  });
+
+  test("a reason over the limit is said and not sent", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(PAGE, routes());
+    const dialog = await ask(user);
+    const box = within(dialog).getByRole("textbox");
+    await user.click(box);
+    await user.paste("a".repeat(REVOKE_REASON_MAX + 1));
+    expect(
+      within(dialog).getByText("1,000자까지 적을 수 있습니다."),
+    ).toBeDefined();
+    await confirm(user, dialog);
+    expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+  });
+
+  test("someone who may not manage members gets no list", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+    });
+    expect(
+      await screen.findByText("이 화면을 볼 권한이 없습니다"),
+    ).toBeDefined();
+    expect(api.calls.filter((call) => call.path.includes("api-keys"))).toEqual(
+      [],
+    );
   });
 
   test("the primary owner's row offers only the keys", async () => {
