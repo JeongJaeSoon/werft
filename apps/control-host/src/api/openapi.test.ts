@@ -97,9 +97,12 @@ const SCREEN_PENDING_OPERATIONS = [
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "post /v1/installation/settings/repositories/{id}/credential",
   "post /v1/sessions/{id}/audit-read",
+  "post /v1/workspace/api-connections",
   "post /v1/workspaces/{id}/emergency-stop",
   "post /v1/workspaces/{id}/reenable",
   "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/api-connections/{id}/agents/{agent_id}",
+  "put /v1/workspace/api-connections/{id}/key",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
   "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
@@ -723,6 +726,9 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools",
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
+        "/v1/workspace/api-connections",
+        "/v1/workspace/api-connections/{id}/agents/{agent_id}",
+        "/v1/workspace/api-connections/{id}/key",
         "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
         "/v1/workspace/mcp-servers/{id}/connection-layers",
         "/v1/workspace/skill-repositories",
@@ -805,6 +811,33 @@ describe("OpenAPI document", () => {
         });
       }
     }
+  });
+
+  test("documents the shared session filters and routine provenance", () => {
+    const document = buildOpenApiDocument();
+    for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
+      const parameters = (
+        document.paths[path]?.get as { parameters: unknown[] }
+      ).parameters;
+      for (const name of ["status", "admission_state"]) {
+        expect(parameters).toContainEqual(
+          expect.objectContaining({
+            name,
+            in: "query",
+            schema: expect.objectContaining({
+              type: "string",
+              pattern: expect.any(String),
+            }),
+          }),
+        );
+      }
+    }
+    expect(document.components.schemas.SessionSummary).toHaveProperty(
+      "properties.routine_source",
+    );
+    expect(document.components.schemas.SessionDetail).toHaveProperty(
+      "properties.routine_source",
+    );
   });
 
   test("narrows every operation error response to its expected codes", () => {

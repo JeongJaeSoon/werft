@@ -22,6 +22,7 @@ import {
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
+import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
@@ -150,6 +151,7 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
+export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
@@ -397,7 +399,7 @@ export const createPostgresSessionReader = (
 ): SessionReader => {
   const reader = createSessionReaderWith(
     db,
-    sessionSources,
+    { ...sessionSources, readStartingRoutines },
     options,
     slackSessionCloseParticipation,
   );
@@ -657,6 +659,7 @@ export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
+export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";

@@ -23,8 +23,10 @@ export const sessionFrameKo = {
   "session.info.source": "시작한 곳",
   "session.info.firstMessage": "첫 메시지",
   "session.info.started": "시작",
-  "session.info.share": "공유 범위",
+  "session.info.share": "공개 범위",
   "session.info.cost": "비용",
+  "session.info.retained": "작업 공간 보관",
+  "session.info.retainedUntil": "{at}까지",
   "session.info.adminView": "관리 화면에서 보기",
 } as const;
 
@@ -49,8 +51,10 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.source": "Started from",
   "session.info.firstMessage": "First message",
   "session.info.started": "Started",
-  "session.info.share": "Shared with",
+  "session.info.share": "Visibility",
   "session.info.cost": "Cost",
+  "session.info.retained": "Workspace kept",
+  "session.info.retainedUntil": "Until {at}",
   "session.info.adminView": "Open in Admin",
 };
 
@@ -75,7 +79,9 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.source": "開始元",
   "session.info.firstMessage": "最初のメッセージ",
   "session.info.started": "開始",
-  "session.info.share": "共有範囲",
+  "session.info.share": "公開範囲",
   "session.info.cost": "費用",
+  "session.info.retained": "作業スペースの保管",
+  "session.info.retainedUntil": "{at}まで",
   "session.info.adminView": "管理画面で開く",
 };

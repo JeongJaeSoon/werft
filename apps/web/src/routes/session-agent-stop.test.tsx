@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor } = await appHarness();
 const { agentStopOnSession } = await import("./session-agent-stop.tsx");
+
+/** [새로 시작] in the ⋯ menu at the end of the details tab's buttons; null with none. */
+async function restartItem() {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: "다른 조작" }));
+  return screen.queryByRole("menuitem", { name: "새로 시작" });
+}
 
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000b4";
 const AT = "2026-12-16T05:20:00.000Z";
@@ -183,7 +191,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     ).toBeNull();
   });
 
-  test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 종료]는 켜져 있다", async () => {
+  test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 끝내기]는 켜져 있다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       routes(
@@ -196,12 +204,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
       ),
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
-    const restart = screen.getByRole("button", { name: "새로 시작" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect(restart.getAttribute("aria-disabled")).toBe("true");
+    expect((await restartItem())?.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen
-        .getByRole("button", { name: "세션 종료" })
+        .getByRole("button", { name: "세션 끝내기" })
         .getAttribute("aria-disabled"),
     ).toBeNull();
     // An active session would take a message; only the stop turns the field off.
@@ -217,7 +224,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
   });
 
   test.each(["paused", "pausing"] as const)(
-    "정지된 에이전트의 %s 세션: [세션 종료]는 켜져 있고 [다시 시작]·[새로 시작]은 꺼진다",
+    "정지된 에이전트의 %s 세션: [세션 끝내기]는 켜져 있고 [다시 시작]·[새로 시작]은 꺼진다",
     async (admission_state) => {
       renderAt(
         `/sessions/${SESSION_ID}?tab=info`,
@@ -232,7 +239,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
         "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       const terminate = await screen.findByRole("button", {
-        name: "세션 종료",
+        name: "세션 끝내기",
       });
       expect(terminate.getAttribute("aria-disabled")).toBeNull();
       expect(
@@ -240,12 +247,13 @@ describe("세션 화면의 긴급 정지 띠", () => {
           .getByRole("button", { name: /다시 시작/ })
           .getAttribute("aria-disabled"),
       ).toBe("true");
-      const restart = screen.queryByRole("button", { name: "새로 시작" });
       // A pausing session offers no restart; a paused one offers it, off.
       if (admission_state === "paused") {
-        expect(restart?.getAttribute("aria-disabled")).toBe("true");
+        expect((await restartItem())?.getAttribute("aria-disabled")).toBe(
+          "true",
+        );
       } else {
-        expect(restart).toBeNull();
+        expect(screen.queryByRole("button", { name: "다른 조작" })).toBeNull();
       }
     },
   );
@@ -265,11 +273,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     });
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      screen
-        .getByRole("button", { name: "새로 시작" })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
+    expect((await restartItem())?.getAttribute("aria-disabled")).toBe("true");
   });
 
   test("멈추지 않은 세션(emergency_stopped false)의 [일시 정지]·[새로 시작]은 켜져 있다", async () => {
@@ -286,11 +290,9 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBeNull();
-    expect(
-      screen
-        .getByRole("button", { name: "새로 시작" })
-        .getAttribute("aria-disabled"),
-    ).toBeNull();
+    const restart = await restartItem();
+    expect(restart).toBeTruthy();
+    expect(restart?.getAttribute("aria-disabled")).toBeNull();
   });
 
   test("에이전트를 읽을 수 없으면(404) 띠가 없다", async () => {

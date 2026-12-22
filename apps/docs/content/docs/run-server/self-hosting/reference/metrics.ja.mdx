@@ -64,6 +64,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
 | `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じ人のために次の worker に求めます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
+| `werft_slack_uninstall_purges_overdue` | gauge | なし | 削除した Slack インストールから来た内容を消す予約のうち、14 営業日を過ぎても終わっていない数。0 より大きければ 14 営業日で消す約束を守れない恐れがあるので、アラートを設定します。reconciler のログの `Removed Slack install purge is overdue` を見て、`session-purge` ジョブが動いているか、そのインストールのセッションが空になっているかを確認します |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
 | `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に初めて記録された拒否の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対して拒否したリクエストを turn・host・port・メソッド・理由ごとに 1 行で記録し、同じ拒否が繰り返されても行は増えず、その行の回数だけが増えます |
 | `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
@@ -110,7 +111,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 ### 費用とトークン
 
 - 費用は `provider_usage.cost_usd` の合計です。呼び出しの記録時にプラットフォーム価格表が計算した値です。メトリクスは単価を再計算せず、別の単価設定も持ちません。
-- `priced_by` はその呼び出しの価格根拠です。`table`（価格表にあるモデル）、`litellm`（価格表になく、リリースに含まれる LiteLLM snapshot の単価で計算）、`unknown`（どこにもないモデル、または表にあるモデルが自分の項目の範囲を外れた呼び出しのため金額なし。費用は 0 のままでトークンだけを数えます。この値ができる前のリリースはこのような呼び出しを最高単価で計算し、`fallback` と記しました）、`unmetered`（接続が `billing: none` のため費用 0）があります。セルフホストモデルなど費用 0 の呼び出しの使用量は、`priced_by="unmetered"` のトークン数で確認します。
+- `priced_by` はその呼び出しの価格根拠です。`table`（価格表にあるモデル）、`litellm`（v0.6.15 までのリリースが、価格表にないモデルをリリースに含まれる LiteLLM snapshot の単価で計算した呼び出し。v0.6.16 からは記録されません）、`unknown`（どこにもないモデル、または表にあるモデルが自分の項目の範囲を外れた呼び出しのため金額なし。費用は 0 のままでトークンだけを数えます。この値ができる前のリリースはこのような呼び出しを最高単価で計算し、`fallback` と記しました）、`unmetered`（接続が `billing: none` のため費用 0）があります。セルフホストモデルなど費用 0 の呼び出しの使用量は、`priced_by="unmetered"` のトークン数で確認します。
 - **期間の基準は呼び出しの記録時刻（`provider_usage.recorded_at`）です。** 期間費用は `increase(werft_provider_cost_usd_total[1h])` のように counter の増分で見ます。
 - `GET /v1/usage/summary` とは三点異なります。期間内に作成して期間内に課金したセッションだけなら、両者は一致します。
   - summary は期間内に**作成した**セッション（`sessions.created_at`）を選び、そのセッションの費用全体を足します。期間前に作成したセッションが期間内に使った費用はメトリクスにだけ入ります。

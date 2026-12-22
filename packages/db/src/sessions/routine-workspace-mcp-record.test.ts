@@ -4,18 +4,24 @@ import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
   receipts,
+  routines,
   sessions,
+  slackInstallations,
   turns,
   users,
   workspaceMcpConnections,
   workspaceMcpServers,
+  workspaces,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -103,6 +109,91 @@ async function routineRun(
   });
   return { routine, runId: claim.run.id };
 }
+
+test("reads the opening routine and hides deleted routine details", async () => {
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput(world),
+  );
+  const reader = createPostgresSessionReader(db);
+  await db
+    .update(sessions)
+    .set({ ownerId: world.workspaceId })
+    .where(eq(sessions.id, world.sessionId));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toBeUndefined();
+
+  await db
+    .update(sessions)
+    .set({ requesterKind: "routine", requesterId: routine.id })
+    .where(eq(sessions.id, world.sessionId));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toMatchObject({
+    id: routine.id,
+    name: routine.name,
+    scheduleText: "Daily at 09:00 (Asia/Seoul)",
+  });
+
+  await db
+    .update(routines)
+    .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
+    .where(eq(routines.id, routine.id));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toBeNull();
+});
+
+test("list and detail withhold a starting routine from another workspace", async () => {
+  const workspaceId = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: "foreign", name: "Foreign" });
+  const agentId = await fixtureAgent(db, {
+    id: crypto.randomUUID(),
+    workspaceId,
+    managingTeamId: await fixtureTeam(db, workspaceId),
+    slug: "foreign-agent",
+    name: "Foreign agent",
+  });
+  const installationId = crypto.randomUUID();
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId: "AFOREIGN",
+    teamId: "TFOREIGN",
+  });
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput({ ...world, workspaceId, agentId, installationId }),
+  );
+  const userId = await person();
+  await db
+    .update(sessions)
+    .set({
+      ownerId: world.workspaceId,
+      createdByUserId: userId,
+      requesterKind: "routine",
+      requesterId: routine.id,
+    })
+    .where(eq(sessions.id, world.sessionId));
+
+  const reader = createPostgresSessionReader(db);
+  const viewer = { userId, apiKeyId: null };
+  expect(
+    await reader.getSession(world.workspaceId, world.sessionId, viewer),
+  ).toMatchObject({ id: world.sessionId, startingRoutine: null });
+  const page = await reader.listSessions(
+    world.workspaceId,
+    { limit: 10 },
+    viewer,
+  );
+  expect(page.items).toMatchObject([
+    { id: world.sessionId, startingRoutine: null },
+  ]);
+});
 
 async function person(): Promise<string> {
   const id = crypto.randomUUID();

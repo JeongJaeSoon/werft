@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /**
  * An egress entry's methods and path patterns, and one request judged by
  * them. A path pattern is a regular expression of a narrow kind: one this
@@ -671,4 +673,18 @@ export function entryRulesOf(value: unknown): EntryRule[] | null {
     });
   }
   return rules;
+}
+
+/**
+ * The row hosts that open `host`, as `egressHostOf` keeps it: itself and,
+ * for a name, `*.` with each name above it of two labels or more.
+ */
+export function egressHostsOpening(host: string): string[] {
+  if (isIP(host) !== 0) return [host];
+  const labels = host.split(".");
+  const wildcards: string[] = [];
+  for (let at = 1; at <= labels.length - 2; at += 1) {
+    wildcards.push(`*.${labels.slice(at).join(".")}`);
+  }
+  return [host, ...wildcards];
 }

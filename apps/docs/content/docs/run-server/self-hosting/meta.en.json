@@ -27,6 +27,7 @@
     "worker-nodes",
     "recover",
     "incident-response",
+    "stop-test-record",
     "docker-host-maintenance",
     "build-images",
     "---Reference and explanation---",
