@@ -26,10 +26,8 @@ import {
   readStoredEvent,
   receiptReadSchema,
   receiptSchema,
-  SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
   type SessionExtension,
-  type SessionStatus,
   type SpecSource,
   SSE_SCHEMA_VERSION,
   type SseEvent,
@@ -50,7 +48,6 @@ import type {
   EventPage,
   NeutralizeEvent,
   ReadEventsQuery,
-  RecordedActor,
   SessionDetailRecord,
   SessionReader,
   SessionRecord,
@@ -83,7 +80,6 @@ import {
   ne,
   not,
   or,
-  type SQL,
   sql,
 } from "drizzle-orm";
 import {
@@ -98,11 +94,12 @@ import {
   lockRequester,
   lockSessionReach,
   lockUnboundRefs,
+  lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
-  type Requester,
   recordCallerLimited,
   recordUnboundRefusal,
+  requesterAuthOf,
   sessionReach,
   sessionVisibilityBranches,
   startReach,
@@ -133,11 +130,7 @@ import {
 } from "../cursors.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
-import {
-  budgetAccountRefused,
-  readWorkspaceLimitMode,
-  sessionLimitRefused,
-} from "../limits/index.ts";
+import { readWorkspaceLimitMode } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -155,7 +148,6 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -188,7 +180,6 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
-  publicStatusOfSessionIs,
   READ_AT,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
@@ -202,6 +193,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -211,7 +203,11 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import { sessionFilter } from "./session-fleet.ts";
+import {
+  LAST_TURN_CUT_OFF,
+  sessionFilter,
+  statusCounts,
+} from "./session-fleet.ts";
 import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
@@ -275,56 +271,6 @@ async function recordAcceptance(
     }),
     { principal, operation, resource, key, payloadHash },
   );
-}
-
-/**
- * The credential a turn's requester came in on. A person with no credential
- * this can name (a caller assembled without a login) gets none; the input
- * is not refused for it.
- */
-function requesterAuthOf(
-  actor: RecordedActor | undefined,
-  requester: Requester,
-): RequesterAuth | null {
-  // A routine's run came in on no credential; its kind and id say whose it is.
-  if (requester.routineId !== null) return null;
-  const installationId =
-    actor?.principal.kind === "installation" ? actor.principal.id : null;
-  if (requester.slackBotUserId !== null) {
-    return installationId === null || requester.keyAgentId === null
-      ? null
-      : {
-          method: "slack_bot",
-          installation_id: installationId,
-          agent_id: requester.keyAgentId,
-        };
-  }
-  if (requester.userId !== null) {
-    if (installationId !== null && actor?.linkedAccount !== undefined) {
-      return {
-        method: "slack_link",
-        installation_id: installationId,
-        linked_account_id: actor.linkedAccount.id,
-        linked_account_revision: actor.linkedAccount.revision,
-        ...(actor.slackUserKind === undefined
-          ? {}
-          : { slack_user_kind: actor.slackUserKind }),
-      };
-    }
-    if (requester.apiKeyId !== null) {
-      return { method: "personal_key", api_key_id: requester.apiKeyId };
-    }
-    return actor?.webSessionId === undefined
-      ? null
-      : { method: "web_session", web_session_id: actor.webSessionId };
-  }
-  if (requester.apiKeyId !== null) {
-    const agentId = requester.keyAgentId ?? actor?.agentId ?? null;
-    return agentId === null
-      ? { method: "service_key" }
-      : { method: "agent_key", agent_id: agentId };
-  }
-  return { method: "unauthenticated" };
 }
 
 function callerRecord(
@@ -484,6 +430,16 @@ export function createPostgresSessionUnitOfWork(
         }
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
+        if (
+          !(await lockWritePermission(
+            tx,
+            workspaceId,
+            requester.userId,
+            "session.submit",
+          ))
+        ) {
+          return { outcome: "actor_inactive" };
+        }
         let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
@@ -908,7 +864,15 @@ export function createPostgresSessionUnitOfWork(
           if (dimension !== null)
             return { outcome: "caller_limited", dimension };
         }
-        if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
+        if (
+          !(await keyReaches(tx, requester, session.agentReleaseId)) ||
+          !(await lockWritePermission(
+            tx,
+            session.workspaceId,
+            requester.userId,
+            "session.submit",
+          ))
+        ) {
           return { outcome: "actor_inactive" };
         }
         // Locked before the reach below takes any team (see lockAgentUsage),
@@ -1259,19 +1223,6 @@ const LAST_EVENT_AT = sql<Date | null>`coalesce((
   ORDER BY a.from_id DESC LIMIT 1
 ))`.mapWith(events.createdAt);
 
-// The session's last turn was cut off: by its worker's lost lease, or by an
-// emergency stop of its channel. One cancelled before it ran (an emergency
-// stop's) is not the last.
-const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
-  SELECT t.status = 'failed' AND t.terminal_reason IN (${sql.join(
-    CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
-    sql`, `,
-  )})
-  FROM ${turns} t
-  WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
-  ORDER BY t.sequence DESC LIMIT 1
-), false)`;
-
 /** The turn a continuation queued was cancelled before it ran. */
 async function continuationCancelled(
   tx: Database,
@@ -1493,9 +1444,6 @@ export function createPostgresSessionReader(
     return "unknown";
   }
 
-  const publicStatusIs = (status: SessionStatus) =>
-    publicStatusOfSessionIs(db, status);
-
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {
     return wait === null ? null : { state: wait.state };
@@ -1690,56 +1638,11 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const listed = sessionFilter(db, sources, ownerId, query, viewer);
-      // Live sessions are few (in flight, or with an open request), so they
-      // are counted to the end from the in-flight index and the requests.
-      const all = (where: SQL | undefined) =>
-        sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
-      // Ended and idle ones pile up: each branch reads one past the figure
-      // shown, so a count costs the same over a million sessions.
-      const branches = sessionVisibilityBranches(db, viewer);
-      const upTo = (where: SQL | undefined) =>
-        sql`(SELECT count(*)::int FROM (${sql.join(
-          branches.map(
-            (branch) =>
-              sql`(${db
-                .select({ id: sessions.id })
-                .from(sessions)
-                .where(and(listed, branch, where))
-                .limit(SESSION_COUNT_EXACT_UP_TO + 1)})`,
-          ),
-          sql` UNION `,
-        )}) AS counted)`;
-      const piled = (count: number) =>
-        Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
-      // The per-row visibility and input subqueries push the plan's cost past
-      // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
-      // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
-      const [row] = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL jit = off`);
-        return rowsOf<CountSessionsResponse["counts"]>(
-          await tx.execute(sql`SELECT
-            ${all(publicStatusIs("queued"))} AS queued,
-            ${all(publicStatusIs("running"))} AS running,
-            ${all(publicStatusIs("needs_input"))} AS needs_input,
-            ${upTo(and(publicStatusIs("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
-            ${upTo(and(publicStatusIs("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
-            ${upTo(publicStatusIs("failed"))} AS failed,
-            ${upTo(publicStatusIs("stopped"))} AS stopped`),
-        );
-      });
-      if (row === undefined) throw new Error("The session counts read no row");
-      const counts = {
-        queued: row.queued,
-        running: row.running,
-        needs_input: row.needs_input,
-        // Read as two parts, so the idle tab (idle less cut_off) stays above
-        // the figure shown when its own part is.
-        idle: piled(row.idle) + piled(row.cut_off),
-        cut_off: piled(row.cut_off),
-        failed: piled(row.failed),
-        stopped: piled(row.stopped),
-      } satisfies CountSessionsResponse["counts"];
+      const counts = await statusCounts(
+        db,
+        sessionFilter(db, sources, ownerId, query, viewer),
+        sessionVisibilityBranches(db, viewer),
+      );
       const total = SESSION_STATUS_VALUES.reduce(
         (sum, status) => sum + counts[status],
         0,
@@ -1778,32 +1681,6 @@ export function createPostgresSessionReader(
                   : query.last_turn_cut_off === "true"
                     ? LAST_TURN_CUT_OFF
                     : not(LAST_TURN_CUT_OFF),
-                query.agent_id
-                  ? inArray(
-                      sessions.agentReleaseId,
-                      db
-                        .select({ id: agentReleases.id })
-                        .from(agentReleases)
-                        .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-                        .where(
-                          and(
-                            eq(agentReleases.agentId, query.agent_id),
-                            // An agent the viewer may not use, or is outside,
-                            // filters like one that is not there, save one
-                            // the holding team holds, named on its sessions.
-                            agentNamedInSession(
-                              db,
-                              agents.workspaceId,
-                              {
-                                userId: viewer.userId,
-                                keyAgentId: viewer.keyAgentId ?? null,
-                              },
-                              agents.id,
-                            ),
-                          ),
-                        ),
-                    )
-                  : undefined,
                 cursor
                   ? sql`(${sessions.createdAt}, ${sessions.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
                   : undefined,
@@ -1951,8 +1828,7 @@ export function createPostgresSessionReader(
             ...summary,
             running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
-            budget_account_refused: await budgetAccountRefused(tx, sessionId),
-            session_limit_refused: await sessionLimitRefused(tx, sessionId),
+            ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined
               ? {}
               : { workspace_limit_mode: workspaceLimitMode }),

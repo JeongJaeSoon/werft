@@ -73,6 +73,7 @@ import {
   operationsToolsSearch,
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
+import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
 import { PreferencesScreen } from "./routes/preferences.tsx";
 import {
   ProviderCallbackScreen,
@@ -537,6 +538,12 @@ const auditLog = createRoute({
   component: AuditLogScreen,
 });
 
+const workspacePermissions = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/permissions",
+  component: WorkspacePermissionsScreen,
+});
+
 const ownerlessAgents = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/ownerless-agents",
@@ -688,6 +695,7 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     ownerlessAgents,
+    workspacePermissions,
     sessionCleanups,
     operations.addChildren([
       operationsOverview,

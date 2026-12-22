@@ -177,7 +177,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
     await shareLine("팀이 보기(워크스페이스 모두)");
     // The details row names it already, so its value does not say it again.
-    const row = screen.getByText("공유 범위", { selector: "dt" });
+    const row = screen.getByText("공개 범위", { selector: "dt" });
     await waitFor(() =>
       expect(row.nextElementSibling?.textContent).toBe(
         "팀이 보기(워크스페이스 모두)바꾸기",

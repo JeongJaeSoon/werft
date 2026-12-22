@@ -139,6 +139,8 @@ describe("모델 연결", () => {
         credential_hosts: hosts,
         endpoint_defaults: defaults,
       }),
+    "GET /v1/installation/settings/model-prices": () =>
+      json(200, { items: [], web_search_usd: 0.01 }),
   });
 
   test("an untouched default is not sent, so the server's own checks on it still run", async () => {

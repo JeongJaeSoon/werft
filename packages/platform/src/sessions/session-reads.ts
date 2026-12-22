@@ -331,8 +331,20 @@ export function sessionReads(
         id: null,
       });
       const { viewer, pending } = await viewerFor(authorization, actor);
+      // Not with `q`: a count of unreadable sessions matching it would tell
+      // whether their titles hold it.
+      const outOfView =
+        deps.fleet !== undefined &&
+        query.q === undefined &&
+        (await wouldAllow(authorization, actor, "session.admin_list", {
+          kind: "workspace",
+          id: actor.ownerId,
+        }))
+          ? await deps.fleet.outOfViewCounts(actor.ownerId, query, viewer)
+          : undefined;
       return {
         ...(await reader.countSessions(actor.ownerId, query, viewer)),
+        ...(outOfView && { out_of_view: outOfView }),
         ...(deps.fleet &&
           (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
         ...pendingField(pending),

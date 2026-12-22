@@ -7,7 +7,7 @@ import {
   titleGraphemes,
 } from "@werft-ai/contracts";
 import { Button, formatTimestamp, Input, Text } from "@werft-ai/ui";
-import { ChevronRight, Pencil } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -397,16 +397,15 @@ export function SessionRename({
     >
       <Button
         ref={opener}
-        variant="ghost"
+        variant="outline"
         size="sm"
-        // Its icon lines up with the line's, and it adds no height to it.
-        className="-my-1 -ml-2 text-muted-foreground"
+        // Beside the title, adding no height to its line.
+        className="-my-1"
         onClick={() => {
           rename.reset();
           setDraft(session.title ?? "");
         }}
       >
-        <Pencil className="size-4" strokeWidth={1.5} aria-hidden="true" />
         {t("session.rename")}
       </Button>
       {rename.isError ? (

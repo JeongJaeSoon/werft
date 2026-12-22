@@ -154,6 +154,9 @@ export type ClaimedRoutine = {
   previousRunOpen: boolean;
 };
 
+/** A watched place's mark of change, as a look-around run keeps it. */
+export type LookAroundRunMark = { sourceId: string; mark: string | null };
+
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
 export type RoutineClaimDecision = RoutineTick & {
   /**
@@ -161,6 +164,8 @@ export type RoutineClaimDecision = RoutineTick & {
    * `unseen` also pauses the routine for misses with the time it records.
    */
   maker?: "in" | "unseen" | undefined;
+  /** A look-around routine's marks when its time came, kept with the run. */
+  marks?: LookAroundRunMark[] | undefined;
 };
 
 export type RoutineClaim = {
@@ -229,10 +234,16 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` task routines whose next run time has come, earliest first,
-   * `limit` at most. Nothing is held: `claim` reads each again.
+   * The `on` routines whose next run time has come, earliest first, `limit`
+   * at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
+  /**
+   * The marks of the routine's latest run that ended, as it kept them; null
+   * before one ended with marks. A run that failed read nothing, so the next
+   * one does not compare with it.
+   */
+  lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**
    * Holds one `on` routine whose next run time has come, skipping any another
    * pass holds, and in the same transaction records what `decide` says: at
