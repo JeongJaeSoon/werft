@@ -53,6 +53,7 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
+import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
@@ -61,13 +62,11 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import { useAgentStopOnSession } from "./session-agent-stop.tsx";
-import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
 import { SessionTakeover } from "./session-takeover.tsx";
 import { SessionTaskClosing } from "./session-task.tsx";
-import { SessionWorkspaceRetention } from "./session-workspace.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
   if (isApiError(error, "FORBIDDEN")) {
@@ -581,6 +580,7 @@ export function SessionDetailScreen() {
   const principal = useMe()?.principal;
   // The admin side's session list is a workspace admin's screen to work in.
   const admin = useRole() === "admin";
+  const phoneHeaderSlot = usePhoneHeaderSlot();
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
@@ -595,6 +595,7 @@ export function SessionDetailScreen() {
             : undefined
         }
         id={id}
+        phoneHeaderSlot={phoneHeaderSlot}
         viewerUserId={principal?.kind === "user" ? principal.id : undefined}
         tab={tab ?? "outputs"}
         onTabChange={(next) =>
@@ -609,13 +610,11 @@ export function SessionDetailScreen() {
         panel={(session, report) => (
           <SessionOutputsPanel session={session} onSummary={report} />
         )}
-        timelineExtra={(session) => <SessionGitHubWork session={session} />}
         notice={(session) => (
           <>
             {agentStop.notice}
             {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
-            {session ? <SessionWorkspaceRetention session={session} /> : null}
             <SessionTakeover
               id={id}
               session={session}

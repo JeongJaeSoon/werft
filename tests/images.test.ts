@@ -5075,8 +5075,9 @@ describe("compose layers", () => {
       );
       // The role step is a file of the checkout, mounted over the image's
       // own: the control-host image of the release before has none.
+      // The snapshot carry is checked before the schema migration.
       expect((services.migrate?.command ?? []).join("\n")).toMatch(
-        /db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
+        /set -e\n\s*bun run apps\/control-host\/src\/wiring\/installation-config-carry\.ts --before-migrate\n\s*bun run --cwd packages\/db db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
       );
       expect(
         services.migrate?.volumes?.map((volume) => ({

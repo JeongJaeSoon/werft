@@ -22,7 +22,7 @@ When an agent session behaves suspiciously (it tries to reach an unknown address
 
 ### 1. Terminate the suspect session [#1-의심-세션-종료]
 
-Stop the session first, with the **Terminate session** button on the session page or the API below. For a session that is not in `recovery_required`, the transaction that stores the terminate moves the lease epoch on, so from that moment the server refuses that worker's writes and its outbound connection checks. Waiting input is cancelled, open questions close and the execution is brought down. A running turn may end `outcome_unknown`, which holds the session in `recovery_required`. Nothing already done outside (commits, pushes, API calls) is reverted (`external_effects_reverted: false`).
+Stop the session first, with the **End session** button on the session page or the API below. For a session that is not in `recovery_required`, the transaction that stores the terminate moves the lease epoch on, so from that moment the server refuses that worker's writes and its outbound connection checks. Waiting input is cancelled, open questions close and the execution is brought down. A running turn may end `outcome_unknown`, which holds the session in `recovery_required`. Nothing already done outside (commits, pushes, API calls) is reverted (`external_effects_reverted: false`).
 
 A terminate sent to a session already in `recovery_required` does not stop it; it closes the session on the spot (if an execution is bound, it records the kill intent, and the receipt finishes once the execution is seen gone). This page has not confirmed whether the lease epoch moves in that case, or where a closed session's worker writes are refused. A closed session cannot be revoked in step 2 either, so for a `recovery_required` session, revoke in step 2 before you terminate.
 
@@ -129,7 +129,7 @@ A session that is `stopped` after the terminate and can be resumed from its chec
 
 Without an API key, the operator can use `admin close-session` from [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기), but it closes only `active` and `paused` sessions and a `stopped` one that can be resumed. For a `recovery_required` session or a `stopped` one that cannot be resumed, it prints `needs a recovery decision, not a close` and exits 1. There are two ways to close such a session without a key.
 
-- A `recovery_required` session: send the terminate once more with the console's **Terminate session** button (a sign-in session). A terminate sent to a `recovery_required` session closes it, as the recovery decision `close` does.
+- A `recovery_required` session: send the terminate once more with the console's **End session** button (a sign-in session). A terminate sent to a `recovery_required` session closes it, as the recovery decision `close` does.
 - Any other session (a `stopped` one that cannot be resumed, or `stopping`): the admin recovery screen is not ready yet; until then, as an exception, an admin sends `{"decision": "close", …}` to `POST /v1/admin/sessions/{id}/recovery-decisions` from a sign-in session (API keys and scripts are refused).
 
 Then start the same work in a new session. A new session starts on a new workspace volume and clones the repository from scratch. Terminating and revoking do not revert a push already made, so check the commits on that branch in the repository before starting the new session.

@@ -55,6 +55,7 @@ export const sessionsKo = {
   "session.channel.web": "웹 콘솔",
   "session.channel.api": "API",
   "session.channel.slack": "Slack",
+  "session.channel.slackNamed": "Slack #{name}",
   "session.slackLink": "Slack에서 보기",
   "session.slackLink.newTab": "(새 탭에서 열림)",
   "session.notFound":
@@ -101,7 +102,6 @@ export const sessionsKo = {
   "session.pending": "답변 대기 요청",
   "session.steps.title": "단계",
   "session.steps.progress": "단계 {current}/{total}",
-  "session.steps.count": "단계 {total}개",
   "session.steps.step": "{number}단계",
   "session.steps.state.queued": "대기 중",
   "session.steps.state.running": "진행 중",
@@ -237,6 +237,7 @@ export const sessionsKo = {
   "session.chat.input": "입력",
   "session.chat.result": "결과",
   "session.info.tokens": "토큰",
+  "session.info.more": "더 보기",
   "session.share.title": "공유 범위",
   "session.share.private": "나만 보기",
   "session.share.privateCreator": "만든 사람만 보기",
@@ -266,6 +267,7 @@ export const sessionsKo = {
   "session.release.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
+  "session.controls.more": "다른 조작",
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
@@ -294,7 +296,7 @@ export const sessionsKo = {
   "session.control.interrupt": "지금 턴 멈추기",
   "session.control.pause": "일시 정지",
   "session.control.resume": "다시 시작",
-  "session.control.terminate": "세션 종료",
+  "session.control.terminate": "세션 끝내기",
   "session.control.terminate.title": "세션을 종료할까요?",
   "session.control.terminate.consequence":
     "기다리는 메시지와 요청이 취소되고 실행이 강제로 멈춥니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 나중에 마지막 체크포인트에서 다시 시작할 수 있습니다.",
@@ -534,6 +536,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.channel.web": "Web console",
   "session.channel.api": "API",
   "session.channel.slack": "Slack",
+  "session.channel.slackNamed": "Slack #{name}",
   "session.slackLink": "View in Slack",
   "session.slackLink.newTab": "(opens in a new tab)",
   "session.notFound":
@@ -584,7 +587,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending": "Requests waiting for an answer",
   "session.steps.title": "Steps",
   "session.steps.progress": "Step {current}/{total}",
-  "session.steps.count": "{total} steps",
   "session.steps.step": "Step {number}",
   "session.steps.state.queued": "Queued",
   "session.steps.state.running": "In progress",
@@ -728,6 +730,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.input": "Input",
   "session.chat.result": "Result",
   "session.info.tokens": "Tokens",
+  "session.info.more": "More",
   "session.share.title": "Shared with",
   "session.share.private": "Only me",
   "session.share.privateCreator": "Only its creator",
@@ -757,6 +760,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
+  "session.controls.more": "More actions",
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
@@ -785,7 +789,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.control.interrupt": "Stop this turn",
   "session.control.pause": "Pause",
   "session.control.resume": "Resume",
-  "session.control.terminate": "Terminate session",
+  "session.control.terminate": "End session",
   "session.control.terminate.title": "Terminate this session?",
   "session.control.terminate.consequence":
     "Waiting messages and requests are cancelled and the execution is stopped by force. Nothing it already did outside (commits, pushes) is undone. You can resume later from the last checkpoint.",
@@ -1027,6 +1031,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.channel.web": "Webコンソール",
   "session.channel.api": "API",
   "session.channel.slack": "Slack",
+  "session.channel.slackNamed": "Slack #{name}",
   "session.slackLink": "Slack で表示",
   "session.slackLink.newTab": "(新しいタブで開きます)",
   "session.notFound":
@@ -1076,7 +1081,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending": "回答待ちのリクエスト",
   "session.steps.title": "ステップ",
   "session.steps.progress": "ステップ {current}/{total}",
-  "session.steps.count": "ステップ {total}件",
   "session.steps.step": "ステップ{number}",
   "session.steps.state.queued": "待機中",
   "session.steps.state.running": "進行中",
@@ -1216,6 +1220,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.input": "入力",
   "session.chat.result": "結果",
   "session.info.tokens": "トークン",
+  "session.info.more": "その他",
   "session.share.title": "共有範囲",
   "session.share.private": "自分だけ",
   "session.share.privateCreator": "作成者だけ",
@@ -1245,6 +1250,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
+  "session.controls.more": "その他の操作",
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
