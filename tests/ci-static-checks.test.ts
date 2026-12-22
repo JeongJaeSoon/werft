@@ -2802,6 +2802,9 @@ describe("scripts/changed.ts as a command", () => {
         `import "./index.ts";\n${ran}`,
       );
       writeFileSync(join(dir, "packages/pkg/other.test.ts"), ran);
+      // Its path holds the whole of a picked one: a name filter takes it too.
+      mkdirSync(join(dir, "apps/web/packages/pkg"), { recursive: true });
+      writeFileSync(join(dir, "apps/web/packages/pkg/new.test.ts"), ran);
       expect(git("init", "-q")).toBe(0);
       expect(git("add", ".")).toBe(0);
       expect(git("commit", "-q", "-m", "base")).toBe(0);
