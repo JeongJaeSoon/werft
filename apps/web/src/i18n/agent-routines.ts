@@ -430,8 +430,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "前回の実行から見る場所に変化がありませんでした",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",
-  "agent.routines.run.reason.awaited_input":
-    "承認か回答を待ったため閉じました",
+  "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
   "agent.routines.run.pausedForInput":
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":
