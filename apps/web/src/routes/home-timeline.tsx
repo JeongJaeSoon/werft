@@ -312,9 +312,11 @@ export function HomeTimeline() {
                     <Text as="span" variant="meta">
                       {when}
                     </Text>
+                    <span aria-hidden="true">·</span>
                     <Text as="span" variant="meta">
                       {agent}
                     </Text>
+                    <span aria-hidden="true">·</span>
                     {place(item)}
                   </GridTableNarrowOnly>
                 </GridTableCell>

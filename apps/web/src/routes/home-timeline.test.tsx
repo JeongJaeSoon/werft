@@ -274,7 +274,7 @@ describe("home timeline", () => {
       ],
       ["대화 기록", `/agents/${reviewer.id}?tab=conversations`],
     ]);
-    expect(rows[1]?.textContent).toContain("턴 실패");
+    expect(rows[1]?.textContent).toContain("작업 실패");
     expect(rows[2]?.textContent).toContain("질문");
   });
 
