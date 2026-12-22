@@ -304,6 +304,11 @@ export type SurfaceOutboxBody = {
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
   /**
+   * On the `routine_notice` line of a look-around routine that paused itself
+   * for runs ignored in a row: the routine its [Turn back on] names.
+   */
+  resume_routine_id?: string;
+  /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
    */

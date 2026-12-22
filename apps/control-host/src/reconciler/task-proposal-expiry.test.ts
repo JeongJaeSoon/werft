@@ -14,6 +14,7 @@ const proposal = (): ClosedTaskProposal => ({
   agentId: randomUUID(),
   topicId: randomUUID() as ConversationTopicId,
   turnId: randomUUID() as ConversationTurnId,
+  routineRunId: null,
 });
 
 function recordingLogger() {
@@ -39,6 +40,7 @@ describe("runTaskProposalExpiry", () => {
       logger,
       dryRun: false,
       closedPerPass: async () => 7,
+      stopIgnored: async () => {},
       expire: async (options) => {
         asked.push(options);
         return {
@@ -77,7 +79,13 @@ describe("runTaskProposalExpiry", () => {
       closedPerPass: async () => 50,
       expire: async (options) => {
         asked.push(options);
-        return { expired: [proposal()], unclosed: [] };
+        return {
+          expired: [{ ...proposal(), routineRunId: randomUUID() }],
+          unclosed: [],
+        };
+      },
+      stopIgnored: async () => {
+        throw new Error("a dry run stops nothing");
       },
     });
     expect(asked).toEqual([{ limit: 50, dryRun: true }]);
@@ -88,5 +96,56 @@ describe("runTaskProposalExpiry", () => {
         fields: { dry_run: true, expired_count: 1, unclosed_count: 0 },
       },
     ]);
+  });
+
+  test("the runs of expired look-around proposals are judged for a stop; one that fails is warned and the pass goes on", async () => {
+    const run = randomUUID();
+    const judged: string[][] = [];
+    const { logger, lines } = recordingLogger();
+    const pass = (fail: boolean) =>
+      runTaskProposalExpiry({
+        logger,
+        dryRun: false,
+        closedPerPass: async () => 5,
+        expire: async () => ({
+          expired: [proposal(), { ...proposal(), routineRunId: run }],
+          unclosed: [],
+        }),
+        stopIgnored: async (runIds) => {
+          judged.push(runIds);
+          if (fail) throw new Error("db down");
+        },
+      });
+    await pass(false);
+    expect(judged).toEqual([[run]]);
+    expect(lines.map((l) => l.level)).toEqual(["info"]);
+    await pass(true);
+    expect(lines.slice(1)).toEqual([
+      {
+        level: "warn",
+        message: "Ignored look-around routines not stopped",
+        fields: { run_count: 1, error: "db down" },
+      },
+      {
+        level: "info",
+        message: "Task proposal expiry completed",
+        fields: { dry_run: false, expired_count: 2, unclosed_count: 0 },
+      },
+    ]);
+  });
+
+  test("a pass that expired no look-around proposal judges nothing", async () => {
+    const { logger } = recordingLogger();
+    let called = false;
+    await runTaskProposalExpiry({
+      logger,
+      dryRun: false,
+      closedPerPass: async () => 5,
+      expire: async () => ({ expired: [proposal()], unclosed: [] }),
+      stopIgnored: async () => {
+        called = true;
+      },
+    });
+    expect(called).toBe(false);
   });
 });

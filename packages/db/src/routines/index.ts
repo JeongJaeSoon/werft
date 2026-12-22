@@ -3,7 +3,10 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
-export { createPostgresRoutineStore } from "./routine-store.ts";
+export {
+  createPostgresLookAroundStops,
+  createPostgresRoutineStore,
+} from "./routine-store.ts";
 
 export async function readStartingRoutines(
   db: Database,

@@ -248,6 +248,9 @@ export type ClosedTaskProposal = {
   proposalId: TaskProposalId;
   workspaceId: string;
   agentId: string;
-  topicId: ConversationTopicId;
-  turnId: ConversationTurnId;
+  /** A conversation's proposal's topic and turn; null for a look-around's. */
+  topicId: ConversationTopicId | null;
+  turnId: ConversationTurnId | null;
+  /** The look-around run that proposed it; null for a conversation's. */
+  routineRunId: string | null;
 };

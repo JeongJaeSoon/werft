@@ -83,12 +83,19 @@ export async function noteProposalReply(
       AND ${at} > opened_at AND ${at} < expires_at`);
 }
 
-const closed = (row: ProposalRow): ClosedTaskProposal => ({
+type ClosedRow = Pick<ProposalRow, "id" | "workspace_id" | "agent_id"> & {
+  topic_id: ConversationTopicId | null;
+  turn_id: ConversationTurnId | null;
+  routine_run_id?: string | null;
+};
+
+const closed = (row: ClosedRow): ClosedTaskProposal => ({
   proposalId: row.id,
   workspaceId: row.workspace_id,
   agentId: row.agent_id,
   topicId: row.topic_id,
   turnId: row.turn_id,
+  routineRunId: row.routine_run_id ?? null,
 });
 
 /**
@@ -304,15 +311,12 @@ export function createPostgresTaskProposalStore(
       }),
 
     expireDue: async (input) => {
-      // A look-around proposal has no message of its own to close: past its
-      // expiry it reads as expired wherever it is judged.
       const due = sql`
         SELECT id FROM task_proposals
         WHERE state = 'open' AND expires_at <= now()
-          AND source_kind = 'conversation'
         ORDER BY expires_at, id
         LIMIT ${input.limit}`;
-      const rows = rowsOf<ProposalRow>(
+      const rows = rowsOf<ClosedRow & { expires_at: Date | string }>(
         await db.execute(
           input.dryRun
             ? sql`SELECT * FROM task_proposals WHERE id IN (${due})`

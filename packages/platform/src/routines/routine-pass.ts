@@ -319,7 +319,7 @@ export type RoutinePassDeps = {
   pausedMissed(
     routine: RoutineRecord,
     run: RoutineRunRecord,
-    cause?: "thread_gone" | "maker_unseen",
+    cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;

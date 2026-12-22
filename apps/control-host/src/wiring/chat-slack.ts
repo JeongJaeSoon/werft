@@ -48,6 +48,7 @@ export {
   forgettingChannelsOnBindingPut,
   PROPOSAL_NOTICES,
   type RoutinePauser,
+  type RoutinePress,
   readChannelMemberPages,
   readIntroductionChannel,
   readOwnReply,

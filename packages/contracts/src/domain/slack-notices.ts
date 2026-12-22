@@ -350,10 +350,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // a run's first line and its [Pause], and the grey lines after.
   routineLabel: "정해진 시간 실행",
   routinePause: "멈춤",
+  routineResume: "다시 켜기",
   routineSkipsContinue:
     "'{name}' 정해진 시간 실행의 회차를 {count}번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
   routinePausedMissed:
     "'{name}' 정해진 시간 실행을 멈췄어요. 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
+  routinePausedIgnored:
+    "'{name}' 둘러보기를 멈췄어요. 제안을 낸 회차가 {count}번 이어서 아무도 시작하지 않은 채 기한이 지났어요. [다시 켜기]로 다시 켤 수 있어요.",
   routinePausedRunTokenMax:
     "'{name}' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 {count}번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedThreadGone:
@@ -379,6 +382,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // What the presser of [Turn back on] alone is told.
+  routineResumed: "정해진 시간 실행을 다시 켰어요",
+  routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
+  routineResumeNoRight: "이 정해진 시간 실행을 다시 켤 권한이 없어요",
+  routineResumeUnlinked:
+    "Werft 계정과 연결된 Slack 사용자만 다시 켤 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
+  routineResumeInactive:
+    "Werft 계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
+  routineResumeUnavailable:
+    "지금은 정해진 시간 실행을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -635,10 +648,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このセッションには決めることが残っているため、整理を延期しました。",
     routineLabel: "定期実行",
     routinePause: "停止",
+    routineResume: "再開",
     routineSkipsContinue:
       "定期実行「{name}」の実行を{count}回続けてスキップしました。このまま続くと自動で停止します。",
     routinePausedMissed:
       "定期実行「{name}」を停止しました。{count}回続けて実行できませんでした。Webコンソールで再開できます。",
+    routinePausedIgnored:
+      "見回り「{name}」を停止しました。提案を出した回が{count}回続けて、誰も開始しないまま期限が過ぎました。[再開]で再開できます。",
     routinePausedRunTokenMax:
       "定期実行「{name}」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、{count}回スキップしました。Webコンソールで再開できます。",
     routinePausedThreadGone:
@@ -662,6 +678,15 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
     routinePauseRunOver: "この回はすでに終了しています",
+    routineResumed: "定期実行を再開しました",
+    routineAlreadyOn: "この定期実行はすでに動いています",
+    routineResumeNoRight: "この定期実行を再開する権限がありません",
+    routineResumeUnlinked:
+      "Werftアカウントと連携したSlackユーザーだけが再開できます。WebコンソールでSlackアカウントを連携してください",
+    routineResumeInactive:
+      "Werftアカウントまたはその連携が無効なため再開できません",
+    routineResumeUnavailable:
+      "今は定期実行を再開できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -905,10 +930,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This session still has something to decide, so its cleanup was put off.",
     routineLabel: "Scheduled run",
     routinePause: "Pause",
+    routineResume: "Turn back on",
     routineSkipsContinue:
       "The scheduled run '{name}' skipped {count} runs in a row. If this goes on, it pauses itself.",
     routinePausedMissed:
       "The scheduled run '{name}' is paused. {count} runs in a row didn't go through. You can turn it back on in the web console.",
+    routinePausedIgnored:
+      "The look-around '{name}' is paused. {count} runs in a row that proposed work ran past their time with no one starting any. You can turn it back on with [Turn back on].",
     routinePausedRunTokenMax:
       "The scheduled run '{name}' is paused. Its last run stopped past its per-run token maximum and {count} runs were skipped after it. You can turn it back on in the web console.",
     routinePausedThreadGone:
@@ -934,6 +962,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
     routinePauseRunOver: "This run is already over",
+    routineResumed: "The scheduled run is back on",
+    routineAlreadyOn: "This scheduled run is already on",
+    routineResumeNoRight:
+      "You don't have permission to turn this scheduled run back on",
+    routineResumeUnlinked:
+      "Only a Slack user linked to a Werft account can turn it back on. Link your Slack account in the web console",
+    routineResumeInactive:
+      "Your Werft account or its link is inactive, so you can't turn it back on",
+    routineResumeUnavailable:
+      "The scheduled run couldn't be turned back on right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1188,7 +1226,8 @@ export type RoutineNotice =
         | "run_token_max"
         | "thread_gone"
         | "maker_unseen"
-        | "once_maker_unseen";
+        | "once_maker_unseen"
+        | "ignored";
       count: number;
       mentionUserIds: readonly string[];
     }
@@ -1247,6 +1286,7 @@ export function routineNoticeText(
         thread_gone: "routinePausedThreadGone",
         maker_unseen: "routinePausedMakerUnseen",
         once_maker_unseen: "routineSkippedMakerUnseen",
+        ignored: "routinePausedIgnored",
       } as const;
       // Checked only where a line says it: one stopped for its maker may
       // have missed no run.

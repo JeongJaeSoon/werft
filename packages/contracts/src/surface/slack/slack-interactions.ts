@@ -44,6 +44,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routinePause: "routine.pause",
   /**
+   * [Turn back on] on the line of a routine that paused itself: the presser
+   * asks to resume it. Its value is a {@link slackRoutineValueSchema}.
+   */
+  routineResume: "routine.resume",
+  /**
    * The buttons of the card a turn's requester alone sees, asking which
    * account to try an MCP server with again. Their value is a
    * {@link slackMcpAskValueSchema}; the checkbox is read off the press of

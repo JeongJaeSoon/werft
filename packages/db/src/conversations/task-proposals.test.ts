@@ -601,6 +601,7 @@ describe("task proposals", () => {
       agentId,
       topicId,
       turnId: expect.any(String),
+      routineRunId: null,
     });
     expect(await states()).toEqual({
       [a]: "expired",

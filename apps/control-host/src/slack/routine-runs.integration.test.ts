@@ -2147,6 +2147,92 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
     });
 
+    const resume = (
+      fixture: Fixture,
+      routineId: string,
+      more: Partial<Parameters<ReturnType<typeof pauser>["resume"]>[0]> = {},
+    ) =>
+      pauser().resume({
+        agentId: fixture.agentId,
+        workspaceId: fixture.workspaceId,
+        slackAppId: fixture.slackAppId,
+        appId: APP_ID,
+        teamId: TEAM,
+        slackUserId: PERSON,
+        channelId: CHANNEL,
+        messageTs: "1792800000.000200",
+        routineId,
+        ...more,
+      });
+
+    test("[Turn back on]: the routine's maker turns a paused routine back on, once, with a receipt", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await resume(fixture, routine.id)).toBe("already_on");
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+      expect(await resume(fixture, routine.id)).toBe("already_on");
+      expect(await pauseReceipts(routine.id)).toEqual([
+        "pause_routine",
+        "resume_routine",
+      ]);
+    });
+
+    test("[Turn back on] in a private channel: the press itself says its presser is in the channel", async () => {
+      const fixture = await agentInSlack({ privateChannel: true });
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+    });
+
+    test("[Turn back on] from a Slack account linked to no one is refused as unlinked, judged at each press; the routine stays paused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(
+        await resume(fixture, routine.id, { slackUserId: STRANGER }),
+      ).toBe("unlinked");
+      await db
+        .delete(linkedAccounts)
+        .where(eq(linkedAccounts.userId, fixture.ownerId));
+      expect(await resume(fixture, routine.id)).toBe("unlinked");
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+      expect(await pauseReceipts(routine.id)).toEqual(["pause_routine"]);
+    });
+
+    test("[Turn back on] from a linked member who is no longer active is refused as inactive, judged at each press; the routine stays paused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      await db
+        .update(schema.users)
+        .set({ disabledAt: new Date() })
+        .where(eq(schema.users.id, fixture.ownerId));
+      expect(await resume(fixture, routine.id)).toBe("inactive");
+      await db
+        .update(schema.users)
+        .set({ disabledAt: null })
+        .where(eq(schema.users.id, fixture.ownerId));
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+    });
+
+    test("[Turn back on] from another channel or another agent's app reaches none; a deleted routine says so", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect([
+        await resume(fixture, routine.id, { channelId: "C0ELSE" }),
+        await resume(fixture, routine.id, { agentId: randomUUID() }),
+      ]).toEqual(["unavailable", "unavailable"]);
+      await createPostgresRoutineStore(db).remove(routine.id);
+      expect(await resume(fixture, routine.id)).toBe("deleted");
+    });
+
     const completeRunOnItsLine = async (routineId: string) => {
       await pass();
       await sendOutbox();
