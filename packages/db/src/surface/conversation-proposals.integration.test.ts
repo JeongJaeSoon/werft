@@ -252,6 +252,28 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
     expect(now.posts).toEqual(now.open);
   }, 30_000);
 
+  test("a proposal that meets a mute being written waits for it and posts nothing", async () => {
+    const thread = await threadOfTwo();
+    const turnId = thread.turns[0] as ConversationTurnId;
+    const muting = await pool.connect();
+    try {
+      await muting.query("BEGIN");
+      await muting.query(
+        "UPDATE conversation_topics SET muted_at = now() WHERE id = $1",
+        [thread.topicId],
+      );
+      const proposing = proposals().propose(turnId);
+      // Time to reach the topic row, which the open write holds.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await muting.query("COMMIT");
+      expect(await proposing).toBe("muted");
+    } finally {
+      await muting.query("ROLLBACK").catch(() => {});
+      muting.release();
+    }
+    expect((await threadNow(thread)).posts).toEqual([]);
+  }, 30_000);
+
   test("left to race with nothing held, each of ten threads still ends with one open proposal and one post", async () => {
     for (let round = 0; round < 10; round += 1) {
       const thread = await threadOfTwo();

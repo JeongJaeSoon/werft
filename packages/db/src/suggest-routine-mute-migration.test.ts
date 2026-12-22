@@ -120,8 +120,9 @@ describe("each CHECK takes main's values and what every feature adds", () => {
         "rollout_not_on",
         "no_thread",
         "channel_mention_only",
+        "muted",
       ],
-      propose_routine: ["proposed", "no_run_left", "no_thread"],
+      propose_routine: ["proposed", "no_run_left", "no_thread", "muted"],
     })) {
       for (const one of effects) {
         expect(await effect(decision, one), `${decision} ${one}`).toBe(true);

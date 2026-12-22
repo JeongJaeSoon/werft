@@ -405,6 +405,19 @@ describe("an agent's own turn's propose_task decision", () => {
     }
   });
 
+  test("a muted thread gets no proposal and no post", async () => {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = now() WHERE id = $1",
+      [topic],
+    );
+    expect(await proposals().propose(turnId)).toBe("muted");
+    expect(await proposalsOf(topic)).toEqual([]);
+    expect(await rowsOfTurn(turnId)).toEqual([]);
+    expect((await effectOf(turnId))?.task_effect).toBe("muted");
+  });
+
   test("an agent turned to not speak first since the turn was taken gets no proposal and no post", async () => {
     const topic = await topicOf(oldTs());
     const turnId = await turnOf({ topic, sourceTs: oldTs() });

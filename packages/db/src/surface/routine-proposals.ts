@@ -61,8 +61,10 @@ export function createPostgresConversationRoutineProposals(
           asked_ts: string | null;
           requester_name: string | null;
           locale: UserLocale | null;
+          muted: boolean;
         }>(
-          // Locked: a pass beside this one finds the effect written.
+          // Locked: a pass beside this one finds the effect written, and a
+          // `!mute` of the thread waits for the post or is seen here.
           await tx.execute(sql`
             SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
               t.routine_draft, t.answer_text, t.sources,
@@ -77,7 +79,8 @@ export function createPostgresConversationRoutineProposals(
                 WHERE e.conversation_turn_id = t.id
                   AND e.kind = 'mention') AS asked_ts,
               u.display_name AS requester_name,
-              ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale
+              ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
+              tp.muted_at IS NOT NULL AS muted
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
             LEFT JOIN users u
@@ -85,7 +88,8 @@ export function createPostgresConversationRoutineProposals(
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
               AND t.state = 'decided' AND t.decision = 'propose_routine'
               AND t.task_effect IS NULL
-            FOR UPDATE OF t`),
+            FOR UPDATE OF t
+            FOR SHARE OF tp`),
         );
         if (
           turn === undefined ||
@@ -109,6 +113,7 @@ export function createPostgresConversationRoutineProposals(
         ) {
           return settle("no_thread");
         }
+        if (turn.muted) return settle("muted");
         const nowMs = now();
         const routines = rowsOf<{
           state: string;

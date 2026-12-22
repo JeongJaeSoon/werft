@@ -64,8 +64,10 @@ export function createPostgresConversationProposals(
           source_ts: string | null;
           rollout: ConversationRollout | null;
           locale: UserLocale | null;
+          muted: boolean;
         }>(
-          // Locked: a pass beside this one finds the effect written.
+          // Locked: a pass beside this one finds the effect written, and a
+          // `!mute` of the thread waits for the post or is seen here.
           await tx.execute(sql`
             SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
               t.task_draft, t.answer_text, t.sources,
@@ -86,13 +88,15 @@ export function createPostgresConversationProposals(
               ${noticeLocale(
                 sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
                 sql`NULL`,
-              )} AS locale
+              )} AS locale,
+              tp.muted_at IS NOT NULL AS muted
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
             WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
               AND t.state = 'decided' AND t.decision = 'propose_task'
               AND t.task_effect IS NULL
-            FOR UPDATE OF t`),
+            FOR UPDATE OF t
+            FOR SHARE OF tp`),
         );
         if (
           turn === undefined ||
@@ -118,6 +122,7 @@ export function createPostgresConversationProposals(
         ) {
           return settle("no_thread");
         }
+        if (turn.muted) return settle("muted");
         // Proposed only where the channel hears every message now, held as
         // an admin's change of it waits: one turned to mentions since the
         // turn was taken, or with no live binding, gets nothing posted.

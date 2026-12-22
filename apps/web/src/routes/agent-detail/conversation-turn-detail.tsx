@@ -117,6 +117,7 @@ const PROPOSAL_EFFECT_LABEL = {
   no_thread: "agent.conversations.proposal.effect.no_thread",
   channel_mention_only:
     "agent.conversations.proposal.effect.channel_mention_only",
+  muted: "agent.conversations.proposal.effect.muted",
 } as const satisfies Record<ConversationProposalEffect, MessageKey>;
 
 /** A label table's key for a value a later server release may have added. */

@@ -354,6 +354,19 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     expect(await cardsOf(turn)).toEqual([]);
   });
 
+  test("a thread muted while the turn ran gets no draft card and keeps why", async () => {
+    const asked = ts();
+    const turn = await turnOf({ topic: await topicOf(asked), askedTs: asked });
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = now() WHERE slack_thread_ts = $1",
+      [asked],
+    );
+    expect(await routines().propose(turn)).toBe("muted");
+    expect(await effectOf(turn)).toBe("muted");
+    expect(await proposalsOf(turn)).toEqual([]);
+    expect(await cardsOf(turn)).toEqual([]);
+  });
+
   test("a turn of another decision is none of its business", async () => {
     const asked = ts();
     const turn = await turnOf({

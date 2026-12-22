@@ -119,6 +119,7 @@ export const agentConversationsKo = {
     "올릴 스레드가 없어 내지 않음",
   "agent.conversations.proposal.effect.channel_mention_only":
     "채널 듣기가 '모든 글'이 아니어서 내지 않음",
+  "agent.conversations.proposal.effect.muted": "조용히 둔 스레드라 내지 않음",
   "agent.conversations.proposal.state.open": "열려 있음",
   "agent.conversations.proposal.state.withdrawn": "원문이 지워져 거둠",
   "agent.conversations.proposal.result.started": "시작됨",
@@ -271,6 +272,8 @@ export const agentConversationsEn: Record<
     "Not posted: no thread to post in",
   "agent.conversations.proposal.effect.channel_mention_only":
     "Not posted: the channel does not listen to all messages",
+  "agent.conversations.proposal.effect.muted":
+    "Not posted: the thread is muted",
   "agent.conversations.proposal.state.open": "Open",
   "agent.conversations.proposal.state.withdrawn":
     "Withdrawn: its message was deleted",
@@ -424,6 +427,8 @@ export const agentConversationsJa: Record<
     "投稿するスレッドがないため出さず",
   "agent.conversations.proposal.effect.channel_mention_only":
     "チャンネルの聞き取りが「すべての投稿」ではないため出さず",
+  "agent.conversations.proposal.effect.muted":
+    "ミュート中のスレッドのため出さず",
   "agent.conversations.proposal.state.open": "受付中",
   "agent.conversations.proposal.state.withdrawn": "元の投稿が削除され取り下げ",
   "agent.conversations.proposal.result.started": "開始済み",
