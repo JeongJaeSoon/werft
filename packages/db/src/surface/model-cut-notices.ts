@@ -386,7 +386,7 @@ async function enqueueThreadNotice(
   sessionId: string,
   notice: {
     mutedOnly?: true;
-    /** Told whatever the thread reports; a muted thread still is not. */
+    /** Told whatever the thread reports, and when it is muted. */
     everyReportMode?: true;
     text: (locale: UserLocale | null, agent: string) => string;
     dedupeKey: (workspaceId: string, linkId: string) => string;
@@ -398,7 +398,6 @@ async function enqueueThreadNotice(
     notice.mutedOnly || notice.everyReportMode ? "any" : "reporting",
   );
   if (!link || (notice.mutedOnly && !link.muted)) return 0;
-  if (notice.everyReportMode && link.muted) return 0;
   const [agent] = await tx
     .select({ name: agents.name })
     .from(agents)

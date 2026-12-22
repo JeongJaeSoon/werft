@@ -41,6 +41,7 @@ import {
   enqueueModelCutNotices,
   slackSessionThreadNotices,
 } from "./surface/model-cut-notices.ts";
+import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -1377,25 +1378,26 @@ describe("a session stopped at a claim because its model left the list", () => {
 });
 
 describe("a session held after repeated drains", () => {
-  const held = async (flags: { muted?: boolean; reportMode?: "none" }) => {
-    const w = await world();
-    const creator = await w.person("creator", { locale: "en" });
-    await w.startSession(creator);
-    await w.thread(creator, flags);
-    const input = { sessionId: w.sessionId, turnSequence: 4 };
-    await enqueueDrainHeldNotice(db, input);
-    await enqueueDrainHeldNotice(db, input);
-    return (await w.outbox()).map((row) => (row.body as { text: string }).text);
-  };
-
-  test.each([{}, { reportMode: "none" as const }])(
-    "tells the thread once, one that reports no turns too (%p)",
+  test.each([{}, { muted: true }, { reportMode: "none" as const }])(
+    "tells the thread once, a muted one and one that reports no turns too (%p)",
     async (flags) => {
-      expect(await held(flags)).toEqual([drainHeldNoticeText("en")]);
+      const w = await world();
+      const creator = await w.person("creator", { locale: "en" });
+      await w.startSession(creator);
+      await w.thread(creator, flags);
+      const input = { sessionId: w.sessionId, turnSequence: 4 };
+      await enqueueDrainHeldNotice(db, input);
+      await enqueueDrainHeldNotice(db, input);
+
+      const store = createPostgresSlackOutboxStore(db);
+      const sent: string[] = [];
+      for (const claim of await store.claim({ limit: 10, leaseMs: 30_000 })) {
+        const begun = await store.beginSend(claim);
+        if (begun !== false && typeof begun !== "string") {
+          sent.push(claim.body.text);
+        }
+      }
+      expect(sent).toEqual([drainHeldNoticeText("en")]);
     },
   );
-
-  test("says nothing in a muted thread", async () => {
-    expect(await held({ muted: true })).toEqual([]);
-  });
 });
