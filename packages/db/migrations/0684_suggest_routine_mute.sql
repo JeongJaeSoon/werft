@@ -1,11 +1,13 @@
 -- migrate:no-transaction
--- What three features need at once: speaking first (an agent's first
+-- What four features need at once: speaking first (an agent's first
 -- experience in a workspace, a channel's listen change, introductions that
 -- offer tasks and wait for a console-chosen channel's join, the publish DM and
 -- the notice an introduction carries, the first day's record, and a turn's
 -- closed repository reads), a routine drafted in a Slack channel (the turn's
 -- `routine_draft`, the `routine_proposals` table its card opens and the
--- `routine_proposal` outbox kind), and `!mute` on a thread (`muted_at`).
+-- `routine_proposal` outbox kind), `!mute` on a thread (`muted_at`), and a
+-- held follow-up (`held_at`, and one open follow-up per thread, pending or
+-- held; no release writes a held row yet).
 --
 -- Columns are nullable or have a constant default, so only the catalog changes
 -- and no row is rewritten or backfilled. Every CHECK only widens or holds of
@@ -96,6 +98,26 @@ ALTER TABLE "task_proposals" VALIDATE CONSTRAINT "task_proposals_seq_check";--> 
 DROP INDEX CONCURRENTLY IF EXISTS "task_proposals_turn_seq_idx";--> statement-breakpoint
 CREATE UNIQUE INDEX CONCURRENTLY "task_proposals_turn_seq_idx" ON "task_proposals" USING btree ("turn_id","seq");--> statement-breakpoint
 ALTER TABLE "task_proposals" DROP CONSTRAINT IF EXISTS "task_proposals_turn_uniq", DROP CONSTRAINT IF EXISTS "task_proposals_turn_seq_uniq", ADD CONSTRAINT "task_proposals_turn_seq_uniq" UNIQUE USING INDEX "task_proposals_turn_seq_idx";--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" ADD COLUMN IF NOT EXISTS "held_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" DROP CONSTRAINT IF EXISTS "conversation_follow_ups_state_check", ADD CONSTRAINT "conversation_follow_ups_state_check" CHECK ("conversation_follow_ups"."state" IN ('pending','woken','cancelled','replaced','dropped','held')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" VALIDATE CONSTRAINT "conversation_follow_ups_state_check";--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" DROP CONSTRAINT IF EXISTS "conversation_follow_ups_end_reason_check", ADD CONSTRAINT "conversation_follow_ups_end_reason_check" CHECK ("conversation_follow_ups"."end_reason" IS NULL OR "conversation_follow_ups"."end_reason" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','conversation_off','budget_refused','waits_for_person','server_down','thread_quiet')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" VALIDATE CONSTRAINT "conversation_follow_ups_end_reason_check";--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" DROP CONSTRAINT IF EXISTS "conversation_follow_ups_shape_check", ADD CONSTRAINT "conversation_follow_ups_shape_check" CHECK ("conversation_follow_ups"."due_at" > "conversation_follow_ups"."created_at"
+        AND ("conversation_follow_ups"."ended_by_user_id" IS NULL OR "conversation_follow_ups"."end_reason" IS NOT DISTINCT FROM 'cancelled_by_person')
+        AND ("conversation_follow_ups"."held_at" IS NOT NULL) = ("conversation_follow_ups"."state" = 'held')
+        AND CASE "conversation_follow_ups"."state"
+        WHEN 'pending' THEN "conversation_follow_ups"."note" IS NOT NULL AND "conversation_follow_ups"."end_reason" IS NULL AND "conversation_follow_ups"."ended_at" IS NULL
+        WHEN 'held' THEN "conversation_follow_ups"."note" IS NOT NULL AND "conversation_follow_ups"."end_reason" IS NOT NULL AND "conversation_follow_ups"."end_reason" IN ('waits_for_person','thread_quiet') AND "conversation_follow_ups"."ended_at" IS NULL
+        WHEN 'woken' THEN "conversation_follow_ups"."note" IS NULL AND "conversation_follow_ups"."end_reason" IS NULL AND "conversation_follow_ups"."ended_at" IS NOT NULL AND "conversation_follow_ups"."woken_turn_id" IS NOT NULL
+        WHEN 'replaced' THEN "conversation_follow_ups"."note" IS NULL AND "conversation_follow_ups"."end_reason" IS NULL AND "conversation_follow_ups"."ended_at" IS NOT NULL
+        WHEN 'cancelled' THEN "conversation_follow_ups"."note" IS NULL AND "conversation_follow_ups"."end_reason" IS NOT NULL AND "conversation_follow_ups"."end_reason" IN ('cancelled_by_person', 'cancelled_by_agent') AND "conversation_follow_ups"."ended_at" IS NOT NULL
+        ELSE "conversation_follow_ups"."note" IS NULL AND "conversation_follow_ups"."end_reason" IS NOT NULL AND "conversation_follow_ups"."end_reason" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND "conversation_follow_ups"."ended_at" IS NOT NULL
+      END) NOT VALID;--> statement-breakpoint
+ALTER TABLE "conversation_follow_ups" VALIDATE CONSTRAINT "conversation_follow_ups_shape_check";--> statement-breakpoint
+DROP INDEX CONCURRENTLY IF EXISTS "conversation_follow_ups_open_uniq";--> statement-breakpoint
+CREATE UNIQUE INDEX CONCURRENTLY "conversation_follow_ups_open_uniq" ON "conversation_follow_ups" USING btree ("agent_id","topic_id") WHERE "conversation_follow_ups"."state" IN ('pending', 'held');--> statement-breakpoint
+DROP INDEX CONCURRENTLY IF EXISTS "conversation_follow_ups_pending_uniq";--> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "slack_outbox_settle_idx";--> statement-breakpoint
 CREATE INDEX CONCURRENTLY "slack_outbox_settle_idx" ON "slack_outbox" USING btree ("settle_next_at") WHERE "slack_outbox"."kind" IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction') AND "slack_outbox"."status" = 'sent' AND "slack_outbox"."settle_state" IS DISTINCT FROM 'abandoned' AND ("slack_outbox"."settle_state" IS DISTINCT FROM 'settled' OR "slack_outbox"."settle_uncertain_latest_at" IS NOT NULL);--> statement-breakpoint
 RESET lock_timeout;
