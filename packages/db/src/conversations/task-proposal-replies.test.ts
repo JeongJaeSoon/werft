@@ -447,6 +447,7 @@ describe("a person's post in a proposal's thread", () => {
       "target_key",
       "importance",
       "start_post_ts",
+      "start_post_claimed_at",
       "target_state",
       "target_checked_at",
     ]);
