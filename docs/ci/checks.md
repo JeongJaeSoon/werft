@@ -91,6 +91,8 @@ domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는�
 
 PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린다(`select-observe.ts select`). 고른 domain 안에서는 그 domain의 시험 파일이 모두 돈다.
 
+예외는 제품 코드(`apps/`(`apps/docs/` 빼고), `packages/`, `infra/`의 시험 아닌 파일)를 하나도 바꾸지 않은 PR이다. 닿는 시험 파일이 전체의 절반 이하면 그 파일만 돌고, domain의 shard 수는 그 파일의 무게만큼 줄며, 파일이 없는 domain은 job을 띄우지 않는다. `changes` job의 step `Domains narrowed to the files the changes reach`가 남는다. 이렇게 좁힌 run은 domain 전체를 통과한 것이 아니므로 main push가 재사용하지 않는다. 권한, 세션 격리, 비밀, migration은 제품 코드라 좁히지 않고, `.github/`, 루트 파일, 의존성을 바꾼 PR도 모든 domain을 그대로 돈다.
+
 - 시험 파일마다 import와 경로 문자열을 따라가서 닿는 파일을 구한다(`.github/scripts/reach.ts`). 바뀐 경로에 닿는 시험 파일, `policy`의 시험 파일, `reads_tree`에 적은 시험 파일이 새 목록이다. `bunfig.toml`의 preload가 닿는 경로가 바뀌면 모든 시험 파일이 목록에 든다.
 - 파일이 자기 자리를 기준으로 적은 경로도 따라간다(`ownPaths`): `join(import.meta.dir, "__fixtures__/proc-net", name)`, `` `${import.meta.dir}/../migrations` ``, `new URL("./testing/x.ts", import.meta.url)`, 그런 경로를 담은 const. 리터럴 조각까지가 가리키는 곳에 닿고, 그 뒤에 계산한 조각이 붙으면 그 디렉터리 전체에 닿는다. 자기 디렉터리를 그대로 넘기면(`readdir(import.meta.dir)`) 그 디렉터리 전체에 닿는다.
 - `reads_tree`는 import 없이 저장소 트리를 나열해 읽는 시험 파일(`git ls-files`, 재귀 `readdir`, glob)과, 자기 디렉터리(또는 그 위)에 리터럴이 아닌 조각을 바로 붙여 읽는 시험 파일(`join(import.meta.dir, file)`)이다. 바뀐 경로를 따라가서는 찾을 수 없어서 늘 목록에 든다. `tests/select-observe.test.ts`가 시험 파일의 그런 호출을 찾아, `reads_tree`나 `policy`에 없으면 실패한다. 자기 자리 기준 리터럴 경로가 그 시험 파일에 닿지 않아도 실패한다. 자기가 만든 임시 디렉터리만 나열하는 파일은 그 시험의 `NOT_THE_CHECKOUT`에 까닭과 함께 따로 적는다. 그 목록은 한 리터럴이고, 까닭이 비거나 지킴 호출이 그 상수를 그대로 받지 않으면(펼치기, 계산, 파일 읽기) 시험이 실패한다.
