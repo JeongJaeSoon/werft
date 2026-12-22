@@ -374,17 +374,20 @@ export async function unmuteOnRequest(
     event: { channel: string; ts: string; user: string };
     threadTs: string;
     dm: boolean;
-    work: { linkId: string; sessionId: string } | null;
+    route: { link: { id: string } | null; sessionId: string | null };
   },
 ): Promise<void> {
+  const { link, sessionId } = asked.route;
+  const work =
+    link === null || sessionId === null ? null : { linkId: link.id, sessionId };
   const post = {
     ...asked,
+    work,
     slackAppId: asked.claim.slackAppId,
     teamId: asked.claim.teamId,
     channelId: asked.event.channel,
     ts: asked.event.ts,
   };
-  const { work } = post;
   const unmuted =
     work === null
       ? (await deps.threadConversations.setConversationMuted(
@@ -470,6 +473,9 @@ export async function runThreadCommand(
     return false;
   }
   const { name } = command;
+  const { link, sessionId } = post.route;
+  const work =
+    link === null || sessionId === null ? null : { linkId: link.id, sessionId };
   // Each command its own branch; `lines`: what its writer alone reads.
   let lines: SlackNotice[];
   switch (name) {
@@ -477,18 +483,12 @@ export async function runThreadCommand(
     case "unknown":
       lines = [{ message: ANSWER(name, place.rollout === "on") }];
       break;
-    case "status": {
-      const { link, sessionId } = post.route;
-      const work =
-        link === null || sessionId === null
-          ? null
-          : { linkId: link.id, sessionId };
+    case "status":
       lines = await statusOf(deps, { ...post, work });
       break;
-    }
     case "mute":
     case "unmute":
-      lines = await muteOf(deps, post, name === "mute");
+      lines = await muteOf(deps, { ...post, work }, name === "mute");
       break;
   }
   const [notice, ...more] = lines;
