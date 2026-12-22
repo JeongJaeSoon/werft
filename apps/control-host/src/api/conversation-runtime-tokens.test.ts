@@ -16,6 +16,7 @@ import {
   adoptEnvRuntimeTokens,
   conversationRuntimeConfigFromEnv,
   conversationRuntimeRoutes,
+  conversationRuntimeTokenOf,
   DEFAULT_CONVERSATION_TURN_SOCKET,
 } from "./conversation-runtime.ts";
 import { registerConversationRuntimeRoutes } from "./routes/workers/conversation-runtime.ts";
@@ -291,6 +292,41 @@ describe("taking up the environment's bearers at start", () => {
       expect(written).not.toContain(
         Buffer.from(hashToken(value)).toString("hex"),
       );
+    }
+  });
+});
+
+describe("a token taken back is refused by every API process at its next call", () => {
+  test("B21 revoked through one API process, the other's next call is 403 with nothing cached", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const first = schema.createPostgresConversationRuntimeTokenStore(db);
+      const second = schema.createPostgresConversationRuntimeTokenStore(db);
+      const value = shaped("wrt_");
+      const enrolled = await first.enroll({
+        tokenHash: hashToken(value),
+        seat: "runtime-pod-a",
+        runtimeId: randomUUID(),
+        via: { kind: "socket" },
+        now: new Date(),
+      });
+      if (enrolled.outcome === "seat_revoked") throw new Error("seat revoked");
+      const viaFirst = runtimeRoutes(conversationRuntimeTokenOf(first));
+      const viaSecond = runtimeRoutes(conversationRuntimeTokenOf(second));
+      expect((await viaFirst.poll(value)).status).toBe(200);
+      expect((await viaSecond.poll(value)).status).toBe(200);
+
+      await first.revoke({
+        id: enrolled.token.id,
+        reason: "operator",
+        now: new Date(),
+      });
+
+      expect((await viaSecond.poll(value)).status).toBe(403);
+      expect((await viaFirst.poll(value)).status).toBe(403);
+    } finally {
+      await client.close();
     }
   });
 });
