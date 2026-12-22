@@ -13,7 +13,10 @@ import {
 } from "../schema.ts";
 import { createPostgresSettingsDocumentStore } from "../sessions/settings-document.ts";
 import { acting, person } from "../testing/people.ts";
-import { createPostgresWerftConfigMemory } from "./repository-configs.ts";
+import {
+  agentRepositoryConfigs,
+  createPostgresWerftConfigMemory,
+} from "./repository-configs.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -57,6 +60,85 @@ async function workspace(): Promise<WerftConfigKey> {
 }
 
 describe("the memory of a repository branch's config", () => {
+  test("agent detail returns only linked repositories on this workspace and catalog branch, without commands or values", async () => {
+    const target = await workspace();
+    const other = await workspace();
+    const id = crypto.randomUUID();
+    const pin = {
+      repositories: ["web"],
+      features: {
+        workflows: false,
+        actions: false,
+        checks: false,
+        issues: false,
+        review: false,
+      },
+      actions_allow: [],
+    };
+    const read = () => agentRepositoryConfigs(db, target.workspaceId, id, pin);
+    for (const key of [
+      other,
+      { ...target, branch: "next" },
+      { ...target, repositoryId: "api" },
+    ]) {
+      await memory.record(key, {
+        startedAt: at(1),
+        outcome: "absent",
+        ...unseen,
+        good: { kind: "clear" },
+      });
+    }
+    expect(await read()).toEqual([{ repository: "acme/web", read: null }]);
+    const commit = crypto.randomUUID().replaceAll("-", "");
+    await memory.record(target, {
+      startedAt: at(2),
+      outcome: "ok",
+      reason: "extra_field",
+      line: null,
+      headCommit: commit,
+      good: {
+        kind: "set",
+        commit,
+        at: at(2),
+        config: {
+          ...config(true),
+          env: { COLOR: "red" },
+          setup: [{ run: "make", when: ["session_start"] }],
+          start: [{ run: "serve", when: "on_request" }],
+        },
+      },
+    });
+    expect(await read()).toEqual([
+      {
+        repository: "acme/web",
+        read: {
+          outcome: "ok",
+          checked_at: at(2).toISOString(),
+          commit: commit.slice(0, 7),
+          line: null,
+          wrong_name: false,
+          docker: true,
+        },
+      },
+    ]);
+    await memory.record(target, {
+      startedAt: at(3),
+      outcome: "invalid",
+      reason: "field_shape",
+      line: 12,
+      headCommit: "new",
+      good: { kind: "keep" },
+    });
+    expect((await read())[0]?.read).toMatchObject({
+      outcome: "invalid",
+      line: 12,
+      docker: true,
+    });
+    expect(
+      await agentRepositoryConfigs(db, target.workspaceId, id, undefined),
+    ).toEqual([]);
+  });
+
   test("no row is not read yet", async () => {
     expect(await memory.read(await workspace())).toBeNull();
   });

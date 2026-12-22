@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
+import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { useEffect, useRef, useState } from "react";
 import { reasonCode } from "../../components/refusal.ts";
@@ -160,6 +161,11 @@ export function useRepositoryToggles(
           queryKey: githubKey(client, agentId),
         });
       } finally {
+        // The settings tab reads the linked repositories from agent detail.
+        void cache.invalidateQueries({
+          queryKey: queryKeysOf(client).agent(agentId),
+          exact: true,
+        });
         setPending((count) => count - 1);
       }
     });

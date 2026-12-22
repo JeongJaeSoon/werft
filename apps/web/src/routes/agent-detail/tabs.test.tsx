@@ -17,7 +17,7 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 import { usagePeriod } from "../usage.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 const { formatExactTime, formatRelativeTime } = await import("@werft-ai/ui");
 
 const meOk = { "GET /v1/auth/me": () => json(200, me()) };
@@ -104,11 +104,11 @@ const listed = (
 
 describe("에이전트 상세 탭", () => {
   test("탭 여덟이 시안 순서(개요·설정·권한·기억·루틴·Slack·GitHub·대화)이고, 화살표로 옮기면 주소의 tab이 따라간다", async () => {
+    const user = await setupUser();
     const { history } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
     });
-    const user = await setupUser();
     const list = await screen.findByRole("tablist", { name: "에이전트 상세" });
     expect(
       within(list)
@@ -144,6 +144,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() => expect(selected()).toBe("대화"));
     expect(tabIn(history)).toBe("conversations");
     await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(selected()).toBe("GitHub"));
     await user.keyboard("{ArrowLeft}");
     await waitFor(() => expect(selected()).toBe("Slack"));
     expect(tabIn(history)).toBe("slack");
@@ -208,9 +209,9 @@ describe("에이전트 상세 탭", () => {
 
   test("주소의 tab으로 다시 열면 그 탭이고, 탭 이동은 뒤로 가기 기록을 쌓지 않는다", async () => {
     const server = agentServer();
-    const { history } = renderAt("/agents", { ...meOk, ...server.routes });
     const user = await setupUser();
-    history.push(`${DETAIL}?tab=permissions`);
+    const { history } = renderAt("/agents", { ...meOk, ...server.routes });
+    await act(async () => history.push(`${DETAIL}?tab=permissions`));
     await waitFor(() => expect(selected()).toBe("권한"));
     expect(
       within(visiblePanel()).getByRole("heading", {
@@ -222,11 +223,11 @@ describe("에이전트 상세 탭", () => {
     await user.click(screen.getByRole("tab", { name: "설정" }));
     await user.click(screen.getByRole("tab", { name: "기억" }));
     expect(tabIn(history)).toBe("memory");
-    history.push("/");
+    await act(async () => history.push("/"));
     await waitFor(() => expect(history.location.pathname).toBe("/"));
-    history.back();
+    await act(async () => history.back());
     await waitFor(() => expect(selected()).toBe("기억"));
-    history.back();
+    await act(async () => history.back());
     await waitFor(() => expect(history.location.pathname).toBe("/agents"));
   });
 
@@ -263,6 +264,7 @@ describe("에이전트 상세 탭", () => {
       "워크스페이스 MCP 서버",
       "스킬",
       "패키지 레지스트리",
+      "Docker",
       "변경 이력",
       "월 예산",
       "위험 구역",
