@@ -359,8 +359,14 @@ export function SessionInfoMore({
         {t("session.info.more")}
       </summary>
       <div className="mt-2 flex min-w-0 flex-col gap-2 text-caption text-muted-foreground">
-        <span className="flex min-w-0 items-center gap-2">
-          {t("session.info.id")}
+        <span
+          data-slot="session-info-id"
+          className="flex min-w-0 items-center gap-2"
+        >
+          {/* The 36-character id gives way, never its label. */}
+          <span className="shrink-0 whitespace-nowrap">
+            {t("session.info.id")}
+          </span>
           <SessionIdCopy id={session.id} />
         </span>
         <AgentRelease agent={session.agent} />
