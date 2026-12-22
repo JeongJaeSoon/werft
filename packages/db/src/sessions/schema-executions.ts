@@ -324,6 +324,8 @@ export const attempts = pgTable(
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason"),
+    retireAfterTurn: boolean("retire_after_turn").notNull().default(false),
+    retireDeadline: timestamp("retire_deadline", { withTimezone: true }),
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),

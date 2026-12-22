@@ -468,7 +468,7 @@ integration("worker gateway on PostgreSQL", () => {
     return { session, launch: l, claimed, input: next.input };
   }
 
-  test.each(["running", "completed"] as const)(
+  test.each(["completed"] as const)(
     "disabling a requester ends their %s attempt and revokes all its credentials",
     async (status) => {
       const workspace = crypto.randomUUID();

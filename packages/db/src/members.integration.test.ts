@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { SessionScope } from "@werft-ai/contracts";
-import type {
-  IdentityReader,
-  Principal,
-  WorkerGateway,
-} from "@werft-ai/platform";
+import type { IdentityReader, Principal } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -19,13 +15,13 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import {
   createPostgresMemberStore,
   createPostgresSchedulerStore,
-  createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agents,
   apiKeys,
+  attempts,
   controlIntents,
   memberships,
   passwordResets,
@@ -38,9 +34,10 @@ import {
   webSessions,
   workspaces,
 } from "./schema.ts";
+import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
-import { TEST_WORKER_OPTIONS, testWorkerGateway } from "./testing/gateway.ts";
+import { testWorkerGateway } from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
   planLaunchFor,
@@ -78,15 +75,11 @@ integration("members, identity and takeover on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let gateway: WorkerGateway;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "members_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
-      options: { ...TEST_WORKER_OPTIONS, leaseTtlMs: 5_000 },
-    });
   }, 60_000);
 
   afterAll(async () => {
@@ -1064,66 +1057,160 @@ integration("members, identity and takeover on PostgreSQL", () => {
       ).toBeNull();
     });
 
-    test("offboarding fences the old worker and preserves another requester's queued turn", async () => {
+    async function sharedWorker() {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const leaver = await member(ws, "member");
-      const created = await createSession(asUser(ws, leaver));
-      const sessionId = created.session_id;
-      const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
-      const { executionId, principal, scope } = worker;
-      const first = await gateway.nextInput(principal, scope);
-      expect(first.input?.turn_id).toBe("1");
-      expect((await append(asUser(ws, owner), sessionId)).outcome).toBe(
-        "accepted",
-      );
+      const { session_id: sessionId } = await createSession(asUser(ws, leaver));
+      const workerGateway = testWorkerGateway(db, sampleAppSessionCatalog());
+      const { worker } = await claimLaunch(db, workerGateway, sessionId);
+      const { principal, scope } = worker;
+      const next = () => workerGateway.nextInput(principal, scope);
+      expect((await next()).input?.turn_id).toBe("1");
+      const appendByOwner = async () =>
+        expect((await append(asUser(ws, owner), sessionId)).outcome).toBe(
+          "accepted",
+        );
+      const finalize = (
+        sequence: number,
+        status: "completed" | "interrupted",
+      ) =>
+        workerGateway.finalize(principal, {
+          ...scope,
+          turn_id: String(sequence),
+          finalize_key: `finish-${sequence}`,
+          final_source_sequence: 0,
+          terminal: {
+            status,
+            reason: status === "interrupted" ? "interrupted" : null,
+            result: null,
+            usage: null,
+          },
+          checkpoint: {
+            revision: sequence - 1,
+            manifest_ref: `manifests/${sequence}.json`,
+            manifest_sha256: "c".repeat(64),
+          },
+        });
+      const attempt = async () =>
+        (
+          await db
+            .select()
+            .from(attempts)
+            .where(eq(attempts.id, scope.attempt_id))
+        )[0];
+      const replacementInput = async () => {
+        await confirmExecutionGone(db, worker.executionId);
+        const replacement = await claimLaunch(db, workerGateway, sessionId);
+        if (replacement.claimed.restore !== null) {
+          await workerGateway.ready(replacement.worker.principal, {
+            ...replacement.worker.scope,
+            restored_revision: replacement.claimed.restore.revision,
+          });
+        }
+        return workerGateway.nextInput(
+          replacement.worker.principal,
+          replacement.worker.scope,
+        );
+      };
+      return {
+        ws,
+        owner,
+        leaver,
+        sessionId,
+        workerGateway,
+        worker,
+        next,
+        appendByOwner,
+        finalize,
+        attempt,
+        replacementInput,
+      };
+    }
 
-      await offboardBy(ws, leaver);
+    test("a disabled member's running turn is interrupted, another requester's is not", async () => {
+      const run = await sharedWorker();
+      await run.appendByOwner();
+      await offboardBy(run.ws, run.leaver);
+      expect(await run.attempt()).toMatchObject({
+        state: "draining",
+        retireAfterTurn: true,
+      });
       expect(
         await db
           .select({ kind: controlIntents.kind, sequence: turns.sequence })
           .from(controlIntents)
           .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
-          .where(eq(controlIntents.sessionId, sessionId)),
+          .where(eq(controlIntents.sessionId, run.sessionId)),
       ).toEqual([{ kind: "interrupt", sequence: 1 }]);
+      await run.finalize(1, "interrupted");
       await expect(
-        gateway.authenticate(claimed.session_credential),
+        run.workerGateway.authenticate(run.worker.token),
       ).rejects.toMatchObject({
         code: "UNAUTHORIZED",
       });
-      await expect(gateway.nextInput(principal, scope)).rejects.toMatchObject({
-        code: "STALE_EPOCH",
+      expect((await run.replacementInput()).input?.turn_id).toBe("2");
+    });
+
+    test("offboarding lets another requester's running turn finish before retirement", async () => {
+      const run = await sharedWorker();
+      await run.appendByOwner();
+      await run.finalize(1, "completed");
+      expect((await run.next()).input?.turn_id).toBe("2");
+      await run.appendByOwner();
+      await offboardBy(run.ws, run.leaver);
+      expect(await run.attempt()).toMatchObject({
+        state: "draining",
+        retireDeadline: null,
       });
-      expect(await confirmExecutionGone(db, executionId)).toMatchObject({
-        sessionReleased: true,
+      expect(
+        await db
+          .select()
+          .from(controlIntents)
+          .where(eq(controlIntents.sessionId, run.sessionId)),
+      ).toEqual([]);
+      await setAccess(run.ws, run.owner, run.leaver, { disabled: false });
+      expect(await run.attempt()).toMatchObject({
+        state: "draining",
+        retireAfterTurn: true,
       });
-      const recovering = await sessionRow(sessionId);
-      expect(recovering).toMatchObject({
+      await run.finalize(2, "completed");
+      await expect(
+        run.workerGateway.authenticate(run.worker.token),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+      expect((await run.replacementInput()).input?.turn_id).toBe("3");
+    });
+
+    test("offboarding expires the old credentials at the deadline even before reconciliation", async () => {
+      const run = await sharedWorker();
+      await run.appendByOwner();
+      await offboardBy(run.ws, run.leaver);
+      const retiring = await run.attempt();
+      if (retiring?.retireDeadline == null)
+        throw new Error("no retirement deadline");
+      expect(retiring.leaseExpiresAt).toEqual(retiring.retireDeadline);
+      await run.workerGateway.heartbeat(run.worker.token, {
+        ...run.worker.scope,
+        attempt_state: "running",
+      });
+      expect((await run.attempt())?.leaseExpiresAt).toEqual(
+        retiring.retireDeadline,
+      );
+      await Bun.sleep(10_150);
+      await expect(
+        run.workerGateway.authenticate(run.worker.token),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+      await reconcileExpiredLeases(db, { now: new Date() });
+      await confirmExecutionGone(db, run.worker.executionId);
+      expect(await sessionRow(run.sessionId)).toMatchObject({
         admissionState: "recovery_required",
         executionId: null,
       });
-      expect(
-        await createPostgresSessionControl(db).decideRecoveryAtomic({
-          principal: asUser(ws, owner),
-          sessionId,
-          idempotencyKey: randomUUID(),
-          payloadHash: randomUUID(),
-          decision: {
-            decision: "start_fresh",
-            expected_revision: recovering.revision,
-            reason: "Continue with the remaining request",
-          },
-          now: new Date(),
-        }),
-      ).toMatchObject({ outcome: "accepted" });
-
-      const replacement = (await claimLaunch(db, gateway, sessionId)).worker;
-      const next = await gateway.nextInput(
-        replacement.principal,
-        replacement.scope,
-      );
-      expect(next.input?.turn_id).toBe("2");
-    });
+    }, 25_000);
 
     test("a shared session goes on for its other writers", async () => {
       const ws = await workspace();

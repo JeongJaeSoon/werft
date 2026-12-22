@@ -18,16 +18,15 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
-  executions,
   pendingRequests,
   sessions,
   turns,
+  workerCredentials,
 } from "../schema.ts";
-import { endOpenAttempts } from "./execution-gone.ts";
+import { retireOffboardedAttempt } from "./execution-gone.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
-import { wakeScheduler } from "./scheduler-wake.ts";
 import { shareScopeOf } from "./session-projections.ts";
 
 /** The surface's part in stopping what a departed person asked for. */
@@ -159,22 +158,47 @@ export async function stopRequesterTurns(
         surface,
       );
     }
-    if (
-      session.executionId !== null &&
-      (await liveAttempt(session.executionId).limit(1)).length > 0
-    ) {
-      // The session lock fences dispatch and credential issuance while the
-      // attempt is ended. The scheduler removes this generation on wake.
-      await endOpenAttempts(tx, {
-        executionId: session.executionId,
-        endReason: "requester_disabled",
-        now: at,
-      });
-      await tx
-        .update(executions)
-        .set({ desiredState: "terminated" })
-        .where(eq(executions.id, session.executionId));
-      await wakeScheduler(tx, "released");
+    if (session.executionId !== null) {
+      const [attempt] = await liveAttempt(session.executionId).limit(1);
+      if (attempt !== undefined) {
+        const [active] = await tx
+          .select({
+            requesterKind: turns.requesterKind,
+            requesterId: turns.requesterId,
+          })
+          .from(turns)
+          .where(and(eq(turns.attemptId, attempt.id), running))
+          .limit(1);
+        if (active === undefined) {
+          await retireOffboardedAttempt(tx, session.executionId, at);
+        } else {
+          const theirTurn =
+            active.requesterKind === "user" &&
+            active.requesterId === input.userId;
+          const deadline = sql`${at.toISOString()}::timestamptz + interval '10 seconds'`;
+          await tx
+            .update(attempts)
+            .set({
+              state: "draining",
+              retireAfterTurn: true,
+              ...(theirTurn
+                ? {
+                    retireDeadline: sql`LEAST(${attempts.retireDeadline}, ${deadline})`,
+                    leaseExpiresAt: sql`LEAST(${attempts.leaseExpiresAt}, ${deadline})`,
+                  }
+                : {}),
+            })
+            .where(eq(attempts.id, attempt.id));
+          if (theirTurn) {
+            await tx
+              .update(workerCredentials)
+              .set({
+                expiresAt: sql`LEAST(${workerCredentials.expiresAt}, ${deadline})`,
+              })
+              .where(eq(workerCredentials.attemptId, attempt.id));
+          }
+        }
+      }
     }
     stopped += cancelled.length + open.length;
   }
