@@ -59,7 +59,10 @@ export {
   lockActorAccount,
   lockPeople,
 } from "./people-locks.ts";
-export { lockWritePermission } from "./permission-store.ts";
+export {
+  lockWritePermission,
+  readPermissionSources,
+} from "./permission-store.ts";
 export {
   keyReaches,
   lockAgentUsage,

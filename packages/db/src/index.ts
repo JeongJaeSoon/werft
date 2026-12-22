@@ -43,6 +43,7 @@ import {
   createPostgresSessionReader as createSessionReaderWith,
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
+import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/revoked-turns.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
@@ -432,6 +433,10 @@ const departedTurnsSurface = {
  */
 export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
+
+/** Interrupt active turns whose requesters may no longer submit input. */
+export const interruptRevokedTurns = (db: Database, workspaceId?: string) =>
+  interruptRevokedTurnsWith(db, continuationSources, workspaceId);
 
 /** The upgrade pass over takeover marks, telling threads as a disable does. */
 export const releaseSharedTakeoverMarks = (db: Database) =>

@@ -416,12 +416,12 @@ describe("design 4.1 role table", () => {
     expect(
       await allowed("personal_key", "audit_log.read", onWorkspace, [grant]),
     ).toBe(false);
-    for (const column of ["member", "personal_key"] as const) {
+    for (const column of ["admin", "personal_key"] as const) {
       expect(await allowed(column, "session.submit", session, [revoke])).toBe(
         false,
       );
       expect(await allowed(column, "session.rename", session, [revoke])).toBe(
-        column === "member",
+        column === "admin",
       );
     }
     expect(

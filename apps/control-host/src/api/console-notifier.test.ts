@@ -66,7 +66,9 @@ function harness(seen: (caller: Caller, id: string) => boolean = () => true) {
       );
     },
   };
+  const revoked: string[] = [];
   const notifier = new ConsoleNotifier({
+    permissionsChanged: (workspaceId) => revoked.push(workspaceId),
     feed,
     changes,
     logger: { warn() {} },
@@ -77,13 +79,15 @@ function harness(seen: (caller: Caller, id: string) => boolean = () => true) {
     notifier.subscribe({ caller, send: (event) => got.push(event) });
     return got;
   };
-  return { feed, windows, reads, owners, notifier, listen };
+  return { feed, windows, reads, owners, notifier, listen, revoked };
 }
 
 describe("the console notifier", () => {
   test("a permissions change refreshes only the affected workspace without a session lookup", async () => {
-    const { feed, listen, notifier, reads } = harness();
+    const { feed, listen, notifier, reads, revoked } = harness();
     const workspace = randomUUID();
+    feed.tell(`permissions:${workspace}`);
+    expect(revoked).toEqual([workspace]);
     const ours = listen(callerOf(workspace));
     const theirs = listen(callerOf(randomUUID()));
     feed.tell(`permissions:${workspace}`);

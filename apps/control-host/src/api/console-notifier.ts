@@ -1,5 +1,8 @@
 import type { ConsoleEvent } from "@werft-ai/contracts";
-import { createPostgresConsoleChanges } from "@werft-ai/db";
+import {
+  createPostgresConsoleChanges,
+  interruptRevokedTurns,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
@@ -31,6 +34,7 @@ export interface ConsoleNotifierOptions {
   feed: SessionEventFeed;
   changes: ConsoleChanges;
   logger: Pick<StructuredLogger, "warn">;
+  permissionsChanged?: (workspaceId: string) => void;
   windowMs?: number;
   /** Runs `run` after `ms`; returns the way to cancel it. */
   schedule?: (run: () => void, ms: number) => () => void;
@@ -84,15 +88,16 @@ export class ConsoleNotifier {
   }
 
   #heard(id: string | null): void {
-    if (this.#subscribers.size === 0) return;
     if (id?.startsWith("permissions:")) {
       const workspaceId = id.slice("permissions:".length);
+      this.#options.permissionsChanged?.(workspaceId);
       for (const subscriber of this.#subscribers) {
         if (subscriber.caller.ownerId === workspaceId)
           subscriber.send({ event: "resync", data: {} });
       }
       return;
     }
+    if (this.#subscribers.size === 0) return;
     if (id === null) this.#resync = true;
     else this.#pending.add(id.toLowerCase());
     if (this.#cancelWindow === null) this.#flush();
@@ -184,6 +189,13 @@ export function consoleRoutes(deps: {
 }): { routes: (router: ApiRouter) => void; close: () => Promise<void> } {
   const notifier = new ConsoleNotifier({
     feed: deps.notifier,
+    permissionsChanged(workspaceId) {
+      void interruptRevokedTurns(deps.db, workspaceId).catch((error) =>
+        deps.logger.warn("Permission revocation deferred to the reconciler", {
+          error_name: error instanceof Error ? error.name : "Error",
+        }),
+      );
+    },
     changes: createConsoleChanges({
       authorization: deps.authorization,
       reader: createPostgresConsoleChanges(deps.db),

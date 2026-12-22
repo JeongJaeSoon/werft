@@ -4,10 +4,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
+import { interruptRevokedTurns } from "../index.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { acting, idOf, joinTeam, person } from "../testing/people.ts";
+import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import {
   claimLaunch,
   queuedSession,
@@ -15,6 +16,72 @@ import {
   sendInput,
 } from "../testing/sessions.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+
+test("a team denial interrupts only its requester's running turn once, even after a missed notification", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema });
+    const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "test", name: "Test" });
+    const admin = await person(db, workspaceId, "admin");
+    const member = await person(db, workspaceId, "member");
+    const operators = await fixtureTeam(db, workspaceId);
+    for (const caller of [member, admin])
+      await joinTeam(db, admin, operators, caller);
+    const team = await newTeam(db, admin);
+    const agentReleaseId = await fixtureRelease(db, workspaceId);
+    const run = async (principal: typeof member) => {
+      const sessionId = await queuedSession(db, { principal, agentReleaseId });
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      expect(
+        (await gateway.nextInput(worker.principal, worker.scope)).input,
+      ).not.toBeNull();
+      return sessionId;
+    };
+    const first = await run(member);
+    await run(admin);
+    const store = createPostgresPermissionStore(db);
+    await store.replace(acting(admin), {
+      revision: 0,
+      policy: {
+        ...emptyPermissionPolicy(workspaceId),
+        assignments: [
+          {
+            target: { kind: "team", id: team },
+            roles: [],
+            groups: [],
+            permissions: [{ action: "session.submit", effect: "deny" }],
+          },
+          {
+            target: { kind: "user", id: idOf(admin) },
+            roles: [],
+            groups: [],
+            permissions: [{ action: "session.control", effect: "deny" }],
+          },
+        ],
+      },
+    });
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    await joinTeam(db, admin, team, member);
+    expect(await interruptRevokedTurns(db, crypto.randomUUID())).toBe(0);
+    expect(await interruptRevokedTurns(db)).toBe(1);
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    const { controlIntents } = schema;
+    expect(
+      await db
+        .select({
+          session: controlIntents.sessionId,
+          kind: controlIntents.kind,
+        })
+        .from(controlIntents),
+    ).toEqual([{ session: first, kind: "interrupt" }]);
+  } finally {
+    await client.close();
+  }
+}, 60000);
 
 test.each(["submission permission", "session share"])(
   "revoking the first requester's %s after claim cancels only that queued turn and hands out the next person's input",
