@@ -4,10 +4,10 @@ import {
   readSetting,
 } from "../limits/index.ts";
 import {
+  DEFAULT_DETACHED_WORKSPACE_TTL_MS,
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
   DETACHED_RECLAIM_BATCH,
-  DETACHED_WORKSPACE_TTL_MS,
   type ReclaimOptions,
   type SchedulerLogger,
   type SchedulerRunSummary,
@@ -34,11 +34,8 @@ type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
   >;
 };
 
-/** A detached session's part of the TTLs: constants, unless the caller names them. */
-const DETACHED: WorkspaceTtls = {
-  detachedTtlMs: DETACHED_WORKSPACE_TTL_MS,
-  detachedBatch: DETACHED_RECLAIM_BATCH,
-};
+/** How many detached sessions a pass takes: a constant, unless the caller names it. */
+const DETACHED: WorkspaceTtls = { detachedBatch: DETACHED_RECLAIM_BATCH };
 
 /**
  * This reclaim's TTLs. While the settings refuse them there are none: no
@@ -53,6 +50,7 @@ async function workspaceTtlsOf(
     return {
       stoppedTtlMs: DEFAULT_STOPPED_WORKSPACE_TTL_MS,
       pausedTtlMs: DEFAULT_PAUSED_WORKSPACE_TTL_MS,
+      detachedTtlMs: DEFAULT_DETACHED_WORKSPACE_TTL_MS,
       ...DETACHED,
     };
   }
@@ -62,7 +60,7 @@ async function workspaceTtlsOf(
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
     summary.settingsUnread = true;
     options.logger.warn(
-      "Workspace TTLs cannot be read; keeping every stopped and paused session's workspace",
+      "Workspace TTLs cannot be read; keeping every stopped, paused and detached session's workspace",
       { setting: error.key },
     );
     return {};
