@@ -254,6 +254,40 @@ describe("데모 픽스처", () => {
     ).toContain("/v1/credential-lifetimes/existing-keys");
   });
 
+  test("에이전트 Slack 탭의 먼저 제안하기 줄이 시안의 섞인 모습과 듣기만 하는 모습을 그린다", async () => {
+    for (const [agent, sentence] of [
+      [
+        "00000000-0000-4000-8000-000200000001",
+        "이 에이전트는 #team-ops, #payments에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+      ],
+      [
+        "00000000-0000-4000-8000-000200000002",
+        /^지금은 듣기만 해요\. .+부터 저절로 먼저 제안해요\.$/,
+      ],
+    ] as const) {
+      cleanup();
+      const { api } = renderAt(`/agents/${agent}?tab=slack`, demoRoutes());
+      const line = await screen.findByRole(
+        "region",
+        { name: "먼저 제안하기" },
+        { timeout: 10000 },
+      );
+      await untilQuiet(api.calls);
+      const text = line.querySelector("[data-slot=setting-row] p")?.textContent;
+      if (typeof sentence === "string") expect(text).toBe(sentence);
+      else expect(text).toMatch(sentence);
+      const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
+      expect(
+        api.calls.filter(
+          (call) =>
+            call.method === "GET" &&
+            call.path.includes("/slack") &&
+            !recorded.has(call.path),
+        ),
+      ).toEqual([]);
+    }
+  });
+
   test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
     renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });
