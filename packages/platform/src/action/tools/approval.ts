@@ -7,15 +7,56 @@ import {
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import { trustedGitHubTools } from "../../catalog/index.ts";
-import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
+import type {
+  GitHubMcpStore,
+  GivenAllow,
+} from "../../github/ports/github-mcp.ts";
 
 /**
- * Whether a call of a tool the engine asks a person for (merge, review, a
- * workflow run: every tool the server does not judge itself) has an approval
- * on the server's records. A worker that skips the engine's permission stage
- * and calls the server directly gets no further than one that asked: a
- * one-time allow runs the one call it was given for, and an allow kept for
- * the session passes while the person who gave it may still approve.
+ * Whether the person who gave an allow may still approve in the session, as
+ * the gateway judges one (judgeAllow): their Slack click's channel no longer
+ * stands in for the member check. A subject or a read that cannot be had is
+ * a no.
+ */
+export async function allowStillStands(
+  authorization: AuthorizationPolicy,
+  call: {
+    sessionId: string;
+    ownerScope: string;
+    allow: GivenAllow;
+    requestId: string;
+  },
+): Promise<boolean> {
+  const subject = authorizationSubjectSchema.safeParse(call.allow.subject);
+  if (!subject.success) return false;
+  const { channel_id: _clicked, ...surface } = subject.data.surface;
+  try {
+    const decision = await authorization.authorize({
+      subject: { ...subject.data, surface },
+      action: "session.approve",
+      resource: {
+        kind: "session",
+        id: call.sessionId,
+        owner_scope: call.ownerScope,
+        pending_request_id: call.allow.requestId,
+      },
+      request_id: call.requestId,
+    });
+    return decision.outcome === "allow";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why a call of a tool the engine asks a person for (merge, review, a
+ * workflow run: every tool the server does not judge itself) may not run, or
+ * null when it has an approval on the server's records. A worker that skips
+ * the engine's permission stage and calls the server directly gets no
+ * further than one that asked: a one-time allow runs the one call it was
+ * given for, and one kept for the session passes, each while the person who
+ * gave it may still approve. A one-time allow whose giver may not any more is
+ * spent on nothing, and the call needs a new one.
  */
 export async function callApproved(
   deps: {
@@ -28,41 +69,35 @@ export async function callApproved(
     args: unknown;
     requestId: string;
   },
-): Promise<boolean> {
+): Promise<"approval_missing" | "approval_changed" | null> {
   const name = `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${call.tool}`;
-  if (trustedGitHubTools([name]).length > 0) return true;
+  if (trustedGitHubTools([name]).length > 0) return null;
   let inputHash: string;
   try {
     // What the engine hashed: the arguments as the model sent them.
     inputHash = approvalInputHash(name, call.args ?? {});
   } catch {
-    return false;
+    return "approval_missing";
   }
   const approval = await deps.store.spendApproval({
     ...call.grant,
     tool: name,
     inputHash,
   });
-  if (approval.kind === "not_needed" || approval.kind === "spent") return true;
-  if (approval.kind === "none") return false;
-  for (const allow of approval.allows) {
-    const subject = authorizationSubjectSchema.safeParse(allow.subject);
-    if (!subject.success) continue;
-    // As the gateway judges a kept allow (judgeAllow): their Slack click's
-    // channel no longer stands in for the member check.
-    const { channel_id: _clicked, ...surface } = subject.data.surface;
-    const decision = await deps.authorization.authorize({
-      subject: { ...subject.data, surface },
-      action: "session.approve",
-      resource: {
-        kind: "session",
-        id: call.grant.sessionId,
-        owner_scope: approval.ownerScope,
-        pending_request_id: allow.requestId,
-      },
-      request_id: call.requestId,
+  if (approval.kind === "not_needed") return null;
+  if (approval.kind === "none") return "approval_missing";
+  const judged = (allow: GivenAllow) =>
+    allowStillStands(deps.authorization, {
+      sessionId: call.grant.sessionId,
+      ownerScope: approval.ownerScope,
+      allow,
+      requestId: call.requestId,
     });
-    if (decision.outcome === "allow") return true;
+  if (approval.kind === "spent") {
+    return (await judged(approval.allow)) ? null : "approval_changed";
   }
-  return false;
+  for (const allow of approval.allows) {
+    if (await judged(allow)) return null;
+  }
+  return "approval_missing";
 }

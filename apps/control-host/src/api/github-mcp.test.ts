@@ -644,6 +644,7 @@ describe("the built-in github MCP server on stored rows", () => {
         .select({ id: schema.turns.id })
         .from(schema.turns)
         .where(eq(schema.turns.sessionId, seed.claim.session_id));
+      let ended = 0;
       const allow = async (
         id: string,
         overrides: {
@@ -655,9 +656,18 @@ describe("the built-in github MCP server on stored rows", () => {
           /** Given before who allowed was recorded. */
           unrecorded?: true;
           /** What the worker said of it. */
-          settled?: "cancelled";
+          settled?: "cancelled" | "answered";
           /** Parked, its grant's call not yet spent. */
           parked?: true;
+          /** Given by this person, who is not the session's starter. */
+          by?: string;
+          /** Asked on a turn long over, whose requester is this person. */
+          askedBy?: string;
+          /**
+           * Parked on a turn and attempt long over, then carried on by the
+           * running turn: its grant is the running turn's, under this attempt.
+           */
+          moved?: { toAnotherAttempt?: true; consumed?: true };
         } = {},
       ) => {
         const requestId = `req-${randomUUID()}`;
@@ -665,27 +675,49 @@ describe("the built-in github MCP server on stored rows", () => {
           .select({ ownerId: schema.sessions.ownerId })
           .from(schema.sessions)
           .where(eq(schema.sessions.id, seed.claim.session_id));
-        const kept =
-          overrides.keptBy === undefined
-            ? {}
-            : {
-                sessionAllowSubject: {
-                  principal: {
-                    kind: "user",
-                    id: overrides.keptBy,
-                    workspace_id: owner?.ownerId,
-                    role: "admin",
-                    scopes: [...SESSION_SCOPE_VALUES],
-                  },
-                  actor_user_id: overrides.keptBy,
-                  surface: { kind: "web" },
-                },
-              };
+        const giver = overrides.keptBy ?? overrides.by ?? seed.userId;
+        const subject = {
+          principal: {
+            kind: "user",
+            id: giver,
+            workspace_id: owner?.ownerId,
+            role: "admin",
+            scopes: [...SESSION_SCOPE_VALUES],
+          },
+          actor_user_id: giver,
+          surface: { kind: "web" },
+        };
+        let asked = turn?.id ?? 0;
+        if (overrides.moved !== undefined || overrides.askedBy !== undefined) {
+          const [run] = await db
+            .select()
+            .from(schema.turns)
+            .where(eq(schema.turns.id, turn?.id ?? 0));
+          if (run === undefined) throw new Error("no turn");
+          ended += 1;
+          const [old] = await db
+            .insert(schema.turns)
+            .values({
+              sessionId: seed.claim.session_id,
+              sequence: run.sequence + 100 + ended,
+              message: "over",
+              status: "completed",
+              requesterKind: run.requesterKind,
+              requesterId: overrides.askedBy ?? run.requesterId,
+              requesterAuth: run.requesterAuth,
+              channel: run.channel,
+            })
+            .returning({ id: schema.turns.id });
+          asked = old?.id ?? 0;
+        }
+        const over = asked !== (turn?.id ?? 0);
         await db.insert(schema.pendingRequests).values({
           requestId,
           sessionId: seed.claim.session_id,
-          turnId: turn?.id ?? 0,
-          attemptId: overrides.attemptId ?? seed.claim.attempt_id,
+          turnId: asked,
+          attemptId:
+            overrides.attemptId ??
+            (over ? `att-${randomUUID()}` : seed.claim.attempt_id),
           kind: "permission",
           payload: {},
           inputHash: approvalInputHash(overrides.tool ?? MERGE, args(id)),
@@ -697,23 +729,48 @@ describe("the built-in github MCP server on stored rows", () => {
             decision: overrides.decision ?? "allow",
             ...(overrides.keptBy === undefined ? {} : { remember: "session" }),
           },
-          ...(overrides.unrecorded ? {} : { allowSubject: { by: "test" } }),
+          ...(overrides.unrecorded ? {} : { allowSubject: subject }),
           ...(overrides.settled === undefined
             ? {}
             : {
                 settledAt: new Date(),
                 settledOutcome: overrides.settled,
               }),
-          ...(overrides.parked ? { parkedAt: new Date() } : {}),
-          ...kept,
+          ...(overrides.parked || overrides.moved
+            ? { parkedAt: new Date() }
+            : {}),
+          ...(overrides.keptBy === undefined
+            ? {}
+            : { sessionAllowSubject: subject }),
         });
-        if (overrides.parked) {
+        if (overrides.parked || overrides.moved) {
+          let carriedBy = seed.claim.attempt_id;
+          if (overrides.moved?.toAnotherAttempt) {
+            const [current] = await db
+              .select()
+              .from(schema.attempts)
+              .where(eq(schema.attempts.id, carriedBy));
+            if (current === undefined) throw new Error("no attempt");
+            carriedBy = `att-${randomUUID()}`;
+            await db
+              .insert(schema.attempts)
+              .values({ ...current, id: carriedBy });
+          }
           await db.insert(schema.permissionGrants).values({
             requestId,
             sessionId: seed.claim.session_id,
             turnId: turn?.id ?? 0,
+            ...(overrides.moved === undefined
+              ? {}
+              : {
+                  attemptId: carriedBy,
+                  ...(overrides.moved.consumed
+                    ? { consumedAt: new Date() }
+                    : {}),
+                }),
           });
         }
+        return requestId;
       };
       return { ...seed, allow };
     };
@@ -852,6 +909,146 @@ describe("the built-in github MCP server on stored rows", () => {
         },
       });
       expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    // A person answers after the turn parked: the next turn runs on a new
+    // attempt, and the allow is on record as its grant.
+    test("an allow given after the turn parked runs the call once, whether or not the worker has reported its grant spent", async () => {
+      const { token, allow } = await asking();
+      for (const consumed of [false, true]) {
+        const id = randomUUID();
+        await allow(id, { moved: consumed ? { consumed: true } : {} });
+        expect(outcome(await merge(token, id))).toBe("internal_error");
+        expect(outcome(await merge(token, id))).toBe("approval_missing");
+      }
+    });
+
+    test("an allow kept for the session, given after the turn parked, runs its own call, then other calls once the worker reports it spent", async () => {
+      const { token, allow, userId } = await asking();
+      const id = randomUUID();
+      const request = await allow(id, { keptBy: userId, moved: {} });
+      expect(outcome(await merge(token, id))).toBe("internal_error");
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+      await db
+        .update(schema.permissionGrants)
+        .set({ consumedAt: new Date() })
+        .where(eq(schema.permissionGrants.requestId, request));
+      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+    });
+
+    test("an allow whose grant went to another attempt, or whose call differs, lets nothing run", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      await allow(id, { moved: { toAnotherAttempt: true } });
+      await allow(randomUUID(), { moved: {} });
+      await allow(id, { moved: {}, tool: "mcp__github__submit_review" });
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    // The person who allowed the call is judged again when it arrives, one
+    // time or parked: what the agent is told is that the approval stands no
+    // longer, and a new one runs it.
+    const gone: Array<
+      [string, (workspaceId: string, giver: string) => Promise<void>]
+    > = [
+      [
+        "leaves the workspace",
+        async (_workspaceId, giver) => {
+          await db
+            .delete(schema.memberships)
+            .where(eq(schema.memberships.userId, giver));
+        },
+      ],
+      [
+        "is deactivated",
+        async (_workspaceId, giver) => {
+          await db
+            .update(schema.users)
+            .set({ disabledAt: new Date() })
+            .where(eq(schema.users.id, giver));
+        },
+      ],
+      [
+        // Approving is no assignable permission to deny; the approver table
+        // names admins.
+        "is no longer an admin",
+        async (_workspaceId, giver) => {
+          await db
+            .update(schema.memberships)
+            .set({ role: "member" })
+            .where(eq(schema.memberships.userId, giver));
+        },
+      ],
+    ];
+    for (const [what, change] of gone) {
+      for (const parked of [false, true]) {
+        test(`an allow ${parked ? "given after the turn parked" : "of this very call"} runs nothing once its giver ${what}, and a new one runs it`, async () => {
+          const { token, allow, userId } = await asking();
+          const [member] = await db
+            .select({ workspaceId: schema.memberships.workspaceId })
+            .from(schema.memberships)
+            .where(eq(schema.memberships.userId, userId));
+          const workspaceId = member?.workspaceId ?? "";
+          const giver = randomUUID();
+          await db.insert(schema.users).values({
+            id: giver,
+            email: `${giver}@example.invalid`,
+            passwordHash: "argon2id$placeholder",
+            displayName: "giver",
+          });
+          await db
+            .insert(schema.memberships)
+            .values({ workspaceId, userId: giver, role: "admin" });
+          const id = randomUUID();
+          await allow(id, { by: giver, ...(parked ? { moved: {} } : {}) });
+          await change(workspaceId, giver);
+          expect(outcome(await merge(token, id))).toBe("approval_changed");
+          await allow(id, parked ? { moved: {} } : {});
+          expect(outcome(await merge(token, id))).toBe("internal_error");
+        });
+      }
+    }
+
+    test("an allow kept for the session, given in a turn of another requester, lets nothing run", async () => {
+      const { token, allow, userId } = await asking();
+      await allow(randomUUID(), { keptBy: userId, askedBy: randomUUID() });
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+      // The same allow, asked in a turn of the running turn's requester.
+      await allow(randomUUID(), { keptBy: userId, askedBy: userId });
+      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+    });
+
+    test("an allow kept for the session covers a call after the worker settled it as answered", async () => {
+      const { token, allow, userId } = await asking();
+      await allow(randomUUID(), { keptBy: userId, settled: "answered" });
+      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+    });
+
+    test("an allow kept for the session, parked, covers a call once its grant is spent", async () => {
+      const { token, allow, userId } = await asking();
+      await allow(randomUUID(), {
+        keptBy: userId,
+        moved: { toAnotherAttempt: true, consumed: true },
+      });
+      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+    });
+
+    test("a session whose spec cannot be read needs an approval", async () => {
+      const { token, claim, allow } = await asking();
+      await db
+        .update(schema.sessions)
+        .set({ specSource: { unreadable: true } as never })
+        .where(eq(schema.sessions.id, claim.session_id));
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+      const id = randomUUID();
+      await allow(id);
+      expect(outcome(await merge(token, id))).toBe("internal_error");
     });
 
     test("in a session whose engine runs in auto mode, it runs with no allow, as before", async () => {

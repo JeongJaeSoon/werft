@@ -47,13 +47,12 @@ export type GitHubMcpSessionState = {
  */
 export type CallApproval =
   | { kind: "not_needed" }
-  | { kind: "spent" }
-  | {
-      kind: "kept";
-      ownerScope: string;
-      allows: { requestId: string; subject: unknown }[];
-    }
+  | { kind: "spent"; ownerScope: string; allow: GivenAllow }
+  | { kind: "kept"; ownerScope: string; allows: GivenAllow[] }
   | { kind: "none" };
+
+/** An allow on record, and the subject of the person who gave it. */
+export type GivenAllow = { requestId: string; subject: unknown };
 
 export interface GitHubMcpStore {
   /**

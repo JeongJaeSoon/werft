@@ -144,10 +144,16 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     approvalsAsked: Parameters<GitHubMcpStore["spendApproval"]>[0][];
     /** Whether the person who kept an allow may still approve. */
     approverMayApprove: boolean;
+    /** The authorizer cannot decide. */
+    authorizerFails: boolean;
+    /** What the authorizer was asked of the person who gave an allow. */
+    judged: Parameters<AuthorizationPolicy["authorize"]>[0][];
   } = {
     approval: { kind: "not_needed" },
     approvalsAsked: [],
     approverMayApprove: true,
+    authorizerFails: false,
+    judged: [],
     hangRun: false,
     gateRefusal: null,
     mergeOffIn: null,
@@ -466,6 +472,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     services,
     authorization: {
       async authorize(request) {
+        control.judged.push(request);
+        if (control.authorizerFails) throw new Error("storage unavailable");
         const allowed =
           control.approverMayApprove &&
           request.action === "session.approve" &&
@@ -2422,6 +2430,69 @@ describe("a call the engine asks a person for", () => {
     expect(
       payload(await h.call("submit_review", review)).body.refusal?.details,
     ).toEqual({ reason_code: "approval_missing" });
+    expect(h.forge.reviews).toHaveLength(1);
+  });
+
+  test("a person's allow is judged again with their Slack click's channel left out, on the request they answered", async () => {
+    const h = under();
+    const clicked = {
+      ...testCaller("owner-a").subject,
+      surface: { kind: "slack" as const, channel_id: "C0CLICK" },
+    };
+    for (const approval of [
+      {
+        kind: "kept" as const,
+        ownerScope: "owner-a",
+        allows: [{ requestId: "req-kept", subject: clicked }],
+      },
+      {
+        kind: "spent" as const,
+        ownerScope: "owner-a",
+        allow: { requestId: "req-once", subject: clicked },
+      },
+    ]) {
+      h.control.judged.length = 0;
+      h.control.approval = approval;
+      expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
+      const [judged] = h.control.judged;
+      expect(judged?.subject.surface).toEqual({ kind: "slack" });
+      expect(judged?.resource).toMatchObject({
+        id: SESSION,
+        owner_scope: "owner-a",
+        pending_request_id: approval.kind === "kept" ? "req-kept" : "req-once",
+      });
+      expect(judged?.action).toBe("session.approve");
+    }
+  });
+
+  test("a one-time allow runs the call while the person who gave it may still approve, and tells the agent to ask again once they may not", async () => {
+    const h = under();
+    h.control.approval = {
+      kind: "spent",
+      ownerScope: "owner-a",
+      allow: { requestId: "req-once", subject: testCaller("owner-a").subject },
+    };
+    expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
+    const changed = { reason_code: "approval_changed" };
+    h.control.approverMayApprove = false;
+    expect(
+      payload(await h.call("submit_review", review)).body.refusal?.details,
+    ).toEqual(changed);
+    // Neither yes nor no, or no person on record: no.
+    h.control.approverMayApprove = true;
+    h.control.authorizerFails = true;
+    expect(
+      payload(await h.call("submit_review", review)).body.refusal?.details,
+    ).toEqual(changed);
+    h.control.authorizerFails = false;
+    h.control.approval = {
+      kind: "spent",
+      ownerScope: "owner-a",
+      allow: { requestId: "req-once", subject: { unreadable: true } },
+    };
+    expect(
+      payload(await h.call("submit_review", review)).body.refusal?.details,
+    ).toEqual(changed);
     expect(h.forge.reviews).toHaveLength(1);
   });
 
