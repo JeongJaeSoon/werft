@@ -442,10 +442,9 @@ if [ -n "$base" ]; then
   fi
 fi
 
-# ci.yml's main group cancels a push run, waiting or going, for a newer push.
-# The jobs a main push plans by path (the chart checks, the packed UI library
-# and SDK, the SDK compatibility probe) then never saw what the dropped commits
-# changed, so
+# ci.yml's main group drops a waiting push run for a newer push. The jobs a
+# main push plans by path (the chart checks, the packed UI library and SDK, the
+# SDK compatibility probe) then never saw what the dropped commits changed, so
 # ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier
 # commit whose push run passed: a cancelled, failed or unfinished run, or none

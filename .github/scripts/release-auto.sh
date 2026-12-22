@@ -190,8 +190,7 @@ ci() {
       || fail "could not read the ci.yml runs of ${sha}"
     read -r status conclusion url <<<"$line"
     if [ "$status" = completed ]; then
-      # ci.yml's main group cancels a push run, waiting or going, for a newer
-      # push's.
+      # ci.yml's main group drops a waiting push run for a newer push's.
       [ "$conclusion" != cancelled ] \
         || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start the Images workflow again on main (gh workflow run images.yml --ref main) once that head's push run has passed, and that head has conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e and web-snapshots evidence of its own (a manual ci.yml run with that only= value on it where its push run ran none)"
       [ "$conclusion" = success ] || fail "ci.yml on ${sha} concluded ${conclusion}: ${url}"
