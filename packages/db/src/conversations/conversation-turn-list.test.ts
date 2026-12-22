@@ -729,6 +729,27 @@ describe("an agent's conversation turns, for its admins", () => {
     );
     expect(await waiting()).toBe("late");
 
+    // Only a mention that came in long ago, still in its queue, runs late.
+    await client.exec("UPDATE conversation_turn_queue SET created_at = now()");
+    expect(await waiting()).toBeNull();
+    await client.exec(
+      "UPDATE conversation_turn_queue SET created_at = now() - interval '3 minutes'",
+    );
+    await client.exec("UPDATE conversation_engagements SET kind = 'reply'");
+    expect(await waiting()).toBeNull();
+    await client.exec("UPDATE conversation_engagements SET kind = 'mention'");
+    await client.exec(
+      `UPDATE conversation_turn_queue SET state = 'leased', lease_id = turn_id,
+         runtime_id = turn_id, lease_expires_at = now(), turn_nonce = NULL,
+         turn_ciphertext = NULL`,
+    );
+    expect(await waiting()).toBeNull();
+    await client.exec(
+      `UPDATE conversation_turn_queue SET state = 'queued', lease_id = NULL,
+         runtime_id = NULL, lease_expires_at = NULL, turn_nonce = 'n',
+         turn_ciphertext = 'c'`,
+    );
+
     await client.exec("UPDATE conversation_turn_queue SET attempt = 2");
     // No "trying again" line was written for it: still only late.
     expect(await waiting()).toBe("late");
