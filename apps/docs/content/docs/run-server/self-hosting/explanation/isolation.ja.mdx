@@ -77,7 +77,7 @@ worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出�
 
 engine は non-dumpable ではないため、ツールコマンドが engine のメモリ（モデル token を含む）を読むことを防ぐのはホストカーネルの `kernel.yama.ptrace_scope` です。1 以上を推奨します。0 または Yama がない場合、Docker backend の scheduler が起動時にログへ warn を出します。
 
-<a id="에이전트의-보안-수준" />
+<a id="에이전트의-실행-격리-수준" />
 ### エージェントの実行の分離レベル
 
 エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペース管理者のみ。エージェントキーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。scheduler はセッションの worker を起動する前にこの値を読むため、変更はそのセッションの次の worker から反映されます。すでに動いている worker は終了するまで変わりません。
@@ -289,7 +289,7 @@ worker と `egress-proxy` はサービスメッシュ（Istio）の外に置き�
 - 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
 - worker namespace にある chart の Role は 2 つだけです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-handoff`）の get と patch だけを許し、Secret や Pod には届きません。その token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
 
-<a id="보안-수준과-worker-runtime" />
+<a id="실행-격리-수준과-worker-runtime" />
 ### 実行の分離レベルと worker の runtime
 
 Kubernetes 設置の worker は、実行の分離レベルによって別の runtime で動きます。エージェントの既定は標準です。scheduler は、待機中のセッションごとに worker を起動する前にレベルを決めて記録し、その計画の runtime で起動します。エージェントのレベルや設置の runtime 値を変えると計画が新しく書かれ、すでに動いている worker は終了するまで変わりません。

@@ -77,7 +77,7 @@ On startup, the worker process calls `prctl(PR_SET_DUMPABLE, 0)` to mark itself 
 
 The engine is not non-dumpable, so what keeps tool commands from reading its memory (model token included) is the host kernel's `kernel.yama.ptrace_scope`. Keep it at 1 or higher. When it is 0 or Yama is absent, the Docker backend scheduler logs a warning on startup.
 
-<a id="에이전트의-보안-수준" />
+<a id="에이전트의-실행-격리-수준" />
 ### An agent's execution isolation level
 
 Each agent has a execution isolation level for the fence its workers run inside: `reduced`, `standard` or `highest`. New agents and agents that were already there both default to `standard`. It is changed with `security_level` on `PATCH /v1/agents/{id}` (agent admins and workspace admins only; an agent key is refused). No release is made, so the release id and `activation_revision` stay as they are. Reading an agent always carries the value, and an agent key reading its own agent sees it too. A change writes an `update_agent` receipt with `security_level` and `security_level_before`; sending the value already stored writes none. The scheduler reads the value before it starts a session's worker, so a change reaches that session's next worker. A worker that is already running keeps its fence until it ends.
@@ -289,7 +289,7 @@ A new installation puts worker Pods and workspace PVCs in a `<release namespace>
 - Whether an installation is new is decided by reading the cluster. A GitOps installation rendered with `helm template` cannot read it, so unless `worker.namespace.name` is set it uses the release namespace, and the pull Secret check does not run.
 - The worker namespace holds two Roles of the chart: the scheduler's, and one for the hook that hands over the isolation check's addresses. That hook's Role allows get and patch on one ConfigMap (`<fullname>-isolation-handoff`) and reaches no Secret or Pod. Only the hook Pod in the release namespace mounts its token; worker Pods have none.
 
-<a id="보안-수준과-worker-runtime" />
+<a id="실행-격리-수준과-worker-runtime" />
 ### Execution isolation levels and the worker runtime
 
 On a Kubernetes installation, workers run on a different runtime depending on their execution isolation level. An agent's default is Standard. Before it starts a worker for a session in line, the scheduler decides the level and writes it down, then starts the worker on that plan's runtime. Changing an agent's level or the installation's runtime values writes a new plan; a worker that is already running keeps its runtime until it ends.
