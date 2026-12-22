@@ -139,15 +139,17 @@ models:
 | `vertex_ai/` | `claude-mythos-5-2` | Google Cloud 파트너 모델 가격표에 행이 없음 |
 | `vertex_ai/` | `claude-opus-5-5` | Google Cloud 가격표에 200K를 넘는 입력 단가 칸이 비어 있음 |
 
-가격표는 행이 있는 이름만 센다. 같은 모델이라도 다른 지역 ID(`us.anthropic.claude-opus-5` 등. Bedrock 지역 행은 지금 `claude-haiku-5-5`뿐이다), 가격표에 행이 없는 날짜판(`azure/gpt-5.5-2026-04-23`), 대소문자가 다른 이름, 임의로 붙은 접두어(`mirror/azure/gpt-5.1`)는 이어 붙이지 않고 단가 미상으로 둔다. Bedrock 지역 행은 뒤에 더한다.
+Bedrock의 Claude 행은 AWS가 공개하는 Bedrock 가격 목록(`AmazonBedrockFoundationModels`)에서 모델·경로마다 직접 읽은 값이다. `global.anthropic.…`은 Global 경로 값이고, 접두사 없는 `anthropic.…`과 `us.`·`eu.`·`apac.`·`au.`·`jp.`·`ca.`·`in.` 이름, `bedrock_mantle/anthropic.…`은 In-Region 경로 값(목록이 모든 상용 리전에 같은 값을 준다)이며, `us-gov.…`와 `bedrock/us-gov-<리전>/…`은 GovCloud 값이다. `bedrock/claude_platform/…`은 Anthropic 가격 페이지의 값이다. Azure Foundry의 `-fast` 모델 ID는 빠른 모드 가격 표의 입력·출력 값과 페이지가 적은 캐시 배수로 센다.
 
-**단가가 사라지는 범위.** v0.6.15에 담긴 LiteLLM 단가 스냅샷의 이름 4,457개 가운데 4,051개는 이 릴리스의 가격표에 행이 없어 운영자 단가를 넣지 않으면 단가 미상이다(접두사가 85종, 접두사 없는 이름 포함). 개수가 많은 접두사와 예시는 다음과 같다. 나머지 75종 접두사는 합쳐 1,531개다.
+가격표는 행이 있는 이름만 센다. 목록에 행이 없는 모델(Claude 3 계열과 Opus 4·Sonnet 4, `claude-mythos-preview`, GovCloud의 `claude-haiku-4-5`), Bedrock 페이지가 200K 넘는 구간을 적지 않은 `claude-sonnet-4-5`, 가격표에 행이 없는 날짜판(`azure/gpt-5.5-2026-04-23`), 대소문자가 다른 이름, 임의로 붙은 접두어(`mirror/azure/gpt-5.1`, `bedrock/us.anthropic.claude-opus-5`)는 이어 붙이지 않고 단가 미상으로 둔다.
+
+**단가가 사라지는 범위.** v0.6.15에 담긴 LiteLLM 단가 스냅샷의 이름 4,457개 가운데 3,893개는 이 릴리스의 가격표에 행이 없어 운영자 단가를 넣지 않으면 단가 미상이다(접두사가 85종, 접두사 없는 이름 포함). 개수가 많은 접두사와 예시는 다음과 같다. 나머지 75종 접두사는 합쳐 1,528개다. Bedrock·Azure의 Claude 이름 중 남는 것은 64개이고, 모두 위에 적은 모델(Claude 3 계열·instant·v1·v2·Opus 4·Sonnet 4·Sonnet 4.5·mythos-preview, GovCloud Haiku 4.5, 리전을 못 박은 `bedrock/<리전>/anthropic.claude-v1` 따위)이다.
 
 | 접두사 | 개수 | 예시 |
 | --- | --- | --- |
-| `bedrock/` | 551 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
-| 접두사 없음 | 443 | `ai21.j2-mid-v1` |
-| `bedrock_mantle/` | 421 | `bedrock_mantle/anthropic.claude-haiku-4-5` |
+| `bedrock/` | 514 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
+| `bedrock_mantle/` | 406 | `bedrock_mantle/ap-northeast-1/deepseek.v3.1` |
+| 접두사 없음 | 340 | `ai21.j2-mid-v1` |
 | `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
 | `azure/` | 186 | `azure/codex-mini` |
 | `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |

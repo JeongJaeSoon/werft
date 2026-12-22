@@ -272,7 +272,7 @@ describe("a call on a route the tiered table names", () => {
     ).toBe("rates are refused for a model the price tables price");
     expect(
       modelBillingRefusal(
-        "apac.anthropic.claude-haiku-5-5",
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
         "per_token",
         "public",
         true,
@@ -320,12 +320,12 @@ describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18",
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(584);
+    expect(expected.length).toBe(586);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
   test("names the confirmed routes, each with its page and day", () => {
-    expect(Object.keys(TIERED_CARDS).length).toBe(290);
+    expect(Object.keys(TIERED_CARDS).length).toBe(291);
     expect(TIERED_CARDS["xai/grok-4.7"]).toEqual({
       source: ["https://docs.grok.com/developers/models/grok-4.7"],
       checked: "2026-12-16",
@@ -513,8 +513,6 @@ describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18",
 
   test("leaves out the routes no page confirmed, a boundary only guessed, and the names the card tables price", () => {
     for (const name of [
-      // No page gives the APAC route's rates.
-      "apac.anthropic.claude-haiku-5-5",
       // Azure has no gpt-5.5 version dated 2026-04-23.
       "azure/gpt-5.5-2026-04-23",
       "azure/eu/gpt-5.5-2026-04-23",

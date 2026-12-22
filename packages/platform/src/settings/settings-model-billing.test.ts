@@ -451,10 +451,10 @@ describe("an operator gives a model no price table names its own rates", () => {
 });
 
 describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
-  // The snapshot priced apac.anthropic.claude-haiku-5-5 by prompt length and
-  // deepseek-chat flat. No page confirmed the APAC route, so the tiered
-  // table does not name it; it names the US one.
-  const TIERED = "apac.anthropic.claude-haiku-5-5";
+  // The snapshot priced us.anthropic.claude-sonnet-4-5-20250929-v1:0 and
+  // deepseek-chat flat. Bedrock's page names no tier past 200K for the Sonnet,
+  // so no table names it; the tiered table names the US Haiku.
+  const TIERED = "us.anthropic.claude-sonnet-4-5-20250929-v1:0";
   const TIERED_SET = "anthropic.claude-sonnet-4-20250514-v1:0";
   const TIERED_CHECKED = "us.anthropic.claude-haiku-5-5";
   const carriedAt = "2026-12-15T09:00:00.000Z";

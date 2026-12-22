@@ -20,24 +20,18 @@
  */
 
 import { z } from "zod";
-
-const listedUsdPerMtok = z.number().finite().positive();
-
-const rowSchema = z.strictObject({
-  source: z.array(z.url({ protocol: /^https$/ })).min(1),
-  checked: z.iso.date(),
-  /** A record of how the rates were read; nothing shows it. */
-  note: z.string().min(1),
-  input: listedUsdPerMtok,
-  output: listedUsdPerMtok,
-  cacheRead: listedUsdPerMtok.optional(),
-  cacheWrite: listedUsdPerMtok.optional(),
-  cacheWriteLong: listedUsdPerMtok.optional(),
-});
+import { BEDROCK_ROWS } from "./model-prices-bedrock.ts";
+import {
+  type Parts,
+  type RouteRow,
+  rowSchema,
+  rows as rowsOf,
+  type Shared,
+} from "./model-prices-route-shape.ts";
 
 const routeRowsSchema = z.record(z.string().min(1), rowSchema);
 
-export type RouteRow = z.infer<typeof rowSchema>;
+export type { RouteRow };
 
 /** USD per million tokens; a part left out has no rate on the page. */
 export type RouteRates = Pick<
@@ -45,52 +39,13 @@ export type RouteRates = Pick<
   "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWriteLong"
 >;
 
-/** Input, output, then cache read, five-minute and one-hour cache writes. */
-type Parts = [
-  input: number,
-  output: number,
-  cacheRead?: number,
-  cacheWrite?: number,
-  cacheWriteLong?: number,
-];
-
 const CHECKED = "2026-12-18";
 
-type Shared = {
-  /** One page for every row, or the page a row's own name leads to. */
-  source: string | ((name: string) => string);
-  note: string;
-  /** The day the pages were read, for rows read after the others. */
-  checked?: string;
-};
-
-/** Rows read from the same pages, each its rates in `Parts` order. */
-function rows(
-  shared: Shared,
+/** Rows read from the same pages; `checked` is the day of the rest where it is not given. */
+const rows = (
+  shared: Omit<Shared, "checked"> & { checked?: string },
   byName: Readonly<Record<string, Parts>>,
-): Record<string, RouteRow> {
-  return Object.fromEntries(
-    Object.entries(byName).map(
-      ([name, [input, output, cacheRead, cacheWrite, cacheWriteLong]]) => [
-        name,
-        {
-          source: [
-            typeof shared.source === "string"
-              ? shared.source
-              : shared.source(name),
-          ],
-          checked: shared.checked ?? CHECKED,
-          note: shared.note,
-          input,
-          output,
-          cacheRead,
-          cacheWrite,
-          cacheWriteLong,
-        },
-      ],
-    ),
-  );
-}
+) => rowsOf({ checked: CHECKED, ...shared }, byName);
 
 /** The page of a model named `<route>/<model>` under `base`. */
 const pageOf = (base: string) => (name: string) =>
@@ -98,6 +53,8 @@ const pageOf = (base: string) => (name: string) =>
 
 const ANTHROPIC_FOUNDRY =
   "https://platform.claude.com/docs/en/about-claude/pricing#claude-in-microsoft-foundry-pricing";
+const ANTHROPIC_FOUNDRY_FAST =
+  "https://platform.claude.com/docs/en/about-claude/pricing#fast-mode-pricing";
 const AZURE_GPT5 =
   "https://prices.azure.com/api/retail/prices?currencyCode=USD&$filter=serviceName%20eq%20%27Foundry%20Models%27%20and%20productName%20eq%20%27Azure%20OpenAI%20GPT5%27";
 const AZURE_GPT6 =
@@ -117,6 +74,7 @@ const VERTEX_GLOBAL =
 
 /** Names are the route's own, so a row is never found by its model's bare name. */
 export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
+  ...BEDROCK_ROWS,
   ...rows(
     {
       source: pageOf("https://aihubmix.com/model/"),
@@ -187,6 +145,18 @@ export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
       "azure_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75, 6],
       "azure_ai/claude-sonnet-5": [2, 10, 0.2, 2.5, 4],
       "azure_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5, 4],
+    },
+  ),
+  ...rows(
+    {
+      source: ANTHROPIC_FOUNDRY_FAST,
+      note: "Foundry's fast model ids end in -fast and bill at the fast mode table's input and output rates; the page's cache multipliers (1.25x and 2x the input rate for writes, 0.025x for Fable and Mythos 5.2 and 0.05x for Opus 5.5 for hits) apply on top of them",
+      checked: "2026-12-22",
+    },
+    {
+      "azure_ai/claude-fable-5-2-fast": [16, 80, 0.4, 20, 32],
+      "azure_ai/claude-mythos-5-2-fast": [16, 80, 0.4, 20, 32],
+      "azure_ai/claude-opus-5-5-fast": [8, 40, 0.4, 10, 16],
     },
   ),
   ...rows(

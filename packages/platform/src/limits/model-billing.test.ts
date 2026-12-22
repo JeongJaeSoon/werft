@@ -59,6 +59,33 @@ describe("how a model of a connection is charged, and why", () => {
   });
 });
 
+describe("a route no price page confirmed", () => {
+  // One of each kind of name the price tables leave out: a Bedrock model the
+  // list has no row for, a Mantle and a GovCloud route, an Azure and a Vertex
+  // name, a reseller's, a bare unknown.
+  const UNCONFIRMED = [
+    "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "global.anthropic.claude-sonnet-4-20250514-v1:0",
+    "bedrock_mantle/us-gov-west-1/anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "azure_ai/claude-sonnet-4-5",
+    "azure/gpt-5.5-2026-04-23",
+    "vertex_ai/claude-mythos-5-2",
+    "deepinfra/anthropic/claude-opus-5",
+    UNLISTED,
+  ];
+
+  test("is one state on every route of a network, never a price, a zero or a blank", () => {
+    for (const [connection, state] of [
+      [PUBLIC, { billing: "per_token", basis: "unpriced" }],
+      [PRIVATE, { billing: "none", basis: "private_unlisted" }],
+    ] as const) {
+      expect(
+        UNCONFIRMED.map((model) => [model, modelBillingOf(model, connection)]),
+      ).toEqual(UNCONFIRMED.map((model) => [model, state]));
+    }
+  });
+});
+
 describe("what an operator may set a model to", () => {
   test("nothing on a public endpoint costs nothing, and per_token needs a list price", () => {
     expect([

@@ -6,6 +6,7 @@ import {
   type ProviderUsage,
   priceProviderUsage,
 } from "./model-prices.ts";
+import { BEDROCK_ROWS } from "./model-prices-bedrock.ts";
 import {
   ROUTE_ROWS,
   type RouteRow,
@@ -91,17 +92,19 @@ describe("the route table as read from the pages on 2026-12-18", () => {
   test("has every row at the rates of the confirmed csv, none at the snapshot's", () => {
     const part = (rate: number | undefined) =>
       rate === undefined ? "" : String(rate);
-    const actual = Object.entries(ROUTE_ROWS).map(([name, row]) =>
-      [
-        name,
-        row.input,
-        row.output,
-        part(row.cacheRead),
-        part(row.cacheWrite),
-        part(row.cacheWriteLong),
-        row.checked,
-      ].join(","),
-    );
+    const actual = Object.entries(ROUTE_ROWS)
+      .filter(([name]) => !Object.hasOwn(BEDROCK_ROWS, name))
+      .map(([name, row]) =>
+        [
+          name,
+          row.input,
+          row.output,
+          part(row.cacheRead),
+          part(row.cacheWrite),
+          part(row.cacheWriteLong),
+          row.checked,
+        ].join(","),
+      );
     const expected = readFileSync(
       join(import.meta.dir, "model-prices-route.expected.csv"),
       "utf8",
@@ -109,7 +112,7 @@ describe("the route table as read from the pages on 2026-12-18", () => {
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(65);
+    expect(expected.length).toBe(68);
     expect(actual.sort()).toEqual(expected.sort());
   });
 

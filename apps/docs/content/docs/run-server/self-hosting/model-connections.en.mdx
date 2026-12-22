@@ -148,15 +148,17 @@ The route names below are not in the price tables because their rates could not 
 | `vertex_ai/` | `claude-mythos-5-2` | No row in Google Cloud's partner model price list |
 | `vertex_ai/` | `claude-opus-5-5` | Google Cloud's price list leaves the input rate past 200K empty |
 
-The price tables charge only names that have a row. The same model under another region's ID (`us.anthropic.claude-opus-5` and the like; the Bedrock regional rows cover only `claude-haiku-5-5` today), a dated version with no row (`azure/gpt-5.5-2026-04-23`), a name in another letter case, or a name with an extra prefix (`mirror/azure/gpt-5.1`) is not joined to another row and has an unknown price. More Bedrock regional rows will be added later.
+The Bedrock Claude rows were read per model and route from the Bedrock price list AWS publishes (`AmazonBedrockFoundationModels`). `global.anthropic.…` takes the Global route's rate. The unprefixed `anthropic.…`, the `us.`, `eu.`, `apac.`, `au.`, `jp.`, `ca.` and `in.` names, and `bedrock_mantle/anthropic.…` take the In-Region route's rate (the list gives every commercial region the same rate). `us-gov.…` and `bedrock/us-gov-<region>/…` take GovCloud's rate. `bedrock/claude_platform/…` takes the rate on Anthropic's pricing page. An Azure Foundry `-fast` model ID is charged at the fast-mode table's input and output rates and the cache multipliers the page gives.
 
-**How far prices disappear.** Of the 4,457 model names in the LiteLLM price snapshot shipped with v0.6.15, 4,051 have no row in this release's price tables and have an unknown price unless the operator enters rates (85 kinds of prefix, names with no prefix included). The prefixes with the most names are below; the other 75 prefixes hold 1,531 names together.
+The price tables charge only names that have a row. A model the list has no row for (the Claude 3 family, Opus 4 and Sonnet 4, `claude-mythos-preview`, GovCloud's `claude-haiku-4-5`), `claude-sonnet-4-5`, for which Bedrock's page names no tier past 200K, a dated version with no row (`azure/gpt-5.5-2026-04-23`), a name in another letter case, or a name with an extra prefix (`mirror/azure/gpt-5.1`, `bedrock/us.anthropic.claude-opus-5`) is not joined to another row and has an unknown price.
+
+**How far prices disappear.** Of the 4,457 model names in the LiteLLM price snapshot shipped with v0.6.15, 3,893 have no row in this release's price tables and have an unknown price unless the operator enters rates (85 kinds of prefix, names with no prefix included). The prefixes with the most names are below; the other 75 prefixes hold 1,528 names together. Of the Claude names on Bedrock and Azure, 64 remain, all of them models named above (the Claude 3 family, instant, v1, v2, Opus 4, Sonnet 4, Sonnet 4.5, mythos-preview, GovCloud Haiku 4.5, and the region-pinned `bedrock/<region>/anthropic.claude-v1` names).
 
 | Prefix | Names | Example |
 | --- | --- | --- |
-| `bedrock/` | 551 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
-| No prefix | 443 | `ai21.j2-mid-v1` |
-| `bedrock_mantle/` | 421 | `bedrock_mantle/anthropic.claude-haiku-4-5` |
+| `bedrock/` | 514 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
+| `bedrock_mantle/` | 406 | `bedrock_mantle/ap-northeast-1/deepseek.v3.1` |
+| No prefix | 340 | `ai21.j2-mid-v1` |
 | `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
 | `azure/` | 186 | `azure/codex-mini` |
 | `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |

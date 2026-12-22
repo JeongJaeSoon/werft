@@ -148,15 +148,17 @@ models:
 | `vertex_ai/` | `claude-mythos-5-2` | Google Cloud のパートナーモデル価格表に行がない |
 | `vertex_ai/` | `claude-opus-5-5` | Google Cloud の価格表で 200K を超える入力単価の欄が空 |
 
-価格表は行がある名前だけを数えます。同じモデルでも別のリージョン ID（`us.anthropic.claude-opus-5` など。Bedrock のリージョン行は今のところ `claude-haiku-5-5` だけです）、行のない日付版（`azure/gpt-5.5-2026-04-23`）、大文字小文字が違う名前、任意の接頭辞が付いた名前（`mirror/azure/gpt-5.1`）は、ほかの行に結び付けず単価不明のままにします。Bedrock のリージョン行は後で追加します。
+Bedrock の Claude の行は、AWS が公開する Bedrock の価格リスト（`AmazonBedrockFoundationModels`）からモデルとルートごとに直接読んだ値です。`global.anthropic.…` は Global ルートの値、接頭辞のない `anthropic.…`、`us.`・`eu.`・`apac.`・`au.`・`jp.`・`ca.`・`in.` の名前、`bedrock_mantle/anthropic.…` は In-Region ルートの値（リストはすべての商用リージョンに同じ値を載せています）、`us-gov.…` と `bedrock/us-gov-<リージョン>/…` は GovCloud の値です。`bedrock/claude_platform/…` は Anthropic の価格ページの値です。Azure Foundry の `-fast` モデル ID は、高速モードの価格表の入力・出力の値とページが示すキャッシュ倍率で数えます。
 
-**単価がなくなる範囲。** v0.6.15 に含まれる LiteLLM 単価スナップショットの名前 4,457 個のうち 4,051 個は、このリリースの価格表に行がなく、運用者単価を入れなければ単価不明になります（接頭辞は 85 種、接頭辞のない名前を含む）。名前の多い接頭辞と例は次のとおりです。残り 75 種の接頭辞は合わせて 1,531 個です。
+価格表は行がある名前だけを数えます。リストに行がないモデル（Claude 3 系、Opus 4、Sonnet 4、`claude-mythos-preview`、GovCloud の `claude-haiku-4-5`）、Bedrock のページが 200K を超える区間を載せていない `claude-sonnet-4-5`、行のない日付版（`azure/gpt-5.5-2026-04-23`）、大文字小文字が違う名前、任意の接頭辞が付いた名前（`mirror/azure/gpt-5.1`、`bedrock/us.anthropic.claude-opus-5`）は、ほかの行に結び付けず単価不明のままにします。
+
+**単価がなくなる範囲。** v0.6.15 に含まれる LiteLLM 単価スナップショットの名前 4,457 個のうち 3,893 個は、このリリースの価格表に行がなく、運用者単価を入れなければ単価不明になります（接頭辞は 85 種、接頭辞のない名前を含む）。名前の多い接頭辞と例は次のとおりです。残り 75 種の接頭辞は合わせて 1,528 個です。Bedrock と Azure の Claude の名前で残るのは 64 個で、すべて上に挙げたモデル（Claude 3 系、instant、v1、v2、Opus 4、Sonnet 4、Sonnet 4.5、mythos-preview、GovCloud の Haiku 4.5、リージョンを固定した `bedrock/<リージョン>/anthropic.claude-v1` など）です。
 
 | 接頭辞 | 個数 | 例 |
 | --- | --- | --- |
-| `bedrock/` | 551 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
-| 接頭辞なし | 443 | `ai21.j2-mid-v1` |
-| `bedrock_mantle/` | 421 | `bedrock_mantle/anthropic.claude-haiku-4-5` |
+| `bedrock/` | 514 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
+| `bedrock_mantle/` | 406 | `bedrock_mantle/ap-northeast-1/deepseek.v3.1` |
+| 接頭辞なし | 340 | `ai21.j2-mid-v1` |
 | `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
 | `azure/` | 186 | `azure/codex-mini` |
 | `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |

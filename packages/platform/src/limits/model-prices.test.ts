@@ -361,9 +361,11 @@ describe("a model name with a provider prefix", () => {
 
   test("a name no hand table has a row for stays unknown: another region's id, a date no page confirmed, a changed case or an arbitrary prefix", () => {
     for (const model of [
-      // Bedrock has a row for haiku-5-5 only; other models' regional ids have none.
-      "us.anthropic.claude-opus-5",
-      "global.anthropic.claude-sonnet-5-5",
+      // Bedrock's page names no tier past 200K for sonnet-4-5, and the list has no row for the models before 4.1.
+      "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "us.anthropic.claude-opus-4-20250514-v1:0",
+      // A gateway's prefix in front of a Bedrock name is no route's own.
+      "bedrock/us.anthropic.claude-opus-5",
       // Azure has no gpt-5.5 of 2026-04-23.
       "azure/gpt-5.5-2026-04-23",
       "Azure/gpt-5.1",

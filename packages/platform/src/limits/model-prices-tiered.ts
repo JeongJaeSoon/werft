@@ -79,6 +79,20 @@ const VERTEX = "https://cloud.google.com/vertex-ai/generative-ai/pricing";
 export const TIERED_CARDS: Readonly<Record<string, TieredCard>> =
   tieredCardsSchema.parse({
     ...cards(
+      {
+        source: [AWS_PRICE_LIST],
+        boundarySource: ANTHROPIC,
+        checked: "2026-12-22",
+        note: "the price list gives every Asia Pacific region one In-Region rate for the model, whichever regions the APAC route spans",
+      },
+      {
+        "apac.anthropic.claude-haiku-5-5": [
+          base(0.11, 0.55, 0.011, 0.1375, 0.22),
+          gt(100_000, 0.55, 2.75, 0.055, 0.6875, 1.1),
+        ],
+      },
+    ),
+    ...cards(
       { source: [BEDROCK], boundarySource: ANTHROPIC },
       {
         "anthropic.claude-haiku-5-5": [
