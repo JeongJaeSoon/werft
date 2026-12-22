@@ -1,6 +1,6 @@
 {
-  "id": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
-  "prevId": "23f55b4e-6166-4ba5-8c49-b16e4afe0f3a",
+  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
+  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -29302,6 +29302,21 @@
           "method": "btree",
           "with": {}
         },
+        "slack_outbox_installation_idx": {
+          "name": "slack_outbox_installation_idx",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "slack_outbox_input_idx": {
           "name": "slack_outbox_input_idx",
           "columns": [
@@ -30672,6 +30687,130 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.slack_uninstall_purges": {
+      "name": "slack_uninstall_purges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "booked_by_user_id": {
+          "name": "booked_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purge_after": {
+          "name": "purge_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "counts": {
+          "name": "counts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "session_ids": {
+          "name": "session_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        }
+      },
+      "indexes": {
+        "slack_uninstall_purges_open_idx": {
+          "name": "slack_uninstall_purges_open_idx",
+          "columns": [
+            {
+              "expression": "purge_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_uninstall_purges\".\"cancelled_at\" IS NULL AND \"slack_uninstall_purges\".\"finished_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "slack_uninstall_purges_workspace_id_workspaces_id_fk": {
+          "name": "slack_uninstall_purges_workspace_id_workspaces_id_fk",
+          "tableFrom": "slack_uninstall_purges",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "slack_uninstall_purges_installation_id_slack_installations_id_fk": {
+          "name": "slack_uninstall_purges_installation_id_slack_installations_id_fk",
+          "tableFrom": "slack_uninstall_purges",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "slack_uninstall_purges_removal_key": {
+          "name": "slack_uninstall_purges_removal_key",
+          "nullsNotDistinct": false,
+          "columns": ["installation_id", "revoked_at"]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
