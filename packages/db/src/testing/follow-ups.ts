@@ -2,13 +2,17 @@
 import { randomUUID } from "node:crypto";
 import type {
   ConversationId,
+  ConversationRuntimeId,
   ConversationTopicId,
   ConversationTurnId,
+  ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
-import type { FollowUpArmInput } from "@werft-ai/platform";
+import type { FollowUpArm, FollowUpArmInput } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { createPostgresFollowUpStore } from "../conversations/follow-ups.ts";
 import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 
@@ -171,12 +175,129 @@ export async function followUpQueuedTry(
       ${input.ended === undefined ? sql`NULL` : sql`now()`}, now())`);
 }
 
+/**
+ * What a set asks beyond its input, there for one call: the turn's permit, a
+ * runtime's lease of it and the agent's binding of the channel. Hands back
+ * the lease's holder; `release` takes away what was missing before.
+ */
+export async function followUpHeld(
+  db: Database,
+  turnId: ConversationTurnId,
+): Promise<{
+  holder: FollowUpArmInput["holder"];
+  release(): Promise<void>;
+}> {
+  const [turn] = rowsOf<{
+    workspace_id: string;
+    agent_id: string;
+    channel_id: string;
+  }>(
+    await db.execute(sql`
+      SELECT t.workspace_id, t.agent_id, c.channel_id
+      FROM conversation_turns t
+      JOIN conversations c ON c.id = t.conversation_id
+      WHERE t.id = ${turnId}::uuid`),
+  );
+  if (turn === undefined) throw new Error("no such turn");
+  const installationId = randomUUID();
+  const [bound] = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM surface_bindings
+      WHERE agent_id = ${turn.agent_id}::uuid
+        AND external_surface_id = ${turn.channel_id}`),
+  );
+  if (bound === undefined) {
+    // An app id of its own: another world's install may hold the shared one.
+    await db.execute(sql`
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+      VALUES (${installationId}::uuid, ${turn.workspace_id}::uuid,
+        ${`A-${installationId}`}, ${FOLLOW_UP_TEAM})`);
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, listen,
+        ceiling_actions, ceiling_disclosure, status)
+      VALUES (${randomUUID()}::uuid, ${turn.workspace_id}::uuid,
+        ${turn.agent_id}::uuid, 'slack', ${installationId}::uuid,
+        ${turn.channel_id}, 'public_channel', 'on', 'mention', '{}',
+        'full', 'ready')`);
+  }
+  const permit = rowsOf(
+    await db.execute(sql`
+      INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+        connection_id, path, model, max_tokens, max_request_bytes, call_key,
+        expires_at)
+      VALUES (${turnId}::uuid, sha256(convert_to(${turnId}, 'UTF8')), 'none',
+        'conn-messages', '/v1/messages', 'claude-haiku-4-5', 256, 4096,
+        ${`${turnId}:m2`}, now() + interval '3 minutes')
+      ON CONFLICT (turn_id) DO NOTHING RETURNING turn_id`),
+  );
+  const leaseOf = async () =>
+    rowsOf<{ lease_id: string | null; runtime_id: string | null }>(
+      await db.execute(sql`
+        SELECT lease_id, runtime_id FROM conversation_turn_queue
+        WHERE turn_id = ${turnId}::uuid`),
+    )[0];
+  const before = await leaseOf();
+  if (before === undefined) {
+    await followUpQueuedTry(db, {
+      followUpId: randomUUID(),
+      turnId,
+      // In no thread's line: it holds up no other turn of the thread.
+      topicId: randomUUID() as ConversationTopicId,
+      agentId: turn.agent_id,
+      state: "leased",
+    });
+  }
+  const lease = before ?? (await leaseOf());
+  return {
+    holder: {
+      leaseId: (lease?.lease_id ?? randomUUID()) as ConversationTurnLeaseId,
+      runtimeId: (lease?.runtime_id ?? randomUUID()) as ConversationRuntimeId,
+    },
+    async release() {
+      if (before === undefined) {
+        await db.execute(sql`
+          DELETE FROM conversation_turn_queue WHERE turn_id = ${turnId}::uuid`);
+      }
+      if (permit.length > 0) {
+        await db.execute(sql`
+          DELETE FROM conversation_turn_permits
+          WHERE turn_id = ${turnId}::uuid`);
+      }
+      if (bound === undefined) {
+        await db.execute(sql`
+          DELETE FROM surface_bindings
+          WHERE installation_id = ${installationId}::uuid`);
+        await db.execute(sql`
+          DELETE FROM slack_installations
+          WHERE id = ${installationId}::uuid`);
+      }
+    },
+  };
+}
+
+/** `armAtomic` as the runtime that holds the turn asks it. */
+export async function followUpArm(
+  db: Database,
+  input: Omit<FollowUpArmInput, "holder">,
+): Promise<FollowUpArm> {
+  const held = await followUpHeld(db, input.armedTurnId);
+  try {
+    return await createPostgresFollowUpStore(db).armAtomic({
+      ...input,
+      holder: held.holder,
+    });
+  } finally {
+    await held.release();
+  }
+}
+
 /** A set of a follow-up by `armedTurnId`, in an hour unless told. */
 export const followUpArmInput = (
   world: FollowUpWorld,
   armedTurnId: ConversationTurnId,
-  overrides: Partial<FollowUpArmInput> = {},
-): FollowUpArmInput => ({
+  overrides: Partial<Omit<FollowUpArmInput, "holder">> = {},
+): Omit<FollowUpArmInput, "holder"> => ({
   id: randomUUID(),
   workspaceId: world.workspaceId,
   armedTurnId,

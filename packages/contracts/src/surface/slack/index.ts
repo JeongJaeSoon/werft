@@ -8,3 +8,5 @@ export * from "./slack-interactions.ts";
 export * from "./slack-judgments.ts";
 export * from "./slack-notice-approval.ts";
 export * from "./slack-outbox-channel.ts";
+export * from "./slack-proactive.ts";
+export * from "./slack-shadow-day-results.ts";
