@@ -173,20 +173,30 @@ export function createWerftMcpServer(deps: {
       }
       case "ping":
         return answer({});
-      case "tools/list":
-        return answer({
-          tools: tools.map((tool) => ({
+      case "tools/list": {
+        const visible = [];
+        for (const tool of tools) {
+          try {
+            if (tool.reportable && !(await tool.reportable(call))) continue;
+          } catch (error) {
+            fault(tool.name, error);
+            continue;
+          }
+          visible.push({
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
-            // Every tool of this server reads only.
-            annotations: { readOnlyHint: true },
-          })),
-        });
+            annotations: { readOnlyHint: !tool.reportable },
+          });
+        }
+        return answer({ tools: visible });
+      }
       case "tools/call": {
         const tool = tools.find((candidate) => candidate.name === params.name);
         if (tool === undefined) return fail(INVALID_PARAMS, "Unknown tool");
         try {
+          if (tool.reportable && !(await tool.reportable(call)))
+            return fail(INVALID_PARAMS, "Unknown tool");
           return answer(await tool.call(params.arguments, call));
         } catch (error) {
           fault(tool.name, error);

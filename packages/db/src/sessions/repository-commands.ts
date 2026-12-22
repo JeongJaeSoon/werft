@@ -2,7 +2,9 @@ import { brandedAttemptIdSchema, type WorkerScope } from "@werft-ai/contracts";
 import {
   type CommandSource,
   type EnvironmentRun,
+  firstRepositoryStop,
   mergeWerftConfigs,
+  type RepositoryCommandStore,
   repositoryHandover,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
@@ -17,6 +19,7 @@ import {
 } from "../schema.ts";
 import { sessionRepositoryInputs } from "./repository-inputs.ts";
 import { recordEvent } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 
 /** Include disabled connections too. Nothing here can open a connection's key. */
 export async function connectionEnvironmentNames(
@@ -102,8 +105,16 @@ export async function commandHistory(
   before?: number,
 ) {
   const latest = await db
-    .select()
+    .select({
+      canReport: commands.canReport,
+      configHash: commands.configHash,
+      moment: commands.moment,
+      outcome: commands.outcome,
+      ended: turns.endedAt,
+      unknown: turns.outcomeUnknown,
+    })
     .from(commands)
+    .innerJoin(turns, eq(turns.id, commands.turnId))
     .where(
       and(
         eq(commands.sessionId, sessionId),
@@ -111,10 +122,15 @@ export async function commandHistory(
         before === undefined ? undefined : lt(commands.turnId, before),
       ),
     )
-    .orderBy(desc(commands.turnId));
+    .orderBy(commands.turnId);
   const runs: EnvironmentRun[] = [];
   for (const row of latest) {
-    if (!row.outcome || (row.outcome === "no_result" && !row.canReport))
+    if (
+      !row.ended ||
+      row.unknown ||
+      !row.outcome ||
+      (row.outcome === "no_result" && !row.canReport)
+    )
       continue;
     runs.push({
       environmentHash: row.configHash,
@@ -124,9 +140,159 @@ export async function commandHistory(
           ? { ran: true }
           : { ran: false, reason: row.outcome },
     });
-    if (runs.length === 3) break;
   }
-  return { handedOver: latest.length > 0, runs: runs.reverse() };
+  return { handedOver: latest.length > 0, runs };
+}
+
+type Grant = Parameters<RepositoryCommandStore["available"]>[0];
+
+function activeDeliveries(db: Database, grant: Grant) {
+  return db
+    .select({
+      repository: commands.repositoryId,
+      turn: commands.turnId,
+      result: commands.outcome,
+    })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+    .innerJoin(
+      turns,
+      and(eq(turns.sessionId, sessions.id), eq(turns.attemptId, attempts.id)),
+    )
+    .innerJoin(
+      commands,
+      and(
+        eq(commands.sessionId, sessions.id),
+        eq(commands.attemptId, attempts.id),
+        eq(commands.turnId, turns.id),
+      ),
+    )
+    .where(
+      and(
+        eq(sessions.id, grant.sessionId),
+        eq(attempts.id, grant.attemptId),
+        eq(attempts.leaseEpoch, sessions.leaseEpoch),
+        eq(attempts.authRevision, sessions.authRevision),
+        eq(attempts.executionGeneration, sessions.executionGeneration),
+        isNull(attempts.endedAt),
+        sql`${attempts.leaseExpiresAt} > clock_timestamp()`,
+        eq(attempts.reportsRepositoryCommands, true),
+        eq(commands.canReport, true),
+        eq(turns.status, "running"),
+        isNull(turns.endedAt),
+      ),
+    );
+}
+
+export function createPostgresRepositoryCommandStore(
+  db: Database,
+): RepositoryCommandStore {
+  return {
+    async available(grant) {
+      return (await activeDeliveries(db, grant).limit(1)).length > 0;
+    },
+    record(grant, input) {
+      return db.transaction(async (tx) => {
+        // Recheck after waiting for a concurrent report or finalization.
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, grant.sessionId))
+          .for("update");
+        // Keep arbitrary tool arguments out of SQL parameters and query logs.
+        const row = (await activeDeliveries(tx, grant)).find(
+          (item) => item.repository === input.repository,
+        );
+        if (!row || row.result === "no_result") return null;
+        if (row.result)
+          return row.result === "command_failed" ? "failed" : row.result;
+        await tx
+          .update(commands)
+          .set({
+            outcome:
+              input.outcome === "failed" ? "command_failed" : input.outcome,
+            reportedAt: await dbNow(tx),
+          })
+          .where(
+            and(
+              eq(commands.sessionId, grant.sessionId),
+              eq(commands.repositoryId, row.repository),
+              eq(commands.turnId, row.turn),
+              eq(commands.attemptId, grant.attemptId),
+              isNull(commands.outcome),
+            ),
+          );
+        return input.outcome;
+      });
+    },
+  };
+}
+
+/** The fenced finalizer owns the session lock and closes each turn once. */
+export async function finishRepositoryCommands(
+  tx: Database,
+  notices: Pick<SessionThreadNotices, "enqueueRepositoryStop">,
+  input: { sessionId: string; turnId: number; attemptId: string; now: Date },
+) {
+  const { sessionId, turnId, attemptId, now } = input;
+  const deliveries = await tx
+    .select()
+    .from(commands)
+    .where(
+      and(
+        eq(commands.sessionId, sessionId),
+        eq(commands.turnId, turnId),
+        eq(commands.attemptId, attemptId),
+      ),
+    );
+  for (const row of deliveries) {
+    const { repositoryId: repository, moment } = row;
+    const outcome = row.outcome ?? "no_result";
+    if (!row.outcome)
+      await tx
+        .update(commands)
+        .set({ outcome, reportedAt: now })
+        .where(
+          and(
+            eq(commands.sessionId, sessionId),
+            eq(commands.repositoryId, repository),
+            eq(commands.turnId, turnId),
+          ),
+        );
+    await recordEvent(tx, {
+      sessionId,
+      turnRowId: turnId,
+      type: "system",
+      now,
+      payload: {
+        type: "system",
+        subtype: "repository_command_result",
+        repository,
+        moment,
+        outcome,
+      },
+    });
+    if (!row.canReport || outcome === "succeeded") continue;
+    const { runs } = await commandHistory(tx, sessionId, repository);
+    if (!firstRepositoryStop(runs)) continue;
+    await recordEvent(tx, {
+      sessionId,
+      turnRowId: turnId,
+      type: "system",
+      now,
+      payload: {
+        type: "system",
+        subtype: "repository_commands_stopped",
+        repository,
+        reason: outcome,
+      },
+    });
+    await notices.enqueueRepositoryStop(tx, {
+      sessionId,
+      repository,
+      reason: outcome,
+    });
+  }
 }
 
 /** Called for a fenced delivery, never for the stored human message. */

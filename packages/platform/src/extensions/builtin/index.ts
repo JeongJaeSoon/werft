@@ -16,6 +16,10 @@ export { werftTool } from "./part.ts";
 export { docsPart } from "./parts/docs.ts";
 export { guidePart } from "./parts/guide.ts";
 export {
+  type RepositoryCommandStore,
+  repositoryCommandsPart,
+} from "./parts/repository-commands.ts";
+export {
   statusPart,
   type WerftStatusFacts,
   type WerftStatusStore,

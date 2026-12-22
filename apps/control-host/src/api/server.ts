@@ -84,7 +84,6 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
-  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -108,7 +107,6 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
-  sessionResponseLanguage,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -244,6 +242,7 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
+import { wireWerftMcpStores } from "../wiring/werft-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1756,11 +1755,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-    authorization,
-  },
+  { ...wireWerftMcpStores(db), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
