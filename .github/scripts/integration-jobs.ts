@@ -327,8 +327,8 @@ export type Selection = {
  * out): e2e and the guides always, and the domains for a path the tree no
  * longer has or when select-observe.ts select fails. A domain runs for
  * a path under its own `paths` or its `inputs`, and every domain for a path
- * under `shared`; tests/ci-plan.test.ts follows each domain's test files and
- * fails on a path they reach that does not select it. A path runAllReason
+ * under `shared`; tests/ci-plan.declaration.test.ts follows each domain's test
+ * files and fails on a path they reach that does not select it. A path runAllReason
  * names, or one no domain lists, runs everything.
  */
 export function selectDomains(declaration: string, paths: string[]): Selection {

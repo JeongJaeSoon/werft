@@ -12,7 +12,12 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, otel-ingest, web-e2e, web-snapshots]
+      update_snapshots:
+        description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a reviewer other than the worker checks them before they are committed)'
+        type: boolean
+        required: false
+        default: false
       allow_parallel:
         description: 'Allow independent parallel manual runs for deliberate flake testing (uses extra minutes)'
         type: boolean
@@ -62,6 +67,11 @@ jobs:
       # Judged one by one on a reused run, like helm: a PR plan may leave it
       # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
+      # A main push plans it only for a commit a release needs, which runs it
+      # whatever a reused PR run did.
+      compose_scenes: ${{ steps.plan.outputs.compose_scenes }}
+      otel: ${{ steps.plan.outputs.otel }}
+      web_e2e: ${{ steps.plan.outputs.web_e2e }}
       site: ${{ steps.plan.outputs.site }}
       quickstart: ${{ steps.plan.outputs.quickstart }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
@@ -122,6 +132,12 @@ jobs:
       # push of the same tree reads a PR run's narrowed choice here
       # (ci-reuse.sh).
       - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
+      # A pull request that runs every domain for a CI file or a root config:
+      # what the reach selection gives the rest of its changes (ci-plan.sh
+      # `observed`), only shown.
+      - if: steps.plan.outputs.observed != ''
+        name: Observed domains ${{ steps.plan.outputs.observed }}
         run: "true"
       - id: sdk
         name: Plan SDK consumer check
@@ -362,22 +378,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun .github/scripts/baseline-ratchet.ts
 
-  # tests/ and the unit tests outside it that read the docs pages, in parts
-  # (unit-part.ts docs). `check` reads the matrix as one result: a part that
-  # fails fails it. A pull request of code and docs pages together runs only the
-  # tests that read the pages (--pages): its domains hold the rest of tests/.
+  # tests/ and the unit tests outside it that read the docs pages, in one job
+  # (unit-part.ts docs). A pull request of code and docs pages together runs
+  # only the tests that read the pages (--pages): its domains hold the rest of
+  # tests/. The three parts it was took 3.3, 5.0 and 6.0 minutes on run
+  # 51064197882, so the whole list needs more than their 12.
   docs-checks:
-    name: docs-checks (${{ matrix.part }}/3)
     needs: changes
     if: >-
       (needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true')
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
@@ -386,12 +398,11 @@ jobs:
       # `bun test` an empty list, which it would read as the whole suite.
       - name: Repository policy and documentation tests
         env:
-          PART: ${{ matrix.part }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
         run: |
           args=()
           [ "$DOCS_ONLY" = true ] || args+=(--pages)
-          files=$(bun .github/scripts/unit-part.ts docs "$PART" "${args[@]}")
+          files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
 
@@ -445,7 +456,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart, pages]
+    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -507,7 +518,6 @@ jobs:
             | {
                 "helm-chart": ($plan.helm == "true"),
                 "docs": ($plan.site == "true"),
-                "pages": ($plan.site == "true"),
                 "workspace-quota": (($event == "workflow_dispatch" or ($event == "push" and $plan.conformance == "true")) and $plan.product == "true" and ($domains | index("docker") != null))
               } as $expected
             | (["all", "check"] | index($only) != null)
@@ -698,7 +708,7 @@ jobs:
   # Heavy jobs stay cancellable; this required gate rejects missing or cancelled results.
   # The scenario and the guides reach it as the verdicts of their own gates.
   integration:
-    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack]
+    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
     if: >-
       always()
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -771,10 +781,14 @@ jobs:
             | {
                 "k8s-smoke": ($plan.k8s == "true"),
                 "sdk-pack-smoke": ($plan.sdk_pack == "true"),
-                "ui-pack": ($plan.ui_pack == "true")
+                "ui-pack": ($plan.ui_pack == "true"),
+                "compose-scenes": ($plan.compose_scenes == "true"),
+                "otel-ingest": ($plan.otel == "true"),
+                "web-e2e": ($plan.web_e2e == "true"),
+                "web-snapshots": ($plan.web_e2e == "true")
               } as $expected
             | (["all", "integration"] | index($only) != null)
-              and (["k8s", "sdk_pack", "ui_pack"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["k8s", "sdk_pack", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
           ' <<<"$RESULTS" >/dev/null; then
@@ -848,6 +862,56 @@ jobs:
           path: select-observe.json
           if-no-files-found: ignore
           retention-days: 30
+
+  # The run against .github/ci-budgets.yml: a warning and a summary row for
+  # each file, shard or job over its budget, and the pull request's time to
+  # `check`. Never a gate: no job needs it, and continue-on-error keeps a
+  # failure here off the run's result. A main push that is over budget on
+  # three days running opens or updates the `ci-budget` issue.
+  ci-budget:
+    needs: [changes, check, check-part, integration-domain, e2e, k8s-smoke]
+    if: '!cancelled() && needs.changes.result == ''success'''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      # The run's jobs and the junit artifacts.
+      actions: read
+      # The `ci-budget` issue (main pushes only).
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: junit-*-${{ github.run_attempt }}
+          path: junit
+      - id: budget
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" >"$RUNNER_TEMP/run.json"
+          gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            | jq '{jobs: [.[].jobs[]]}' >"$RUNNER_TEMP/jobs.json"
+          bun .github/scripts/ci-budget.ts check --junit junit \
+            --jobs "$RUNNER_TEMP/jobs.json" --run "$RUNNER_TEMP/run.json"
+      # Read through the jobs API by a later main push's streak.
+      - name: Over budget ${{ steps.budget.outputs.over }}
+        run: "true"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          OVER: ${{ steps.budget.outputs.over }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bun .github/scripts/ci-budget.ts streak --over "$OVER"
 
   # The required `e2e` and `quickstart` checks. No pull request runs the
   # scenario or the guides: there each gate says so, and a breakage shows on
@@ -962,11 +1026,23 @@ jobs:
         run: bun run --cwd apps/docs build
       - name: Self-hosting public URL and fallback contract
         run: bun run scripts/check-docs-self-hosting-export.ts
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: docs-out
-          path: apps/docs/out
-          retention-days: 1
+      # The deploy layout: the docs site at the root, the Scalar reference
+      # beside it (scripts/pages-site.sh, the same assembly pages.yml deploys).
+      # The deploy itself is pages.yml's.
+      - name: Pages site layout
+        run: scripts/pages-site.sh apps/docs/out _site
+      # GitHub Pages documents a 1 GB limit on a published site, and the Pages
+      # deployment stalled in the queue when the site was ~1.3 GB. Fail here, on the
+      # pull request, instead of on the main deploy.
+      # 2026-11-25: 950 -> 500 MB. The site was ~950 MB because every page carried
+      # the whole sidebar tree; the API operations now load from one file
+      # (apps/docs/src/lib/api-sidebar.ts) and the site is ~400 MB.
+      - name: Pages site stays under its size budget
+        run: |
+          mb=$(du -sm _site | cut -f1)
+          echo "_site is ${mb} MB in $(find _site -type f | wc -l) files"
+          [ "$mb" -le 500 ] \
+            || { echo "::error::_site is ${mb} MB; the budget is 500 MB (Pages limit 1 GB)"; exit 1; }
 
   # packages/ui as an outside app gets it: the built package, packed, installed
   # from the tarball into an empty Vite + React app with no Tailwind, which
@@ -1042,38 +1118,6 @@ jobs:
             || { echo "::error::SDK bundle does not carry its package version"; exit 1; }
       - name: Install, type-check and run the sample in an empty project
         run: bun scripts/sdk-pack-smoke.ts
-
-  # Assemble the current run's artifacts to prove the deploy layout: the
-  # docs site at the root, the Scalar reference beside it
-  # (scripts/pages-site.sh, the same assembly pages.yml deploys). Pull
-  # requests and manual runs only; the deploy is pages.yml's.
-  pages:
-    needs: [docs]
-    # The implicit success() also reads docs' own needs, and a pull request
-    # skips main-push-delay, so it would skip this job after a passing docs.
-    if: "!cancelled() && needs.docs.result == 'success'"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: docs-out
-          path: docs-out
-      - name: Pages site layout
-        run: scripts/pages-site.sh docs-out _site
-      # GitHub Pages documents a 1 GB limit on a published site, and the Pages
-      # deployment stalled in the queue when the site was ~1.3 GB. Fail here, on the
-      # pull request, instead of on the main deploy.
-      # 2026-11-25: 950 -> 500 MB. The site was ~950 MB because every page carried
-      # the whole sidebar tree; the API operations now load from one file
-      # (apps/docs/src/lib/api-sidebar.ts) and the site is ~400 MB.
-      - name: Pages site stays under its size budget
-        run: |
-          mb=$(du -sm _site | cut -f1)
-          echo "_site is ${mb} MB in $(find _site -type f | wc -l) files"
-          [ "$mb" -le 500 ] \
-            || { echo "::error::_site is ${mb} MB; the budget is 500 MB (Pages limit 1 GB)"; exit 1; }
 
   # The only place the workspace byte ceiling can actually be exercised. The
   # `local` volume driver honours `size` only when the storage under the
@@ -1445,6 +1489,189 @@ jobs:
       - if: '!cancelled()'
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker
+
+  # The worker, the egress proxy and the teardown on the compose stack
+  # (tests/compose-scenes): pause and resume against the database, private
+  # egress refused and the allowlisted host reached, nothing left after the
+  # stack goes down. A pull request runs it for its own paths (ci-plan.sh
+  # is_compose_scenes_path), a main push only for a commit a release needs;
+  # `integration` holds the result to that plan.
+  compose-scenes:
+    needs: [changes, main-push-delay]
+    if: >-
+      needs.changes.outputs.compose_scenes == 'true'
+      && contains(fromJSON('["all","compose-scenes"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/image-cache
+      - name: Scenes against the compose stack
+        env:
+          E2E_COMPOSE_OVERRIDE: tests/e2e/compose.ci-mirror.yml
+          E2E_COMPOSE_CACHE: tests/e2e/compose.ci-cache.yml
+          E2E_OUT: ${{ runner.temp }}/compose-scenes
+        run: tests/compose-scenes/run.sh
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compose-scenes-record
+          path: ${{ runner.temp }}/compose-scenes
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Trace ingest on the compose stack (tests/otel-ingest), read at a collector
+  # the api exports to: a session worker's spans arrive through the ingest
+  # listener; the conversation runtime's lane takes a span only under the
+  # turn's lease (403 for another lease) and a live runtime token (401 once it
+  # is rotated out), and a refused span never reaches the collector. A pull
+  # request runs it for its own paths (ci-plan.sh is_otel_path), a main push
+  # only for a commit a release needs; `integration` holds the result to that
+  # plan.
+  otel-ingest:
+    needs: [changes, main-push-delay]
+    if: >-
+      needs.changes.outputs.otel == 'true'
+      && contains(fromJSON('["all","otel-ingest"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/image-cache
+      - name: Trace ingest against the compose stack
+        env:
+          E2E_COMPOSE_OVERRIDE: tests/e2e/compose.ci-mirror.yml
+          E2E_COMPOSE_CACHE: tests/e2e/compose.ci-cache.yml
+          E2E_OUT: ${{ runner.temp }}/otel-ingest
+        run: tests/e2e/run.sh --otel-ingest
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: otel-ingest-record
+          path: ${{ runner.temp }}/otel-ingest
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The built console in a real browser against the demo fixtures
+  # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
+  # connection and a double press. A pull request runs it for the console's
+  # paths (ci-plan.sh is_web_path), a main push only for a commit a release
+  # needs; `integration` holds the result to that plan.
+  web-e2e:
+    needs: [changes, main-push-delay]
+    if: >-
+      needs.changes.outputs.web_e2e == 'true'
+      && contains(fromJSON('["all","web-e2e"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Chrome for Testing's headless shell, the build playwright-core
+      # (package.json) drives.
+      CHROME_SHELL_VERSION: 156.0.8078.4
+      CHROME_SHELL_SHA256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: Headless browser
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo shell.zip "https://cdn.playwright.dev/builds/cft/${CHROME_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip"
+          echo "${CHROME_SHELL_SHA256}  shell.zip" | sha256sum -c -
+          unzip -q shell.zip
+          echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
+      - name: Build the console
+        run: bun run --cwd apps/web build
+      - name: Scenes in the browser
+        env:
+          WEB_E2E_OUT: ${{ runner.temp }}/web-e2e
+        run: |
+          mkdir -p "$WEB_E2E_OUT"
+          bun test ./tests/web-e2e/console.web.ts --timeout 60000
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-e2e-traces
+          path: ${{ runner.temp }}/web-e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The demo console's main screens at 1440, 2560 and 390 wide in Korean,
+  # English and Japanese against tests/web-snapshots/baseline, with no
+  # sideways scroll, one breadcrumb x across settings and the Slack tab of an
+  # agent with no home channel. The same paths as web-e2e. A dispatch with
+  # update_snapshots uploads the taken images for a reviewer other than the
+  # worker to check before they are committed.
+  web-snapshots:
+    needs: [changes, main-push-delay]
+    if: >-
+      needs.changes.outputs.web_e2e == 'true'
+      && contains(fromJSON('["all","web-snapshots"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHROME_SHELL_VERSION: 156.0.8078.4
+      CHROME_SHELL_SHA256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      WEB_SNAPSHOTS_UPDATE: ${{ github.event.inputs.update_snapshots == 'true' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: Headless browser
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo shell.zip "https://cdn.playwright.dev/builds/cft/${CHROME_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip"
+          echo "${CHROME_SHELL_SHA256}  shell.zip" | sha256sum -c -
+          unzip -q shell.zip
+          echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
+      # The console's own fonts have no kanji: without a CJK font the
+      # Japanese screens are boxes. Pinned, since another build moves pixels.
+      - name: CJK font
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3
+      - name: Build the console
+        run: bun run --cwd apps/web build
+      - name: Screens against the baseline
+        env:
+          WEB_SNAPSHOTS_OUT: ${{ runner.temp }}/web-snapshots
+        run: |
+          mkdir -p "$WEB_SNAPSHOTS_OUT"
+          bun test ./tests/web-snapshots/snapshots.web.ts --timeout 300000
+      - if: env.WEB_SNAPSHOTS_UPDATE == '1'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-snapshots-baseline
+          path: ${{ runner.temp }}/web-snapshots/baseline
+          if-no-files-found: error
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-snapshots-diff
+          path: |
+            ${{ runner.temp }}/web-snapshots/actual
+            ${{ runner.temp }}/web-snapshots/diff
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Non-blocking main/manual compatibility probe; failures are reported as issues.
   # It is absent on PRs, so it must not become a required check.

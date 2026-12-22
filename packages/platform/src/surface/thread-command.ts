@@ -1,5 +1,5 @@
 /** The commands a person writes to the agent, a `!` and the command's name. */
-export const THREAD_COMMAND_NAMES = ["help"] as const;
+export const THREAD_COMMAND_NAMES = ["help", "status"] as const;
 export type ThreadCommandName = (typeof THREAD_COMMAND_NAMES)[number];
 
 /** `unknown`: a `!` word alone that names no command, a typo most likely. */

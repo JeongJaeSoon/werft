@@ -9,6 +9,7 @@ import type {
   CountAgentsResponse,
   DockerPolicy,
   ListAgentsQuery,
+  RepositoryConfigStatus,
   SecurityLevel,
   UnreadableRelease,
   WorkspaceRole,
@@ -182,6 +183,11 @@ export interface AgentStore {
     reader: AgentReader,
   ): Promise<CountAgentsResponse["counts"]>;
   get(workspaceId: string, agentId: string): Promise<AgentRecord | null>;
+  repositoryConfigs?(
+    workspaceId: string,
+    agentId: string,
+    releasePin: unknown,
+  ): Promise<RepositoryConfigStatus[]>;
   findVersion(
     workspaceId: string,
     agentId: string,

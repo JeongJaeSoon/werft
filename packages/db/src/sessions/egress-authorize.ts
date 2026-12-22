@@ -1,6 +1,7 @@
 import type {
   EgressAuthorization,
   EgressPurpose,
+  WebSearchState,
   WorkerFence,
 } from "@werft-ai/platform";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
@@ -24,6 +25,11 @@ import {
   type SessionRow,
 } from "./fence.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import {
+  readWebSearchOfSession,
+  webSearchOfSession,
+  webSearchStateOf,
+} from "./web-search.ts";
 
 /** The connection the session's spec names; null without a spec. */
 export function specConnectionId(session: {
@@ -52,6 +58,7 @@ function egressGrant(
   binding: string,
   session: SessionRow,
   attempt: AttemptRow,
+  webSearch: WebSearchState,
 ): EgressAuthorization {
   return {
     outcome: "ok",
@@ -67,6 +74,7 @@ function egressGrant(
     githubPolicySource: session.githubPolicySource,
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
+    webSearch,
   };
 }
 
@@ -152,7 +160,12 @@ function authorizeEgressFenced(
       .where(eq(sessions.id, fenced.session.id));
     return (
       turnStoppedRefusal(input.purpose, handed?.lastTurn ?? null, fenced) ??
-      egressGrant(token.binding, fenced.session, fenced.attempt)
+      egressGrant(
+        token.binding,
+        fenced.session,
+        fenced.attempt,
+        await readWebSearchOfSession(tx, fenced.session.id),
+      )
     );
   });
 }
@@ -176,6 +189,7 @@ export async function authorizeEgress(
       leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
       lastTurn: lastHandedTurn(sessions.id, attempts.id),
       workspaceStopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
+      webSearch: webSearchOfSession,
     })
     .from(workerCredentials)
     .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -211,6 +225,6 @@ export async function authorizeEgress(
   }
   return (
     turnStoppedRefusal(input.purpose, row.lastTurn, row) ??
-    egressGrant(row.binding, session, attempt)
+    egressGrant(row.binding, session, attempt, webSearchStateOf(row.webSearch))
   );
 }

@@ -90,6 +90,39 @@ describe("an agent's allowed and refused addresses", () => {
     ).toEqual(["", "?cursor=next"]);
   });
 
+  test("[보안] a model host refused only because web search is off says why and offers no request to allow it", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () => json(200, { items: [] }),
+      [`GET ${REFUSED}`]: () =>
+        json(200, {
+          items: [
+            {
+              ...line("litellm.example.com", 443, 1),
+              reasons: ["web_search_off"],
+            },
+            line("api.other.com", 443, 1),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const refused = await section("막힌 주소");
+    const lines = await within(refused).findByRole("list", {
+      name: "막힌 주소",
+    });
+    const [model, other] = within(lines).getAllByRole("listitem");
+    expect(model?.textContent).toContain(
+      "웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음",
+    );
+    expect(within(model as HTMLElement).queryByRole("button")).toBeNull();
+    expect(
+      within(other as HTMLElement).getByRole("button", {
+        name: "api.other.com:443 허용 요청",
+      }),
+    ).toBeDefined();
+  });
+
   test("nothing allowed or refused says so", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,

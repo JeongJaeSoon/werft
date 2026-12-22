@@ -80,6 +80,12 @@ export function createWerftMcpServer(deps: {
     "tool",
     deps.parts.flatMap((part) => [...(part.tools ?? [])]),
   );
+  const availableOf = async (call: WerftMcpCall) => {
+    const shown = await Promise.all(
+      tools.map((tool) => tool.availableTo?.(call) ?? true),
+    );
+    return tools.filter((_, index) => shown[index]);
+  };
   const prompts: WerftMcpPrompt[] = unique(
     "prompt",
     deps.parts.flatMap((part) => [...(part.prompts ?? [])]),
@@ -173,20 +179,32 @@ export function createWerftMcpServer(deps: {
       }
       case "ping":
         return answer({});
-      case "tools/list":
+      case "tools/list": {
+        let listed: WerftMcpTool[];
+        try {
+          listed = await availableOf(call);
+        } catch (error) {
+          return faulted("tools", error);
+        }
         return answer({
-          tools: tools.map((tool) => ({
+          tools: listed.map((tool) => ({
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
-            // Every tool of this server reads only.
-            annotations: { readOnlyHint: true },
+            annotations: { readOnlyHint: tool.writes !== true },
           })),
         });
+      }
       case "tools/call": {
         const tool = tools.find((candidate) => candidate.name === params.name);
         if (tool === undefined) return fail(INVALID_PARAMS, "Unknown tool");
         try {
+          if (
+            tool.availableTo !== undefined &&
+            !(await tool.availableTo(call))
+          ) {
+            return fail(INVALID_PARAMS, "Unknown tool");
+          }
           return answer(await tool.call(params.arguments, call));
         } catch (error) {
           fault(tool.name, error);
