@@ -11,6 +11,8 @@ import {
   repositoryConfigs,
   workspaces,
 } from "../schema.ts";
+import { createPostgresSettingsDocumentStore } from "../sessions/settings-document.ts";
+import { acting, person } from "../testing/people.ts";
 import { createPostgresWerftConfigMemory } from "./repository-configs.ts";
 
 let client: PGlite;
@@ -236,6 +238,43 @@ describe("the memory of a repository branch's config", () => {
       await db.execute(sql`SELECT count(*)::int AS n FROM repository_configs`)
     ).rows as { n: number }[];
     expect(left?.n).toBe(0);
+  });
+
+  test("disabling a repository in the settings console clears only its configs and keeps its catalog row", async () => {
+    const key = await workspace();
+    const admin = acting(await person(db, key.workspaceId, "admin"));
+    await db
+      .update(catalogRepositories)
+      .set({ source: "console", authKind: "none" })
+      .where(eq(catalogRepositories.id, key.repositoryId));
+    const sibling = { ...key, repositoryId: "api" };
+    for (const target of [key, { ...key, branch: "next" }, sibling]) {
+      await memory.record(target, {
+        startedAt: at(1),
+        outcome: "ok",
+        ...unseen,
+        headCommit: "c1",
+        good: { kind: "set", commit: "c1", config: config(true), at: at(1) },
+      });
+    }
+    const count = () =>
+      db.$count(
+        repositoryConfigs,
+        eq(repositoryConfigs.repositoryId, key.repositoryId),
+      );
+    expect(await count()).toBe(2);
+    const result = await createPostgresSettingsDocumentStore(db).disable(
+      { kind: "repository", id: key.repositoryId },
+      admin,
+    );
+    expect(result.outcome).toBe("done");
+    const [row] = await db
+      .select({ removedAt: catalogRepositories.removedAt })
+      .from(catalogRepositories)
+      .where(eq(catalogRepositories.id, key.repositoryId));
+    expect(row?.removedAt).toBeInstanceOf(Date);
+    expect(await count()).toBe(0);
+    expect((await memory.read(sibling))?.good?.commit).toBe("c1");
   });
 
   test("removing a repository clears its rows and blocks late writes", async () => {
