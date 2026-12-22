@@ -161,7 +161,9 @@ describe("ApprovalRow", () => {
       ?.parentElement as HTMLElement;
     expect(line.contains(summary)).toBe(true);
     expect(line.contains(pre)).toBe(false);
-    expect(summary.getAttribute("aria-controls")).toBe(pre.id);
+    expect(summary.getAttribute("aria-controls")).toBe(
+      (pre.closest("[id]") as HTMLElement).id,
+    );
   });
 
   test("키보드만으로 허용한다", async () => {

@@ -31,6 +31,7 @@ import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
@@ -251,6 +252,7 @@ export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/judgment-exchanges.ts";
+export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
@@ -416,12 +418,22 @@ export const createPostgresSessionReader = (
   };
 };
 
+/** A departed person's turns stop as their own interrupt and stop would. */
+const departedTurnsSurface = {
+  ...continuationSources,
+  queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
+};
+
 /**
  * The members: calls to a workspace MCP server go out under the external
  * account of whoever connected it, so that stops with their access.
  */
 export const createPostgresMemberStore = (db: Database) =>
-  createMemberStoreWith(db, disconnectWorkspaceMcpOf);
+  createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
+
+/** The upgrade pass over takeover marks, telling threads as a disable does. */
+export const releaseSharedTakeoverMarks = (db: Database) =>
+  releaseSharedTakeoverMarksWith(db, departedTurnsSurface);
 
 /**
  * Every table the master key seals in, the authorities' keys opened and
