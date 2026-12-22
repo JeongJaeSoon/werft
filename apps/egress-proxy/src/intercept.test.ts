@@ -463,9 +463,7 @@ describe("a tunnel to an API connection's address", () => {
       body: { decision: "deny", reason: "foreign_key" },
     });
     expect(await ask(withStandIn("/"))).toBe(
-      refusal(
-        "this address takes only the key Werft gave the session",
-      ),
+      refusal("this address takes only the key Werft gave the session"),
     );
     for (const served of [
       { status: 503 },
