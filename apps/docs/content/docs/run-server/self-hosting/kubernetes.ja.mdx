@@ -436,6 +436,18 @@ kubectl -n werft logs job/werft-isolation-check
 
 IMDS、worker 専用ノードプール、node-local-dns の点検と、egress proxy を経由しない接続の調査は[worker ノードの点検と迂回接続の調査](/run-server/self-hosting/worker-nodes)を参照してください。
 
+### ノードのポートの行を読む [#node-ports]
+
+手順 3 の隔離確認 Job は、自分が動くノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試みます。ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあるためです。Kubernetes のドキュメントにも、[Pod とその Pod が動くノードとの通信は常に許可される](https://kubernetes.io/docs/concepts/services-networking/network-policies/)と書かれています。結果は判定行の前に、ポートごとに 1 行ずつ残ります。この行は判定も Job の終了コードも変えず、設置やアップグレードを止めず、ノードのアドレスは書きません。判定が `isolated` でも別に読んでください。ほかのポートは試しません。
+
+| 行 | 意味 | 対処 |
+| --- | --- | --- |
+| `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
+| `ok       node port <ポート> blocked (no answer)` | 5 秒以内に応答がなかった | なし |
+| `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。接続がすぐに失敗した（そのポートで待ち受けるものがない場合も、ネットワークが拒否する場合も同じです）か、試す前に確認が終わりました | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
+
+Job やその Pod が削除されてログを読めない場合は、手順 4 の `helm upgrade --install` コマンドを同じ `VERSION` でもう一度実行し、上の `logs` コマンドで読みます。Job は設置とアップグレードのたびに作り直されます。
+
 ## よくある問題 [#자주-막히는-곳]
 
 - **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認し、バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。

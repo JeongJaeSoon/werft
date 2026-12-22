@@ -436,6 +436,18 @@ kubectl -n werft logs job/werft-isolation-check
 
 For the IMDS, worker-only node pool, and node-local-dns checks, and for finding connections that bypass the egress proxy, see [Check worker nodes and find bypass connections](/run-server/self-hosting/worker-nodes).
 
+### Read the node port lines [#node-ports]
+
+The isolation check Job of step 3 also tries to connect to the kubelet port `10250` and the ssh port `22` of the node it runs on. Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Kubernetes documentation also says that [traffic between a Pod and the node it runs on is always allowed](https://kubernetes.io/docs/concepts/services-networking/network-policies/). The log has one line per port ahead of the verdict line. These lines change neither the verdict nor the Job's exit code, stop no install or upgrade, and do not print the node's address. Read them even when the verdict is `isolated`. No other port is tried.
+
+| Line | Meaning | What to do |
+| --- | --- | --- |
+| `WARNING  node port <port> answers …` | A Pod with the worker labels connected to that port of its own node | Block the path from Pods to that port with the network plugin's host policy (where it has one) or the node's firewall. If you cannot, check that the kubelet's anonymous authentication is off and its authorization mode is not `AlwaysAllow`, and turn off the ssh server on nodes that do not need it |
+| `ok       node port <port> blocked (no answer)` | No answer within 5 seconds | Nothing |
+| `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. Either the connection failed at once (as it does both where nothing listens on the port and where the network refuses it), or the check ended before trying it | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
+
+If the Job or its Pod is gone and the log cannot be read, run the `helm upgrade --install` command of step 4 again with the same `VERSION`, then read it with the `logs` command above. The Job is made anew by every install and upgrade.
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Day-one checks**: Immediately after install, 1 hour later, and before end of day, inspect `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, and disk/inode/PVC headroom; also verify backup alerts, checkpoint GC schedule, key revocation contacts, and provider cost limits (adjust names if release or namespace differ).
