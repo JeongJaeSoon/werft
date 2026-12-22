@@ -8,11 +8,7 @@ import { agentReleases } from "../schema.ts";
 export async function sessionDetailFlags(
   tx: Database,
   session: { id: string; agentReleaseId: string | null },
-): Promise<{
-  budget_account_refused: boolean;
-  session_limit_refused: boolean;
-  reads_only: boolean;
-}> {
+) {
   return {
     budget_account_refused: await budgetAccountRefused(tx, session.id),
     session_limit_refused: await sessionLimitRefused(tx, session.id),

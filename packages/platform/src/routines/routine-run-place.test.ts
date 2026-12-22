@@ -399,10 +399,8 @@ describe("routineRunPlaces", () => {
       "place_unreachable",
     );
     expect(await blockOf({ ...shared, kind: "task" })).toBeNull();
-    for (const externalShared of [false, undefined]) {
-      expect(
-        await blockOf({ binding: { externalShared }, kind: "look_around" }),
-      ).toBeNull();
+    for (const binding of [{ externalShared: false }, {}]) {
+      expect(await blockOf({ binding, kind: "look_around" })).toBeNull();
     }
   });
 
