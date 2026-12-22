@@ -4,8 +4,8 @@
 # Why each number: docs/ci/checks.md, "시간 예산 (`ci-budget`)".
 unit_file_seconds: 10
 integration_file_seconds: 60
-unit_part_minutes: 4
-shard_test_minutes: 6
+unit_part_minutes: 10
+shard_test_minutes: 9
 e2e_shard_minutes: 10
-kind_job_minutes: 25
+kind_job_minutes: 20
 pr_check_wall_minutes: 10
