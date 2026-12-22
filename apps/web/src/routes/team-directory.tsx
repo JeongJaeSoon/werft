@@ -145,7 +145,19 @@ export function TeamDirectoryScreen() {
             {noteAfter}
           </>
         ) : (
-          t("teams.directory.adminNote")
+          <>
+            {t("teams.directory.adminNote")}
+            {mine.data?.workspace_admins?.length
+              ? ` ${t("teams.directory.admins", {
+                  names: mine.data.workspace_admins
+                    .map(
+                      (admin) =>
+                        admin.display_name ?? t("teams.directory.noName"),
+                    )
+                    .join(", "),
+                })}`
+              : null}
+          </>
         )}
       </Text>
     </Page>

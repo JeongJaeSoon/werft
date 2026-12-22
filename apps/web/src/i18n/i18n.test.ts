@@ -360,11 +360,11 @@ describe("i18n", () => {
 
   const ADMIN_ONLY_HINTS = [
     {
-      name: "audit retention says an admin changes it, in every locale",
+      name: "audit retention says the primary owner changes it, in every locale",
       key: "workspace.retentionFoot",
-      ko: "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
-      en: "At least 30 days. Only an admin can change this.",
-      ja: "最短 30 日です。変更できるのは管理者のみです。",
+      ko: "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
+      en: "At least 30 days. Only the primary owner can change this.",
+      ja: "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
     },
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
