@@ -19,6 +19,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
+import { closeMentionLines } from "./muted-mention-lines.ts";
 import {
   markCutTurnsTold,
   slackSessionStopParticipation,
@@ -301,18 +302,26 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
     },
 
     async setMuted(link, muted) {
-      const changed = await db
-        .update(t)
-        .set({ muted, revision: sql`${t.revision} + 1` })
-        .where(
-          and(
-            eq(t.id, link.id.toLowerCase()),
-            eq(t.sessionId, link.sessionId.toLowerCase()),
-            ne(t.muted, muted),
-          ),
-        )
-        .returning({ id: t.id });
-      return changed.length > 0;
+      return db.transaction(async (tx) => {
+        const [changed] = await tx
+          .update(t)
+          .set({ muted, revision: sql`${t.revision} + 1` })
+          .where(
+            and(
+              eq(t.id, link.id.toLowerCase()),
+              eq(t.sessionId, link.sessionId.toLowerCase()),
+              ne(t.muted, muted),
+            ),
+          )
+          .returning({
+            agentId: t.agentId,
+            channelId: t.channelId,
+            threadTs: t.threadId,
+          });
+        if (changed === undefined) return false;
+        if (muted) await closeMentionLines(tx, changed);
+        return true;
+      });
     },
 
     async reopen(linkId, openedByTs) {

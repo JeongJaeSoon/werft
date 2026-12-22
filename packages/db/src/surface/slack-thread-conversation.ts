@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurnQueue } from "../schema.ts";
+import { closeMentionLines } from "./muted-mention-lines.ts";
 
 const topic = conversationTopics;
 
@@ -83,17 +84,21 @@ export function createPostgresThreadConversationReads(
           })
         ).id;
       }
-      const changed = await db
-        .update(topic)
-        .set({ mutedAt: muted ? sql`now()` : null })
-        .where(
-          and(
-            eq(topic.id, id),
-            muted ? isNull(topic.mutedAt) : isNotNull(topic.mutedAt),
-          ),
-        )
-        .returning({ id: topic.id });
-      return changed.length > 0 ? "changed" : "same";
+      return db.transaction(async (tx) => {
+        const changed = await tx
+          .update(topic)
+          .set({ mutedAt: muted ? sql`now()` : null })
+          .where(
+            and(
+              eq(topic.id, id),
+              muted ? isNull(topic.mutedAt) : isNotNull(topic.mutedAt),
+            ),
+          )
+          .returning({ id: topic.id });
+        if (changed.length === 0) return "same";
+        if (muted) await closeMentionLines(tx, thread);
+        return "changed";
+      });
     },
   };
 }

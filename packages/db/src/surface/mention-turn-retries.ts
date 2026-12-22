@@ -47,12 +47,12 @@ import { budgetTimeZoneNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./muted-mention-lines.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import { mentionOf, receivedAt } from "./ports/mentions-waiting.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-/** A mention's "trying again" line: one per input, however many tries. */
-export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
+export { MENTION_RETRY_NOTICE_KEY_PREFIX };
 /**
  * A mention's "answered after what came first" line: one per input. Under
  * the retry line's prefix, so every slack role, an older one too, reads it
