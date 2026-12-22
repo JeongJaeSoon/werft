@@ -508,6 +508,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * was.
    */
   egressDenied?: readonly { host: string; port: number }[] | null;
+  /** Someone outside the company may read the thread: name no address. */
+  egressWithheld?: true | null;
   /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.

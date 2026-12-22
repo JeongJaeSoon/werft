@@ -7,7 +7,7 @@ This page explains how workspace admins and agent admins add and inspect allowed
 
 By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential.
 
-An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses, this installation's own addresses, and credential-carrying routes never open through this list, and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
+An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses, this installation's own addresses, and the `host:port` pairs that carry credentials never open through this list (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
 
 ## Permissions
 
@@ -118,7 +118,9 @@ A push gets through `GET …/info/refs?service=git-receive-pack` (only the part 
 
 Connections blocked because their address is not listed, or because the request is outside the allowed methods and paths, appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only the host and port, the refusal reason, and the method of an opened request are stored, never paths. Each row tracks first refused time, last refused time, and recorded refused turns.
 
-When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there.
+When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
+
+Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
@@ -234,12 +236,13 @@ Check these before you turn it on.
 - Even read only, content can leave in the URL, query and headers of a request. This switch opens that path to every public address.
 - The egress proxy [reads HTTPS](#https-inspection) on addresses opened this way to judge the method of each request. Tools that do not trust the Werft CA fail, and connection upgrades such as websocket are refused.
 - It opens for programs such as `curl` inside a session, not only for WebFetch.
+- Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.
 
 These stay closed while it is on.
 
 - Addresses written as an IP, including hexadecimal or single-integer forms. Add them to the allowed addresses if you need them.
 - Private, metadata, link-local and loopback addresses, this installation's own addresses, and names that resolve to any of them. A redirect is a new request and is judged again.
-- Addresses that receive credentials (model connections, repository Git hosts, MCP servers and so on).
+- The `host:port` pairs that receive credentials (model connections, repository Git hosts, MCP servers and so on). Other ports and subdomains of the same name do open, and no credential is attached there.
 - Addresses and requests that match a block entry.
 
 An address with an allow row is judged by that row alone, as before. The switch does not widen the row's methods or paths. An older egress proxy that cannot apply rules opens nothing through this switch. The port does not matter, so plaintext ports such as 80 open too.

@@ -9,6 +9,7 @@ import {
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
+import { entryRulesOf, judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -309,6 +310,27 @@ describe("the proxy's question while public web read is on", () => {
         allowedBy: ALLOWED_BY_PUBLIC_WEB_READ,
       }),
     ]);
+  });
+
+  // No package age check sits on this path; the switch's warning says so.
+  test("a package redirect host opens for GET and not for POST", async () => {
+    await db.insert(schema.installationConfig).values({
+      key: "packages_redirect_hosts",
+      value: [`${HOST}:443`],
+    });
+    const { answer } = await answering();
+    const granted = await answer(HOST);
+    if (granted.decision !== "allow") throw new Error("not opened");
+    const rules = entryRulesOf(granted.rules);
+    if (rules === null) throw new Error("no rules");
+    const judged = (method: string) =>
+      judgeEntryRequest(rules, {
+        methods: [method],
+        path: "/pkg.tgz",
+        rawPath: "/pkg.tgz",
+      });
+    expect(judged("GET")).toEqual({ pass: true });
+    expect(judged("POST")).toEqual({ pass: false, reason: "method" });
   });
 
   test("a credential route's address stays shut", async () => {

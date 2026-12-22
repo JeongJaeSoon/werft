@@ -73,6 +73,7 @@ function ConfirmOn({
           <li>{t("publicWebRead.confirm.exfiltration")}</li>
           <li>{t("publicWebRead.confirm.certificate")}</li>
           <li>{t("publicWebRead.confirm.shell")}</li>
+          <li>{t("publicWebRead.confirm.packageAge")}</li>
         </ul>
       }
       busy={busy}

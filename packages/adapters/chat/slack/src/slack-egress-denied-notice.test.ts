@@ -108,6 +108,23 @@ test("past five addresses the line counts the rest, and with no console it names
   ]);
 });
 
+test("where someone outside the company may read it, the line names no address and no page", async () => {
+  const egressDenied = [{ host: "db.internal.example", port: 5432 }];
+  expect(
+    await textsFor(
+      (["ko", "en", "ja"] as const).map((locale, i) =>
+        turn(i + 1, { locale, egressDenied, egressWithheld: true }),
+      ),
+    ),
+  ).toEqual(
+    [
+      "막힌 주소가 있습니다. 워크스페이스 어드민에게 물어보세요.",
+      "Some addresses were blocked. Ask a workspace admin.",
+      "ブロックされた宛先があります。ワークスペースの管理者に確認してください。",
+    ].map((line) => ({ kind: "reply", text: `done\n\n${line}` })),
+  );
+});
+
 test("a turn whose worker was lost says so on its card, without blocked addresses", async () => {
   const [row] = await textsFor([
     turn(1, {

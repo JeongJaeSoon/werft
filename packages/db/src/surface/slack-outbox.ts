@@ -140,7 +140,6 @@ import {
   taskCloseReason,
   titleSources,
   turnCompleted,
-  turnNoteColumns,
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
@@ -161,6 +160,7 @@ import {
 } from "./link-posting.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
+import { slackTurnNoteColumns } from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -1322,7 +1322,7 @@ export function createPostgresSlackOutboxStore(
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
-          ...turnNoteColumns,
+          ...slackTurnNoteColumns,
         })
         .from(sessionLinks)
         .innerJoin(

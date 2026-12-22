@@ -90,6 +90,7 @@ describe("[보안] public web reading in the console", () => {
       "URL과 query에 내용을 실어",
       "Werft CA를 믿지 않는 도구",
       "세션 안의 curl",
+      "나이 검사를 거치지 않을 수 있습니다",
     ])
       expect(dialog.textContent).toContain(warning);
     expect(puts(api.calls)).toEqual([]);

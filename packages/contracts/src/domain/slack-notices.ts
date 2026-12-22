@@ -295,6 +295,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   egressDenied:
     "막힌 주소: {hosts}. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
+  // Instead of egressDenied where someone outside the company may read it.
+  egressDeniedWithheld:
+    "막힌 주소가 있습니다. 워크스페이스 어드민에게 물어보세요.",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -616,6 +619,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
+    egressDeniedWithheld:
+      "ブロックされた宛先があります。ワークスペースの管理者に確認してください。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -898,6 +903,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
+    egressDeniedWithheld: "Some addresses were blocked. Ask a workspace admin.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:

@@ -71,6 +71,8 @@ export const networkAccessKo = {
     "Werft CA를 믿지 않는 도구의 HTTPS 요청은 실패합니다.",
   "publicWebRead.confirm.shell":
     "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
+  "publicWebRead.confirm.packageAge":
+    "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
   "publicWebRead.confirm.submit": "켜기",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -351,6 +353,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "HTTPS requests from tools that do not trust the Werft CA will fail.",
   "publicWebRead.confirm.shell":
     "It opens for programs such as curl inside a session, not only for WebFetch.",
+  "publicWebRead.confirm.packageAge":
+    "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
   "publicWebRead.confirm.submit": "Turn on",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -636,6 +640,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "Werft CA を信頼しないツールの HTTPS リクエストは失敗します。",
   "publicWebRead.confirm.shell":
     "WebFetch だけでなく、セッション内の curl などのプログラムにも開きます。",
+  "publicWebRead.confirm.packageAge":
+    "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
   "publicWebRead.confirm.submit": "オンにする",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",

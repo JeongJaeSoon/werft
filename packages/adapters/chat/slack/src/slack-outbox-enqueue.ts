@@ -730,11 +730,13 @@ export async function enqueueSlackTurnAnswers(deps: {
     const denied =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
-        : egressDeniedText(
-            locale,
-            turn.egressDenied,
-            agentAccessUrl(deps.consoleOrigin, turn.agentId),
-          );
+        : turn.egressWithheld
+          ? SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld
+          : egressDeniedText(
+              locale,
+              turn.egressDenied,
+              agentAccessUrl(deps.consoleOrigin, turn.agentId),
+            );
     const below = [skipped, denied].filter((line) => line !== null);
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,

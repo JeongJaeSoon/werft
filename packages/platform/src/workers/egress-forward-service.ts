@@ -118,6 +118,7 @@ export type EgressForwardServiceDeps = {
     tokenHash: Uint8Array;
     host: string;
     port: number;
+    credentialRoute: boolean;
   }) => Promise<unknown>;
   /** A refusal that could not be recorded; the answer goes out all the same. */
   recordFailed: (error: unknown) => void;
@@ -166,7 +167,12 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     reason: "not_listed" | "credential_route",
   ): Promise<EgressForwardOutcome> {
     try {
-      await deps.recordDenial({ tokenHash, host, port });
+      await deps.recordDenial({
+        tokenHash,
+        host,
+        port,
+        credentialRoute: reason === "credential_route",
+      });
     } catch (error) {
       deps.recordFailed(error);
     }

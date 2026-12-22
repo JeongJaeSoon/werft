@@ -28,6 +28,7 @@ export const IPV4_RANGES: readonly [
   ["100.100.100.200", 32, "metadata"],
   ["192.0.0.192", 32, "metadata"],
   ["169.254.42.42", 32, "metadata"],
+  ["168.63.129.16", 32, "metadata"],
   ["0.0.0.0", 8, "unspecified"],
   ["127.0.0.0", 8, "loopback"],
   ["10.0.0.0", 8, "private"],
