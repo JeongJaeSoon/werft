@@ -40,7 +40,11 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     return id;
   }
 
-  async function decision(ownerId: string, agentId: string | null) {
+  async function decision(
+    ownerId: string,
+    agentId: string | null,
+    fields: Partial<typeof authzDecisions.$inferInsert> = {},
+  ) {
     const id = randomUUID();
     await db.insert(authzDecisions).values({
       id,
@@ -56,6 +60,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       reasonCode: "ok",
       policyVersion: "m17",
       requestId: `req-${id}`,
+      ...fields,
     });
     return id;
   }
@@ -461,5 +466,61 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     for (const plan of await plansOf(withOrdinary)) {
       expect(plan).not.toContain("authz_decisions_listed_idx");
     }
+  });
+
+  test("audit events carry a decision's justification, and its category filters the pages", async () => {
+    const ownerId = await workspace();
+    const stated = {
+      justification: "Checking a leaked token",
+      justificationCategory: "security_incident",
+      justificationReference: "SEC-12",
+    };
+    // A category a newer release wrote is listed as it is stored.
+    const ids = await Promise.all(
+      [
+        stated,
+        stated,
+        { justificationCategory: "from_a_newer_release" },
+        {},
+      ].map((fields) => decision(ownerId, null, fields)),
+    );
+    await receipt(ownerId, {});
+
+    const all = await reader().page(ownerId, {}, undefined, 10);
+    const byId = new Map(all.items.map((item) => [item.id, item]));
+    expect(byId.get(ids[0] as string)).toMatchObject({
+      justification: stated.justification,
+      justification_category: "security_incident",
+      justification_reference: "SEC-12",
+    });
+    expect(byId.get(ids[2] as string)?.justification_category).toBe(
+      "from_a_newer_release",
+    );
+    for (const item of all.items.filter(
+      (row) => row.id === ids[3] || row.kind === "receipt",
+    )) {
+      expect(item).toMatchObject({
+        justification: null,
+        justification_category: null,
+        justification_reference: null,
+      });
+    }
+
+    const filter = { justification_category: "security_incident" };
+    const first = await reader().page(ownerId, filter, undefined, 1);
+    const second = await reader().page(
+      ownerId,
+      filter,
+      first.next_cursor ?? undefined,
+      1,
+    );
+    expect(second.next_cursor).toBeNull();
+    expect([...first.items, ...second.items].map((i) => i.id).sort()).toEqual(
+      ids.slice(0, 2).sort(),
+    );
+    expect(await reader().count(ownerId, filter, 10)).toEqual({
+      decision: 2,
+      receipt: 0,
+    });
   });
 });

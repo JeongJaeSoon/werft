@@ -192,9 +192,15 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             filter.include_ordinary_allows === "true"
               ? undefined
               : sql`NOT ${authzDecisions.ordinaryAllow}`,
+            filter.justification_category
+              ? eq(
+                  authzDecisions.justificationCategory,
+                  filter.justification_category,
+                )
+              : undefined,
           ),
     receipts:
-      filter.kind === "decision"
+      filter.kind === "decision" || filter.justification_category
         ? undefined
         : and(
             eq(receipts.ownerId, ownerId),
@@ -262,6 +268,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 resourceId: authzDecisions.resourceId,
                 outcome: authzDecisions.outcome,
                 reasonCode: authzDecisions.reasonCode,
+                justification: authzDecisions.justification,
+                justificationCategory: authzDecisions.justificationCategory,
+                justificationReference: authzDecisions.justificationReference,
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
@@ -352,6 +361,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             target: { kind: row.resourceKind, id: row.resourceId },
             outcome: row.outcome,
             reason_code: row.reasonCode,
+            justification: row.justification,
+            justification_category: row.justificationCategory,
+            justification_reference: row.justificationReference,
             surface: row.surface,
             mcp: null,
             ...(row.count !== null && {
@@ -376,6 +388,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             target: receiptTarget(row.targetRef as TargetRef),
             outcome: row.status,
             reason_code: row.reasonCode,
+            justification: null,
+            justification_category: null,
+            justification_reference: null,
             surface: null,
             mcp:
               row.mcpServer === null

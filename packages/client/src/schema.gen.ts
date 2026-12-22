@@ -8569,6 +8569,8 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
+            /** @description Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed. */
+            justification_category?: string;
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -8608,6 +8610,8 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
+            /** @description Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed. */
+            justification_category?: string;
         };
         SlackGuestRequest: {
             slack_guest_enabled: boolean;
@@ -12663,6 +12667,12 @@ export interface components {
                 outcome: string;
                 /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
                 reason_code: string | null;
+                /** @description The reason the person wrote for a decision's request. Null on receipts and on decisions made without one. */
+                justification?: string | null;
+                /** @description An audit read's kind of reason, such as `security_incident`. Null on every other row. */
+                justification_category?: string | null;
+                /** @description An audit read's record kept outside Werft, such as a ticket number. Null on every other row. */
+                justification_reference?: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
                 /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
@@ -12741,6 +12751,12 @@ export interface components {
             outcome: string;
             /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
             reason_code: string | null;
+            /** @description The reason the person wrote for a decision's request. Null on receipts and on decisions made without one. */
+            justification?: string | null;
+            /** @description An audit read's kind of reason, such as `security_incident`. Null on every other row. */
+            justification_category?: string | null;
+            /** @description An audit read's record kept outside Werft, such as a ticket number. Null on every other row. */
+            justification_reference?: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;
             /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
@@ -22895,6 +22911,7 @@ export interface operations {
                 action?: string;
                 outcome?: string;
                 include_ordinary_allows?: "true";
+                justification_category?: string;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
@@ -23021,6 +23038,7 @@ export interface operations {
                 action?: string;
                 outcome?: string;
                 include_ordinary_allows?: "true";
+                justification_category?: string;
             };
             header?: never;
             path?: never;

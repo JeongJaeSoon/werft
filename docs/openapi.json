@@ -4346,6 +4346,12 @@
             "type": "string",
             "const": "true"
           },
+          "justification_category": {
+            "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
           "cursor": {
             "type": "string",
             "minLength": 1
@@ -4410,6 +4416,12 @@
             "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
             "type": "string",
             "const": "true"
+          },
+          "justification_category": {
+            "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
           }
         },
         "additionalProperties": false
@@ -24221,6 +24233,27 @@
                     "null"
                   ]
                 },
+                "justification": {
+                  "description": "The reason the person wrote for a decision's request. Null on receipts and on decisions made without one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "justification_category": {
+                  "description": "An audit read's kind of reason, such as `security_incident`. Null on every other row.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "justification_reference": {
+                  "description": "An audit read's record kept outside Werft, such as a ticket number. Null on every other row.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "surface": {
                   "description": "Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts.",
                   "type": [
@@ -24542,6 +24575,27 @@
               },
               "reason_code": {
                 "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "justification": {
+                "description": "The reason the person wrote for a decision's request. Null on receipts and on decisions made without one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "justification_category": {
+                "description": "An audit read's kind of reason, such as `security_incident`. Null on every other row.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "justification_reference": {
+                "description": "An audit read's record kept outside Werft, such as a ticket number. Null on every other row.",
                 "type": [
                   "string",
                   "null"
@@ -70767,6 +70821,17 @@
             }
           },
           {
+            "name": "justification_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -71088,6 +71153,17 @@
               "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
               "type": "string",
               "const": "true"
+            }
+          },
+          {
+            "name": "justification_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             }
           }
         ],

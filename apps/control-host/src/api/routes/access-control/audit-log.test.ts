@@ -134,6 +134,8 @@ type Hooks = {
   agentId?: string;
   /** Given to every row: the reads it stands for. */
   counted?: AuditEvent["counted"];
+  /** Given to every row: the reason its request was made with. */
+  justified?: Partial<AuditEvent>;
 };
 
 // Pages over `rows` rows; the cursor is the next row's index.
@@ -149,6 +151,7 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       actor: { ...one.actor, agent_id: hooks.agentId ?? null },
       mcp: hooks.mcp ?? null,
       ...(hooks.counted && { counted: hooks.counted }),
+      ...hooks.justified,
     };
   });
   const reader = {
@@ -782,6 +785,29 @@ test("how many reads a row stands for, and when the last was, reach an admin in 
     await get(appWith({ rows: 1 }).app, signIn("admin"))
   ).json()) as { items: object[] };
   expect(plain.items.map((item) => "counted" in item)).toEqual([false]);
+});
+
+test("a decision's justification reaches the list and the export, and the category filter reaches the reader", async () => {
+  const justified = {
+    justification: "Checking a leaked token",
+    justification_category: "security_incident",
+    justification_reference: "SEC-12",
+  };
+  const { app, reader } = appWith({ rows: 1, justified });
+  const admin = signIn("admin");
+  const query = "?justification_category=security_incident";
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, admin, query)).json(),
+  );
+  expect(page.items[0]).toMatchObject(justified);
+  const exported = await lines(
+    await get(app, admin, query, AUDIT_EXPORT_MEDIA_TYPE),
+  );
+  expect(auditExportRowSchema.parse(exported[0])).toMatchObject(justified);
+  expect((await counts(app, admin, query)).status).toBe(200);
+  const filter = { justification_category: "security_incident" };
+  expect(reader.paged).toEqual([filter, filter]);
+  expect(reader.counted).toEqual([{ filter, stopAt: 1001 }]);
 });
 
 test("an MCP call's server, tool and agent reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {
