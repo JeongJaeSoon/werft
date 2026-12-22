@@ -47,6 +47,7 @@ const SHARE: SessionShareView = {
 };
 
 const DETAIL: SessionDetail = {
+  routine_source: null,
   id: SESSION,
   title: null,
   title_deleted_at: null,
