@@ -983,7 +983,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     };
   };
 
-  test("a channel introduction waits though the agent's team has a budget, and queues once the agent has its own", async () => {
+  test("a channel introduction asks no model on the agent's team budget: the agent with none of its own is greeted, and queues once it has its own", async () => {
     const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
     const catalog = slackCatalog(db, LIMITS);
     await catalog.refresh();
@@ -1025,7 +1025,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       topicId: null,
     };
     const how = { attempt: 1, text: "introduce", sources: ["1.0"] };
-    expect(await wake(intro, how)).toEqual({ outcome: "wait" });
+    expect(await wake(intro, how)).toEqual({ outcome: "no_budget" });
     expect(queued).toBe(0);
 
     await setAgentBudget(fixture, 100);
