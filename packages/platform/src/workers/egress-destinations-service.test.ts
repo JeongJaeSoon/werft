@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { isIP } from "node:net";
+import {
+  createEgressDestinationRequestSchema,
+  EGRESS_PRESETS,
+} from "@werft-ai/contracts";
+import { isMetadataName } from "@werft-ai/system";
 import {
   addedRedirectHostOverlaps,
   type EgressAddressRules,
@@ -276,5 +282,65 @@ describe("addedRedirectHostOverlaps", () => {
     expect(
       addedRedirectHostOverlaps([], ["CDN.example.test:443"], allowed),
     ).toEqual(["CDN.example.test:443"]);
+  });
+});
+
+describe("the address sets the console brings in", () => {
+  test("every address passes the save's own judgment, as written, and each set's request body parses", async () => {
+    const rules: EgressAddressRules = {
+      credentialRoute: async () => false,
+      credentialHosts: async () => [],
+      redirectHosts: async () => [],
+      resolve: async () => ["93.184.216.34"],
+      collectorHost: null,
+    };
+    for (const preset of EGRESS_PRESETS) {
+      expect(preset.entries.length, preset.id).toBeGreaterThan(0);
+      for (const entry of preset.entries) {
+        expect([
+          entry.host,
+          await egressAddressRefusal(rules, "ws", entry.host, entry.port),
+        ]).toEqual([entry.host, { host: entry.host }]);
+        expect(
+          createEgressDestinationRequestSchema.safeParse({
+            host: entry.host,
+            port: entry.port,
+            methods: [...entry.methods],
+            preset: preset.id,
+          }).success,
+          entry.host,
+        ).toBe(true);
+      }
+    }
+  });
+
+  test("every address in every set is read-only and a public name: no IP address, metadata name or local name", () => {
+    for (const preset of EGRESS_PRESETS) {
+      for (const entry of preset.entries) {
+        const name = entry.host.replace(/^\*\./, "");
+        expect([entry.host, [...entry.methods].sort()]).toEqual([
+          entry.host,
+          ["GET", "HEAD", "OPTIONS"],
+        ]);
+        // These pass the refusal above as written and are judged only by the
+        // save's network lookup, which the set must not lean on.
+        expect([
+          entry.host,
+          isIP(name),
+          isMetadataName(name),
+          name.includes("."),
+          /\.(localhost|local|internal)\.?$/i.test(name),
+        ]).toEqual([entry.host, 0, false, true, false]);
+      }
+    }
+  });
+
+  test("a set no release names is refused by the request", () => {
+    expect(
+      createEgressDestinationRequestSchema.safeParse({
+        host: "registry.npmjs.org",
+        preset: "left-pad",
+      }).success,
+    ).toBe(false);
   });
 });
