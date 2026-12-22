@@ -103,13 +103,23 @@ export async function conversationTurnQueueFixture(db: Database) {
       };
     },
 
-    /** A live runtime token of `seat`, its row in the table. */
+    /**
+     * A live runtime token of `seat`, its row in the table. The enrolled
+     * token the seat had is marked taken back and nothing else: its leases
+     * stand, which an enrolment would have ended.
+     */
     async token(
       seat: string,
       origin: ConversationRuntimeToken["origin"],
     ): Promise<ConversationRuntimeToken> {
       const id = randomUUID();
       const enrolled = origin === "enrolled";
+      if (enrolled) {
+        await db.execute(sql`
+          UPDATE conversation_runtime_tokens
+          SET revoked_at = now(), revoke_reason = 'reenrolled'
+          WHERE seat = ${seat} AND origin = 'enrolled' AND revoked_at IS NULL`);
+      }
       await db.execute(sql`
         INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
           enrolled_via, runtime_id)
