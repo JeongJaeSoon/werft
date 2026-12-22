@@ -1,6 +1,6 @@
 {
-  "id": "28351da6-1dcb-4364-89a0-534b0c127108",
-  "prevId": "27962270-281a-4d81-9d0b-bfa05de4e5ac",
+  "id": "23f55b4e-6166-4ba5-8c49-b16e4afe0f3a",
+  "prevId": "f414c464-577a-47b2-8804-fb26b80d47a4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -26418,6 +26418,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "installed_lowest": {
+          "name": "installed_lowest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reduced'"
+        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -26583,6 +26590,10 @@
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
           "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+        },
+        "launch_plans_installed_lowest_check": {
+          "name": "launch_plans_installed_lowest_check",
+          "value": "\"launch_plans\".\"installed_lowest\" IN ('reduced', 'standard', 'highest')"
         },
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",

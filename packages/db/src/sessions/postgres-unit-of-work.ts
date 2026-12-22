@@ -221,7 +221,7 @@ import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
-import { usageRecord } from "./usage-record.ts";
+import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
@@ -1296,7 +1296,8 @@ const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id =
 type ReaderSources = Pick<
   SessionSourceParticipation,
   "directSourceDeletedAt" | "firstTurnDeletedAt" | "titleDeletedAt"
->;
+> &
+  Parameters<typeof startingRoutinesOf>[2];
 
 /** When Slack deleted the turn's instruction (directSourceDeletedAt). */
 const turnSourceDeletedAt = (sources: ReaderSources) =>
@@ -1513,12 +1514,11 @@ export function createPostgresSessionReader(
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
+    const startingRoutineOf = await startingRoutinesOf(executor, rows, sources);
     const releaseIds = [
       ...new Set(rows.flatMap(({ session }) => session.agentReleaseId ?? [])),
     ];
-    // Turn 1's actor started the session; a takeover rewrites
-    // created_by_user_id but leaves it. A session whose turn 1 names no actor
-    // falls back to created_by_user_id.
+    // Turn 1 preserves the original actor across a takeover.
     const firstTurns = await executor
       .select({
         sessionId: turns.sessionId,
@@ -1627,6 +1627,7 @@ export function createPostgresSessionReader(
       );
       return {
         id: row.id,
+        ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
         preview: row.preview,
         agent_hidden:
@@ -1769,7 +1770,6 @@ export function createPostgresSessionReader(
             .where(
               and(
                 sessionFilter(db, sources, ownerId, query, viewer),
-                query.status ? publicStatusIs(query.status) : undefined,
                 query.last_turn_cut_off === undefined
                   ? undefined
                   : query.last_turn_cut_off === "true"
