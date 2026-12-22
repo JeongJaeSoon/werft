@@ -10,6 +10,8 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { changeBindingListen } from "./surface-binding-listen.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -58,8 +60,15 @@ integration("a channel's listen change on PostgreSQL", () => {
         [workspaceId, userId],
       );
       await client.query(
-        "INSERT INTO agents (id, workspace_id, slug, name, status, proactive_enabled) VALUES ($1, $2, $3, 'a', 'active', true)",
-        [agentId, workspaceId, `a-${agentId.slice(0, 8)}`],
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, proactive_enabled) VALUES ($1, $2, $3, $4, 'a', 'active', true)",
+        ),
+        [
+          agentId,
+          workspaceId,
+          await fixtureTeamSql(client, workspaceId),
+          `a-${agentId.slice(0, 8)}`,
+        ],
       );
       await client.query(
         "INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id) VALUES ($1, $2, $3, 'T0RACE', 'U0BOT')",
