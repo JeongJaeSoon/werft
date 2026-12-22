@@ -859,11 +859,15 @@ describe("a session pinned to an agent release", () => {
     };
     expect(await refused({})).toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
-      message: expect.stringContaining("claude-opus-5-5"),
+      message: expect.stringMatching(
+        /claude-opus-5-5 .*; choose a model the connection offers in the agent's settings and save$/,
+      ),
     });
     expect(await refused({ model: "claude-fable-5-1" })).toMatchObject({
       code: "UNSUPPORTED_CAPABILITY",
-      message: expect.stringContaining("claude-fable-5-1"),
+      message: expect.stringMatching(
+        /claude-fable-5-1 .*; name a model the connection offers$/,
+      ),
     });
   });
 
