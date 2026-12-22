@@ -384,7 +384,7 @@ describe("워크스페이스 설정", () => {
       document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe(
-      "켜 두면 worker가 api.anthropic.com에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 꺼야 WebFetch가 동작합니다.",
+      "기본은 꺼짐입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
     );
     const user = await setupUser();
     await user.click(toggle);
@@ -399,7 +399,7 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("멤버는 WebFetch 사전 도메인 확인을 읽기만 하고, 값이 없던 워크스페이스는 켜짐으로 읽는다", async () => {
+  test("멤버는 WebFetch 사전 도메인 확인을 읽기만 하고, 값이 없던 워크스페이스는 꺼짐으로 읽는다", async () => {
     const body = memberMe();
     const { web_fetch_preflight: _, ...older } = body.workspace?.settings ?? {};
     renderAt("/settings/workspace", {
@@ -414,7 +414,7 @@ describe("워크스페이스 설정", () => {
     });
     expect(within(region).queryByRole("switch")).toBeNull();
     expect(region.textContent).toContain(
-      "WebFetch 전에 Anthropic에 도메인을 확인합니다.",
+      "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
     );
   });
 
