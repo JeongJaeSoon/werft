@@ -2,8 +2,10 @@ import type {
   ConversationCallKey,
   ConversationId,
   ConversationKind,
+  ConversationRuntimeId,
   ConversationTopicId,
   ConversationTurnId,
+  ConversationTurnLeaseId,
   SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
@@ -13,6 +15,7 @@ import type {
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
 import type { Principal } from "../../access-control/index.ts";
+import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { ChannelMembership } from "../../surface/ports/channel-member-checkable.ts";
 import type { FollowUpTry } from "../follow-up-rules.ts";
 
@@ -51,6 +54,11 @@ export type FollowUpArmInput = {
   sourceTs: string;
   afterMinutes: number;
   note: string;
+  /** The lease the setting turn's runtime asks under. */
+  holder: {
+    runtimeId: ConversationRuntimeId;
+    leaseId: ConversationTurnLeaseId;
+  } & ConversationRuntimeTokenCaller;
 };
 
 /** What a turn that sets a follow-up is, as the server keeps it. */
@@ -74,6 +82,12 @@ export type FollowUpArm =
       replacedNote: string | null;
     }
   | { outcome: "unknown_turn" }
+  // The turn ended, or the lease is no longer the holder's.
+  | { outcome: "not_holder" }
+  // Slack deleted the post it rests on, or one the turn read.
+  | { outcome: "source_deleted" }
+  // The agent is not in the channel now.
+  | { outcome: "unbound" }
   // No Date holds the asked time.
   | { outcome: "bad_time" }
   // A person cancelled the follow-up that woke the setting turn.
@@ -228,7 +242,10 @@ export interface FollowUpStore {
    * due `afterMinutes` from the database's now (raised to the earliest).
    * One open there already is `replaced`, never refused: two sets at
    * once each succeed, one after the other. A turn woken by a follow-up a
-   * person cancelled sets none: the person's cancel ends the chain.
+   * person cancelled sets none: the person's cancel ends the chain. The
+   * turn, its lease, the posts it rests on and the channel's binding are
+   * read again in the write's transaction, and nothing is written when one
+   * no longer stands.
    */
   armAtomic(input: FollowUpArmInput): Promise<FollowUpArm>;
   /**

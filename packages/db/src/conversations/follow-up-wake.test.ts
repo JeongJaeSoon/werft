@@ -36,6 +36,7 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
   type FollowUpWorld,
+  followUpArm,
   followUpArmInput,
   followUpDueSince,
   followUpPlace,
@@ -88,19 +89,12 @@ describe("waking a due follow-up", () => {
       topic?: ConversationTopicId;
       arming?: "decided" | "running" | "no_decision" | "voided_by_delete";
       agoMs?: number;
-      /** The topic's conversation, when it is not the world's channel. */
-      conversationId?: FollowUpWorld["conversationId"];
+      /** The post its arming turn read, when not `READ_TS`. */
+      read?: string;
     } = {},
   ): Promise<FollowUpRecord> {
     const topic = options.topic ?? topicId;
-    const turnId = await followUpTurn(
-      db,
-      {
-        ...world,
-        conversationId: options.conversationId ?? world.conversationId,
-      },
-      topic,
-    );
+    const turnId = await followUpTurn(db, world, topic);
     await client.query(
       "UPDATE conversation_turns SET sources = $2::jsonb WHERE id = $1",
       [
@@ -110,14 +104,14 @@ describe("waking a due follow-up", () => {
             {
               team_id: FOLLOW_UP_TEAM,
               channel_id: FOLLOW_UP_CHANNEL,
-              ts: READ_TS,
+              ts: options.read ?? READ_TS,
             },
           ],
           inherited: [],
         }),
       ],
     );
-    const armed = await store().armAtomic(followUpArmInput(world, turnId));
+    const armed = await followUpArm(db, followUpArmInput(world, turnId));
     if (armed.outcome !== "armed") throw new Error(armed.outcome);
     const arming = options.arming ?? "decided";
     if (arming !== "running") {
@@ -429,7 +423,12 @@ describe("waking a due follow-up", () => {
        VALUES ($1, $2, $3, $4, 'dm')`,
       [dmTopic, world.workspaceId, world.agentId, dm.id],
     );
-    const followUp = await due({ topic: dmTopic, conversationId: dm.id });
+    // No set writes one in a DM: moved there after.
+    const followUp = await due();
+    await client.query(
+      "UPDATE conversation_follow_ups SET conversation_id = $2, topic_id = $3 WHERE id = $1",
+      [followUp.id, dm.id, dmTopic],
+    );
     expect(await wake(followUp)).toEqual(dropped("channel_unreachable"));
     expect(await rowOf(followUp.id)).toEqual(droppedRow("channel_unreachable"));
     expect(await ownTurns()).toEqual([]);
@@ -764,7 +763,8 @@ describe("waking a due follow-up", () => {
     const mine = await due({ agoMs: -MINUTE });
     const other = await followUpWorld(db);
     const otherTopic = await followUpThread(db, other, THREAD_TS);
-    const theirs = await store().armAtomic(
+    const theirs = await followUpArm(
+      db,
       followUpArmInput(other, await followUpTurn(db, other, otherTopic)),
     );
     if (theirs.outcome !== "armed") throw new Error(theirs.outcome);
@@ -791,7 +791,8 @@ describe("waking a due follow-up", () => {
       agentId: neighbourId,
       conversationId: neighbourConversation.id,
     };
-    const neighbours = await store().armAtomic(
+    const neighbours = await followUpArm(
+      db,
       followUpArmInput(
         neighbour,
         await followUpTurn(
@@ -963,6 +964,8 @@ describe("waking a due follow-up", () => {
       const unwoken = await due({
         topic: await followUpThread(db, world, "1700000000.000902"),
         agoMs: -MINUTE,
+        // A set on a post already deleted is refused.
+        read: "1700000000.000160",
       });
       from = statements.length;
       await deletePost(logged, SOURCE_TS);
@@ -1062,7 +1065,8 @@ describe("waking a due follow-up", () => {
     );
     expect(origin.rows).toEqual([{ origin: "m2" }]);
     await store().wokenAtomic({ id: followUp.id, turnId: turn.turnId });
-    const next = await store().armAtomic(
+    const next = await followUpArm(
+      db,
       followUpArmInput(world, turn.turnId, { note: "look again tomorrow" }),
     );
     expect(next).toMatchObject({

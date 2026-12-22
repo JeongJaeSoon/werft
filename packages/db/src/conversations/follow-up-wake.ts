@@ -205,6 +205,29 @@ export async function dropFollowUpsOfAgent(
   );
 }
 
+/** What a follow-up rests on: all its arming turn read, and the post at `ts` it answered. */
+export function followUpSources(
+  stored: unknown,
+  post: { teamId: string | null; channelId: string | null; ts: string },
+) {
+  const read = sourceSetOf(stored);
+  const answered =
+    post.teamId === null || post.channelId === null
+      ? null
+      : placeSource({
+          teamId: post.teamId,
+          channelId: post.channelId,
+          ts: post.ts,
+        });
+  return storedSourceSet({
+    ...read,
+    direct:
+      answered === null || read.direct.some((key) => sameSource(key, answered))
+        ? read.direct
+        : [...read.direct, answered],
+  });
+}
+
 type Seen = {
   agent_id: string;
   conversation_id: ConversationId;
@@ -256,24 +279,11 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
         SELECT state, sources FROM conversation_turns
         WHERE id = ${seen.armed_turn_id}::uuid`),
     );
-    // What the woken turn starts from: all its arming turn read, and the
-    // post that turn answered.
-    const read = sourceSetOf(armed?.sources ?? null);
-    const answered =
-      seen.team_id === null || seen.channel_id === null
-        ? null
-        : placeSource({
-            teamId: seen.team_id,
-            channelId: seen.channel_id,
-            ts: seen.source_ts,
-          });
-    const sources = storedSourceSet({
-      ...read,
-      direct:
-        answered === null ||
-        read.direct.some((key) => sameSource(key, answered))
-          ? read.direct
-          : [...read.direct, answered],
+    // What the woken turn starts from.
+    const sources = followUpSources(armed?.sources ?? null, {
+      teamId: seen.team_id,
+      channelId: seen.channel_id,
+      ts: seen.source_ts,
     });
     const deleted = await lockedDeletedSource(tx, {
       workspaceId: input.workspaceId,

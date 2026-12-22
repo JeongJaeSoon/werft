@@ -8,7 +8,10 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type FollowUpWorld,
+  followUpArm,
   followUpArmInput,
+  followUpHeld,
+  followUpPlace,
   followUpThread,
   followUpTurn,
   followUpWorld,
@@ -34,6 +37,7 @@ integration("follow-ups racing on PostgreSQL", () => {
     pool = new Pool({ connectionString: database.url, max: CALLS + 2 });
     db = drizzle(pool, { schema }) as unknown as Database;
     world = await followUpWorld(db);
+    await followUpPlace(db, world);
   }, 120_000);
 
   afterAll(async () => {
@@ -53,11 +57,17 @@ integration("follow-ups racing on PostgreSQL", () => {
     const turns = await Promise.all(
       Array.from({ length: CALLS }, () => followUpTurn(db, world, topicId)),
     );
+    // Every lease is there before the first set, so the sets alone race.
+    const holders = [];
+    for (const turnId of turns) {
+      holders.push((await followUpHeld(db, turnId)).holder);
+    }
     const results = await Promise.all(
       turns.map((turnId, i) =>
-        createPostgresFollowUpStore(db).armAtomic(
-          followUpArmInput(world, turnId, { note: `note ${i}` }),
-        ),
+        createPostgresFollowUpStore(db).armAtomic({
+          ...followUpArmInput(world, turnId, { note: `note ${i}` }),
+          holder: holders[i] as (typeof holders)[number],
+        }),
       ),
     );
     expect(results.map((result) => result.outcome)).toEqual(
@@ -87,7 +97,8 @@ integration("follow-ups racing on PostgreSQL", () => {
 
   test("cancels at once end the follow-up once", async () => {
     const topicId = await followUpThread(db, world, "1700000000.000300");
-    const armed = await createPostgresFollowUpStore(db).armAtomic(
+    const armed = await followUpArm(
+      db,
       followUpArmInput(world, await followUpTurn(db, world, topicId)),
     );
     if (armed.outcome !== "armed") throw new Error(armed.outcome);
@@ -110,7 +121,8 @@ integration("follow-ups racing on PostgreSQL", () => {
 
   test("people cancelling at once from the console end it once, with one receipt", async () => {
     const topicId = await followUpThread(db, world, "1700000000.000500");
-    const armed = await createPostgresFollowUpStore(db).armAtomic(
+    const armed = await followUpArm(
+      db,
       followUpArmInput(world, await followUpTurn(db, world, topicId)),
     );
     if (armed.outcome !== "armed") throw new Error(armed.outcome);

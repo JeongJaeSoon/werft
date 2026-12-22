@@ -179,6 +179,7 @@ export function createFollowUpTool(deps: {
         sourceTs: arming.sourceTs,
         afterMinutes: args.after_minutes,
         note: args.note,
+        holder: lease,
       });
       switch (armed.outcome) {
         case "armed":
@@ -190,7 +191,12 @@ export function createFollowUpTool(deps: {
         case "cancelled_by_person":
           return refused("cancelled_by_person");
         case "unknown_turn":
-          return { outcome: "unknown_turn" };
+        case "not_holder":
+          return { outcome: armed.outcome };
+        case "source_deleted":
+          return refused("tool_not_allowed");
+        case "unbound":
+          return refused("audience_unconfirmed");
         case "bad_time":
           // The arguments' schema takes only a time a Date holds.
           throw new Error("A follow-up's time passed its arguments' check");

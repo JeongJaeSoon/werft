@@ -12,20 +12,28 @@ import {
   type FollowUpArmInput,
   type FollowUpPageInput,
   InvalidCursorError,
+  placeSource,
   SecretKey,
+  storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import { closeSlackApp } from "../surface/slack-app-close.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
+  FOLLOW_UP_APP,
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
   type FollowUpWorld,
+  followUpArm,
   followUpArmInput,
+  followUpHeld,
+  followUpPlace,
   followUpQueuedTry,
   followUpThread,
   followUpTurn,
@@ -48,9 +56,10 @@ describe("follow-ups", () => {
 
   async function armed(
     turnId: ConversationTurnId,
-    overrides: Partial<FollowUpArmInput> = {},
+    overrides: Partial<Omit<FollowUpArmInput, "holder">> = {},
   ) {
-    const result = await store().armAtomic(
+    const result = await followUpArm(
+      db,
       followUpArmInput(world, turnId, overrides),
     );
     if (result.outcome !== "armed") throw new Error(result.outcome);
@@ -257,7 +266,8 @@ describe("follow-ups", () => {
     const turnId = await followUpTurn(db, world, topicId);
     const elsewhere = randomUUID();
     expect(
-      await store().armAtomic(
+      await followUpArm(
+        db,
         followUpArmInput(world, turnId, { workspaceId: elsewhere }),
       ),
     ).toEqual({ outcome: "unknown_turn" });
@@ -456,7 +466,8 @@ describe("follow-ups", () => {
         by: { kind: "agent" },
       });
       const elsewhere = await otherAgentWorld();
-      const theirs = await store().armAtomic(
+      const theirs = await followUpArm(
+        db,
         followUpArmInput(
           elsewhere,
           await followUpTurn(
@@ -914,7 +925,7 @@ describe("follow-ups", () => {
         state: "leased",
       });
       await cancelBy(followUp.id, await newUser());
-      expect(await store().armAtomic(followUpArmInput(world, turnId))).toEqual({
+      expect(await followUpArm(db, followUpArmInput(world, turnId))).toEqual({
         outcome: "cancelled_by_person",
       });
       expect((await rows()).map((row) => row.state)).toEqual(["cancelled"]);
@@ -946,7 +957,7 @@ describe("follow-ups", () => {
         turn: "already_started",
       });
       expect(
-        (await store().armAtomic(followUpArmInput(world, turnId))).outcome,
+        (await followUpArm(db, followUpArmInput(world, turnId))).outcome,
       ).toBe("armed");
     });
 
@@ -1074,11 +1085,122 @@ describe("follow-ups", () => {
     });
   });
 
+  describe("a set checked again as it writes", () => {
+    const noted = async () => (await rows()).filter((row) => row.note !== null);
+    const set = (turnId: ConversationTurnId) =>
+      followUpArm(db, followUpArmInput(world, turnId));
+
+    test("after the post it rests on, or one its turn read, was deleted: source_deleted", async () => {
+      const resting = await followUpTurn(db, world, topicId);
+      const read = await followUpTurn(db, world, topicId);
+      await client.query(
+        `UPDATE conversation_turns SET sources = $2::jsonb WHERE id = $1`,
+        [
+          read,
+          JSON.stringify(
+            storedSourceSet({
+              direct: [
+                placeSource({
+                  teamId: FOLLOW_UP_TEAM,
+                  channelId: FOLLOW_UP_CHANNEL,
+                  ts: "1700000000.000900",
+                }),
+              ],
+              inherited: [],
+              overflow: false,
+            }),
+          ),
+        ],
+      );
+      const marks = createPostgresSlackSourceMarkStore(db);
+      for (const ts of ["1700000000.000200", "1700000000.000900"]) {
+        await marks.markDeleted({
+          workspaceId: world.workspaceId,
+          teamId: FOLLOW_UP_TEAM,
+          channelId: FOLLOW_UP_CHANNEL,
+          ts,
+          at: new Date(),
+        });
+      }
+      expect(await set(resting)).toEqual({ outcome: "source_deleted" });
+      expect(
+        await followUpArm(
+          db,
+          followUpArmInput(world, read, { sourceTs: "1700000000.000300" }),
+        ),
+      ).toEqual({ outcome: "source_deleted" });
+      expect(await noted()).toEqual([]);
+    });
+
+    test("by a turn stopped since its admission: not_holder, and the one open there stays", async () => {
+      const first = await armed(await followUpTurn(db, world, topicId));
+      const stopped = await followUpTurn(db, world, topicId);
+      await client.query(
+        "UPDATE conversation_turns SET state = 'no_decision', ended_at = now(), end_reason = 'emergency_stopped' WHERE id = $1",
+        [stopped],
+      );
+      expect(await set(stopped)).toEqual({ outcome: "not_holder" });
+      expect((await noted()).map((row) => row.id)).toEqual([first.followUp.id]);
+    });
+
+    test("under a lease that ended, another lease's, another runtime's, or past the permit: not_holder", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      const held = await followUpHeld(db, turnId);
+      const ask = (holder = held.holder) =>
+        store().armAtomic({ ...followUpArmInput(world, turnId), holder });
+      const other = randomUUID();
+      expect(
+        await ask({
+          ...held.holder,
+          leaseId: other as typeof held.holder.leaseId,
+        }),
+      ).toEqual({ outcome: "not_holder" });
+      expect(
+        await ask({
+          ...held.holder,
+          runtimeId: conversationRuntimeIdSchema.parse(other),
+        }),
+      ).toEqual({ outcome: "not_holder" });
+      for (const [table, column] of [
+        ["conversation_turn_queue", "lease_expires_at"],
+        ["conversation_turn_permits", "expires_at"],
+      ]) {
+        const over = (when: string) =>
+          client.query(
+            `UPDATE ${table} SET ${column} = now() + interval '${when}' WHERE turn_id = $1`,
+            [turnId],
+          );
+        await over("-1 second");
+        expect(await ask()).toEqual({ outcome: "not_holder" });
+        await over("3 minutes");
+      }
+      expect(await noted()).toEqual([]);
+      expect((await ask()).outcome).toBe("armed");
+    });
+
+    test("after the agent's Slack app closed, with its turn still running: unbound", async () => {
+      await followUpPlace(db, world);
+      const turnId = await followUpTurn(db, world, topicId);
+      await db.transaction((tx) =>
+        closeSlackApp(tx, {
+          workspaceId: world.workspaceId,
+          slackAppId: randomUUID(),
+          appId: FOLLOW_UP_APP,
+          agentId: world.agentId,
+          closedBy: null,
+        }),
+      );
+      expect(await set(turnId)).toEqual({ outcome: "unbound" });
+      expect(await noted()).toEqual([]);
+    });
+  });
+
   test("a time too far to be a date is refused as bad_time and writes no row", async () => {
     const turnId = await followUpTurn(db, world, topicId);
     for (const afterMinutes of [Number.POSITIVE_INFINITY, 1e15]) {
       expect(
-        await store().armAtomic(
+        await followUpArm(
+          db,
           followUpArmInput(world, turnId, { afterMinutes }),
         ),
       ).toEqual({ outcome: "bad_time" });

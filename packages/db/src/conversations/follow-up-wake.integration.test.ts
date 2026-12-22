@@ -30,8 +30,10 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
   type FollowUpWorld,
+  followUpArm,
   followUpArmInput,
   followUpDueSince,
+  followUpHeld,
   followUpPlace,
   followUpThread,
   followUpTurn,
@@ -89,7 +91,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
       `1700000000.${String(1_000 + threads).padStart(6, "0")}`,
     );
     const turnId = await followUpTurn(db, world, topicId);
-    const armed = await store().armAtomic(followUpArmInput(world, turnId));
+    const armed = await followUpArm(db, followUpArmInput(world, turnId));
     if (armed.outcome !== "armed") throw new Error(armed.outcome);
     await endedConversationTurn(db, {
       turnId,
@@ -339,11 +341,13 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     for (let round = 0; round < ROUNDS; round++) {
       const { followUp, topicId } = await due();
       const setter = await followUpTurn(db, world, topicId);
+      const { holder } = await followUpHeld(db, setter);
       const [woke, set] = await Promise.all([
         wake(followUp),
-        store().armAtomic(
-          followUpArmInput(world, setter, { note: "the next note" }),
-        ),
+        store().armAtomic({
+          ...followUpArmInput(world, setter, { note: "the next note" }),
+          holder,
+        }),
       ]);
       expect(set).toMatchObject({ outcome: "armed", replacedNote: NOTE });
       // Written first, its turn was ended by the set; judged after, it is gone.
@@ -550,7 +554,8 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
   test("a set by another turn replaces a follow-up whose woken turn waits in the line: that try is ended once and never handed out, its old note not run on, and the new one alone is pending", async () => {
     const { followUp, topicId, turnId } = await wokenInLine();
     const setter = await followUpTurn(db, world, topicId);
-    const set = await store().armAtomic(
+    const set = await followUpArm(
+      db,
       followUpArmInput(world, setter, { note: "the next note" }),
     );
     expect(set).toMatchObject({ outcome: "armed", replacedNote: NOTE });
@@ -583,7 +588,8 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     const { topicId, turnId } = await wokenInLine();
     const taken = await take();
     expect(taken?.turn_id).toBe(turnId);
-    const set = await store().armAtomic(
+    const set = await followUpArm(
+      db,
       followUpArmInput(world, turnId, { note: "the next note" }),
     );
     expect(set).toMatchObject({
@@ -612,10 +618,12 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     for (let round = 0; round < ROUNDS; round++) {
       const { topicId, turnId } = await wokenInLine();
       const setter = await followUpTurn(db, world, topicId);
+      const { holder } = await followUpHeld(db, setter);
       const [set, taken] = await Promise.all([
-        store().armAtomic(
-          followUpArmInput(world, setter, { note: "the next note" }),
-        ),
+        store().armAtomic({
+          ...followUpArmInput(world, setter, { note: "the next note" }),
+          holder,
+        }),
         take(),
       ]);
       expect(set.outcome).toBe("armed");

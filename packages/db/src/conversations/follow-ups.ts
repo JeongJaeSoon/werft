@@ -12,6 +12,8 @@ import {
   followUpDueAt,
 } from "@werft-ai/contracts/follow-ups";
 import type {
+  FollowUpArm,
+  FollowUpArmInput,
   FollowUpCancel,
   FollowUpCancelInput,
   FollowUpListed,
@@ -28,7 +30,14 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { followUpWakes, stopUnstartedTry } from "./follow-up-wake.ts";
+import { TxSignal } from "../tx-abort.ts";
+import { lockedDeletedSource } from "./deleted-sources.ts";
+import {
+  followUpSources,
+  followUpWakes,
+  stopUnstartedTry,
+} from "./follow-up-wake.ts";
+import { leaseHeldUnder } from "./runtime-tokens.ts";
 
 type FollowUpRow = {
   id: string;
@@ -134,6 +143,39 @@ async function cancelOpen(
   return { followUp: recordOf(cancelled), turn, before: open.state };
 }
 
+const notHeld = new TxSignal<FollowUpArm>("follow_up_not_held");
+
+// The turn still running under the holder's lease and permit, read as a
+// decision reads it: locked, then the clock in a statement of its own.
+async function heldNow(
+  tx: Database,
+  { armedTurnId, holder }: FollowUpArmInput,
+): Promise<boolean> {
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id = ${armedTurnId}::uuid FOR UPDATE`);
+  const [turn] = rowsOf<{ state: string }>(
+    await tx.execute(sql`
+      SELECT state FROM conversation_turns
+      WHERE id = ${armedTurnId}::uuid FOR UPDATE`),
+  );
+  if (turn?.state !== "running") return false;
+  const [lease] = rowsOf<{ held: boolean }>(
+    await tx.execute(sql`
+      SELECT p.expires_at > clock_timestamp() AND EXISTS (
+        SELECT 1 FROM conversation_turn_queue q
+        WHERE q.turn_id = p.turn_id AND q.state = 'leased'
+          AND q.lease_id = ${holder.leaseId}::uuid
+          AND q.runtime_id = ${holder.runtimeId}::uuid
+          AND ${leaseHeldUnder(sql.raw("q.runtime_token_id"), holder.token)}
+          AND q.lease_expires_at > clock_timestamp()
+      ) AS held
+      FROM conversation_turn_permits p
+      WHERE p.turn_id = ${armedTurnId}::uuid`),
+  );
+  return lease?.held === true;
+}
+
 type ListedRow = FollowUpRow & {
   cursor_at: string;
   closed: boolean;
@@ -225,39 +267,69 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
       };
     },
     armAtomic: (input) =>
-      db.transaction(async (tx) => {
-        const [turn] = rowsOf<{
-          agent_id: string;
-          topic_id: string;
-          now: Date | string;
-        }>(
-          await tx.execute(sql`
-            SELECT agent_id, topic_id, now() AS now FROM conversation_turns
-            WHERE id = ${input.armedTurnId}::uuid
-              AND workspace_id = ${input.workspaceId}::uuid`),
-        );
-        if (turn === undefined) return { outcome: "unknown_turn" };
-        const now = ms(turn.now);
-        const dueAt = followUpDueAt(now, input.afterMinutes);
-        if (dueAt === null) return { outcome: "bad_time" };
-        await tx.execute(lockThread(turn.topic_id));
-        // A person cancelled the follow-up that woke this turn while it
-        // ran: their cancel ends the chain, so the turn sets no next one.
-        const [shut] = rowsOf(
-          await tx.execute(sql`
+      db
+        .transaction(async (tx): Promise<FollowUpArm> => {
+          const [turn] = rowsOf<{
+            agent_id: string;
+            topic_id: string;
+            sources: unknown;
+            team_id: string | null;
+            channel_id: string | null;
+            now: Date | string;
+          }>(
+            await tx.execute(sql`
+            SELECT t.agent_id, t.topic_id, t.sources, c.team_id, c.channel_id,
+              now() AS now
+            FROM conversation_turns t
+            JOIN conversations c ON c.id = t.conversation_id
+            WHERE t.id = ${input.armedTurnId}::uuid
+              AND t.workspace_id = ${input.workspaceId}::uuid`),
+          );
+          if (turn === undefined) return { outcome: "unknown_turn" };
+          const now = ms(turn.now);
+          const dueAt = followUpDueAt(now, input.afterMinutes);
+          if (dueAt === null) return { outcome: "bad_time" };
+          // The posts' marks, the binding, then the rows: the order a delete and
+          // an app's close take them, so either waits for this or is seen by it.
+          const deleted = await lockedDeletedSource(tx, {
+            workspaceId: input.workspaceId,
+            sessionId: null,
+            sources: followUpSources(turn.sources, {
+              teamId: turn.team_id,
+              channelId: turn.channel_id,
+              ts: input.sourceTs,
+            }),
+            throughTurn: null,
+          });
+          if (deleted !== null) return { outcome: "source_deleted" };
+          const [bound] = rowsOf(
+            await tx.execute(sql`
+            SELECT 1 FROM surface_bindings b
+            JOIN slack_installations i ON i.id = b.installation_id
+            WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
+              AND b.external_surface_id = ${turn.channel_id}
+              AND i.team_id = ${turn.team_id} AND b.revoked_at IS NULL
+            FOR SHARE OF b`),
+          );
+          if (bound === undefined) return { outcome: "unbound" };
+          await tx.execute(lockThread(turn.topic_id));
+          // A person cancelled the follow-up that woke this turn while it
+          // ran: their cancel ends the chain, so the turn sets no next one.
+          const [shut] = rowsOf(
+            await tx.execute(sql`
             SELECT 1 FROM conversation_follow_ups
             WHERE woken_turn_id = ${input.armedTurnId}::uuid
               AND state = 'cancelled'
               AND end_reason = 'cancelled_by_person'
             LIMIT 1`),
-        );
-        if (shut !== undefined) return { outcome: "cancelled_by_person" };
-        const [replaced] = rowsOf<{
-          id: string;
-          note: string;
-          woken_turn_id: string | null;
-        }>(
-          await tx.execute(sql`
+          );
+          if (shut !== undefined) return { outcome: "cancelled_by_person" };
+          const [replaced] = rowsOf<{
+            id: string;
+            note: string;
+            woken_turn_id: string | null;
+          }>(
+            await tx.execute(sql`
             UPDATE conversation_follow_ups f
             SET state = 'replaced', note = NULL, ended_at = now(),
               held_at = NULL, end_reason = NULL
@@ -267,15 +339,18 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
               AND f.topic_id = ${turn.topic_id}::uuid
             RETURNING f.id::text AS id, prev.note,
               f.woken_turn_id::text AS woken_turn_id`),
-        );
-        // As a cancel: a try of the one replaced that has not started ends
-        // with it, so it does not run on the note handed back. The turn
-        // setting this, when it is that try, is out to its runtime and left.
-        if (replaced !== undefined) {
-          await stopUnstartedTry(tx, { ...replaced, topic_id: turn.topic_id });
-        }
-        const [armed] = rowsOf<FollowUpRow>(
-          await tx.execute(sql`
+          );
+          // As a cancel: a try of the one replaced that has not started ends
+          // with it, so it does not run on the note handed back. The turn
+          // setting this, when it is that try, is out to its runtime and left.
+          if (replaced !== undefined) {
+            await stopUnstartedTry(tx, {
+              ...replaced,
+              topic_id: turn.topic_id,
+            });
+          }
+          const [armed] = rowsOf<FollowUpRow>(
+            await tx.execute(sql`
             INSERT INTO conversation_follow_ups (
               id, workspace_id, agent_id, conversation_id, topic_id,
               armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at,
@@ -288,14 +363,23 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
               ${input.note}, 'pending'
             FROM conversation_turns WHERE id = ${input.armedTurnId}::uuid
             RETURNING *`),
-        );
-        if (armed === undefined) throw new Error("follow-up not written");
-        return {
-          outcome: "armed",
-          followUp: recordOf(armed),
-          replacedNote: replaced?.note ?? null,
-        };
-      }),
+          );
+          if (armed === undefined) throw new Error("follow-up not written");
+          // Read last, as the turn's rows come after the queue's lock that
+          // ending a try takes; a turn no longer held rolls the writes back.
+          if (!(await heldNow(tx, input))) {
+            throw notHeld.abort({ outcome: "not_holder" });
+          }
+          return {
+            outcome: "armed",
+            followUp: recordOf(armed),
+            replacedNote: replaced?.note ?? null,
+          };
+        })
+        .catch((error) => {
+          if (notHeld.caught(error)) return error.value;
+          throw error;
+        }),
     cancelAtomic: (input) =>
       db.transaction(async (tx) => {
         if (!("id" in input.target)) {
