@@ -110,7 +110,10 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
-      expect(rows(section("관리"))[0]).toEqual(["현황지금 상태와 할 일1", "/"]),
+      expect(rows(section("관리"))[0]).toEqual([
+        "현황지금 상태와 할 일 1",
+        "/",
+      ]),
     );
   });
 
