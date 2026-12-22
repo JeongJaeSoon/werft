@@ -205,6 +205,43 @@ describe("session outputs", () => {
     },
   );
 
+  test("a text output names its line count", async () => {
+    const at = (path: string, lines: number | null) => ({
+      path,
+      bytes: 2048,
+      sha256: SHA,
+      omitted: null,
+      lines,
+    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() =>
+        json(200, {
+          ...outputs,
+          items: [
+            at("out/배포 창 변경 공지.md", 12),
+            at("out/one.txt", 1),
+            at("out/big.csv", 12_345),
+            // Not counted: binary, or a checkpoint from before the count.
+            at("out/chart.png", null),
+            outputs.items[2],
+          ],
+        }),
+      ),
+    );
+    await openOutputs();
+    const section = await screen.findByRole("region", { name: /^out\/ 파일/ });
+    const row = (name: string) =>
+      within(section).getByText(name).closest("li") as HTMLElement;
+    expect(row("배포 창 변경 공지.md").textContent).toContain("12줄");
+    expect(row("배포 창 변경 공지.md").textContent).not.toContain("kB");
+    expect(row("one.txt").textContent).toContain("1줄");
+    expect(row("big.csv").textContent).toContain("12,345줄");
+    expect(row("chart.png").textContent).toContain("2kB");
+    expect(row("chart.png").textContent).not.toContain("줄");
+    expect(row("video.mp4").textContent).toContain("너무 커서 보관하지 않음");
+  });
+
   test("shows no files section while the session has no outputs", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}`,

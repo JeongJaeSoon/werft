@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
-import { useSession, useWerft } from "@werft-ai/react";
+import { useSession, useSessionControl, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
   Alert,
@@ -11,7 +11,9 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { isolatedLine, useI18n } from "../i18n/i18n.tsx";
+import { useCan } from "../auth/guard.tsx";
+import { FormError } from "../components/auth-page.tsx";
+import { errorKey, isolatedLine, useI18n } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
 
 const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
@@ -19,9 +21,10 @@ const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
 /**
  * `held`: the session's agent is emergency-stopped, so the session takes no
  * message or resume. `lifted`: the agent is on again and the session is still
- * paused by the stop. Only an agent's stop pauses a session that did not come
- * from Slack (a channel's stop pauses that channel's), so `lifted` is read
- * only there, and never while a channel's stop holds the session.
+ * paused by the stop, never while a channel's stop holds it. A server that
+ * names the agent stop that paused it says so for a Slack session too; an
+ * older one is read as before: only an agent's stop pauses a session that did
+ * not come from Slack.
  */
 export function agentStopOnSession(
   session: SessionDetail | undefined,
@@ -33,9 +36,68 @@ export function agentStopOnSession(
   return session.admission_state === "paused" &&
     session.pause_reason === "emergency_stopped" &&
     !session.emergency_stop_binding_id &&
-    session.channel !== "slack"
+    (session.agent_emergency_stop != null || session.channel !== "slack")
     ? "lifted"
     : null;
+}
+
+type Translate = ReturnType<typeof useI18n>["t"];
+type StopRecord = {
+  readonly stopped_by: { readonly name: string } | null;
+  readonly reason: string;
+};
+
+/** "Emergency stop · who · when · Reason: why", without who when none is named. */
+function stopLine(t: Translate, stop: StopRecord, at: string) {
+  return stop.stopped_by
+    ? isolatedLine(t("agent.estop.sessionLine", { at }), {
+        who: stop.stopped_by.name,
+        reason: stop.reason,
+      })
+    : isolatedLine(t("agent.estop.sessionLineUnknown", { at }), {
+        reason: stop.reason,
+      });
+}
+
+/** The way on once the agent is on again: resume the session here. */
+function ResumeAction({
+  id,
+  revision,
+  canControl,
+}: {
+  readonly id: string;
+  readonly revision: number;
+  readonly canControl: boolean;
+}) {
+  const { t } = useI18n();
+  const control = useSessionControl(id);
+  const whyId = `agent-on-why-${id}`;
+  return (
+    <>
+      {canControl ? null : (
+        <Text as="span" variant="meta" id={whyId}>
+          {t("guard.missingScope", { scope: "sessions:control" })}
+        </Text>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        disabled={!canControl || control.isPending}
+        aria-describedby={canControl ? undefined : whyId}
+        onClick={() =>
+          control.mutate({
+            action: "resume",
+            body: { expected_revision: revision },
+          })
+        }
+      >
+        {t("session.control.resume")}
+      </Button>
+      {control.error ? (
+        <FormError>{t(errorKey(control.error.code))}</FormError>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -55,6 +117,7 @@ export function useAgentStopOnSession(id: string): {
     ...agentQuery(client, agentId ?? ""),
     enabled: agentId !== undefined,
   }).data;
+  const canControl = useCan("sessions:control");
   const state = agentStopOnSession(session, agent);
   const stop = agent?.agent.emergency_stop;
   const why = t("agent.estop.sessionWhy");
@@ -86,16 +149,7 @@ export function useAgentStopOnSession(id: string): {
         <SessionStopBand
           data-status="agent-emergency-stopped"
           title={t("agent.estop.noticeText")}
-          meta={
-            stop.stopped_by
-              ? isolatedLine(t("agent.estop.sessionLine", { at }), {
-                  who: stop.stopped_by.name,
-                  reason: stop.reason,
-                })
-              : isolatedLine(t("agent.estop.sessionLineUnknown", { at }), {
-                  reason: stop.reason,
-                })
-          }
+          meta={stopLine(t, stop, at)}
           // The one way on, shown off until the agent is on again.
           action={
             <>
@@ -116,6 +170,27 @@ export function useAgentStopOnSession(id: string): {
         />
       ),
       unavailable: refused,
+    };
+  }
+  const lifted = session?.agent_emergency_stop;
+  if (state === "lifted" && lifted && session) {
+    return {
+      notice: (
+        <SessionStopBand
+          data-status="agent-on-again"
+          title={t("agent.estop.noticeText")}
+          meta={stopLine(t, lifted, formatTableDateTime(lifted.stopped_at, locale))}
+          action={
+            <ResumeAction
+              id={id}
+              revision={session.revision}
+              canControl={canControl}
+            />
+          }
+        />
+      ),
+      // Said under the composer it leaves off until the session goes on.
+      unavailable: { send: t("agent.estop.sessionOffOn") },
     };
   }
   if (state === "lifted") {

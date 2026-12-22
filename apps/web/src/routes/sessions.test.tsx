@@ -6173,6 +6173,101 @@ describe("세션 상세 레이아웃", () => {
   );
 
   test.each([
+    [2, "함께 보는 사람 2명"],
+    [1, "함께 보는 사람 1명"],
+  ] as const)(
+    "the head counts the people who see the session (%d)",
+    async (audience_count, words) => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, { ...detail, audience_count }),
+      });
+      const meta = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-slot='session-meta']",
+        );
+        if (!found?.textContent?.includes(words)) throw new Error("no count");
+        return found;
+      });
+      // The count stands for who sees it; the share's words are the details tab's.
+      expect(meta.textContent?.match(/함께 보는 사람/g)).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    [
+      {
+        id: "0a000000-0000-4000-8000-0000000000c1",
+        name: "주간 문의 요약",
+        schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
+      },
+      "루틴 · every Wednesday at 14:00 (Asia/Tokyo)에서 시작",
+      '루틴 "주간 문의 요약"이 시작했습니다',
+    ],
+    [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다"],
+  ] as const)(
+    "a routine-opened session names its routine and opens with a centred start line, not the instruction text (%o)",
+    async (routine_source, from, started) => {
+      const turn = (turn_id: string, message: string, person: boolean) => ({
+        turn_id,
+        session_id: SESSION_ID,
+        status: "completed",
+        message,
+        channel: "api",
+        created_by: person ? { user_id: USER_ID, display_name: "정서윤" } : null,
+        slack_permalink: null,
+        terminal_reason: null,
+        checkpoint_revision: null,
+        created_at: turn_id === "1" ? AT : LATER,
+        started_at: AT,
+        ended_at: AT,
+      });
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, {
+            ...detail,
+            channel: "api",
+            created_by: null,
+            routine_source,
+          }),
+        [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+          json(200, {
+            items: [
+              turn("1", "Summarize last week's inquiries.", false),
+              turn("2", "이번 주도 부탁해요", true),
+            ],
+            next_cursor: null,
+          }),
+      });
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      const list = screen.getByRole("list", { name: "이벤트" });
+      const line = await waitFor(() => {
+        const found = list.querySelector<HTMLElement>(
+          "[data-slot='session-routine-started']",
+        );
+        if (!found) throw new Error("no routine line");
+        return found;
+      });
+      expect(line.textContent).toMatch(new RegExp(`^${started} · `));
+      expect(line.closest("[data-slot='chat-message']")).toBeNull();
+      // The routine's own words are not a bubble; a person's later one is.
+      expect(
+        within(list).queryByText("Summarize last week's inquiries."),
+      ).toBeNull();
+      expect(await within(list).findByText("이번 주도 부탁해요")).toBeTruthy();
+      const meta = document.querySelector(
+        "[data-slot='session-meta']",
+      ) as HTMLElement;
+      expect(meta.textContent).toContain("요청 루틴");
+      expect(meta.textContent).toContain(from);
+      expect(meta.textContent).not.toContain("API에서 시작");
+    },
+  );
+
+  test.each([
     ["결과물", ""],
     ["상세", "?tab=info"],
   ] as const)(

@@ -506,6 +506,11 @@ export interface SessionChatProps {
   readonly viewerUserId?: string | undefined;
   /** When a finished session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
+  /**
+   * The routine that opened the session, its name null when withheld: the
+   * opening instruction is then a centred line naming it, not its words.
+   */
+  readonly routine?: { readonly name: string | null } | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -587,6 +592,7 @@ export function SessionChat({
   noApproverAction,
   viewerUserId,
   finishedAt,
+  routine,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
@@ -641,6 +647,11 @@ export function SessionChat({
     </time>
   );
   const agent = agentName || t("session.chat.agent");
+  const opening = turns?.reduce<TurnSummary | undefined>(
+    (first, turn) =>
+      first === undefined || turn.created_at < first.created_at ? turn : first,
+    undefined,
+  );
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-6">
       <output className="sr-only">{status}</output>
@@ -752,6 +763,20 @@ export function SessionChat({
                 <Text variant="meta" className="text-center">
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
+                </Text>
+              ) : item.kind === "user" &&
+                routine &&
+                item.turn.turn_id === opening?.turn_id &&
+                !item.turn.created_by ? (
+                <Text
+                  variant="meta"
+                  data-slot="session-routine-started"
+                  className="text-center [overflow-wrap:anywhere]"
+                >
+                  {routine.name === null
+                    ? t("session.chat.routineStartedWithheld")
+                    : t("session.chat.routineStarted", { name: routine.name })}{" "}
+                  · {time(item.at)}
                 </Text>
               ) : item.kind === "user" ? (
                 <ChatMessage

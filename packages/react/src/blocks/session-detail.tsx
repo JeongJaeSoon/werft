@@ -438,6 +438,16 @@ export function SessionDetail({
             turns={turns.data?.items}
             agentName={detail.agent?.name}
             viewerUserId={viewerUserId}
+            routine={
+              detail.routine_source
+                ? {
+                    name:
+                      "name" in detail.routine_source
+                        ? detail.routine_source.name
+                        : null,
+                  }
+                : undefined
+            }
             working={working}
             finishedAt={
               finished ? sessionEndedAt(detail, events.events) : undefined

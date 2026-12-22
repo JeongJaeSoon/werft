@@ -700,9 +700,16 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
               icon={FileText}
               title={<span title={item.path}>{name}</span>}
               meta={
-                item.omitted === null
-                  ? formatBytes(item.bytes, locale)
-                  : t("session.outputs.tooLarge")
+                item.omitted !== null
+                  ? t("session.outputs.tooLarge")
+                  : // A text file names its lines; an uncounted one its size.
+                    item.lines == null
+                    ? formatBytes(item.bytes, locale)
+                    : item.lines === 1
+                      ? t("session.outputs.lines.one")
+                      : t("session.outputs.lines", {
+                          count: item.lines.toLocaleString(locale),
+                        })
               }
               aside={
                 item.omitted === null ? (

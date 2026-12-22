@@ -6,6 +6,8 @@ export const outputsKo = {
     "바뀐 파일이 많아 일부만 보입니다. 체크포인트마다 바뀐 파일은 활동 탭에서 봅니다.",
   "session.outputs.download": "{name} 내려받기",
   "session.outputs.tooLarge": "너무 커서 보관하지 않음",
+  "session.outputs.lines": "{count}줄",
+  "session.outputs.lines.one": "1줄",
   "session.outputs.empty": "아직 결과물이 없습니다.",
   "session.achievements.title": "성과",
   "session.achievements.description":
@@ -159,6 +161,8 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "変更したファイルが多いため一部だけ表示しています。チェックポイントごとの変更はアクティビティタブで見られます。",
   "session.outputs.download": "{name} をダウンロード",
   "session.outputs.tooLarge": "大きすぎるため保存されていません",
+  "session.outputs.lines": "{count}行",
+  "session.outputs.lines.one": "1行",
   "session.outputs.empty": "まだ成果物はありません。",
   "session.achievements.title": "成果",
   "session.achievements.description":
@@ -319,6 +323,8 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "Too many files changed to list them all. Each checkpoint's changes are in the activity tab.",
   "session.outputs.download": "Download {name}",
   "session.outputs.tooLarge": "Too large to keep",
+  "session.outputs.lines": "{count} lines",
+  "session.outputs.lines.one": "1 line",
   "session.outputs.empty": "No outputs yet.",
   "session.achievements.title": "Achievements",
   "session.achievements.description":

@@ -102,6 +102,27 @@ describe("세션이 에이전트 긴급 정지로 멈췄는지", () => {
     ).toBeNull();
   });
 
+  test("다시 켠 뒤: 서버가 세션을 멈춘 에이전트 정지를 알려 주면 Slack 세션도 다시 켜졌다고 읽는다", () => {
+    const record = { stopped_at: AT, stopped_by: null, reason: "키 유출 의심" };
+    expect(
+      agentStopOnSession(
+        session({ channel: "slack", agent_emergency_stop: record }),
+        agent(null),
+      ),
+    ).toBe("lifted");
+    // A channel's stop still holds it: not the agent's.
+    expect(
+      agentStopOnSession(
+        session({
+          channel: "slack",
+          agent_emergency_stop: record,
+          emergency_stop_binding_id: crypto.randomUUID(),
+        }),
+        agent(null),
+      ),
+    ).toBeNull();
+  });
+
   test("다시 켠 뒤: Slack에서 오지 않아 에이전트 정지로만 멈출 수 있는 세션은 다시 켜졌다고 읽는다", () => {
     expect(agentStopOnSession(session(), agent(null))).toBe("lifted");
     expect(
@@ -236,6 +257,80 @@ describe("세션 화면의 긴급 정지 띠", () => {
         "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       ),
     ).toBeNull();
+  });
+
+  test.each(["web", "slack"] as const)(
+    "a stopped session keeps the red stop band with restart after the agent is switched back on, Slack sessions too (%s)",
+    async (channel) => {
+      const user = await setupUser();
+      const resumed: unknown[] = [];
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...routes(
+          agentServer().routes,
+          session({ channel, agent_emergency_stop: STOPPED }),
+        ),
+        [`POST /v1/sessions/${SESSION_ID}/resume`]: async (
+          request: Request,
+        ) => {
+          resumed.push(await request.json());
+          return json(202, {
+            receipt_id: crypto.randomUUID(),
+            receipt_status: "accepted",
+          });
+        },
+      });
+      const band = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-status=agent-on-again]",
+        );
+        if (!found) throw new Error("no band yet");
+        return found;
+      });
+      expect(band.dataset.slot).toBe("session-stop-band");
+      expect(band.textContent).toContain(
+        "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      );
+      expect(
+        within(band).getByText("키 유출 의심").parentElement?.textContent,
+      ).toMatch(/^긴급 정지 · 정서윤 · .* · 이유: 키 유출 의심$/);
+      // The long word sits under the composer it leaves off.
+      const field = screen.getByRole("textbox", { name: "다음 지시" });
+      const described = (field.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((ref) => document.getElementById(ref)?.textContent);
+      expect(described).toContain(
+        "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
+      );
+      const resume = within(band).getByRole("button", { name: "다시 시작" });
+      expect(resume.hasAttribute("disabled")).toBe(false);
+      await user.click(resume);
+      await waitFor(() =>
+        expect(resumed).toEqual([{ expected_revision: 1 }]),
+      );
+    },
+  );
+
+  test("다시 켠 뒤 띠의 [다시 시작]은 sessions:control이 없으면 꺼지고 까닭을 말한다", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(
+        agentServer().routes,
+        session({ agent_emergency_stop: STOPPED }),
+      ),
+      "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
+    });
+    const band = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-status=agent-on-again]",
+      );
+      if (!found) throw new Error("no band yet");
+      return found;
+    });
+    const resume = within(band).getByRole("button", { name: "다시 시작" });
+    expect(resume.hasAttribute("disabled")).toBe(true);
+    expect(
+      document.getElementById(resume.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("sessions:control 권한이 있어야 할 수 있습니다.");
   });
 
   test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 끝내기]는 켜져 있다", async () => {
