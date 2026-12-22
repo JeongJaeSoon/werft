@@ -60,6 +60,23 @@ export async function toolWorking(
   return cpuTicks >= WORKING_CPU_TICKS || ioBytes >= WORKING_IO_BYTES;
 }
 
+/** What `watchStall` times a turn that starts now by. */
+export function stallClock(
+  host: {
+    engines?: Parameters<typeof toolWorking>[0];
+    timeouts: { maxTurnMs: number };
+  },
+  run: AgentRun,
+  stallAfterSec: number,
+) {
+  const afterMs = stallAfterSec * 1000;
+  const until = performance.now() + host.timeouts.maxTurnMs;
+  return {
+    afterMs,
+    working: () => toolWorking(host.engines, run, afterMs, until),
+  };
+}
+
 /**
  * Calls `onStall` once `afterMs` passes with no `touch`. While `waiting`
  * holds, the time does not run out: it starts over from when the wait ends.
