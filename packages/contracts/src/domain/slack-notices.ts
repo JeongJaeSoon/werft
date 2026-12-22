@@ -165,8 +165,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   statusMuted: "이 스레드는 음소거돼 있어요.",
   statusLate: "답이 늦어지고 있어요.",
   statusNoRead: "이 작업의 상태를 볼 수 없어요.",
-  // What a progress line already out is edited into as its thread is muted.
-  mentionMuted: "이 스레드를 음소거해서 진행 안내는 여기서 마쳐요.",
+  // What a progress line or message already out is edited into as its thread
+  // is muted: the work goes on, only its guidance stops.
+  mentionMuted:
+    "음소거해서 진행 안내를 멈췄어요. 지금 상태는 !status로 볼 수 있어요.",
   // `!mute` / `!unmute`: the first two said in the thread, the rest to the
   // writer alone.
   muteOn:
@@ -609,7 +611,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusLate: "回答が遅れています。",
     statusNoRead: "この作業の状態は見られません。",
     mentionMuted:
-      "このスレッドをミュートしたため、進み具合のお知らせはここで終わります。",
+      "ミュートしたため、進み具合のお知らせを止めました。今の状態は !status で確認できます。",
     muteOn:
       "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
     muteOff: "また答えます。",
@@ -951,7 +953,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusMuted: "This thread is muted.",
     statusLate: "The answer is running late.",
     statusNoRead: "You can't see the status of this task.",
-    mentionMuted: "This thread is muted, so progress updates end here.",
+    mentionMuted:
+      "Progress updates are off because this thread is muted. Use !status to see where things stand.",
     muteOn:
       "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
     muteOff: "I'll answer here again.",

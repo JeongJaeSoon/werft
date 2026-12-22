@@ -3,10 +3,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { slackNoticeText } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+// First: imported alone, the notices' modules loop into an uninitialized one.
+import "./slack-outbox.ts";
+import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -135,9 +139,10 @@ async function line(c: {
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
        installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-       session_id, session_link_id, progress_key, status, slack_ts)
+       session_id, session_link_id, progress_key, status, slack_ts,
+       slack_user_id)
      VALUES ($1, $2, $3, $4, $5, $6, 'C1', $7, $8, $9, $10, $11, $12, $13,
-       $14)`,
+       $14, $15)`,
     [
       randomUUID(),
       WORKSPACE,
@@ -153,6 +158,7 @@ async function line(c: {
       c.kind === "progress" ? `progress:${LINK}` : null,
       c.status ?? "pending",
       c.status === "sent" ? "900.000200" : null,
+      c.kind === "notice" ? "U1" : null,
     ],
   );
 }
@@ -175,6 +181,8 @@ const GOES = [
   { kind: "failure_notice", key: `needs_person:${LINK}:recovery:1` },
   { kind: "input_notice", key: `prompt:${LINK}:req-1` },
   { kind: "failure_notice", key: "session_cleanup_notice:notice-1" },
+  // A budget refusal told to its requester alone.
+  { kind: "notice", key: `failure:${LINK}:3` },
 ];
 const HELD = [
   { kind: "reply", key: `reply:${LINK}:1` },
@@ -202,6 +210,145 @@ test("a muted thread takes only its failures, the cards and lines that wait on a
   await mute();
   for (const row of [...GOES, ...HELD]) await line(row);
   expect(await sends()).toEqual(GOES.map((row) => row.key).sort());
+});
+
+/** A link's person, reachable on Slack as a caller-limit refusal needs. */
+async function requester() {
+  const [userId, account] = [randomUUID(), randomUUID()];
+  await client.query(
+    `INSERT INTO users (id, email, display_name)
+     VALUES ($1, 'a@example.invalid', 'A')`,
+    [userId],
+  );
+  await client.query(
+    `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+       external_tenant, external_user_id, status, verified_via, verified_at)
+     VALUES ($1, $2, $3, 'slack', 'T1', 'U1', 'active', 'oidc', now())`,
+    [account, WORKSPACE, userId],
+  );
+  return { method: "slack_link", linked_account_id: account };
+}
+
+test("a muted thread is told once that no one may answer, that work was not saved or did not come back, and why its requester was refused", async () => {
+  await mute();
+  const notices = slackSessionThreadNotices;
+  const at = { sessionId: SESSION, pointerRevision: 3 };
+  const auth = await requester();
+  const write = async () => {
+    await notices.enqueueNoApproverNotice(db, {
+      sessionId: SESSION,
+      requestId: "req-1",
+      text: "no approver",
+      locale: "ko",
+    });
+    await notices.enqueueCheckpointFallbackNotices(db, {
+      ...at,
+      restoredRevision: 2,
+    });
+    await notices.enqueueCheckpointUnrestoredNotices(db, {
+      sessionId: SESSION,
+      restoredRevision: 2,
+      unrestored: { paths: ["a"], count: 1 },
+    });
+    await notices.enqueueCheckpointStorageLimitNotices(db, {
+      ...at,
+      limitBytes: 1,
+    });
+    await notices.enqueueCheckpointRefusalNotices(
+      db,
+      { pendingReason: "transcript_too_large" },
+      at,
+    );
+    await notices.enqueueCallerLimitedNotice(db, {
+      sessionId: SESSION,
+      requesterAuth: auth,
+      dimension: "concurrency",
+      onceKey: "once-1",
+    });
+    // Not among them: a warning while there is room, a stopped repository.
+    await notices.enqueueTranscriptNearFullNotices(db, SESSION, 1);
+    await notices.enqueueRepositoryStop(db, {
+      sessionId: SESSION,
+      repository: "o/r",
+      reason: "invalid",
+    });
+  };
+  await write();
+  await write();
+  expect(await sends()).toHaveLength(6);
+});
+
+test("a muted link's failed web turn is still due its failure", async () => {
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status, channel,
+       ended_at, created_at)
+     VALUES ($1, 1, 'from the web', 'failed', 'web', now(),
+       now() - interval '1 minute')`,
+    [SESSION],
+  );
+  expect(await outbox().unansweredTurns(10)).toEqual([]);
+  await mute();
+  expect((await outbox().unansweredTurns(10)).map((t) => t.turnId)).toEqual([
+    1,
+  ]);
+});
+
+test("a muted link whose closed session ran a cut-off turn again twice closes", async () => {
+  await turn(1, "failed");
+  await turn(2, "failed");
+  await turn(3, "completed");
+  await client.exec(
+    `UPDATE turns SET prepended_turn = (SELECT id FROM turns p
+         WHERE p.sequence = turns.sequence - 1),
+       prepend_skip_reason = 'retry' WHERE sequence > 1`,
+  );
+  await mute();
+  for (const { turnId } of await outbox().unansweredTurns(10)) {
+    await line({ kind: "failure_notice", key: `failure:${LINK}:${turnId}` });
+  }
+  await client.exec("UPDATE sessions SET admission_state = 'closed'");
+  expect(await outbox().closeFinishedLinks(10)).toBe(1);
+});
+
+test("muting edits the progress message into one saying its guidance stopped", async () => {
+  await client.exec("UPDATE session_links SET report_mode = 'progress'");
+  await line({
+    kind: "progress",
+    key: `progress:${LINK}:1:running`,
+    status: "sent",
+  });
+  await mute();
+  const [claim, ...more] = await outbox().claim({
+    limit: 10,
+    leaseMs: 30_000,
+  });
+  expect(more).toEqual([]);
+  if (claim === undefined) throw new Error("no claim");
+  expect(claim.body.text).toBe(
+    slackNoticeText("ko", { message: "mentionMuted" }),
+  );
+  expect(await outbox().beginSend(claim)).toMatchObject({
+    progress: { ts: "900.000200" },
+  });
+});
+
+test("a thread unmuted before the close went keeps its line, and muting again writes the close again", async () => {
+  await line({
+    kind: "failure_notice",
+    key: `failure:${LINK}:2`,
+    body: { progress_only: true },
+    status: "sent",
+  });
+  await mute();
+  await createPostgresSessionLinkStore(db).setMuted(
+    { id: LINK, sessionId: SESSION },
+    false,
+  );
+  expect(await sends()).toEqual([]);
+  await mute();
+  expect(await sends()).toEqual([
+    slackNoticeText("ko", { message: "mentionMuted" }),
+  ]);
 });
 
 test("muting edits a task's run-again line already out into one that ends it", async () => {

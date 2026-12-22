@@ -1049,7 +1049,7 @@ export function createPostgresSlackOutboxStore(
                           THEN 'reply' ELSE 'failure' END)
                         || ':' || l2.id || ':' || t.sequence
                     )))
-                  AND NOT ${completedPassed("t", sql.raw("l2"))}
+                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${retryRunAgain("t")}
                   AND NOT (l2.muted AND t.status = 'completed')
               )
               -- A progress message that went up says the work closed

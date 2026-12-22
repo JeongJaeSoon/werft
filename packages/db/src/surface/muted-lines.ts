@@ -12,12 +12,17 @@ import {
   type StoredSourceSet,
   UNSAVED_DRAIN_NOTICE_KEY_PREFIX,
 } from "@werft-ai/platform";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
+import {
+  MENTION_LATE_NOTICE_KEY_PREFIX,
+  MENTION_RESUMED_NOTICE_KEY_PREFIX,
+  MENTION_RETRY_NOTICE_KEY_PREFIX,
+  MENTION_WAIT_NOTICE_KEY_PREFIX,
+} from "./mention-turn-retries.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
 import { released } from "./slack-shared.ts";
@@ -50,19 +55,28 @@ export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
 /**
  * The other rows of a task's thread that a mute does not keep back: a turn
  * that failed or ended unknown, a card asking for an approval or an answer,
- * and the line saying a person is needed where no card asks. A turn whose
- * work a shutdown could not save is told by that line (`passesMute`), not by
- * its failure too.
+ * the lines saying a person is needed or no one may answer, the ones saying
+ * work was not saved or did not come back, and a refusal told to its
+ * requester alone. A turn whose work a shutdown could not save is told by
+ * that line (`passesMute`), not by its failure too.
  */
 export const mutedWorkTakes = (row: SQL) => sql`(
   ${row}.kind = 'input_notice'
+  OR (${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'failure:%')
+  OR (${row}.kind = 'model_notice' AND (
+    ${row}.dedupe_key LIKE 'checkpoint-fallback:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-unrestored:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-storage-limit:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-transcript-full:%'))
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
+      OR ${row}.dedupe_key LIKE 'no_approver:%'
       OR (${row}.dedupe_key LIKE 'failure:%'
         AND ${row}.body ->> 'progress_only' IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM slack_outbox ud
-          WHERE ud.session_link_id = ${row}.session_link_id
+          WHERE ud.session_id = ${row}.session_id
+            AND ud.session_link_id = ${row}.session_link_id
             AND ud.kind = 'model_notice'
             AND starts_with(ud.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})
             AND ${row}.dedupe_key = 'failure:' || ud.session_link_id::text
@@ -118,32 +132,92 @@ export async function beginMuted(
   ) {
     return undefined;
   }
-  // The close of a muted thread's progress line: an edit of that post once
-  // Slack has it, and never a post of its own.
+  // Unmuted before it went: the line it closes is left as it is. Deleted, so
+  // that muting again writes it again.
+  const [still] = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT o.id FROM slack_outbox o
+      WHERE o.id = ${id}::uuid AND (EXISTS (
+        SELECT 1 FROM conversation_topics mp
+        WHERE mp.agent_id = o.agent_id AND mp.slack_channel_id = o.channel_id
+          AND mp.slack_thread_ts = o.thread_ts AND mp.muted_at IS NOT NULL)
+      OR EXISTS (
+        SELECT 1 FROM session_links ml
+        WHERE ml.installation_id = o.installation_id
+          AND ml.channel_id = o.channel_id AND ml.thread_id = o.thread_ts
+          AND ml.muted AND ml.revoked_at IS NULL))`),
+  );
+  if (still === undefined) {
+    await tx.delete(t).where(eq(t.id, id));
+    return false;
+  }
+  // The close of a muted thread's progress line or message: an edit of that
+  // post once Slack has it, and never a post of its own.
+  const message = row.progressKey.startsWith("progress:");
   const [line] = await tx
     .select({ status: t.status, ts: t.slackTs })
     .from(t)
-    .where(eq(t.dedupeKey, row.progressKey));
+    .where(
+      message
+        ? and(
+            eq(t.progressKey, row.progressKey),
+            ne(t.id, id),
+            inArray(t.status, ["sending", "sent"]),
+          )
+        : eq(t.dedupeKey, row.progressKey),
+    )
+    // Of a message's updates, one on its way first.
+    .orderBy(sql`${t.status} <> 'sending'`)
+    .limit(1);
   if (line?.status === "pending" || line?.status === "sending") {
     return update({ nextAttemptAt: sql`now() + interval '1 second'` });
   }
   if (line?.status !== "sent" || line.ts === null) return drop();
-  return { ts: line.ts, reposted: true };
+  // A message is edited as its own updates are.
+  return message ? undefined : { ts: line.ts, reposted: true };
 }
 
 /**
  * Edits the thread's progress lines that are out, or may still go, into one
- * saying they end here, so none is left promising what a muted thread will
- * not get. Each edit is a `progress` row keyed by the line's own dedupe key;
- * a line that never reached Slack takes none (see the send's begin).
+ * saying the guidance stops here, so none is left promising what a muted
+ * thread will not get: its mentions' lines and, with `link` (a task's thread
+ * muted), the task's run-again lines and its progress message. Each edit is a
+ * `progress` row keyed by what it edits; a line that never reached Slack
+ * takes none (see the send's begin).
  */
 export async function closeProgressLines(
   tx: Database,
   thread: { agentId: string; channelId: string; threadTs: string },
+  link?: { id: string; sessionId: string },
 ): Promise<void> {
+  // By the lines' own keys and the link's indexes: no walk of the thread's
+  // rows, which no index serves.
+  const mentionKeys = sql`ARRAY(
+    SELECT k.prefix || q.input_id::text
+    FROM conversation_topics p
+    JOIN conversation_turn_queue q ON q.topic_id = p.id
+    CROSS JOIN (VALUES (${MENTION_RETRY_NOTICE_KEY_PREFIX}::text),
+      (${MENTION_WAIT_NOTICE_KEY_PREFIX}),
+      (${MENTION_LATE_NOTICE_KEY_PREFIX}),
+      (${MENTION_RESUMED_NOTICE_KEY_PREFIX})) k (prefix)
+    WHERE p.agent_id = ${thread.agentId}::uuid
+      AND p.slack_channel_id = ${thread.channelId}
+      AND p.slack_thread_ts = ${thread.threadTs})`;
+  const ofLink =
+    link === undefined
+      ? sql``
+      : sql`OR (o.session_id = ${link.sessionId}::uuid
+          AND o.session_link_id = ${link.id}::uuid)
+        OR o.id = (SELECT m.id FROM slack_outbox m
+          JOIN session_links ml ON ml.id = ${link.id}::uuid
+          WHERE m.installation_id = ml.installation_id
+            AND m.progress_key = 'progress:' || ml.id
+            AND m.status IN ('pending', 'sending', 'sent')
+            AND NOT starts_with(m.dedupe_key, ${CLOSED_LINE_KEY_PREFIX})
+          ORDER BY m.seq DESC LIMIT 1)`;
   const lines = rowsOf<{
     id: string;
-    dedupe_key: string;
+    edits: string;
     workspace_id: string;
     agent_id: string;
     app_id: string;
@@ -154,14 +228,13 @@ export async function closeProgressLines(
     locale: UserLocale | null;
   }>(
     await tx.execute(sql`
-      SELECT o.id, o.dedupe_key, o.workspace_id, o.agent_id,
-        o.slack_app_id AS app_id, o.installation_id, o.channel_id,
-        o.thread_ts, o.sources, o.body ->> 'locale' AS locale
+      SELECT o.id, coalesce(o.progress_key, o.dedupe_key) AS edits,
+        o.workspace_id, o.agent_id, o.slack_app_id AS app_id,
+        o.installation_id, o.channel_id, o.thread_ts, o.sources,
+        o.body ->> 'locale' AS locale
       FROM slack_outbox o
-      WHERE o.agent_id = ${thread.agentId}::uuid
-        AND o.channel_id = ${thread.channelId}
-        AND o.thread_ts = ${thread.threadTs}
-        AND ${progressLine(sql.raw("o"))}
+      WHERE (o.dedupe_key = ANY (${mentionKeys}) ${ofLink})
+        AND (o.progress_key IS NOT NULL OR ${progressLine(sql.raw("o"))})
         AND o.status IN ('pending', 'sending', 'sent')`),
   );
   for (const line of lines) {
@@ -185,7 +258,7 @@ export async function closeProgressLines(
             text: slackNoticeText(locale, { message: "mentionMuted" }),
             locale,
           }),
-          progressKey: line.dedupe_key,
+          progressKey: line.edits,
           // Under the prefix, so it counts as no answer of a turn's.
           dedupeKey: `${CLOSED_LINE_KEY_PREFIX}${line.id}`,
           // No turn: only a turn's own rows name one.

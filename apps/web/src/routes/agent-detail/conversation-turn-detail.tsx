@@ -24,6 +24,7 @@ import {
   Heading,
   Link,
   Skeleton,
+  StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -384,7 +385,7 @@ function TurnBody({
     <div className="flex min-w-0 flex-col gap-4">
       {turn.withheld ? <Missing state="withheld" /> : null}
       {turn.waiting ? (
-        <Text variant="sub">{t(WAITING_LABEL[turn.waiting])}</Text>
+        <StatusText status="run">{t(WAITING_LABEL[turn.waiting])}</StatusText>
       ) : null}
       <Part title={t("agent.conversations.detail.message")}>
         {messages.length === 0 && slackOnly ? (

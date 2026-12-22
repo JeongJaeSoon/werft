@@ -108,7 +108,7 @@ export async function enqueueNoApproverNotice(
     locale: UserLocale;
   },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
-  const link = await sessionNoticeThread(tx, input.sessionId);
+  const link = await sessionNoticeThread(tx, input.sessionId, "through_mute");
   if (!link) return "no_thread";
   const [row] = await tx
     .insert(slackOutbox)
@@ -140,6 +140,7 @@ export async function enqueueNoApproverNotice(
  * session with none (started from the web or the API, or its thread muted,
  * silent or closed). The language is the one of whoever started the session.
  * Share-locked against closeFinishedLinks: a closed link takes no new row.
+ * `through_mute` is for a line `!mute` does not keep back (mutedWorkTakes).
  * `any` is for the one line that tells a session it is about to be deleted:
  * its open primary link, else the one closed last, muted or silent too, as
  * long as it is not revoked.
@@ -147,7 +148,7 @@ export async function enqueueNoApproverNotice(
 export async function sessionNoticeThread(
   tx: Database,
   sessionId: string,
-  which: "reporting" | "any" = "reporting",
+  which: "reporting" | "through_mute" | "any" = "reporting",
 ) {
   const [link] = await tx
     .select({
@@ -178,7 +179,9 @@ export async function sessionNoticeThread(
         ...(which === "any"
           ? []
           : [
-              eq(sessionLinks.muted, false),
+              which === "reporting"
+                ? eq(sessionLinks.muted, false)
+                : undefined,
               reportsTurns(sql.raw('"session_links"')),
               isNull(sessionLinks.closedAt),
             ]),
@@ -269,7 +272,8 @@ export async function enqueueCallerLimitedNotice(
   ) {
     return "not_slack";
   }
-  const link = await sessionNoticeThread(tx, input.sessionId);
+  // Told to the requester alone, so a muted thread too.
+  const link = await sessionNoticeThread(tx, input.sessionId, "through_mute");
   if (!link) return "not_slack";
   const [reader] = await tx
     .select({

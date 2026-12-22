@@ -319,7 +319,12 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
             threadTs: t.threadId,
           });
         if (changed === undefined) return false;
-        if (muted) await closeProgressLines(tx, changed);
+        if (muted) {
+          await closeProgressLines(tx, changed, {
+            id: link.id.toLowerCase(),
+            sessionId: link.sessionId.toLowerCase(),
+          });
+        }
         return true;
       });
     },

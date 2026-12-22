@@ -106,7 +106,8 @@ export const mirrorsInstructions = (link: SQL) =>
 // `instruction` row yet, or, `settled`, none past its sends: an answer waits
 // for it, a backoff included, so it never goes first. A platform turn has no
 // channel; NULL here would make `NOT owesInstruction` drop its answer. A
-// cut-off turn's run again repeats an input the thread was shown.
+// cut-off turn's run again repeats an input the thread was shown. A muted link
+// is shown no input, so nothing waits for one.
 export const owesInstruction = (
   alias: WaitingTurnAlias,
   link: SQL,
@@ -118,6 +119,7 @@ export const owesInstruction = (
   AND NOT ${turnIsRetry(alias)}
   AND ${turn.createdAt} >= ${link}.created_at
   AND ${mirrorsInstructions(link)}
+  AND NOT ${link}.muted
   AND NOT EXISTS (
     SELECT 1 FROM slack_outbox oi
     WHERE oi.dedupe_key = 'instruction:' || ${link}.id || ':' || ${turn.sequence}
