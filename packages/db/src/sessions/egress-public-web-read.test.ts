@@ -177,6 +177,7 @@ describe("public web read of an address no allowed address lists", () => {
       .where(eq(agents.id, mine.agentId));
     if (!row) throw new Error("the agent is gone");
     const otherAgent = await fixtureAgent(db, {
+      id: crypto.randomUUID(),
       workspaceId: row.workspaceId,
       slug: "another",
       name: "another",

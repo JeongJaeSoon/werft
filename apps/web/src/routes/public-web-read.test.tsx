@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
-import { json, me, memberMe, WORKSPACE_ID } from "../test-support/fake-api.ts";
+import {
+  json,
+  me,
+  memberMe,
+  RECEIPT_ID,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -149,7 +155,8 @@ describe("[보안] public web reading in the console", () => {
       "GET /v1/workspace/egress-ca": () =>
         json(200, { items: [], waiting: false }),
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      [`POST ${WORKSPACE_API}`]: () => json(200, { public_web_read: true }),
+      [`POST ${WORKSPACE_API}`]: () =>
+        json(200, { public_web_read: true, receipt_id: RECEIPT_ID }),
     });
     const toggle = await screen.findByRole("switch", {
       name: "워크스페이스 전체의 공개 웹 읽기",
