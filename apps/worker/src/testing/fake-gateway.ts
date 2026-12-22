@@ -101,6 +101,7 @@ type Queued = {
   queued?: Queue;
   contentMode?: "full" | "metadata";
   memoryAccess?: MemoryAccess;
+  preface?: { agents_md: string | null };
 };
 /** ISO times the input says it was queued at and first handed out at. */
 type Queue = { at: string; deliveredAt: string };
@@ -318,6 +319,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       queued?: Queue;
       contentMode?: "full" | "metadata";
       memoryAccess?: MemoryAccess;
+      preface?: { agents_md: string | null };
     } = {},
   ): string {
     const turnId = String(this.nextTurn);
@@ -337,6 +339,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.memoryAccess === undefined
         ? {}
         : { memoryAccess: options.memoryAccess }),
+      ...(options.preface === undefined ? {} : { preface: options.preface }),
     });
     for (const wake of this.waiting.splice(0)) wake();
     return turnId;
@@ -539,6 +542,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               ...(next.memoryAccess === undefined
                 ? {}
                 : { memory_access: next.memoryAccess }),
+              ...(next.preface === undefined ? {} : { preface: next.preface }),
               ...(this.stallAfterSec === undefined
                 ? {}
                 : { stall_after_sec: this.stallAfterSec }),

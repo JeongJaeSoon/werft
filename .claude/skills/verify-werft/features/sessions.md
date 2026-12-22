@@ -4,11 +4,11 @@
 
 ## Sub-features
 
-- `list` `GET /v1/sessions`: `relation=all|started|shared|administered`, `q`(제목 부분 일치·ID prefix), `status`, pagination. `GET /v1/sessions/counts`는 같은 relation·q의 `counts`(queued·running·needs_input·idle·failed·stopped)와 `total`을 반환한다. channel·created_by는 query가 아니라 응답 필드다.
+- `list` `GET /v1/sessions`: `relation=all|started|shared|administered`, `q`(제목 부분 일치·ID prefix), `status`, pagination. `GET /v1/sessions/counts`(쿠키만, 키는 `403 web_session_required`)는 같은 relation·q의 `counts`(queued·running·needs_input·idle·failed·stopped)와 `total`을 반환한다. channel·created_by는 query가 아니라 응답 필드다.
 - `identity` 목록·상세의 `agent`(id·name·release_version_no), `created_by`(user_id·display_name), `channel`, `repository`(id·full_name·branch). legacy 또는 해당 정보 없는 세션은 null이다. repository.branch는 clone 기준이고 push 작업 브랜치는 `agent/<session-id>`다.
 - `model` 생성 body의 선택 model은 release 연결의 모델 목록 안에서 고른다. 생략하면 release 카드 모델. 목록·상세의 model과 runtime.model로 확인한다. 웹 생성 버튼은 아직 사용할 수 없고 상세·목록은 runtime.model을 표시한다.
 - `session-create` `POST /v1/sessions` → 201 `queued`, turn 1.
-- `title` 생성 body의 선택 `title`, 없으면 첫 메시지에서 만든 제목이 목록·상세의 `title`에 있다. `PATCH /v1/sessions/{id}` `{title}`(Idempotency-Key 없음, `sessions:write`와 `sessions:read`)로 바꾸면 200 상세가 오고 SSE에 `title`을 실은 `status` 이벤트가 생긴다. curl: `ap_curl key -X PATCH "$API/v1/sessions/$SID" -H 'Content-Type: application/json' -d '{"title":"renamed"}'`.
+- `title` 생성 body의 선택 `title`, 없으면 첫 메시지에서 만든 제목이 목록·상세의 `title`에 있다. `PATCH /v1/sessions/{id}` `{title}`(Idempotency-Key 없음, 쿠키만: 키는 `403 web_session_required`)로 바꾸면 200 상세가 오고 SSE에 `title`을 실은 `status` 이벤트가 생긴다. curl: `ap_web PATCH "/v1/sessions/$SID" '{"title":"renamed"}'`.
 - `turn-complete` turn이 `completed`가 된다.
 - `events` `GET /v1/sessions/{id}/events` SSE.
 - `permission` 파일을 바꾸는 도구는 `needs_input`과 pending request를 만들고 `POST …/answers`로 허용·거절한다.

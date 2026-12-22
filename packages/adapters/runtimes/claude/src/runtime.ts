@@ -79,6 +79,38 @@ export function settingsFileDenyRules(path: string, home: string): string[] {
 }
 
 /**
+ * Deny rules for the folder where the engine writes the mods it creates during
+ * a session. A mod written there runs ahead of tool decisions, so the engine's
+ * file tools must not write into it. The engine also applies these rules to a
+ * shell write whose target it can tell, such as a redirect or `cp`, but not to
+ * every one: a script can write the file from inside an interpreter. The
+ * documented folder sits under `~/.claude`, and the engine may place it under
+ * its config directory instead, so both are denied. The engine checks every
+ * file write against `Edit` rules and matches no path on a `Write` rule.
+ */
+export function devModsDenyRules(
+  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "home">,
+): string[] {
+  const folders = new Set([
+    join(config.claudeConfigDir, "dev-mods"),
+    join(config.home, ".claude", "dev-mods"),
+  ]);
+  const rules: string[] = [];
+  for (const folder of folders) {
+    rules.push(`Edit(/${folder}/**)`);
+    const fromHome = relative(config.home, folder);
+    if (
+      fromHome !== "" &&
+      !fromHome.startsWith("..") &&
+      !fromHome.startsWith(sep)
+    ) {
+      rules.push(`Edit(~/${fromHome}/**)`);
+    }
+  }
+  return rules;
+}
+
+/**
  * Writes the settings to a fresh file and returns its path for the engine's
  * `--settings`. Rewritten on every start, so an edit made during a session
  * never outlives the engine that made it. The old file is removed first and
@@ -99,6 +131,7 @@ export function writeEngineSettings(
       deny: [
         ...(permissions.deny ?? []),
         ...settingsFileDenyRules(path, config.home),
+        ...devModsDenyRules(config),
       ],
     },
   };

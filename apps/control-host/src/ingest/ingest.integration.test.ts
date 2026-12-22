@@ -224,7 +224,8 @@ describe("two ports, one batch", () => {
     const source = await Bun.file(
       new URL("../api/listeners.ts", import.meta.url),
     ).text();
-    expect(source).toContain("maxRequestBodySize: REQUEST_BODY_MAX_BYTES * 2");
+    expect(source).toContain("? AGENT_SAVE_BODY_MAX_BYTES");
+    expect(source).toContain(": REQUEST_BODY_MAX_BYTES * 2,");
     expect(source).not.toContain("TRACE_INGEST_MAX_REQUEST_BYTES");
   });
 });

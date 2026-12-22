@@ -12,6 +12,7 @@ import {
   MANAGEMENT_ROLES,
   OUT_OF_SHARE_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
+  readOnlyAction,
   scopeOf,
 } from "./action-rules.ts";
 
@@ -72,6 +73,8 @@ describe("the tables read off the action rules", () => {
       ["judgment.read", ["admin"]],
       ["conversation_turn.read", ["admin"]],
       ["egress_denial.read", ["admin"]],
+      ["egress_access.read", ["admin"]],
+      ["launch_record.read", ["admin"]],
       ["egress_destination.read", ["admin"]],
       ["egress_request.create", ["admin"]],
       ["installation.settings.manage", ["admin"]],
@@ -102,10 +105,12 @@ describe("the tables read off the action rules", () => {
       "binding.manage",
       "conversation_turn.read",
       "credential.bind",
+      "egress_access.read",
       "egress_denial.read",
       "egress_destination.read",
       "egress_request.create",
       "judgment.read",
+      "launch_record.read",
       "routine.manage",
       "usage.agent_read",
       "usage.people_read",
@@ -153,11 +158,13 @@ describe("the tables read off the action rules", () => {
       "conversation.view",
       "conversation_turn.read",
       "credential.bind",
+      "egress_access.read",
       "egress_denial.read",
       "egress_destination.read",
       "egress_request.create",
       "installation.settings.manage",
       "judgment.read",
+      "launch_record.read",
       "member.manage",
       "routine.manage",
       "session.admin_list",
@@ -176,6 +183,23 @@ describe("the tables read off the action rules", () => {
       "workspace.emergency_stop",
       "workspace.manage",
     ]);
+  });
+});
+
+describe("readOnlyAction", () => {
+  test("four reads, and no action that changes anything", () => {
+    expect(AUTHORIZATION_ACTION_VALUES.filter(readOnlyAction).sort()).toEqual([
+      "agent.read",
+      "agent.settings_read",
+      "session.read",
+      "workspace.read",
+    ]);
+  });
+
+  test("an action it does not know is a change, whatever its name says", () => {
+    for (const action of ["session.peek", "workspace.read.all", "", "read"]) {
+      expect(readOnlyAction(action)).toBe(false);
+    }
   });
 });
 

@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   assertAttempt,
+  type ConversationRuntimeReport,
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
   derivedSecretKey,
@@ -517,6 +518,22 @@ export type PostgresConversationTurnQueue = ConversationTurnQueue & {
 };
 
 /**
+ * The last report a conversation runtime made when it asked for a turn; null
+ * when none ever asked, as on an install that runs no runtime.
+ */
+export async function conversationRuntimeReport(
+  db: Database,
+): Promise<ConversationRuntimeReport | null> {
+  const [row] = await db
+    .select({
+      turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
+      reportedAt: conversationRuntimeReports.reportedAt,
+    })
+    .from(conversationRuntimeReports);
+  return row ?? null;
+}
+
+/**
  * The turn queue in the database: what is queued outlives a restart, and
  * every API process sees the same turns. A topic's turns change under that
  * topic's lock alone, so a turn is leased to one runtime once and a topic has
@@ -910,15 +927,7 @@ export function createPostgresConversationTurnQueue(
         });
     },
 
-    async runtimeReport() {
-      const [row] = await db
-        .select({
-          turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
-          reportedAt: conversationRuntimeReports.reportedAt,
-        })
-        .from(conversationRuntimeReports);
-      return row ?? null;
-    },
+    runtimeReport: () => conversationRuntimeReport(db),
 
     async enqueue(
       turn,

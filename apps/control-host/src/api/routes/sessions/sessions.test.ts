@@ -675,19 +675,23 @@ describe("GET /v1/sessions validation", () => {
       },
       total: 3,
     };
-    const reader = app({
-      listSessions: async (_owner, query) => {
-        seen.push(query);
-        return { items: [], next_cursor: null };
+    const reader = app(
+      {
+        listSessions: async (_owner, query) => {
+          seen.push(query);
+          return { items: [], next_cursor: null };
+        },
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return counts;
+        },
+        getSession: async () => {
+          throw new Error("counts is not a session id");
+        },
       },
-      countSessions: async (_owner, query) => {
-        seen.push(query);
-        return counts;
-      },
-      getSession: async () => {
-        throw new Error("counts is not a session id");
-      },
-    });
+      undefined,
+      allowing,
+    );
     const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (
@@ -709,13 +713,17 @@ describe("GET /v1/sessions validation", () => {
   });
 
   test("answers a counts read that cannot reach storage with a retryable 503", async () => {
-    const response = await app({
-      countSessions: async () => {
-        throw Object.assign(new Error("connection terminated"), {
-          code: "57P01",
-        });
+    const response = await app(
+      {
+        countSessions: async () => {
+          throw Object.assign(new Error("connection terminated"), {
+            code: "57P01",
+          });
+        },
       },
-    }).request("/v1/sessions/counts", {
+      undefined,
+      allowing,
+    ).request("/v1/sessions/counts", {
       headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(503);
@@ -1685,6 +1693,7 @@ describe("session titles (94S-804)", () => {
     created_by: null,
     channel: null,
     slack_permalink: null,
+    slack_channel: null,
     revision: 2,
     admission_state: "active",
     status: "idle",
@@ -1799,7 +1808,7 @@ describe("session titles (94S-804)", () => {
   function patch(
     body: unknown,
     overrides: Partial<SessionUnitOfWork & SessionReader & SessionControl>,
-    authorization?: AuthorizationPolicy,
+    authorization: AuthorizationPolicy = allowing,
   ) {
     return app(overrides, undefined, authorization).request(path, {
       method: "PATCH",

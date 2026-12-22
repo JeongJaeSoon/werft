@@ -32,6 +32,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/finalize": "finishing",
   "/release": "finishing",
   "/image-packages": "other",
+  "/startup": "other",
 };
 
 const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {

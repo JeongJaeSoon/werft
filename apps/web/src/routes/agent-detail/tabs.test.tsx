@@ -15,7 +15,7 @@ import {
   USER_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
-import { usagePeriod } from "../operations.tsx";
+import { usagePeriod } from "../usage.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 const { formatExactTime, formatRelativeTime } = await import("@werft-ai/ui");
@@ -259,6 +259,7 @@ describe("에이전트 상세 탭", () => {
       "지금 쓰는 값",
       "에이전트 카드",
       "카드 원문",
+      "에이전트 지침",
       "워크스페이스 MCP 서버",
       "스킬",
       "패키지 레지스트리",
@@ -603,7 +604,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([
       [
         "배포 점검0f8b6a52",
-        "작업 상태: 작업 중",
+        "작업 상태: 진행 중",
         "세션 상태: 열림",
         "설정: 2026-10-30_14:30:28",
       ],
@@ -795,7 +796,7 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
-  test("개요 지표는 시안 순서로 답변 대기·작업 중·최근 7일 비용이고, 수는 에이전트 목록의 summary에서 읽는다", async () => {
+  test("개요 지표는 시안 순서로 답변 대기·진행 중·최근 7일 비용이고, 수는 에이전트 목록의 summary에서 읽는다", async () => {
     const { api } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
@@ -815,7 +816,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance).slice(0, 2)).toEqual([
         ["답변 대기", "2", "담당자가 답할 요청"],
-        ["작업 중", "0", "지금 실행 중인 세션"],
+        ["진행 중", "0", "지금 실행 중인 세션"],
       ]),
     );
     expect(figureTexts(glance)[2]?.[0]).toBe("최근 7일 비용추정");
@@ -834,7 +835,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance).slice(0, 2)).toEqual([
         ["답변 대기", "—", "불러오지 못함"],
-        ["작업 중", "—", "불러오지 못함"],
+        ["진행 중", "—", "불러오지 못함"],
       ]),
     );
   });
@@ -867,7 +868,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance).slice(0, 2)).toEqual([
         ["답변 대기", "—", "불러오지 못함"],
-        ["작업 중", "—", "불러오지 못함"],
+        ["진행 중", "—", "불러오지 못함"],
       ]),
     );
   });
@@ -887,7 +888,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance)).toEqual([
         ["답변 대기", "1", "담당자가 답할 요청"],
-        ["작업 중", "3", "지금 실행 중인 세션"],
+        ["진행 중", "3", "지금 실행 중인 세션"],
         ["최근 7일 비용추정", "$0.42", "제공업체 청구액과 다를 수 있음"],
       ]),
     );
@@ -971,7 +972,7 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() =>
       expect(figureTexts(glance)).toEqual([
         ["답변 대기", "—", "어드민만 볼 수 있음"],
-        ["작업 중", "—", "어드민만 볼 수 있음"],
+        ["진행 중", "—", "어드민만 볼 수 있음"],
         ["최근 7일 비용추정", "—", "어드민과 에이전트 관리자만 볼 수 있음"],
       ]),
     );

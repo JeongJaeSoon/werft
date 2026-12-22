@@ -8,10 +8,11 @@
 # apps/worker/Dockerfile for why and tests/images.test.ts for the check.
 ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
-# One stage and no `bun install`: the proxy imports nothing but Bun and its
-# own files. tests/images.test.ts fails once apps/egress-proxy/package.json
-# gains a dependency; that is when this grows the deps stage the other apps
-# have.
+# One stage and no `bun install`: the proxy imports nothing but Bun, its own
+# files and the files of @werft-ai/system copied below. tests/images.test.ts
+# fails when that list and the proxy's imports differ, or when
+# apps/egress-proxy/package.json gains another dependency; that is when this
+# grows the deps stage the other apps have.
 FROM ${BUN_IMAGE} AS runtime
 # Debian's security fixes: see APT_UPGRADE_KEY in apps/worker/Dockerfile.
 ARG APT_UPGRADE_KEY=
@@ -25,6 +26,8 @@ COPY apps/egress-proxy/package.json ./
 # The licenses of what this image ships: the Bun base.
 COPY THIRD_PARTY_NOTICES.md ./
 COPY apps/egress-proxy/src ./src
+COPY packages/system/package.json ./node_modules/@werft-ai/system/
+COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/redaction.ts packages/system/src/upstream-http.ts ./node_modules/@werft-ai/system/src/
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

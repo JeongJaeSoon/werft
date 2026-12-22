@@ -75,6 +75,7 @@ import {
   earliestUnknownTurn,
 } from "./control-locks.ts";
 import {
+  type ContinuationSources,
   closeParkedGroup,
   continuationMessage,
   parkExpiryOutcome,
@@ -854,7 +855,8 @@ function classifierOf(
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   "servedTitle" | "directSourceDeletedAt" | "continuedSources"
->;
+> &
+  Pick<ContinuationSources, "notices">;
 
 /**
  * The pending requests, with the surface's part in sources: a request lists
@@ -1142,6 +1144,9 @@ export function createPostgresPendingRequests(
           session.admissionState !== "pausing"
         ) {
           return { outcome: "source_deleted" };
+        }
+        if (session.takeoverRequiredAt !== null) {
+          return { outcome: "awaiting_takeover" };
         }
         // A preview goes on only for a person who still manages its agent,
         // whoever started it.

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   type ListMembersQuery,
+  listDepartedRequesterSessionsResponseSchema,
   listMembersResponseSchema,
   listTakeoversResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  scopesForRole,
   setAccessResponseSchema,
   takeOverSessionResponseSchema,
   updateMemberResponseSchema,
@@ -11,6 +13,7 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  callerFor,
   createAuthorizationPolicy,
   createInviteService,
   createMemberService,
@@ -24,12 +27,25 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { registerMemberRoutes } from "./members.ts";
 
 const createApiApp = recordRouteErrors("routes/access-control/members.test.ts");
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+const WORKSPACE = crypto.randomUUID();
+// A signed-in member, as the policy reads one.
+const MEMBER_CALLER = callerFor(
+  {
+    kind: "user",
+    id: crypto.randomUUID(),
+    workspace_id: WORKSPACE,
+    role: "member",
+    scopes: [...scopesForRole("member")],
+  },
+  { kind: "web" },
+  crypto.randomUUID(),
+);
 const DEPARTED = "019a0000-0000-7000-8000-0000000000c1";
 const AGENT = "5e7f9a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
 const OWNER_USER = "019a0000-0000-7000-8000-0000000000a1";
@@ -67,6 +83,17 @@ function store(overrides: Partial<MemberStore> = {}): MemberStore {
       total: 1,
     }),
     takeOver: async () => ({ outcome: "taken_over", receiptId: RECEIPT }),
+    listDepartedRequesterSessions: async () => ({
+      items: [
+        {
+          sessionId: SESSION,
+          createdAt: new Date("2026-10-11T00:00:00.000Z"),
+          departedUserId: DEPARTED,
+          departedDisplayName: "Member",
+        },
+      ],
+      total: 1,
+    }),
     ...overrides,
   };
 }
@@ -161,6 +188,8 @@ function app(
     options.person === false
       ? service
       : {
+          listDepartedRequesterSessions: (caller, agentId) =>
+            service.listDepartedRequesterSessions(asPerson(caller), agentId),
           listTakeovers: (caller, query) =>
             service.listTakeovers(asPerson(caller), query),
           takeOverSession: (caller, id, justification) =>
@@ -180,6 +209,8 @@ function app(
 }
 
 const owner = { Authorization: bearerFor("owner-a") };
+// An API key, which the /v1 middleware turns away from a person's routes.
+const key = { Authorization: keyBearerFor("owner-a") };
 
 describe("GET /v1/takeovers", () => {
   test("lists the workspace's sessions awaiting takeover", async () => {
@@ -228,7 +259,7 @@ describe("GET /v1/takeovers", () => {
     const response = await app(store(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/takeovers", { headers: owner });
+    }).request("/v1/takeovers", { headers: key });
     expect(response.status).toBe(403);
     expect((await errorOf(response)).code).toBe("FORBIDDEN");
   });
@@ -244,6 +275,67 @@ describe("GET /v1/takeovers", () => {
       { headers: owner },
     );
     expect(response.status).toBe(503);
+  });
+});
+
+describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
+  const path = `/v1/agents/${AGENT}/departed-requester-sessions`;
+
+  // A member of the workspace who administers `administers`, if anything.
+  async function asMember(administers: string | null) {
+    const service = createMemberService({
+      authorization: createAuthorizationPolicy({
+        agents: {
+          agentOf: async (_workspace, resource) => resource.id,
+          isAdmin: async (_workspace, agentId) => agentId === administers,
+        },
+      }),
+      store: store(),
+      sessions: { privateChannels: async () => [] },
+    });
+    return createApiApp({
+      registerRoutes: (router) =>
+        registerMemberRoutes(
+          router,
+          {
+            ...service,
+            listDepartedRequesterSessions: (_, agentId) =>
+              service.listDepartedRequesterSessions(MEMBER_CALLER, agentId),
+          },
+          createInviteService({ authorization: allowing, store: roleStore() }),
+        ),
+    }).request(path, { headers: owner });
+  }
+
+  test("answers the agent's admin", async () => {
+    const response = await asMember(AGENT);
+    expect(response.status).toBe(200);
+    expect(
+      listDepartedRequesterSessionsResponseSchema.parse(await response.json()),
+    ).toEqual({
+      items: [
+        {
+          session_id: SESSION,
+          created_at: "2026-10-11T00:00:00.000Z",
+          departed_user: { id: DEPARTED, display_name: "Member" },
+        },
+      ],
+      total: 1,
+    });
+  });
+
+  test("refuses another agent's admin and a member", async () => {
+    for (const administers of [crypto.randomUUID(), null]) {
+      const response = await asMember(administers);
+      expect(response.status).toBe(403);
+    }
+  });
+
+  test("answers 404 for an id that is no agent", async () => {
+    const response = await app(
+      store({ listDepartedRequesterSessions: async () => null }),
+    ).request(path, { headers: owner });
+    expect(response.status).toBe(404);
   });
 });
 
@@ -335,6 +427,8 @@ describe("POST /v1/sessions/{id}/takeover", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      SESSION,
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -351,6 +445,8 @@ describe("POST /v1/sessions/{id}/takeover", () => {
         }),
         { person: false },
       ),
+      SESSION,
+      key,
     );
     expect(response.status).toBe(403);
     expect(reached).toBe(false);
@@ -513,7 +609,7 @@ describe("GET /v1/members", () => {
     const response = await app(store(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/members", { headers: owner });
+    }).request("/v1/members", { headers: key });
     expect(response.status).toBe(403);
   });
 
@@ -530,10 +626,11 @@ describe("PATCH /v1/members/{user_id}", () => {
     api: ReturnType<typeof app>,
     body: unknown = { role: "admin" },
     id = DEPARTED,
+    caller: Record<string, string> = owner,
   ) =>
     api.request(`/v1/members/${id}`, {
       method: "PATCH",
-      headers: { ...owner, "Content-Type": "application/json" },
+      headers: { ...caller, "Content-Type": "application/json" },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
 
@@ -662,6 +759,9 @@ describe("PATCH /v1/members/{user_id}", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      { role: "admin" },
+      DEPARTED,
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -685,10 +785,11 @@ describe.each([
     api: ReturnType<typeof app>,
     body: unknown = { reason: "left the team" },
     id = DEPARTED,
+    caller: Record<string, string> = owner,
   ) =>
     api.request(`/v1/${base}/${id}/${action}`, {
       method: "POST",
-      headers: { ...owner, "Content-Type": "application/json" },
+      headers: { ...caller, "Content-Type": "application/json" },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
   const answering = (result: Awaited<ReturnType<MemberStore["setAccess"]>>) =>
@@ -765,6 +866,9 @@ describe.each([
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      { reason: "left the team" },
+      DEPARTED,
+      key,
     );
     expect(byKey.status).toBe(403);
     for (const outcome of ["actor_inactive", "elsewhere"] as const) {
@@ -797,7 +901,8 @@ describe.each([
             revokedWebSessions: 0,
             revokedPersonalKeys: 0,
             revokedLinkedAccounts: 0,
-            sessionsAwaitingTakeover: 0,
+            sessionsFrozen: 0,
+            turnsStopped: 0,
             agentsLeftWithoutAdmin: [agent],
           },
         }),

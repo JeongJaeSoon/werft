@@ -19,6 +19,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   expireParkedGroups,
 } from "./index.ts";
@@ -31,7 +32,6 @@ import {
   toolCallAudits,
   turns,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -474,6 +474,51 @@ describe("a call a park cut", () => {
       settledOutcome: "expired",
     });
   });
+});
+
+describe("who asked for the turn a judgment was made in", () => {
+  // A turn from before the requester was recorded has none.
+  test.each(["user", "routine", "agent", null])(
+    "is the turn's own on its asked and decided rows: %s",
+    async (kind) => {
+      const run = await running();
+      const id = kind === null ? null : crypto.randomUUID();
+      await db
+        .update(turns)
+        .set({ requesterKind: kind, requesterId: id })
+        .where(eq(turns.id, run.turnRowId));
+      await register(
+        run,
+        { kind: "permission", tool: "Bash", input: { command: "ls" } },
+        CALL_HASH,
+        { tool_use_id: "toolu_asked", tool: "Bash" },
+      );
+      await append(run, [
+        {
+          call_key: "t:toolu_done",
+          tool_name: "Bash",
+          tool_use_id: "toolu_done",
+          input_sha256: INPUT_SHA,
+          input_bytes: 21,
+          decision: "allow",
+          basis: "trusted_tool",
+        },
+      ]);
+      const rows = await db
+        .select({
+          phase: toolCallAudits.phase,
+          requesterKind: toolCallAudits.requesterKind,
+          requesterId: toolCallAudits.requesterId,
+        })
+        .from(toolCallAudits)
+        .where(eq(toolCallAudits.sessionId, run.sessionId))
+        .orderBy(toolCallAudits.phase);
+      expect(rows).toEqual([
+        { phase: "asked", requesterKind: kind, requesterId: id },
+        { phase: "decided", requesterKind: kind, requesterId: id },
+      ]);
+    },
+  );
 });
 
 describe("allows a resumed turn or another session may not use", () => {

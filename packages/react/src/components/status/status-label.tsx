@@ -67,10 +67,7 @@ export function StatusLabel<A extends StatusAxis>({
         data-tone={descriptor.tone}
         data-stale={stale || undefined}
       >
-        <StatusDot
-          status={spinning ? "run" : statusDot(axis, state)}
-          data-animated={spinning || undefined}
-        />
+        <StatusDot status={spinning ? "run" : statusDot(axis, state)} />
         <span className="werft-visually-hidden">{axisName}: </span>
         {/* A narrow column cuts the label, never the wait after it. */}
         <span className="flex min-w-0">

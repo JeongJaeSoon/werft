@@ -37,10 +37,8 @@ import {
   specSourceSchema,
   sseEventSchema,
   type TurnDetail,
-  type TurnSummary,
   taskClosingSchema,
   taskInterpretationSchema,
-  turnStatusSchema,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -182,6 +180,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
+import { runningRuntimeOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -197,6 +196,7 @@ import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import { resultParts } from "./result-parts.ts";
 import {
   lockedNotRunnable,
   workspaceStopRefusesInput,
@@ -214,6 +214,7 @@ import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
 import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -221,7 +222,8 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
+import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
+import { finishedTurnTimes } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
@@ -419,12 +421,13 @@ async function insertQueuedTurn(
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
- * `continued` stores a parked turn a person's input carries on.
+ * `continued` stores a parked turn a person's input carries on, and tells
+ * the thread what carrying it on ended.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
-  continued: ContinuationSources = { continuedSources: async () => null },
+  continued: ContinuationSources,
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -485,7 +488,7 @@ export function createPostgresSessionUnitOfWork(
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
         if (input.agentReleaseId !== undefined && workspaceId) {
-          // Before any lock on a team (lockAgentUse below): see lockAgentUsage.
+          // Before any other lock on a team: see lockAgentUsage.
           usage = await lockAgentUsage(
             tx,
             requester,
@@ -507,8 +510,8 @@ export function createPostgresSessionUnitOfWork(
               dimension: input.callerLimited,
             };
           }
-          // Right after the usage rows, so the rule's teams and the caller's
-          // member rows are taken in id order before lockAgentUse's.
+          // Right after the usage rows, which already hold what lockAgentUse
+          // reads again.
           limitedAgentId = await agentOfRelease(tx, input.agentReleaseId);
           if (limitedAgentId !== null) {
             callerLimit = await lockCallerLimit(tx, {
@@ -637,15 +640,10 @@ export function createPostgresSessionUnitOfWork(
         const fork =
           input.fork === undefined
             ? null
-            : await lockCopiedFork(
-                tx,
-                input.fork.id,
-                {
-                  ownerId: scope.principal,
-                  userId: input.principal.actor?.userId ?? null,
-                },
-                input.extensions,
-              );
+            : await lockCopiedFork(tx, input.fork.id, {
+                ownerId: scope.principal,
+                userId: input.principal.actor?.userId ?? null,
+              });
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
@@ -894,22 +892,21 @@ export function createPostgresSessionUnitOfWork(
         if (!session) {
           return { outcome: "not_found" };
         }
-        // Before any check of the input itself: a follow-up already queued is
-        // the answer, whatever the session would say to a new one now.
-        if (
-          platform !== undefined &&
-          (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
-        ) {
-          return { outcome: "already_queued" };
-        }
-        // No person sends the follow-up, so no sender's limit is read below;
-        // the person of the turn that pushed is held to theirs instead.
-        const followUpLimited =
-          platform === undefined
-            ? null
-            : await pushFollowUpRefusal(tx, sessionId, platform.pushRequestId);
-        if (followUpLimited !== null) {
-          return { outcome: "caller_limited", dimension: followUpLimited };
+        if (platform !== undefined) {
+          // Before any check of the input itself: a follow-up already queued
+          // is the answer, whatever the session would say to a new one now.
+          if (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
+            return { outcome: "already_queued" };
+          // No person sends the follow-up, so no sender's limit is read
+          // below; the person of the turn that pushed is held to theirs instead.
+          const dimension = await pushFollowUpRefusal(
+            tx,
+            continued.notices,
+            sessionId,
+            platform.pushRequestId,
+          );
+          if (dimension !== null)
+            return { outcome: "caller_limited", dimension };
         }
         if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
           return { outcome: "actor_inactive" };
@@ -1296,15 +1293,6 @@ async function continuationCancelled(
 }
 
 type SessionRow = typeof sessions.$inferSelect;
-type TurnRow = typeof turns.$inferSelect;
-type TurnRead = {
-  turn: TurnRow;
-  awaitingInput: boolean;
-  creatorName: string | null;
-  sourceDeletedAt: Date | null;
-  /** When the worker that last took the turn was launched. */
-  launchedAt: Date | null;
-};
 
 const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id = ${turns.sessionId})`;
 
@@ -1318,88 +1306,6 @@ const turnSourceDeletedAt = (sources: ReaderSources) =>
   sql<Date | null>`${sources.directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
-
-// result_json holds the SDK result message: its `result` and `usage` when
-// present, otherwise the whole document is the result.
-function resultParts(resultJson: unknown): {
-  result: unknown;
-  usage: unknown;
-} {
-  if (resultJson && typeof resultJson === "object") {
-    const record = resultJson as Record<string, unknown>;
-    return {
-      result: "result" in record ? record.result : resultJson,
-      usage: record.usage ?? null,
-    };
-  }
-  return { result: resultJson ?? null, usage: null };
-}
-
-// As stored: a kind or method this build does not know is shown, not dropped.
-function requesterView(row: {
-  requesterKind: string | null;
-  requesterId: string | null;
-  requesterAuth: unknown;
-}): TurnSummary["requester"] {
-  if (!row.requesterKind || !row.requesterId) return null;
-  const auth =
-    row.requesterAuth !== null &&
-    typeof row.requesterAuth === "object" &&
-    !Array.isArray(row.requesterAuth)
-      ? (row.requesterAuth as Record<string, unknown>)
-      : null;
-  const method = auth?.method;
-  const carried = auth?.carried_from;
-  return {
-    kind: row.requesterKind,
-    id: row.requesterId,
-    auth_method: typeof method === "string" && method !== "" ? method : null,
-    carried:
-      carried !== null &&
-      typeof carried === "object" &&
-      !Array.isArray(carried),
-  };
-}
-
-function summarizeTurn(
-  {
-    turn: row,
-    awaitingInput,
-    creatorName,
-    sourceDeletedAt,
-    launchedAt,
-  }: TurnRead,
-  checkpointRevision: number | null,
-): TurnSummary {
-  return {
-    turn_id: String(row.sequence),
-    session_id: row.sessionId,
-    status: turnStatusSchema.parse(publicStatus(row.status, awaitingInput)),
-    // Its instruction was deleted in Slack: withheld, not erased.
-    message: sourceDeletedAt === null ? row.message : "",
-    source_deleted_at: sourceDeletedAt?.toISOString() ?? null,
-    // One a newer build wrote reads as none.
-    channel: knownSurface(row.channel),
-    slack_permalink: row.slackMessage?.permalink ?? null,
-    created_by:
-      row.actorId === null || creatorName === null
-        ? null
-        : { user_id: row.actorId, display_name: creatorName },
-    requester: requesterView(row),
-    // A reason an engine wrote may quote what the turn read.
-    terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
-    prepended_turn_id:
-      row.prependedTurn !== null && row.prependSkipReason === null
-        ? String(row.prependedTurn)
-        : null,
-    checkpoint_revision: checkpointRevision,
-    created_at: row.createdAt.toISOString(),
-    started_at: row.startedAt?.toISOString() ?? null,
-    ended_at: row.endedAt?.toISOString() ?? null,
-    context: turnContextOf(row.resultJson),
-    timing: turnTimingOf(row, launchedAt),
-  };
-}
 
 /** A title cut or made from a deleted first message reads as none. */
 function withheldTitle(
@@ -1503,6 +1409,9 @@ export function createPostgresSessionReader(
         runtimeKind: sql<RuntimeKind | null>`${sessions.runtimeSpec} -> 'runtime' ->> 'kind'`,
         retiredCheckpointRevision: sessions.contextResetCheckpointRevision,
         workspaceId: sessions.workspaceId,
+        agentId: sql<
+          string | null
+        >`(SELECT ar.agent_id FROM agent_releases ar WHERE ar.id = ${sessions.agentReleaseId})`,
         // Any title an event set may be one made from the first turn,
         // even once a person renamed the session since.
         titleDeleted: sql<boolean>`${sources.firstTurnDeletedAt("sessions")} IS NOT NULL`,
@@ -1622,26 +1531,7 @@ export function createPostgresSessionReader(
       })
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
-    // What the finished turns ran, summed per session: idle, paused and
-    // waiting time between turns falls outside every turn.
-    const turnTimes = new Map(
-      (
-        await executor
-          .select({
-            sessionId: turns.sessionId,
-            ms: sql<string>`coalesce(sum(extract(epoch from ${turns.endedAt} - ${turns.startedAt}) * 1000), 0)`,
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.sessionId, ids),
-              isNotNull(turns.startedAt),
-              isNotNull(turns.endedAt),
-            ),
-          )
-          .groupBy(turns.sessionId)
-      ).map((row) => [row.sessionId, Math.max(0, Math.round(Number(row.ms)))]),
-    );
+    const turnTimes = await finishedTurnTimes(executor, ids);
     const cutOff = new Set(
       (
         await executor
@@ -1729,6 +1619,7 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
+    const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1760,6 +1651,8 @@ export function createPostgresSessionReader(
         // One a newer build wrote reads as none.
         channel: knownSurface(row.channel),
         slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
+        slack_channel: null,
+        slackPlace: slackPlaceOf(release?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         admission_state: row.admissionState,
         status: publicStatus(row.status, awaitingInput),
@@ -1777,6 +1670,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
@@ -2055,6 +1949,7 @@ export function createPostgresSessionReader(
                   .limit(1);
           return {
             ...summary,
+            running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
             session_limit_refused: await sessionLimitRefused(tx, sessionId),
@@ -2162,7 +2057,11 @@ export function createPostgresSessionReader(
       );
       return {
         items: page.map((read) =>
-          summarizeTurn(read, revisions.get(read.turn.id) ?? null),
+          summarizeTurn(
+            read,
+            revisions.get(read.turn.id) ?? null,
+            session.agentId,
+          ),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -2204,7 +2103,7 @@ export function createPostgresSessionReader(
             .limit(1)
         : [];
       return {
-        ...summarizeTurn(read, revisions.get(row.id) ?? null),
+        ...summarizeTurn(read, revisions.get(row.id) ?? null, session.agentId),
         result: parts.result,
         usage: parts.usage,
         attempts: attemptRows.map((attempt) => ({

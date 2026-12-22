@@ -332,6 +332,29 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO retired_catalog_mcp_notices (session_id, server)
     VALUES (${id}, 'docs')`);
+  const serverId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind,
+      tool_default)
+    SELECT ${serverId}::uuid, a.workspace_id,
+      ${`docs-${randomBytes(4).toString("hex")}`},
+      'https://docs.example.invalid/mcp', 'none', 'allow_all'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
+      session_id, turn_sequence, requester_user_id, requester_slack_user_id,
+      slack_team_id, slack_channel_id, slack_thread_ts, offered, opened_at,
+      expires_at)
+    SELECT gen_random_uuid(), a.workspace_id, a.id, ${serverId}::uuid, ${id},
+      1, ${ownerId}::uuid, 'U1', 'T1', 'C1', '1.1', ARRAY['decline'], now(),
+      now() + interval '1 day'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(
@@ -380,11 +403,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       revoked_at)
     VALUES (${randomBytes(32)}, ${attemptId}, now(), now())`);
   // One launch started for the session, one a pool's that it claimed.
+  const launchedId = `exec-${randomUUID()}`;
   await db.execute(sql`
     INSERT INTO worker_launches (execution_id, generation, session_id,
       backend, slot_released_at)
-    VALUES (${`exec-${randomUUID()}`}, 1, ${id}, 'local-docker', now()),
+    VALUES (${launchedId}, 1, ${id}, 'local-docker', now()),
       (${executionId}, 1, NULL, 'local-docker', now())`);
+  // The plan that launch was used for: kept, naming the launch by id alone.
+  await db.execute(sql`
+    INSERT INTO launch_plans (session_id, outcome, level, runtime, decided_by,
+      installed_standard, installed_highest, worker_launch_id)
+    VALUES (${id}, 'launch', 'standard', 'standard', 'agent_setting', true,
+      false, ${launchedId})`);
   await db.execute(sql`
     INSERT INTO memory_mounts (attempt_id, document_id, revision, path)
     VALUES (${attemptId}, gen_random_uuid(), 1, 'notes.md')`);
@@ -506,6 +536,7 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "conversation_inputs",
     "session_cleanups",
     "egress_accesses",
+    "launch_plans",
   ]) {
     const column =
       table === "sessions"
@@ -765,9 +796,32 @@ describe("the rows of a purged session", () => {
       egress_denials: 1,
       tool_call_audits: 1,
       authz_decisions: 1,
+      launch_plans: 1,
     });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);
+  });
+
+  test("a launch plan stays with the id of its launch, whose row the purge deleted", async () => {
+    const s = await closedSession();
+    await fill(s);
+    await deleted(s.sessionId);
+    const named = async () =>
+      rowsOf<{ worker_launch_id: string }>(
+        await db.execute(sql`
+          SELECT worker_launch_id FROM launch_plans
+          WHERE session_id = ${s.sessionId}::uuid`),
+      ).map((row) => row.worker_launch_id);
+    const [launchedId] = await named();
+    expect(launchedId).toStartWith("exec-");
+    await run();
+    expect(await named()).toEqual([launchedId ?? ""]);
+    expect(
+      await count(
+        sql`SELECT count(*)::int AS n FROM worker_launches
+            WHERE execution_id = ${launchedId ?? ""}`,
+      ),
+    ).toBe(0);
   });
 
   describe("its refusals", () => {

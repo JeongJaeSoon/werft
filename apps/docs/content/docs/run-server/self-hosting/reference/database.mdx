@@ -19,7 +19,7 @@ PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [D
 
 | 대상 | 권한 |
 |---|---|
-| `public`의 표 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. 감사 표 셋(`receipts`, `authz_decisions`, `tool_call_audits`)에는 `DELETE`가 없고, `receipts`의 `UPDATE`는 처리 결과를 적는 열(`status`, `result`, `error`, `updated_at`)에만 있다 |
+| `public`의 표 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. 감사 표 넷(`receipts`, `authz_decisions`, `authz_decision_repeats`, `tool_call_audits`)에는 `DELETE`가 없고, `receipts`의 `UPDATE`는 처리 결과를 적는 열(`status`, `result`, `error`, `updated_at`)에만 있다 |
 | `public`의 sequence | `USAGE`, `SELECT`, `UPDATE` |
 | `public`의 함수 | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -27,7 +27,7 @@ PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [D
 
 뒤의 migration이 만드는 표와 sequence에도 같은 권한이 붙는다. `public` schema에 누구나 객체를 만들 수 있던 DB(PostgreSQL 15 전에 만든 DB)에서는 그 권한을 `PUBLIC`에게서 거둔다. 이 role로는 서버 파일 읽기(`pg_read_file`, `COPY`의 파일·프로그램), role 만들기, 표를 만들고 바꾸고 지우기, `TRUNCATE`가 거절된다.
 
-감사 행은 이 role로 지울 수 없고, 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`)이 지나도 지우는 길이 없다. 보존 기간은 감사 기록 화면에 보이는 기간이다. `receipts`, `authz_decisions`, `tool_call_audits`, egress proxy가 막은 주소(`egress_denials`)가 그렇다. 앞선 release의 함수 `authz_decisions_expire`, `tool_call_audits_expire`는 이름만 남아 아무 행도 지우지 않는다. 업그레이드 도중 앞선 release의 control-host가 도는 동안에는 그 release가 직접 지우던 표의 `DELETE`가 남는다. 새 release의 migrate가 행을 남기도록 바꾼 뒤부터 거둔다.
+감사 행은 이 role로 지울 수 없고, 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`)이 지나도 지우는 길이 없다. 보존 기간은 감사 기록 화면에 보이는 기간이다. `receipts`, `authz_decisions`, `tool_call_audits`, egress proxy가 막은 주소(`egress_denials`)가 그렇다. 한 시간 창에 되풀이된 읽기 허용의 횟수를 담는 `authz_decision_repeats`의 행도 지우는 길이 없고, 고칠 수 있는 것은 횟수를 올리고 마지막 시각을 뒤로 옮기는 것뿐이다. 그 밖의 `UPDATE`는 표의 trigger가 거절한다. 세션에 작업자를 띄울지 멈출지 정한 줄(`launch_plans`)도 지우는 길이 없다. 고칠 수 있는 열은 쓰인 launch를 적는 `worker_launch_id`, 새 계획이 대신한 때를 적는 `superseded_at`, 그 worker의 [뜬 기록](/run-server/self-hosting/explanation/isolation#뜬-기록)을 담는 `generation`, `image`, `runtime_class_name`, `disk`, `extensions`, `launched_at`뿐이고, 각각 한 번만 쓸 수 있다. 이 표는 감사 테이블처럼 감사 기록 내보내기에도 담긴다. 앞선 release의 함수 `authz_decisions_expire`, `tool_call_audits_expire`는 이름만 남아 아무 행도 지우지 않는다. 업그레이드 도중 앞선 release의 control-host가 도는 동안에는 그 release가 직접 지우던 표의 `DELETE`가 남는다. 새 release의 migrate가 행을 남기도록 바꾼 뒤부터 거둔다.
 
 비밀번호는 `POSTGRES_APP_PASSWORD`다. `POSTGRES_PASSWORD`와 같으면 migrate가 거절한다. 앱이 그 값을 알면 superuser로 붙을 수 있기 때문이다. migrate는 돌 때마다 role의 비밀번호를 이 값에 맞추고, SQL에는 비밀번호가 아니라 SCRAM-SHA-256 verifier만 싣는다. role에 저장된 설정(`ALTER ROLE … SET`. role은 자기 설정을 스스로 저장할 수 있다)과 연결 수 제한도 그때마다 기본값으로 되돌린다.
 
@@ -75,11 +75,11 @@ Helm 기본값(api 2개, slack 1개, scheduler·reconciler 1개, metrics 꺼짐)
 
 이벤트 알림 LISTEN 연결(`werft:api-listen`)의 알림은 세션 이벤트 스트림과, 다음 입력을 기다리는 쉬는 worker의 요청을 깨운다. 알림이 오면 api는 그 요청을 바로 다시 읽고, 알림이 없는 동안에는 5초마다 다시 읽는다. 대기열 맨 앞의 입력이 대기 중인데 아직 넘길 수 없는 세션(인계가 필요한 세션 등)은 250 ms마다 읽는다. 연결이 끊기면 다시 붙을 때 기다리던 요청을 모두 깨우고, 다시 붙지 못하는 동안에는 늦어도 5초 뒤부터 250 ms마다 읽는다. transaction 모드 pooler를 거치면 이 연결도 LISTEN은 성공하지만 알림이 오지 않는다. 대화 턴 큐와 달리 api가 이를 알아채지 못해, 쉬는 worker가 새 입력을 최대 5초 뒤에 받는다.
 
-알림을 보내는 연결(`werft:<역할>-notify`)은 트랜잭션이 낸 알림을 그 트랜잭션이 commit된 뒤에 보낸다. 알림을 10 ms 동안 모아 문장 하나로 보내고, 같은 채널의 같은 내용은 한 번만 보낸다. 롤백된 트랜잭션의 알림은 보내지 않는다. 알림을 트랜잭션 안에서 내면 그 commit이 서버 전체에 하나뿐인 잠금을 기다리므로, 일하는 트랜잭션에서 알림을 떼어 낸 것이다. api는 시작할 때 이 연결을 연다. scheduler·reconciler·slack은 pass가 처음 알림을 낼 때 열고, pass가 끝날 때 남은 알림을 보낸 뒤 닫는다. 연결이 끊기면 1초 뒤 다시 붙이고, 그동안 쌓인 알림은 다시 붙은 뒤 보낸다. commit과 보내기 사이에 프로세스가 죽으면 그 알림은 빠진다. 빠진 알림은 읽는 쪽의 주기가 메운다. 세션 이벤트 스트림은 15초, 다음 입력을 기다리는 worker와 대화 턴 큐는 5초 안에 다시 읽는다. scheduler pass는 5초, slack pass는 2초마다 돈다. 운영자 CLI와 한 번 실행하고 끝나는 job은 이 연결을 열지 않고 트랜잭션 안에서 알린다.
+알림을 보내는 연결(`werft:<역할>-notify`)은 트랜잭션이 낸 알림을 그 트랜잭션이 commit된 뒤에 보낸다. 알림을 10 ms 동안 모아 문장 하나로 보내고, 같은 채널의 같은 내용은 한 번만 보낸다. 롤백된 트랜잭션의 알림은 보내지 않는다. 알림을 트랜잭션 안에서 내면 그 commit이 서버 전체에 하나뿐인 잠금을 기다리므로, 일하는 트랜잭션에서 알림을 떼어 낸 것이다. api는 시작할 때 이 연결을 연다. scheduler·reconciler·slack은 pass가 처음 알림을 낼 때 열고, pass가 끝날 때 남은 알림을 보낸 뒤 닫는다. 연결이 끊기면 1초 뒤 다시 붙이고, 그동안 쌓인 알림은 다시 붙은 뒤 보낸다. commit과 보내기 사이에 프로세스가 죽으면 그 알림은 빠진다. 빠진 알림은 읽는 쪽의 주기가 메운다. 세션 이벤트 스트림은 15초, 다음 입력을 기다리는 worker와 대화 턴 큐는 5초 안에 다시 읽는다. scheduler pass는 5초, slack pass는 10초마다 돈다. 운영자 CLI와 한 번 실행하고 끝나는 job은 이 연결을 열지 않고 트랜잭션 안에서 알린다.
 
 scheduler의 LISTEN 연결(`werft:scheduler-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 세션이 worker를 기다리는 줄에 설 때(worker가 없는 세션에 입력이 오거나, 재개·복구가 세션을 다시 줄에 세울 때)와 worker가 끝날 때 온다. worker가 끝났다는 알림에는 0.5초 뒤 pass를 한 번 더 돌린다. 컨테이너가 조금 늦게 끝나도 slot을 다음 주기까지 기다리지 않고 돌려받게 하려는 것이다. 100 ms 안에 몰려 온 알림은 pass 하나로 합친다. pass가 도는 동안 온 알림은 그 pass가 끝난 뒤 한 번만 더 돌린다. 실패한 pass 뒤에는 알림이 와도 주기를 지킨다. 알림이 없어도 pass는 5초마다 돈다. 연결을 붙일 때마다 짧은 연결을 하나 더 열어 알림 하나를 보내고, 그 알림이 이 연결로 돌아오는지 본다. transaction 모드 pooler처럼 알림이 오지 않으면 경고 `Pass wake notices do not arrive on the listening connection; passes run at the interval only`를 한 번 남기고 주기로만 돈다. 연결이 끊기면 1초 뒤 다시 붙이고, 다시 붙으면 pass를 한 번 돌린다.
 
-slack의 LISTEN 연결(`werft:slack-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 api가 Slack 이벤트를 받아 기록할 때, turn이 끝날 때, 다른 역할이 outbox에 글을 넣을 때(알림 글, 승인을 기다린다는 안내, Slack 스레드로 옮길 웹 입력, rollout을 낮춰 취소한 대화 turn의 스레드 안내 등) 온다. 세션 turn은 worker가 끝낼 때, 승인을 기다리며 park할 때, lease를 잃거나 실행이 사라졌을 때, 실행을 띄우지 못해 포기할 때, 취소되거나 운영자가 결정할 때 알린다. 대화 turn은 결정을 기록할 때, 대화 turn 큐에서 끝날 때(runtime이 끝을 알리거나, lease가 다 되거나, 아무도 가져가지 않을 때), 결정 없이 끝날 때 알린다. 긴급 정지가 끊은 실행 중 turn은 알리지 않고 주기 pass가 맡는다. 알림을 묶는 방법, 도는 중에 온 알림, 실패 뒤 주기, 연결 확인과 경고, 다시 붙이기는 scheduler와 같다. 알림이 없어도 pass는 2초마다 돈다. 시간이 지나야 생기는 일(진행 메시지 갱신, 잠시 붙잡아 둔 글 내보내기 등)은 이 주기 pass가 맡는다. scheduler와 slack의 pass 완료 로그에는 알림이 그 pass를 시작했는지가 `woken`으로 붙는다.
+slack의 LISTEN 연결(`werft:slack-listen`)에 알림이 오면 다음 pass가 바로 시작한다. 알림은 api가 Slack 이벤트를 받아 기록할 때, turn이 끝날 때, 다른 역할이 outbox에 글을 넣을 때(알림 글, 승인을 기다린다는 안내, Slack 스레드로 옮길 웹 입력, rollout을 낮춰 취소한 대화 turn의 스레드 안내 등) 온다. 세션 turn은 worker가 끝낼 때, 승인을 기다리며 park할 때, lease를 잃거나 실행이 사라졌을 때, 실행을 띄우지 못해 포기할 때, 취소되거나 운영자가 결정할 때 알린다. 대화 turn은 결정을 기록할 때, 대화 turn 큐에서 끝날 때(runtime이 끝을 알리거나, lease가 다 되거나, 아무도 가져가지 않을 때), 결정 없이 끝날 때 알린다. 긴급 정지가 끊은 실행 중 turn은 알리지 않고 주기 pass가 맡는다. 알림을 묶는 방법, 도는 중에 온 알림, 실패 뒤 주기, 연결 확인과 경고, 다시 붙이기는 scheduler와 같다. 알림이 없어도 pass는 10초마다 돈다. 시간이 지나야 생기는 일(진행 메시지 갱신, 잠시 붙잡아 둔 글 내보내기 등)은 이 주기 pass가 맡는다. scheduler와 slack의 pass 완료 로그에는 알림이 그 pass를 시작했는지가 `woken`으로 붙는다.
 
 ## 연결마다 거는 세션 설정
 

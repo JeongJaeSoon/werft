@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   Api,
   bash,
+  deleteMadeAgents,
   type ErrorBody,
   e2eStack,
   poll,
@@ -18,6 +19,7 @@ import {
  */
 const api = new Api(await e2eStack());
 const TIMEOUT = 600_000;
+afterAll(deleteMadeAgents);
 
 /**
  * Settles a turn that must not ask anything: a read-only command runs

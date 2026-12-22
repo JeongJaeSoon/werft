@@ -223,7 +223,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | dunder-proto | 1.0.1 | MIT | worker |
 | ee-first | 1.1.1 | MIT | worker |
 | encodeurl | 2.0.0 | MIT | worker |
-| entities | 6.0.1 | BSD-2-Clause | control-host |
+| entities | 9.0.0 | BSD-2-Clause | control-host |
 | es-define-property | 1.0.1 | MIT | worker |
 | es-errors | 1.3.0 | MIT | worker |
 | es-object-atoms | 1.1.2 | MIT | worker |
@@ -296,7 +296,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | openapi-fetch | 0.17.0 | MIT | control-host |
 | openapi-typescript-helpers | 0.1.0 | MIT | control-host |
 | openapi3-ts | 4.6.1 | MIT | control-host |
-| parse5 | 7.3.0 | MIT | control-host |
+| parse5 | 8.1.1 | MIT | control-host |
 | parseurl | 1.3.3 | MIT | worker |
 | path-key | 3.1.1 | MIT | worker |
 | path-to-regexp | 8.4.2 | MIT | worker |
@@ -354,7 +354,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | which | 2.0.2 | ISC | worker |
 | wrappy | 1.0.2 | ISC | worker |
 | xtend | 4.0.2 | MIT | control-host |
-| yaml | 2.9.1 | ISC | control-host |
+| yaml | 2.9.1 | ISC | control-host, worker |
 | zod | 4.6.7 | MIT | control-host, worker |
 | zod-to-json-schema | 3.25.2 | ISC | worker |
 

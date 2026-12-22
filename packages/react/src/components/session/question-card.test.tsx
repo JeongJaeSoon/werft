@@ -50,9 +50,78 @@ const MESSAGES: QuestionCardMessages = {
   expires: (at) => `expires ${at}`,
   expired: "expired",
   freeText: "Other",
+  answerDirect: "Write an answer",
   unanswered: "Pick one or write an answer.",
   submit: "Send answer",
 };
+
+const [COLOUR] = REQUEST.questions;
+const CHOICE: QuestionRequest = {
+  ...REQUEST,
+  questions: COLOUR ? [{ ...COLOUR, allow_free_text: true }] : [],
+};
+
+describe("QuestionCard with one question to pick from", () => {
+  test("the options are one line of buttons that answer at once", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const view = render(
+      <QuestionCard
+        request={CHOICE}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        now={NOW}
+      />,
+    );
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Red", "Blue", "Write an answer"]);
+    expect(view.queryByRole("radio")).toBeNull();
+    await user.click(view.getByRole("button", { name: "Blue" }));
+    expect(onSubmit.mock.calls).toEqual([
+      [[{ question_id: "q_color", selected_option_ids: ["blue"] }]],
+    ]);
+  });
+
+  test("Write an answer opens a field that sends its trimmed text", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const view = render(
+      <QuestionCard
+        request={CHOICE}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        now={NOW}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "Write an answer" }));
+    await user.type(view.getByRole("textbox", { name: "Other" }), "  green  ");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    expect(onSubmit.mock.calls).toEqual([
+      [
+        [
+          {
+            question_id: "q_color",
+            selected_option_ids: [],
+            free_text: "green",
+          },
+        ],
+      ],
+    ]);
+  });
+
+  test("a question that takes no free text has no Write an answer button", () => {
+    const view = render(
+      <QuestionCard
+        request={{ ...CHOICE, questions: COLOUR ? [COLOUR] : [] }}
+        messages={MESSAGES}
+        onSubmit={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(view.queryByRole("button", { name: "Write an answer" })).toBeNull();
+  });
+});
 
 describe("QuestionCard", () => {
   test("하나 고르기·여러 개 고르기·직접 쓰기를 해서 보낸다", async () => {
@@ -114,6 +183,38 @@ describe("QuestionCard", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  test("보낼 버튼은 card 꼴에서만 위에 mt-1을 더한다", () => {
+    const card = render(
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(
+      card
+        .getByRole("button", { name: "Send answer" })
+        .classList.contains("mt-1"),
+    ).toBe(true);
+    card.unmount();
+
+    const plain = render(
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={() => {}}
+        now={NOW}
+        variant="plain"
+      />,
+    );
+    expect(
+      plain
+        .getByRole("button", { name: "Send answer" })
+        .classList.contains("mt-1"),
+    ).toBe(false);
+  });
+
   test("만료되면 보낼 버튼이 없고 고를 수도 없다", () => {
     const { queryByRole, getByRole, getByText } = render(
       <QuestionCard
@@ -162,6 +263,55 @@ describe("QuestionCard", () => {
         .disabled,
     ).toBe(true);
     expect(getByRole("alert").textContent).toBe("already answered");
+  });
+
+  test("보내는 중에 폼이 단추를 거치지 않고 다시 제출돼도 아무것도 보내지 않는다", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const card = (pending: boolean) => (
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        pending={pending}
+        now={NOW}
+      />
+    );
+    const { getByRole, container, rerender } = render(card(false));
+    await user.click(getByRole("radio", { name: "Red" }));
+    await user.click(getByRole("checkbox", { name: "git" }));
+    const form = container.querySelector("form") as HTMLFormElement;
+    rerender(card(true));
+    form.requestSubmit();
+    form.requestSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(card(false));
+    form.requestSubmit();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  test("답할 수 없게 된 뒤에 폼이 단추를 거치지 않고 제출돼도 아무것도 보내지 않는다", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const card = (disabled: boolean) => (
+      <QuestionCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        disabled={disabled}
+        now={NOW}
+      />
+    );
+    const { getByRole, container, rerender } = render(card(false));
+    await user.click(getByRole("radio", { name: "Red" }));
+    await user.click(getByRole("checkbox", { name: "git" }));
+    const form = container.querySelector("form") as HTMLFormElement;
+    rerender(card(true));
+    form.requestSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(card(false));
+    form.requestSubmit();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   test("직접 입력만으로도, 고른 것과 함께도 같은 모양의 답을 보낸다", async () => {

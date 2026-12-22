@@ -8,14 +8,7 @@ import {
 } from "./core/request.ts";
 import type { Context } from "./resources/context.ts";
 import { type Sessions, sessions } from "./resources/sessions.ts";
-import type {
-  ApiRoot,
-  AuthMe,
-  Connections,
-  InstallationLimits,
-  Receipt,
-  ReceiptId,
-} from "./types.ts";
+import type { ApiRoot, AuthMe, Receipt, ReceiptId } from "./types.ts";
 
 export interface ClientOptions {
   /** e.g. "https://agents.example.com". Default env WERFT_BASE_URL; there is no hosted default. */
@@ -71,13 +64,6 @@ export class Werft {
   };
   /** This key's owner and scopes. */
   readonly auth: { me(options?: RequestOptions): Promise<AuthMe> };
-  readonly limits: {
-    get(options?: RequestOptions): Promise<InstallationLimits>;
-  };
-  /** The provider connections a release may run on, with their models. */
-  readonly connections: {
-    list(options?: RequestOptions): Promise<Connections>;
-  };
   readonly root: { get(options?: RequestOptions): Promise<ApiRoot> };
 
   constructor(options: ClientOptions = {}) {
@@ -154,35 +140,6 @@ export class Werft {
           policy,
           "read",
           ({ signal, headers }) => api.GET("/v1/auth/me", { signal, headers }),
-          o,
-        ),
-    };
-    this.limits = {
-      get: async (o) => {
-        const limits = await call(
-          policy,
-          "read",
-          ({ signal, headers }) =>
-            api.GET("/v1/limits", {
-              params: { query: { scope: "installation" } },
-              signal,
-              headers,
-            }),
-          o,
-        );
-        if (limits.scope !== "installation") {
-          throw new TypeError(`unexpected limits scope ${limits.scope}`);
-        }
-        return limits;
-      },
-    };
-    this.connections = {
-      list: (o) =>
-        call(
-          policy,
-          "read",
-          ({ signal, headers }) =>
-            api.GET("/v1/connections", { signal, headers }),
           o,
         ),
     };

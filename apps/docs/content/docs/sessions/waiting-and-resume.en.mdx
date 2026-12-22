@@ -5,7 +5,7 @@ description: Answer pending permission requests and questions, and pause, resume
 
 This page shows SDK/HTTP API developers and teammates how to inspect and answer pending permission requests and questions in `needs_input`, and how to `pause`, `resume`, or `restart` a session.
 
-Examples reuse the session (`sessionId` / `SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent admin, or a workspace admin can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: role`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
+Examples reuse the session (`sessionId` / `SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent admin, or a workspace admin can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: web_session_required`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
 
 ## 1. Inspect pending requests
 
@@ -51,6 +51,10 @@ Reference: [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pendin
 </Tabs>
 
 Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question"` (`questions[]` with `question_id`, `prompt`, `options[]`).
+
+The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`.
+
+In the web console, a request card shows its kind (approval or question), how long it has waited and until when it can be answered. A wait of more than an hour turns the warning color. **Show input** lists the tool name and the `details` above as names and values. **Deny** denies at once with no confirmation step. The reason field on the card is folded away: **Add a reason** next to Deny unfolds it, and a denial sent without opening it carries no reason. The home list's lines have no reason field. A question with one choice to make shows its options as one row of buttons, and a button answers at once.
 
 ### Parking and expiry rules
 

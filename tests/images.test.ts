@@ -33,6 +33,7 @@ import {
 import {
   SHUTDOWN_CLOSE_MS,
   SHUTDOWN_DRAIN_MS,
+  SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
@@ -204,11 +205,27 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
-  test("the egress proxy image copies only its own code, which needs no install", () => {
+  test("the egress proxy image copies its own code and the system files it imports, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.
     const manifest = JSON.parse(read("apps/egress-proxy/package.json"));
-    expect(manifest.dependencies ?? {}).toEqual({});
+    expect(manifest.dependencies).toEqual({
+      "@werft-ai/system": "workspace:*",
+    });
+    const proxy = "apps/egress-proxy/src";
+    const imported = [...new Bun.Glob("**/*.ts").scanSync(proxy)]
+      .filter((file) => !/\.test\.ts$|^testing\//.test(file))
+      .flatMap((file) => [
+        ...read(`${proxy}/${file}`).matchAll(/"@werft-ai\/system([^"]*)"/g),
+      ])
+      .map((match) => `packages/system/src${match[1]}.ts`);
+    const system = [...new Set(imported)].sort();
+    // What a copied file imports is not copied with it.
+    for (const file of system) {
+      for (const [, from] of read(file).matchAll(/from "([^"]+)"/g)) {
+        expect(from).toStartWith("node:");
+      }
+    }
     const source = basePins["egress-proxy"].source;
     expect(source.match(/^RUN .*$/gm)).toEqual([
       "RUN apt-get update --error-on=any \\",
@@ -218,6 +235,8 @@ describe("app Dockerfiles", () => {
       "COPY apps/egress-proxy/package.json ./",
       "COPY THIRD_PARTY_NOTICES.md ./",
       "COPY apps/egress-proxy/src ./src",
+      "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
+      `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
     ]);
     expect(source).toMatch(/^USER 1000:1000$/m);
   });
@@ -590,7 +609,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       apiBlock.match(/^ {4}stop_grace_period: (\d+)s$/m)?.[1],
     );
     expect(graceSeconds * 1000).toBeGreaterThan(
-      SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
+      SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
     );
   });
 
@@ -697,8 +716,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     // Read by the proxy no more: the worker gateway is its one destination
     // of its own, and a credential route's upstream opens by its grant.
     const lists = [
-      "EGRESS_ALLOWLIST",
-      "EGRESS_PRIVATE_ALLOWLIST",
       "EGRESS_CREDENTIAL_ALLOWLIST",
       "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
     ];
@@ -768,7 +785,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gitHost?.command?.slice(0, 3)).toEqual([
       "bun",
       "run",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
     ]);
     // The App key stays in fake-git's own file; nothing else holds it.
     expect(gitHost?.environment).toBeUndefined();
@@ -846,7 +863,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gitHost?.args).toEqual([
       "bun",
       "run",
-      "packages/testkit/src/local-github-main.ts",
+      "packages/testkit/src/fakes/github-main.ts",
       "sample-app",
       "gate-app",
     ]);
@@ -1023,22 +1040,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
     expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
     expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-  });
-
-  test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
-    const { api, migrate } = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const key of [
-      "OTEL_TRACES_EXPORTER",
-      "OTEL_EXPORTER_OTLP_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-    ]) {
-      expect(migrate?.environment?.[key]).toBeDefined();
-      expect(migrate?.environment?.[key]).toBe(api?.environment?.[key]);
-    }
-    expect(migrate?.environment).not.toHaveProperty("TRACE_INGEST_URL");
-    expect(migrate?.environment).not.toHaveProperty(
-      "TRACE_TENANT_HEADERS_FILE",
-    );
   });
 
   test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {
@@ -3882,6 +3883,24 @@ const composeServices = (path: string) =>
   servicesOf(path) as Record<string, ComposeService>;
 /** The local stack's services as infra/compose.yml merges them. */
 const localStack = () => layeredServices<ComposeService>(LOCAL_LAYERS);
+
+test("every source file a compose command runs from /app is in the repository", () => {
+  const files = [
+    ...new Bun.Glob("{infra,scripts,tests,deploy}/**/*compose*.yml").scanSync(
+      root,
+    ),
+  ];
+  const entries = files.flatMap((file) =>
+    // A healthcheck's /app is its own image's, not always the repository.
+    [
+      ...read(file).matchAll(
+        /^\s*(?:command|entrypoint):.*"\/app\/([^"]+\.(?:ts|mjs|js))"/gm,
+      ),
+    ].map(([, entry]) => entry as string),
+  );
+  expect(entries).toContain("packages/testkit/src/fakes/anthropic-main.ts");
+  expect(entries.filter((entry) => !existsSync(join(root, entry)))).toEqual([]);
+});
 
 describe("the conversation runtime in compose", () => {
   type RuntimeService = ComposeService & {

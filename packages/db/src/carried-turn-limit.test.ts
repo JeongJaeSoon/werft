@@ -28,6 +28,8 @@ import { conversationSessionSourceParticipation } from "./conversations/index.ts
 import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
   SCHEDULER_WAKE_CHANNEL,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -50,11 +52,10 @@ import {
   users,
 } from "./schema.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
 import { carriedTurnRefusal } from "./sessions/turn-caller-limit.ts";
+import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -471,7 +472,10 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
           tx as unknown as Database,
           session,
           { by, at: new Date() },
-          conversationSessionSourceParticipation,
+          {
+            ...conversationSessionSourceParticipation,
+            notices: slackSessionThreadNotices,
+          },
         );
       });
     };
@@ -553,7 +557,10 @@ describe("the turn that carries a parked turn on, in line", () => {
         tx as unknown as Database,
         session,
         { by: "expiry", at: new Date() },
-        conversationSessionSourceParticipation,
+        {
+          ...conversationSessionSourceParticipation,
+          notices: slackSessionThreadNotices,
+        },
       );
     });
     expect(closed).toMatchObject({ resumed: true });
@@ -792,6 +799,7 @@ describe("the requester of a turn from Slack hears the refusal there", () => {
       db.transaction((tx) =>
         carriedTurnRefusal(
           tx as unknown as Database,
+          slackSessionThreadNotices,
           asking.sessionId,
           asking.turnRowId,
           requestId,
@@ -913,7 +921,7 @@ describe("a push's follow-up", () => {
       "INSERT INTO push_follow_ups (push_request_id, session_id, message) VALUES ($1, $2, 'note')",
       [pushRequestId, asking.sessionId],
     );
-    return queuePushFollowUps(db, {
+    return queuePushFollowUps(db, slackSessionThreadNotices, {
       session: await sessionRow(asking.sessionId),
     });
   }

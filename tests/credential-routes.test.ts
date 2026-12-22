@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { chmod, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
@@ -30,6 +31,7 @@ import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
   textReply,
+  toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
@@ -44,6 +46,7 @@ import {
 } from "@werft-ai/testkit/workspace";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { GRANT_BILLING_REF } from "../apps/control-host/src/api/egress/billing-ref.ts";
 import {
   AUTHORIZE_DEADLINE_MS,
   createEgressAuthorizer,
@@ -55,12 +58,23 @@ import {
   TEST_OWNER,
 } from "../apps/control-host/src/testing/releases.ts";
 import {
+  addressKeys,
+  addressMemory,
   type CredentialProxyServer,
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
+  denyOf,
+  installationHosts,
+  installationRefusal,
   PUSH_NOTICE,
+  privateRefusal,
   startCredentialProxy,
 } from "../apps/egress-proxy/src/credential.ts";
+import { createForwardAllow } from "../apps/egress-proxy/src/forward-allow.ts";
+import { createLeafCerts } from "../apps/egress-proxy/src/leaf-certs.ts";
 import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
+import type { EgressResolver } from "../apps/egress-proxy/src/policy.ts";
+import { startEgressProxy } from "../apps/egress-proxy/src/proxy.ts";
+import { testAuthority } from "../apps/egress-proxy/src/test-support/test-authority.ts";
 import { engineProfile } from "../apps/worker/src/composition.ts";
 import { writeRepositoryRoutes } from "../apps/worker/src/repository-routes.ts";
 import {
@@ -99,6 +113,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   proxy?.stop();
+  for (const relay of relays.splice(0)) relay.stop(true);
+  relayed = [];
   authorizer?.stop(true);
   messages?.stop();
   await repository?.stop();
@@ -126,7 +142,64 @@ type Topology = {
   repositoryUrl: string;
 };
 
-async function topology(): Promise<Topology> {
+type Relayed = { path: string; sent: unknown; answered: unknown };
+const relays: Array<ReturnType<typeof Bun.serve>> = [];
+// What the proxy and the authorizer said to each other through a relay.
+let relayed: Relayed[] = [];
+
+/**
+ * A listener between the proxy and the authorizer at `port`. With the
+ * features dropped the authorizer hears the proxy as one from before every
+ * feature, and the proxy is answered as by an API from before them.
+ */
+function relayTo(port: number, features: "kept" | "dropped"): number {
+  const relay = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      const headers = new Headers(request.headers);
+      headers.delete("host");
+      if (features === "dropped") headers.delete(EGRESS_FEATURES_HEADER);
+      const sent = await request.text();
+      const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+        method: request.method,
+        headers,
+        body: sent,
+      });
+      const answered = await response.text();
+      const read = (text: string): unknown => {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      };
+      relayed.push({
+        path: pathname,
+        sent: read(sent),
+        answered: read(answered),
+      });
+      return new Response(answered, {
+        status: response.status,
+        headers: response.headers,
+      });
+    },
+  });
+  relays.push(relay);
+  return relay.port ?? 0;
+}
+
+async function topology(
+  /** Between the proxy and the authorizer; absent, they speak directly. */
+  relayFeatures?: "kept" | "dropped",
+  /**
+   * The API's pods: all as this release ships, all granting refs as the
+   * release that turns GRANT_BILLING_REF on, or that release granting while
+   * one as shipped hears every report and ledger call, as in its rollout.
+   */
+  pods: "shipped" | "granting" | "granting, heard by shipped" = "shipped",
+): Promise<Topology> {
   if (client === undefined) throw new Error("no database");
   const db = drizzle(client, { schema });
   const providerValue = `catalog-provider-${crypto.randomUUID()}`;
@@ -199,10 +272,9 @@ async function topology(): Promise<Topology> {
       leaseTtlMs: 60_000,
     },
   });
-  authorizer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: createEgressAuthorizer({
+  const podOf = (grantBillingRef: boolean) =>
+    createEgressAuthorizer({
+      grantBillingRef,
       gateway,
       // As server.ts wires it: a billed call waits for its open.
       exchanges: providerExchangesOf({
@@ -217,15 +289,31 @@ async function topology(): Promise<Topology> {
       }),
       logger: createLogger({ sinks: [] }),
       token: AUTHORIZER_BEARER,
-    }),
+    });
+  const shipped = podOf(GRANT_BILLING_REF);
+  const granting = podOf(true);
+  authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) =>
+      pods === "shipped"
+        ? shipped(request)
+        : pods === "granting" ||
+            new URL(request.url).pathname === EGRESS_AUTHORIZER_PATH
+          ? granting(request)
+          : shipped(request),
   });
   const upstreams = [
     { host: "127.0.0.1", port: Number(new URL(messages.url).port) },
     { host: REPOSITORY_HOST, port: repository.port },
   ];
+  const authorizerPort =
+    relayFeatures === undefined
+      ? authorizer.port
+      : relayTo(authorizer.port ?? 0, relayFeatures);
   proxy = startCredentialProxy({
     authorizer: {
-      url: `http://127.0.0.1:${authorizer.port}`,
+      url: `http://127.0.0.1:${authorizerPort}`,
       token: AUTHORIZER_BEARER,
     },
     hostname: "127.0.0.1",
@@ -555,6 +643,115 @@ describe("credential routes end to end", () => {
       metered: costUsd,
     });
   }, 60_000);
+
+  /** An engine turn's billed calls as the relay saw them asked, opened and reported. */
+  async function billedTurn(
+    features: "kept" | "dropped",
+    pods?: Parameters<typeof topology>[1],
+  ) {
+    const { claim, credentialUrl } = await topology(features, pods);
+    if (messages === undefined) throw new Error("no Messages server");
+    await engineTurn(claim, credentialUrl);
+    const calls = messages.requests.filter((request) =>
+      request.path.startsWith("/v1/messages?"),
+    ).length;
+    const cost = await meteredCost(claim.session_id, calls);
+    const on = (path: string) =>
+      relayed
+        .filter((said) => said.path === path)
+        .map((said) => said as { sent: Record<string, unknown> } & Relayed);
+    return {
+      claim,
+      calls,
+      cost,
+      grants: on("/authorize")
+        .filter((said) => said.sent.purpose === "provider")
+        .map((said) => said.answered as Record<string, unknown>),
+      opens: on("/exchanges")
+        .filter((said) => said.sent.op === "open")
+        .map((said) => said.sent),
+      reports: on("/usage").map((said) => said.sent),
+    };
+  }
+
+  test.each([
+    ["a proxy the API hears no billing-ref from", "dropped"],
+    ["as this release ships, a proxy that says billing-ref", "kept"],
+  ] as const)(
+    "%s is granted and heard in the id fields, and the session's cost is what it metered",
+    async (_, features) => {
+      const { claim, calls, cost, grants, opens, reports } =
+        await billedTurn(features);
+      expect(calls).toBeGreaterThan(0);
+      expect(cost.metered).toBeGreaterThan(0);
+      expect(cost.session).toBe(cost.metered);
+      const charged = {
+        session_id: claim.session_id,
+        attempt_id: claim.attempt_id,
+      };
+      expect(grants.length).toBeGreaterThan(0);
+      for (const said of [...grants, ...opens, ...reports]) {
+        expect(said).toMatchObject(charged);
+        expect(said).not.toHaveProperty("billing_ref");
+      }
+      expect(opens).toHaveLength(calls);
+      expect(reports).toHaveLength(calls);
+    },
+    60_000,
+  );
+
+  test.each([
+    ["by an API that grants refs", "granting"],
+    [
+      "by a pod that grants refs, with its reports and ledger calls heard by a pod as this release ships",
+      "granting, heard by shipped",
+    ],
+  ] as const)(
+    "a proxy that says billing-ref, granted %s, is granted a ref and hands it back, with no id field either way, and the session's cost is what it metered",
+    async (_, pods) => {
+      const { claim, calls, cost, grants, opens, reports } = await billedTurn(
+        "kept",
+        pods,
+      );
+      expect(calls).toBeGreaterThan(0);
+      expect(cost.metered).toBeGreaterThan(0);
+      expect(cost.session).toBe(cost.metered);
+      expect(grants.length).toBeGreaterThan(0);
+      const [{ billing_ref: ref } = { billing_ref: undefined }] = grants;
+      expect(ref).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/));
+      for (const grant of grants) {
+        expect(grant).toMatchObject({
+          billing_ref: ref,
+          log_fields: {
+            session_id: claim.session_id,
+            attempt_id: claim.attempt_id,
+          },
+          ledger: true,
+        });
+      }
+      expect(opens.map((open) => Object.keys(open).sort())).toEqual(
+        Array.from({ length: calls }, () => [
+          "billing_ref",
+          "exchange_id",
+          "op",
+          "reserve",
+        ]),
+      );
+      expect(reports.map((report) => Object.keys(report).sort())).toEqual(
+        Array.from({ length: calls }, () => [
+          "billing_ref",
+          "exchange_id",
+          "usage",
+        ]),
+      );
+      for (const said of [...grants, ...opens, ...reports]) {
+        expect(said.billing_ref).toBe(ref as string);
+        expect(said).not.toHaveProperty("session_id");
+        expect(said).not.toHaveProperty("attempt_id");
+      }
+    },
+    60_000,
+  );
 
   test("an engine turn is counted once: the session's cost is what the proxy metered, and finalize adds nothing", async () => {
     const { claim, gateway, credentialUrl } = await topology();
@@ -1404,4 +1601,235 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(relay.grants).toHaveLength(1);
     expect(await refusals()).toEqual(["workspace_server_unavailable"]);
   }, 30_000);
+});
+
+describe("WebFetch on an address the proxy reads request by request", () => {
+  const PAGE = "https://docs.example.com/guide";
+  const READ_ONLY = {
+    kind: "allow",
+    methods: ["GET", "HEAD", "OPTIONS"],
+    path_patterns: [],
+  };
+
+  test("[보안] the engine trusts the egress authority: its WebFetch reads the page, and a POST to the same address is refused inside the TLS", async () => {
+    const egressAuthority = testAuthority("test egress authority");
+    const roots = testAuthority("test public root");
+    const site = roots.server("docs.example.com");
+    const marker = `page-${crypto.randomUUID()}`;
+    const reached: string[] = [];
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: site.key, cert: site.cert },
+      fetch(request) {
+        reached.push(`${request.method} ${new URL(request.url).pathname}`);
+        return new Response(
+          `<html><body><p>The guide says ${marker}.</p></body></html>`,
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+    const forwardAsked: string[] = [];
+    authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        const body = (await request.json().catch(() => null)) as {
+          host?: string;
+          public_key?: string;
+        } | null;
+        const host = body?.host ?? "";
+        if (path === "/leaf") {
+          const leaf = egressAuthority.sign(
+            host,
+            Buffer.from(body?.public_key ?? "", "base64"),
+          );
+          return Response.json({
+            certificate: leaf.toString("base64"),
+            not_after: new X509Certificate(leaf).validToDate.toISOString(),
+          });
+        }
+        if (path === "/forward") {
+          forwardAsked.push(host);
+          return host === "docs.example.com"
+            ? Response.json({
+                decision: "allow",
+                network: "public",
+                // The API always names itself; an empty list is not an answer.
+                deny: ["authorizer.internal"],
+                credential_hosts: [],
+                rules: [READ_ONLY],
+              })
+            : Response.json({ decision: "deny", reason: "not_listed" });
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    const resolve: EgressResolver = async (host) =>
+      isIP(host) !== 0
+        ? [host]
+        : host === "docs.example.com"
+          ? ["93.184.216.34"]
+          : [];
+    const forward = await startEgressProxy({
+      hostname: "127.0.0.1",
+      selfAddresses: () => [],
+      logger: silentProxy,
+      policy: { allow: [], allowPrivate: [] },
+      port: 0,
+      resolve,
+      // The public address stands for the upstream on loopback; the root its
+      // certificate chains to is one the proxy's own dial trusts.
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: upstream.port ?? 0,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+      leaves: createLeafCerts({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+        token: crypto.randomUUID(),
+        logger: silentProxy,
+      }),
+      forwardAllow: createForwardAllow({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+        token: crypto.randomUUID(),
+        logger: silentProxy,
+        resolve,
+        refusalMemoryMs: 0,
+        recheckIntervalMs: 60_000,
+        recheckGraceMs: 60_000,
+        rules: {
+          addressKeys,
+          addressMemory,
+          denyOf,
+          installationHosts,
+          installationRefusal,
+          privateRefusal,
+        },
+      }),
+    });
+
+    const fetchSummaries: string[] = [];
+    const results = new Map<string, string>();
+    messages = startFakeAnthropicServer((request) => {
+      const whole = JSON.stringify(request.body.messages ?? []);
+      // WebFetch hands the page to a model of its own to answer from.
+      if (whole.includes(marker) && !whole.includes("FETCH_PROBE")) {
+        fetchSummaries.push(String(request.body.model));
+        return textReply(`The page says ${marker}.`);
+      }
+      if (!whole.includes("FETCH_PROBE")) return textReply("auxiliary");
+      for (const message of (request.body.messages ?? []) as Array<{
+        content?: unknown;
+      }>) {
+        if (!Array.isArray(message.content)) continue;
+        for (const block of message.content as Array<Record<string, unknown>>) {
+          if (block.type === "tool_result") {
+            results.set(
+              String(block.tool_use_id),
+              JSON.stringify(block.content),
+            );
+          }
+        }
+      }
+      if (!results.has("toolu_fetch")) {
+        return toolReply(
+          "WebFetch",
+          { url: PAGE, prompt: "What does the guide say?" },
+          "toolu_fetch",
+        );
+      }
+      if (!results.has("toolu_post")) {
+        return toolReply(
+          "Bash",
+          {
+            command: `curl -sS -o /dev/null -w 'status=%{http_code}' -X POST --data x ${PAGE}`,
+            description: "post to the read only address",
+          },
+          "toolu_post",
+        );
+      }
+      return textReply("done");
+    });
+
+    isolated = await createIsolatedWorkspace({ prefix: "94s-3502-" });
+    const authorities = join(isolated.home, "egress-authorities.pem");
+    await Bun.write(authorities, egressAuthority.pem);
+    // As the worker hands the engine its proxy: the host's variables, which
+    // the runtime's environment copies, on a copy of the process's own.
+    const hostEnv = process.env;
+    const proxyUrl = `http://127.0.0.1:${forward.port}`;
+    const { NODE_EXTRA_CA_CERTS: _hostBundle, ...withoutBundle } = hostEnv;
+    process.env = {
+      ...withoutBundle,
+      HTTP_PROXY: proxyUrl,
+      HTTPS_PROXY: proxyUrl,
+      NO_PROXY: "127.0.0.1,localhost",
+      http_proxy: proxyUrl,
+      https_proxy: proxyUrl,
+      no_proxy: "127.0.0.1,localhost",
+    };
+    const turnResults: Array<Record<string, unknown>> = [];
+    try {
+      const run = new ClaudeSdkRuntime({
+        endpoints: [messages.url],
+        models: ["claude-sonnet-4-5"],
+      }).start(
+        {
+          claudeConfigDir: isolated.home,
+          correlationId: "94s-3502",
+          cwd: isolated.workspace,
+          home: isolated.home,
+          maxTurns: 5,
+          mode: "new",
+          model: "claude-sonnet-4-5",
+          profile: {
+            kind: "anthropic",
+            endpoint: messages.url,
+            auth: { kind: "api_key", value: "placeholder-local" },
+            principal: { ownerScope: "owner-a" },
+          },
+          settingSources: [],
+          tools: ["WebFetch", "Bash"],
+          // The proxy asks about an address only for a report token's call.
+          egressReportToken: ["wed", crypto.randomUUID()].join("_"),
+          trustedCaBundle: authorities,
+          combinedCaBundle: authorities,
+          skipWebFetchPreflight: true,
+        },
+        { onPermission: async () => ({ behavior: "allow" }) },
+      );
+      run.send({
+        message: "FETCH_PROBE: read the guide",
+        uuid: crypto.randomUUID(),
+      });
+      run.finishInput();
+      for await (const frame of run) {
+        const message = frame.envelope.message as Record<string, unknown>;
+        if (message.type === "result") turnResults.push(message);
+      }
+    } finally {
+      process.env = hostEnv;
+      forward.stop();
+      upstream.stop(true);
+    }
+
+    // The page came through the proxy's reading, under a leaf the engine
+    // trusted only by the bundle it was given.
+    expect(forwardAsked).toContain("docs.example.com");
+    // WebFetch's own model call asks for the session's model, so the
+    // provider route must answer it for that name too.
+    expect(fetchSummaries).toEqual(["claude-sonnet-4-5"]);
+    expect(results.get("toolu_fetch")).toContain(marker);
+    // The POST was answered by the proxy inside the TLS and reached nothing.
+    expect(results.get("toolu_post")).toContain("status=403");
+    expect(reached).toEqual(["GET /guide"]);
+    expect(turnResults).toHaveLength(1);
+    expect(turnResults[0]?.subtype).toBe("success");
+  }, 90_000);
 });

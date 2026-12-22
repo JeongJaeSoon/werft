@@ -101,6 +101,7 @@ const AUDIT_TABLES: readonly {
   after: { fn: string; mark: string | null } | null;
 }[] = [
   { table: "receipts", after: null },
+  { table: "authz_decision_repeats", after: null },
   {
     table: "authz_decisions",
     after: { fn: "authz_decisions_expire(integer)", mark: null },
@@ -114,12 +115,28 @@ const AUDIT_TABLES: readonly {
     after: { fn: "authz_decisions_expire(integer)", mark: KEPT_MARK },
   },
   { table: "egress_accesses", after: null },
+  { table: "launch_plans", after: null },
 ];
 /**
  * What settling a receipt writes: what became of the operation and when.
  * What the operation was, whom it was for, who asked and when stay as written.
  */
 const RECEIPT_SETTLE_COLUMNS = ["status", "result", "error", "updated_at"];
+/**
+ * What a launch plan fills in once: the launch it was used for, the time a
+ * newer plan replaced it, and the launch record the reservation and the claim
+ * add. What it decided stays as written.
+ */
+const LAUNCH_PLAN_FILL_COLUMNS = [
+  "worker_launch_id",
+  "superseded_at",
+  "generation",
+  "image",
+  "runtime_class_name",
+  "disk",
+  "extensions",
+  "launched_at",
+];
 /**
  * What the role loses on the audit export's tables and its version sequence.
  * A mark says an audit row is not yet in the bucket: a trigger puts it up,
@@ -469,6 +486,17 @@ export async function ensureAppRole(
     await db.query(
       `GRANT UPDATE (${RECEIPT_SETTLE_COLUMNS.join(", ")}) ON public.receipts TO ${role}`,
     );
+    // The release before has no such table, and this file runs under its
+    // image too.
+    const plans = await db.query("SELECT to_regclass($1) IS NOT NULL AS made", [
+      "public.launch_plans",
+    ]);
+    if ((plans.rows[0] as { made: boolean }).made) {
+      await db.query(`REVOKE UPDATE ON public.launch_plans FROM ${role}`);
+      await db.query(
+        `GRANT UPDATE (${LAUNCH_PLAN_FILL_COLUMNS.join(", ")}) ON public.launch_plans TO ${role}`,
+      );
+    }
     for (const { kind, name, rights } of AUDIT_EXPORT_REVOKES) {
       // The release before has none of these, and this file runs under its
       // image too.

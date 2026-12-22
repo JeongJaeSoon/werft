@@ -42,8 +42,10 @@ import {
   answerListKeys,
   pendingRequestsQuery,
   scopedKey,
+  sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
+  sessionLaunchRecordsQuery,
   sessionOutcomesQuery,
   sessionQuery,
   sessionShareQuery,
@@ -117,6 +119,16 @@ export function usePendingRequests(id: string, enabled: boolean) {
 export function useSessionTurns(id: string, enabled: boolean) {
   const { client } = useWerft();
   return useQuery({ ...sessionTurnsQuery(client, id), enabled });
+}
+
+export function useSessionCheckpoints(id: string, enabled: boolean) {
+  const { client } = useWerft();
+  return useInfiniteQuery({ ...sessionCheckpointsQuery(client, id), enabled });
+}
+
+export function useSessionLaunchRecords(id: string, enabled: boolean) {
+  const { client } = useWerft();
+  return useQuery({ ...sessionLaunchRecordsQuery(client, id), enabled });
 }
 
 /**

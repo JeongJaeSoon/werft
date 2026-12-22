@@ -48,6 +48,7 @@ import {
 } from "../schema.ts";
 import { resumeAtomic as resumeWith } from "../sessions/recovery-control.ts";
 import { createPostgresSessionTitleStore } from "../sessions/session-titles.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
@@ -287,6 +288,7 @@ const resume = async (sessionId: string) =>
     {
       sessionHeld: slackSessionInputParticipation.sessionHeld,
       continuedSources: conversationSessionSourceParticipation.continuedSources,
+      notices: slackSessionThreadNotices,
     },
   );
 

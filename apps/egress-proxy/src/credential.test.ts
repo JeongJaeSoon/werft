@@ -303,10 +303,11 @@ describe("parseGrant", () => {
 
   test("accepts the authorizer's shape and lowercases header names", () => {
     expect(parseGrant(good)).toEqual({
-      sessionId: "s",
-      attemptId: "a",
-      judgmentId: null,
-      conversationCallId: null,
+      charged: { session_id: "s", attempt_id: "a" },
+      logFields: { session_id: "s", attempt_id: "a" },
+      ledger: true,
+      reservedCall: false,
+      purpose: null,
       upstream: new URL("https://api.test"),
       headers: [["x-api-key", "k"]],
       target: null,
@@ -359,10 +360,11 @@ describe("parseGrant", () => {
       request_limits: limits,
     };
     expect(parseGrant(called)).toMatchObject({
-      sessionId: null,
-      attemptId: null,
-      judgmentId: null,
-      conversationCallId: "c",
+      charged: { conversation_call_id: "c" },
+      logFields: { conversation_call_id: "c" },
+      ledger: false,
+      reservedCall: true,
+      purpose: "provider",
       requestLimits: {
         path: "/v1/messages",
         model: "m",
@@ -392,9 +394,11 @@ describe("parseGrant", () => {
   test("a judgment grant names its judgment and no session; one naming both is refused", () => {
     const judgment = { judgment_id: "j", upstream: good.upstream };
     expect(parseGrant(judgment)).toMatchObject({
-      sessionId: null,
-      attemptId: null,
-      judgmentId: "j",
+      charged: { judgment_id: "j" },
+      logFields: { judgment_id: "j" },
+      ledger: true,
+      reservedCall: false,
+      purpose: "judgment",
       headers: [["x-api-key", "k"]],
     });
     for (const bad of [
@@ -2046,6 +2050,80 @@ describe("startCredentialProxy", () => {
         ]).toEqual([shape, 403, "budget_exceeded"]);
         expect(up.seen).toEqual([]);
       }
+    });
+
+    test("the ledger's budget refusal is logged with who refused it, in either shape, and a refusal that names none as unknown", async () => {
+      const refusals: Array<[string, Record<string, unknown>, string]> = [
+        [
+          "Provider call refused: account budget",
+          { refused_by: "account", budget_owner: "team" },
+          "budget_account",
+        ],
+        [
+          "Provider call refused: session budget",
+          { refused_by: "session", budget_owner: null },
+          "session_limit",
+        ],
+      ];
+      for (const [shape, said] of SHAPES) {
+        for (const [message, fields, reasonCode] of refusals) {
+          const up = upstream(() => answered());
+          const auth = authorizer(provider(up), undefined, () =>
+            Response.json(
+              said({
+                code: "BUDGET_EXCEEDED",
+                message: "limit reached",
+                details: {
+                  reason_code: reasonCode,
+                  ...(reasonCode === "budget_account"
+                    ? { budget_owner: "team" }
+                    : {}),
+                },
+              }),
+              { status: 403 },
+            ),
+          );
+          const lines: string[] = [];
+          const server = proxy(auth.url, up.port, {
+            logger: createProxyLogger("warn", (line) => lines.push(line)),
+          });
+          const refused = await messages(server.port);
+          expect([shape, refused.status]).toEqual([shape, 403]);
+          await refused.body?.cancel();
+          const records = lines
+            .map(
+              (line) =>
+                JSON.parse(line) as {
+                  message: string;
+                  session_id?: string;
+                  fields: Record<string, unknown>;
+                },
+            )
+            .filter((record) => record.message.startsWith("Provider call"));
+          expect(records.map((record) => record.message)).toEqual([message]);
+          expect([shape, records[0]?.session_id, records[0]?.fields]).toEqual([
+            shape,
+            "sess-1",
+            fields,
+          ]);
+        }
+      }
+      // An API from before the reason code names no refuser.
+      const up = upstream(() => answered());
+      const auth = authorizer(provider(up), undefined, () =>
+        Response.json(
+          { code: "BUDGET_EXCEEDED", message: "limit reached" },
+          { status: 403 },
+        ),
+      );
+      const lines: string[] = [];
+      const server = proxy(auth.url, up.port, {
+        logger: createProxyLogger("warn", (line) => lines.push(line)),
+      });
+      await (await messages(server.port)).body?.cancel();
+      expect(lines.join("\n")).toContain(
+        "Provider call refused: unknown budget",
+      );
     });
 
     test("a call that ends while its open waits is released, never sent", async () => {
@@ -6652,8 +6730,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
         ]);
       });
     });
@@ -8756,8 +8834,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
       ]);
       await response.body?.cancel().catch(() => {});
     });

@@ -10,7 +10,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ConversationReadTools,
   type ConversationRuntimeBearer,
-  type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -22,6 +21,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import type { RuntimeEnrollmentService } from "../../conversation-runtime-enrollment.ts";
 import type { RuntimeTokenCheck } from "../../kubernetes-enrollment.ts";
 
 // The token the front check found, which every route below has.
@@ -69,7 +69,7 @@ export function registerConversationRuntimeRoutes(
      * process's that holds it.
      */
     enrollment?: {
-      service: ConversationRuntimeEnrollmentService;
+      service: RuntimeEnrollmentService;
       /** Checks a Pod's service account token; null outside Kubernetes. */
       kubernetes: RuntimeTokenCheck | null;
     };
@@ -381,7 +381,7 @@ export function registerConversationRuntimeRoutes(
  */
 export function registerConversationRuntimeSocketEnrollment(
   router: ApiRouter,
-  deps: { service: ConversationRuntimeEnrollmentService },
+  deps: { service: RuntimeEnrollmentService },
 ) {
   router.post(
     `${CONVERSATION_RUNTIME_ROUTE_PREFIX}${CONVERSATION_RUNTIME_ENROLL_ROUTE.path}`,
@@ -413,8 +413,8 @@ function enrollmentRefused(): SessionServiceError {
 }
 
 async function enrolled(
-  service: ConversationRuntimeEnrollmentService,
-  input: Parameters<ConversationRuntimeEnrollmentService["enroll"]>[0],
+  service: RuntimeEnrollmentService,
+  input: Parameters<RuntimeEnrollmentService["enroll"]>[0],
 ) {
   const token = await service.enroll(input);
   if (token === null) throw enrollmentRefused();

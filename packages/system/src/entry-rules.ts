@@ -10,10 +10,8 @@
  * A rule that cannot be read — a pattern that does not compile, a throw while
  * matching — refuses the request: a block counts as matched, an allow as not.
  *
- * No imports, so the egress proxy, whose image installs nothing, runs the
- * same judge the API checks patterns with: apps/egress-proxy/src/entry-rules.ts
- * is a byte-for-byte copy of packages/system/src/entry-rules.ts, and
- * apps/egress-proxy/src/entry-rules.test.ts fails when the two differ.
+ * No imports, so the egress proxy, whose image installs nothing, copies this
+ * one file in and runs the same judge the API checks patterns with.
  */
 
 /** The methods an entry may name, in the order they are kept. */

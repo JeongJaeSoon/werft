@@ -5,11 +5,11 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionNoticeThread } from "../access-control/index.ts";
 import { slackOutbox } from "../schema.ts";
 import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { sessionNoticeThread } from "./action-notices.ts";
 
 const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
 

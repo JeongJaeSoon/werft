@@ -84,6 +84,8 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
     9,
     null,
   ],
+  slack_channel_kind_check_utc_minute: [-1, 1.5, 1440, "240"],
+  slack_channel_kind_check_interval_hours: [0, 1.5, 169, "24"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -138,6 +140,8 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   slack_task_reply_wait_sec: [0, 30, 3600],
   packages_min_release_age_days: [0, 7, 3650],
   budget_time_zone: ["UTC", "Asia/Seoul", "America/New_York", "Etc/GMT-9"],
+  slack_channel_kind_check_utc_minute: [0, 1439],
+  slack_channel_kind_check_interval_hours: [1, 168],
 };
 
 test("the Slack waits and the package age keep the defaults their env parsers had", () => {

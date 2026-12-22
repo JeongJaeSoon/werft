@@ -12,10 +12,9 @@
     "packages/adapters/runtimes/*"
   ],
   "scripts": {
-    "typecheck": "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
-    "typecheck:packages": "bun run --filter '*' typecheck",
-    "typecheck:root": "tsc -p .",
-    "typecheck:test-imports": "bun scripts/typecheck-test-imports.ts",
+    "typecheck": "bun scripts/typecheck.ts",
+    "typecheck:changed": "bun scripts/changed.ts typecheck",
+    "test:changed": "bun scripts/changed.ts test",
     "lint": "biome check .",
     "test": "bun test tests packages apps examples",
     "check": "bun run typecheck && bun run lint && bun run test",
@@ -36,6 +35,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
+    "parse5": "8.1.1",
     "undici": "7.30.1",
     "ws": "8.23.0"
   }

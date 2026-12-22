@@ -364,8 +364,8 @@ describe("what is read of a due follow-up's place", () => {
               } as never),
       },
       budgets: {
-        getBudgetLimit: async (workspaceId, teamId) => {
-          asked.push(["budget", workspaceId, teamId]);
+        get: async (workspaceId, agentId) => {
+          asked.push(["budget", workspaceId, agentId]);
           return (world.budget === undefined ? TAKES : world.budget) as never;
         },
       },
@@ -394,7 +394,7 @@ describe("what is read of a due follow-up's place", () => {
       asker: null,
       release: { id: "rel" } as never,
     });
-    expect(asked).toEqual([["budget", "workspace", "team"]]);
+    expect(asked).toEqual([["budget", "workspace", "agent"]]);
   });
 
   test.each([
@@ -419,7 +419,11 @@ describe("what is read of a due follow-up's place", () => {
   });
 
   test.each([
-    ["no team budget", null],
+    ["no live agent's budget to read", null],
+    [
+      "an agent with no budget",
+      { usage: { costUsd: part(null), tokens: part(null) } },
+    ],
     [
       "a budget that stopped the agent's work",
       { usage: { costUsd: part(true), tokens: part(null) } },

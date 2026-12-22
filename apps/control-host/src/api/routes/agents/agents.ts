@@ -1,4 +1,5 @@
 import {
+  AGENT_SAVE_BODY_MAX_BYTES,
   activateAgentRequestSchema,
   activateAgentResponseSchema,
   agentDetailSchema,
@@ -90,7 +91,11 @@ export function registerAgentRoutes(
   });
 
   apiRoute(router, "createAgent", async (context) => {
-    const body = await parseJsonBody(context, createAgentRequestSchema);
+    const body = await parseJsonBody(
+      context,
+      createAgentRequestSchema,
+      AGENT_SAVE_BODY_MAX_BYTES,
+    );
     const detail = await service.createAgent(context.get("caller"), body);
     return jsonWithSchema(context, saveAgentResponseSchema, detail, 201);
   });
@@ -103,7 +108,11 @@ export function registerAgentRoutes(
 
   apiRoute(router, "updateAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const body = await parseJsonBody(context, updateAgentRequestSchema);
+    const body = await parseJsonBody(
+      context,
+      updateAgentRequestSchema,
+      AGENT_SAVE_BODY_MAX_BYTES,
+    );
     const detail = await service.updateAgent(
       context.get("caller"),
       params.id,

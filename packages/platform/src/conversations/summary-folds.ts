@@ -151,7 +151,7 @@ export type SummaryFold =
 
 /**
  * Folds a channel summary past CHANNEL_SUMMARY_FOLD_BYTES: one call of the
- * agent's judgment model, a summary call on its team as nobody's request, with
+ * agent's judgment model, a summary call on its account as nobody's request, with
  * the channel's summary held so one fold runs at a time and none more often
  * than CHANNEL_SUMMARY_FOLD_INTERVAL_MS. The gate is asked before the call and
  * again where the result is written. The provider's limit (providerLimited)

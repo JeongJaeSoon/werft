@@ -5,8 +5,6 @@ import {
   bootstrapResponseSchema,
   CREDENTIAL_REVOKE_NOTICE,
   CREDENTIAL_UNBOUND_GUIDANCE,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   createAgentReleaseResponseSchema,
   createApiKeyResponseSchema,
   createCredentialBindingResponseSchema,
@@ -23,17 +21,12 @@ import {
   createPostgresAgentStore,
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  DatabaseIdentityStore,
   memberships,
   newSessionGitHubReaders,
   receipts,
   users,
 } from "@werft-ai/db";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentService,
   createApiKeyService,
@@ -47,19 +40,18 @@ import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
-  TEST_CONNECTION_ID,
-  TEST_RUNTIMES,
-  testCatalog,
-} from "../testing/catalog.ts";
+  asCookie,
+  bearer,
+  litellmCatalog,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
+import { TEST_CONNECTION_ID, TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import { createApiApp } from "./app.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -69,24 +61,7 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 const PASSWORD = "an adequately long password";
 const REF = "notion_token";
 
-const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-});
+const catalog: SessionCatalog = litellmCatalog();
 
 const card = {
   role: "기록 정리",
@@ -108,119 +83,84 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
   let staleApp: ReturnType<typeof createApiApp>;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "credential_bindings_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const credentials = createPostgresCredentialBindingStore(db);
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials,
-      decisions: createPostgresDecisionLog(db),
-    });
-    const agents = createAgentService({
-      authorization,
-      store: createPostgresAgentStore(db),
-      catalog,
-      credentials,
-      runtimes: TEST_RUNTIMES,
-    });
-    const sessionsWith = (
-      releases: NonNullable<
-        Parameters<typeof createSessionService>[0]["releases"]
-      >,
-    ) =>
-      createSessionService({
-        place: { observe: async () => {} },
-        limits: {
-          storageLimitBytes: 1e15,
-          sessionCostLimitUsd: 1_000,
-          sessionTokenLimit: null,
-        },
-        authorization,
-        inputs: createPostgresSessionUnitOfWork(db),
-        controls: createPostgresSessionControl(db),
-        reader: createPostgresSessionReader(db),
-        catalog,
-        releases,
+    ({ send } = testApiApp(db, ({ db, identity, logger }) => {
+      const credentials = createPostgresCredentialBindingStore(db);
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
         credentials,
+        decisions: createPostgresDecisionLog(db),
       });
-    const service = sessionsWith({
-      ...agents,
-      ...newSessionGitHubReaders(db),
-    });
-    // Its read of the agent is stale: it still finds the agent runnable.
-    const staleService = sessionsWith({
-      ...agents,
-      ...newSessionGitHubReaders(db),
-      notRunnableReason: async () => null,
-    });
-    const keys = createApiKeyService({
-      authorization,
-      store: createPostgresWorkspaceKeyStore(db),
-      mint: () => {
-        const secret = generateApiKey();
-        return { secret, hash: hashApiKey(secret) };
-      },
-    });
-    const bindings = createCredentialBindingService({
-      authorization,
-      store: credentials,
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, service);
-        registerAgentRoutes(router, agents);
-        registerApiKeyRoutes(router, keys);
-        registerCredentialBindingRoutes(router, bindings);
-      },
-    });
-    staleApp = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerRoutes: (router) => registerSessionRoutes(router, staleService),
-    });
+      const agents = createAgentService({
+        authorization,
+        store: createPostgresAgentStore(db),
+        catalog,
+        credentials,
+        runtimes: TEST_RUNTIMES,
+      });
+      const sessionsWith = (
+        releases: NonNullable<
+          Parameters<typeof createSessionService>[0]["releases"]
+        >,
+      ) =>
+        createSessionService({
+          ...sessionDeps(db),
+          authorization,
+          catalog,
+          releases,
+          credentials,
+        });
+      const service = sessionsWith({
+        ...agents,
+        ...newSessionGitHubReaders(db),
+      });
+      // Its read of the agent is stale: it still finds the agent runnable.
+      const staleService = sessionsWith({
+        ...agents,
+        ...newSessionGitHubReaders(db),
+        notRunnableReason: async () => null,
+      });
+      const keys = createApiKeyService({
+        authorization,
+        store: createPostgresWorkspaceKeyStore(db),
+        mint: () => {
+          const secret = generateApiKey();
+          return { secret, hash: hashApiKey(secret) };
+        },
+      });
+      const bindings = createCredentialBindingService({
+        authorization,
+        store: credentials,
+      });
+      staleApp = createApiApp({
+        logger,
+        keyStore: new DatabaseApiKeyStore(db),
+        identity,
+        authorization,
+        registerRoutes: (router) => registerSessionRoutes(router, staleService),
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerSessionRoutes(router, service);
+          registerAgentRoutes(router, agents);
+          registerApiKeyRoutes(router, keys);
+          registerCredentialBindingRoutes(router, bindings);
+        },
+      };
+    }));
   }, 60_000);
 
   afterAll(async () => {
     await pool?.end();
     await database?.drop();
-  });
-
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const bearer = (secret: string) => ({ Authorization: `Bearer ${secret}` });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
   async function errorOf(response: Response) {
     return apiErrorResponseSchema.parse(await response.json()).error;
@@ -401,8 +341,11 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
     const denies = (action: string) =>
       denied.filter((row) => row.action === action && row.outcome === "deny")
         .length;
-    // The list is a settings read; the two POSTs are binds.
-    expect(denies("credential.bind")).toBe(2);
+    // The list is a settings read; the member's POST is a bind. The agent
+    // key's POST is turned away by the /v1 middleware, which records the
+    // role action no key holds.
+    expect(denies("credential.bind")).toBe(1);
+    expect(denies("workspace.manage")).toBeGreaterThanOrEqual(1);
     expect(denies("agent.settings_read")).toBe(1);
   });
 

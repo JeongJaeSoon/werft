@@ -849,6 +849,33 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "worker_image_replaced" }] });
   });
 
+  test("a session lowered from the highest level to standard says so without naming a runtime", () => {
+    const lowered = {
+      type: "system",
+      subtype: "isolation_lowered",
+      from: "highest",
+      to: "standard",
+      reason: "highest_unavailable",
+    };
+    expect(presentTurnEvent({ event: "system", data: lowered })).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.isolationLowered" }],
+    });
+    // A step or reason this reader does not know reads as its bare subtype.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { ...lowered, to: "reduced" },
+      }),
+    ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { ...lowered, reason: "other" },
+      }),
+    ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
+  });
+
   test("a restore that went back to an earlier checkpoint says what was lost", () => {
     const fallback = {
       type: "system",

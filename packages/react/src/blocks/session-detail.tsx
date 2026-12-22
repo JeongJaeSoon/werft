@@ -64,6 +64,8 @@ import {
   useSessionTurns,
   useSessionUsage,
 } from "../sessions.ts";
+import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
+import { LaunchRecords, LEVEL_NAME } from "./launch-records.tsx";
 import {
   ContinueTurn,
   PendingAnswers,
@@ -73,11 +75,7 @@ import {
   SessionControls,
 } from "./session-actions.tsx";
 import { SessionChat, StreamRestMark } from "./session-chat.tsx";
-import {
-  hasForkLinks,
-  SessionForkGroup,
-  SessionForkLine,
-} from "./session-forks.tsx";
+import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import { SessionHeadLine, SessionInfo } from "./session-info.tsx";
 import {
   blockedReason,
@@ -136,6 +134,12 @@ export interface SessionDetailProps extends SessionActionProps {
     share: SessionShareView,
   ) => ReactNode;
   /**
+   * The details tab's way to the admin side: given the link's words, returns
+   * the host's link around them. Unset for a viewer who has no such way, and
+   * no link is drawn.
+   */
+  readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -167,7 +171,7 @@ export interface SessionOutputsSummary {
 // screen's end and the 64px shows only once the page is scrolled to its end;
 // below md nothing is under it.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
@@ -196,6 +200,7 @@ export function SessionDetail({
   notice,
   noApproverAction,
   shareAction,
+  adminView,
   viewerUserId,
   unavailable,
   refusal,
@@ -384,6 +389,13 @@ export function SessionDetail({
         usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
+      {detail.isolation_level ? (
+        <Text variant="meta" className="m-0 text-muted-foreground">
+          {t("session.isolation.line", {
+            level: t(LEVEL_NAME[detail.isolation_level]),
+          })}
+        </Text>
+      ) : null}
       <SessionInputNeeded requests={mine} onShow={showRequests} />
       {usage.error
         ? renderError(usage.error, () => void usage.refetch())
@@ -417,6 +429,7 @@ export function SessionDetail({
             turns={turns.data?.items}
             egressDenials={egressDenials}
             agentName={detail.agent?.name}
+            viewerUserId={viewerUserId}
             working={working}
             after={
               <>
@@ -456,7 +469,6 @@ export function SessionDetail({
         />
       )}
       <BudgetExceeded usage={usage.data} attention={detail.attention} />
-      <CheckpointHeld session={detail} />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       <div className="sticky bottom-0 bg-surface pb-4">
@@ -562,6 +574,16 @@ export function SessionDetail({
             {t("sessions.loadingMore")}
           </Text>
         )}
+        {/* The size-limit notice stands here only, above the checkpoints it
+            is about. */}
+        <CheckpointTimeline
+          key={detail.id}
+          session={detail}
+          turns={turns.data?.items}
+          renderError={renderError}
+          now={now}
+          held={<CheckpointHeld session={detail} />}
+        />
       </TabsContent>
       <TabsContent
         {...tabPanel("info")}
@@ -584,6 +606,7 @@ export function SessionDetail({
           shareFailure={shareFailure}
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
+          adminView={adminView}
           viewerUserId={viewerUserId}
           cost={
             usage.data ? (
@@ -597,6 +620,10 @@ export function SessionDetail({
           }
         />
         <SessionContextMeter turns={turns.data?.items} />
+        {/* Read only when looked at: a record list nobody opened is not. */}
+        {detail.launch_records_readable && current === "info" ? (
+          <LaunchRecords sessionId={id} renderError={renderError} />
+        ) : null}
         {/* Pause, end and the rest stand apart at the tab's foot. */}
         <div className="border-t pt-3">
           <SessionControls
@@ -681,11 +708,9 @@ export function SessionDetail({
                 ) : null}
               </span>
             </h1>
-            <div className="mt-2 empty:hidden">
-              <SessionForkLine session={detail} onShowForks={showForks} />
-            </div>
             <SessionHeadLine
               session={detail}
+              onShowForks={showForks}
               share={share.data}
               shareFailure={shareFailure}
               // A second press joins the read already going, data or not.

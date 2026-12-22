@@ -22,12 +22,10 @@ import {
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresTeamStore,
-  DatabaseIdentityStore,
   memberships,
   receipts,
   users,
 } from "@werft-ai/db";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentAdminService,
   createAgentService,
@@ -39,15 +37,11 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { REVIEWER_CARD, testApiApp } from "../testing/api-app.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
+import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
+import type { createApiApp } from "./app.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 
@@ -57,14 +51,7 @@ const PASSWORD = "an adequately long password";
 
 const catalog: SessionCatalog = { connections: {}, repositories: {} };
 
-const card = {
-  role: "리뷰어",
-  instructions: "변경을 읽고 위험을 요약한다.",
-  language: "ko" as const,
-  model: "claude-sonnet-5",
-  capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-  rules: [],
-};
+const card = REVIEWER_CARD;
 
 // Design 4.7 and scenario b over HTTP: an owner puts a member in a team,
 // names the team an agent's admin, and the member's hold on the agent
@@ -79,49 +66,41 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "teams_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      decisions: createPostgresDecisionLog(db),
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerAgentRoutes(
-          router,
-          createAgentService({
-            authorization,
-            store: createPostgresAgentStore(db),
-            catalog,
-            credentials: createPostgresCredentialBindingStore(db),
-            runtimes: TEST_RUNTIMES,
-          }),
-        );
-        registerTeamRoutes(
-          router,
-          createTeamService({
-            authorization,
-            store: createPostgresTeamStore(db),
-          }),
-          createAgentAdminService({
-            authorization,
-            store: createPostgresAgentAdminStore(db),
-          }),
-        );
-      },
-    });
+    ({ app } = testApiApp(db, ({ db }) => {
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        decisions: createPostgresDecisionLog(db),
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerAgentRoutes(
+            router,
+            createAgentService({
+              authorization,
+              store: createPostgresAgentStore(db),
+              catalog,
+              credentials: createPostgresCredentialBindingStore(db),
+              runtimes: TEST_RUNTIMES,
+            }),
+          );
+          registerTeamRoutes(
+            router,
+            createTeamService({
+              authorization,
+              store: createPostgresTeamStore(db),
+            }),
+            createAgentAdminService({
+              authorization,
+              store: createPostgresAgentAdminStore(db),
+            }),
+            // Nothing here searches Slack.
+            {} as SlackChannelSearchService,
+          );
+        },
+      };
+    }));
   }, 60_000);
 
   afterAll(async () => {
@@ -551,5 +530,138 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       [active]: null,
       [leaving]: disabledAt.toISOString(),
     });
+  });
+
+  const teamList = async (cookie: string) => {
+    const response = await send("GET", "/v1/teams?limit=100", cookie);
+    expect(response.status).toBe(200);
+    return listTeamsResponseSchema.parse(await response.json()).items;
+  };
+
+  test("every member reads each team's active leads by name alone, an admin the same list", async () => {
+    const emails = {
+      first: "lead-first@example.com",
+      second: "lead-second@example.com",
+      plain: "lead-plain@example.com",
+      off: "lead-off@example.com",
+    };
+    const first = await addUser(emails.first, "member");
+    const second = await addUser(emails.second, "member");
+    const plain = await addUser(emails.plain, "member");
+    const off = await addUser(emails.off, "member");
+    for (const [id, displayName] of [
+      [first, "가"],
+      [second, "나"],
+    ] as const) {
+      await db.update(users).set({ displayName }).where(eq(users.id, id));
+    }
+    const made = async (name: string) =>
+      teamChangeResponseSchema.parse(
+        await (await send("POST", "/v1/teams", owner, { name })).json(),
+      ).team.id;
+    const staffed = await made("leads view");
+    const leaderless = await made("leads none");
+    for (const [id, role] of [
+      [first, "lead"],
+      [second, "lead"],
+      [plain, "member"],
+      [off, "lead"],
+    ] as const) {
+      expect(
+        (
+          await send("POST", `/v1/teams/${staffed}/members`, owner, {
+            user_id: id,
+          })
+        ).status,
+      ).toBe(200);
+      if (role === "lead") {
+        expect(
+          (
+            await send("PATCH", `/v1/teams/${staffed}/members/${id}`, owner, {
+              role,
+            })
+          ).status,
+        ).toBe(200);
+      }
+    }
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(memberships.userId, off));
+
+    for (const [who, cookie] of [
+      ["member", member],
+      ["admin", admin],
+    ] as const) {
+      const items = await teamList(cookie);
+      const leads = items.find((item) => item.id === staffed)?.leads;
+      expect(leads, who).toEqual([
+        { user_id: first, display_name: "가" },
+        { user_id: second, display_name: "나" },
+      ]);
+      for (const lead of leads ?? []) {
+        expect(Object.keys(lead), who).toEqual(["user_id", "display_name"]);
+      }
+      expect(items.find((item) => item.id === leaderless)?.leads, who).toEqual(
+        [],
+      );
+      const wire = JSON.stringify(items);
+      for (const email of Object.values(emails)) {
+        expect(wire, who).not.toContain(email);
+      }
+    }
+  });
+
+  test("a member's four team writes are 403 FORBIDDEN and change nothing; an admin's four pass", async () => {
+    const created = await send("POST", "/v1/teams", owner, {
+      name: "write target",
+    });
+    const target = teamChangeResponseSchema.parse(await created.json()).team.id;
+    const shape = async () =>
+      (await teamList(admin)).map((team) => [
+        team.id,
+        team.name,
+        team.member_count,
+        team.revision,
+      ]);
+    const before = await shape();
+
+    for (const response of [
+      await send("POST", "/v1/teams", member, { name: "member made" }),
+      await send("PATCH", `/v1/teams/${target}`, member, {
+        name: "member renamed",
+      }),
+      await send("POST", `/v1/teams/${target}/members`, member, {
+        user_id: memberId,
+      }),
+      await send("DELETE", `/v1/teams/${target}`, member),
+    ]) {
+      expect(response.status).toBe(403);
+      expect((await errorOf(response)).code).toBe("FORBIDDEN");
+    }
+    expect(await shape()).toEqual(before);
+    expect((await send("GET", `/v1/teams/${target}`, owner)).status).toBe(200);
+
+    expect(
+      (await send("POST", "/v1/teams", admin, { name: "admin made" })).status,
+    ).toBe(201);
+    expect(
+      (
+        await send("PATCH", `/v1/teams/${target}`, admin, {
+          name: "admin renamed",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await send("POST", `/v1/teams/${target}/members`, admin, {
+          user_id: memberId,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await send("DELETE", `/v1/teams/${target}`, admin)).status).toBe(
+      200,
+    );
+    expect((await send("GET", `/v1/teams/${target}`, owner)).status).toBe(404);
   });
 });

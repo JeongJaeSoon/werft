@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
@@ -7,6 +7,7 @@ import {
   auditExportMarks,
   egressAccesses,
   egressDenials,
+  launchPlans,
   receipts,
   toolCallAudits,
 } from "../schema.ts";
@@ -35,6 +36,7 @@ export const AUDIT_EXPORT_TABLES = [
   "tool_call_audits",
   "egress_denials",
   "egress_accesses",
+  "launch_plans",
 ] as const;
 export type AuditExportTable = (typeof AUDIT_EXPORT_TABLES)[number];
 
@@ -42,6 +44,8 @@ type AuditSource = {
   readonly table: PgTable;
   /** The column that dates a row. */
   readonly at: string;
+  /** More keys of a line, before `row`, read off the row `t`. */
+  readonly beside?: SQL;
 };
 
 // Read when called: access-control's index may still be loading when this
@@ -58,6 +62,10 @@ function sourceOf(table: AuditExportTable): AuditSource {
       return { table: egressDenials, at: "created_at" };
     case "egress_accesses":
       return { table: egressAccesses, at: "first_allowed_at" };
+    // The whole row, the RuntimeClass name included: the export is the
+    // operator's.
+    case "launch_plans":
+      return { table: launchPlans, at: "created_at" };
   }
 }
 
@@ -67,7 +75,7 @@ function sourceOf(table: AuditExportTable): AuditSource {
  * markAuditExportBacklog. Once started it stays started, the export turned
  * off or not.
  *
- * All five tables start in one transaction, locked in AUDIT_EXPORT_TABLES
+ * All the tables start in one transaction, locked in AUDIT_EXPORT_TABLES
  * order, each waiting a moment for the writes of that table under way. A
  * wait that runs out, or a deadlock with a transaction writing the tables in
  * another order, rolls the whole start back and is "busy": nothing is
@@ -144,7 +152,8 @@ export async function pickAuditExportBundle(
           m.workspace_id::text AS workspace_id, ${at} AS dated, t.id AS row_id,
           to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
           json_build_object('table', ${table}::text, 'id', m.row_id,
-            'version', m.version, 'row', to_jsonb(t))::text AS line
+            'version', m.version,${source.beside === undefined ? sql`` : sql` ${source.beside},`}
+            'row', to_jsonb(t))::text AS line
         FROM head
         JOIN ${auditExportMarks} m ON ${due}
           AND m.workspace_id IS NOT DISTINCT FROM head.workspace_id

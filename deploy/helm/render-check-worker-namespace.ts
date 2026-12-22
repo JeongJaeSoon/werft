@@ -1,4 +1,4 @@
-// worker.namespace against a cluster of the test's making (fake-kube-api.ts):
+// worker.namespace against a cluster of the test's making (kube-api.ts):
 // a new install gets a namespace of its own; an install from before the
 // setting, or one rendered where lookup reads nothing, keeps its workers in
 // the release namespace; an upgrade keeps what its scheduler uses; a move
@@ -7,7 +7,10 @@
 
 import { spawnSync } from "node:child_process";
 
-import { type FakeObject, helmTemplateAgainst } from "./fake-kube-api.ts";
+import {
+  type FakeObject,
+  helmTemplateAgainst,
+} from "../../packages/testkit/src/fakes/kube-api.ts";
 
 type Rendered = {
   apiVersion: string;
@@ -20,7 +23,11 @@ type Rendered = {
   };
   // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
   spec?: any;
-  rules?: { resources: string[] }[];
+  rules?: unknown;
+  roleRef?: unknown;
+  subjects?: { kind: string; name: string; namespace?: string }[];
+  data?: unknown;
+  automountServiceAccountToken?: boolean;
 };
 
 const POD_SECURITY = "pod-security.kubernetes.io/";
@@ -34,12 +41,12 @@ const SEPARATE = "werft-workers";
 const INSTALLATION = "local";
 const SCHEDULER = "ap-werft-scheduler";
 const ISOLATION_CHECK = "ap-werft-isolation-check";
+const TARGETS_COMPONENT = "isolation-check-targets";
 
-/** What the isolation check says where it has no Service address to dial. */
-export const ISOLATION_UNJUDGED =
-  "Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.";
+/** What the isolation check said, before an address was handed over, where it had none to dial. */
+export const NOT_JUDGED = "Not judged yet";
 
-/** The release's Services as the cluster gave them ClusterIPs. */
+/** The release's Services as the cluster gave them ClusterIPs (the render reads none). */
 const SERVICES: Record<string, string> = {
   "ap-werft-api": "10.96.0.30",
   "ap-werft-api-authorizer": "10.96.0.31",
@@ -231,40 +238,252 @@ function workerPeersOf(manifests: Rendered[], policy: string): string[] {
   );
 }
 
+type Env = { name: string; value?: string; valueFrom?: unknown }[];
+
+const envOf = (job: Rendered | undefined): Env =>
+  job?.spec.template.spec.containers[0].env ?? [];
+
+/** The kubelet's variable for a Service of the release, as a Pod in the release namespace reads it. */
+const variable = (fullname: string, service: string) =>
+  `$(${`${fullname}-${service}`.toUpperCase().replaceAll("-", "_")}_SERVICE_HOST)`;
+
+/** The addresses a Pod of the release namespace dials, by the kubelet's variables. */
+function variableAddresses(fullname: string) {
+  const host = (service: string) => variable(fullname, service);
+  return {
+    CLOSED: `api=${host("api")}:3000 authorizer=${host("api-authorizer")}:3100 internal=${host("api-internal")}:3200`,
+    PROXY: `${host("egress-proxy")}:3128`,
+  };
+}
+
 /**
- * Null when the isolation check runs in `namespace` and, given `addresses`,
- * dials the release's Services there by ClusterIP; without, dials nothing
- * and says why.
+ * Null when the isolation check runs in the release namespace, as before the
+ * worker namespace: the variables in its env, no handoff, and no resource of
+ * the isolation-check-targets hook anywhere.
  */
-function isolationCheckIn(namespace: string, addresses: boolean) {
+function isolationCheckInRelease(fullname = "ap-werft") {
   return (manifests: Rendered[]): string | null => {
     const job = manifests.find(
-      (m) => m.kind === "Job" && m.metadata.name === ISOLATION_CHECK,
+      (m) =>
+        m.kind === "Job" && m.metadata.name === `${fullname}-isolation-check`,
     );
-    const env = Object.fromEntries(
-      (
-        (job?.spec.template.spec.containers[0].env ?? []) as {
-          name: string;
-          value?: string;
-        }[]
-      ).map((e) => [e.name, e.value]),
-    );
-    const want = addresses
-      ? {
-          CLOSED: `api=${SERVICES["ap-werft-api"]}:3000 authorizer=${SERVICES["ap-werft-api-authorizer"]}:3100 internal=${SERVICES["ap-werft-api-internal"]}:3200`,
-          PROXY: `${SERVICES["ap-werft-egress-proxy"]}:3128`,
-          UNJUDGED: undefined,
-        }
-      : { CLOSED: undefined, PROXY: undefined, UNJUDGED: ISOLATION_UNJUDGED };
-    const got = {
-      CLOSED: env.CLOSED,
-      PROXY: env.PROXY,
-      UNJUDGED: env.UNJUDGED,
+    const env = Object.fromEntries(envOf(job).map((e) => [e.name, e.value]));
+    const want = {
+      PROXY: variableAddresses(fullname).PROXY,
+      PROXY_WAIT_SECONDS: "45",
+      CLOSED: variableAddresses(fullname).CLOSED,
+      CONTROL: "192.0.2.1:9",
+      IMDS: "169.254.169.254:80",
+      RESOLV_CONF: "/etc/resolv.conf",
     };
-    const where = job ? (job.metadata.namespace ?? RELEASE) : "nowhere";
-    return where === namespace && JSON.stringify(got) === JSON.stringify(want)
+    const script: string =
+      job?.spec.template.spec.containers[0].args?.[2] ?? "";
+    const hook = manifests.filter(
+      (m) =>
+        m.metadata.labels?.["app.kubernetes.io/component"] ===
+        TARGETS_COMPONENT,
+    );
+    if (!job || (job.metadata.namespace ?? RELEASE) !== RELEASE) {
+      return `the isolation check is not in the release namespace`;
+    }
+    if (JSON.stringify(env) !== JSON.stringify(want)) {
+      return `the isolation check env is ${JSON.stringify(env)}, not ${JSON.stringify(want)}`;
+    }
+    if (script.includes("HANDOFF") || script.includes("UNJUDGED")) {
+      return "its script reads HANDOFF or UNJUDGED";
+    }
+    return hook.length === 0
       ? null
-      : `the isolation check runs in ${where} with ${JSON.stringify(got)}, not in ${namespace} with ${JSON.stringify(want)}`;
+      : `${hook.length} resources of the isolation-check-targets hook, ${hook.map((m) => m.kind)}`;
+  };
+}
+
+/**
+ * Null when the isolation check runs in `namespace`, a worker namespace of its
+ * own, reading the addresses from the ConfigMap the isolation-check-targets
+ * hook fills; that hook's own resources are as they must be (a Role that
+ * reaches the one ConfigMap by get and patch alone, a ServiceAccount of the
+ * release namespace that only the hook's Pod mounts, the order of the hooks),
+ * and no address the render read is anywhere in them.
+ */
+function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
+  const targets = `${fullname}-isolation-handoff`;
+  const find = (kind: string, name: string) => (manifests: Rendered[]) =>
+    manifests.filter((m) => m.kind === kind && m.metadata.name === name);
+  return (manifests: Rendered[], out: string): string | null => {
+    const problems: string[] = [];
+    const [check] = find("Job", `${fullname}-isolation-check`)(manifests);
+    const [writer] = find("Job", targets)(manifests);
+    const [configMap] = find("ConfigMap", targets)(manifests);
+    const [role] = find("Role", targets)(manifests);
+    const [binding] = find("RoleBinding", targets)(manifests);
+    const [account] = find("ServiceAccount", targets)(manifests);
+    const [cutTurn] = find(
+      "Job",
+      `${fullname}-cut-turn-retry-since`,
+    )(manifests);
+    const configMapRef = (key: string) => ({
+      configMapKeyRef: { name: targets, key, optional: true },
+    });
+    const wantCheck = [
+      { name: "PROXY", valueFrom: configMapRef("PROXY") },
+      { name: "PROXY_WAIT_SECONDS", value: "45" },
+      { name: "CLOSED", valueFrom: configMapRef("CLOSED") },
+      { name: "HANDOFF", value: `${RELEASE}/job/${targets}` },
+      { name: "CONTROL", value: "192.0.2.1:9" },
+      { name: "IMDS", value: "169.254.169.254:80" },
+      { name: "RESOLV_CONF", value: "/etc/resolv.conf" },
+    ];
+    // R1, R2
+    if ((check?.metadata.namespace ?? RELEASE) !== namespace || !check) {
+      problems.push(`the isolation check is not in ${namespace}`);
+    }
+    if (JSON.stringify(envOf(check)) !== JSON.stringify(wantCheck)) {
+      problems.push(
+        `the isolation check env is ${JSON.stringify(envOf(check))}, not ${JSON.stringify(wantCheck)}`,
+      );
+    }
+    const wantWriter = [
+      {
+        name: "WERFT_HANDOFF_PROXY",
+        value: variableAddresses(fullname).PROXY,
+      },
+      {
+        name: "WERFT_HANDOFF_CLOSED",
+        value: variableAddresses(fullname).CLOSED,
+      },
+    ];
+    if (!writer || writer.metadata.namespace !== undefined) {
+      problems.push("the hook Job is not in the release namespace");
+    }
+    if (JSON.stringify(envOf(writer)) !== JSON.stringify(wantWriter)) {
+      problems.push(
+        `the hook Job env is ${JSON.stringify(envOf(writer))}, not ${JSON.stringify(wantWriter)}`,
+      );
+    }
+    const container = writer?.spec.template.spec.containers[0];
+    const wantArgs = [
+      "bun",
+      "run",
+      "apps/control-host/src/cli/isolation-check-targets.ts",
+      "--namespace",
+      namespace,
+      "--config-map",
+      targets,
+    ];
+    if (JSON.stringify(container?.args) !== JSON.stringify(wantArgs)) {
+      problems.push(`the hook Job args are ${JSON.stringify(container?.args)}`);
+    }
+    // R3
+    const wantRules = [
+      {
+        apiGroups: [""],
+        resources: ["configmaps"],
+        resourceNames: [targets],
+        verbs: ["get", "patch"],
+      },
+    ];
+    if (JSON.stringify(role?.rules) !== JSON.stringify(wantRules)) {
+      problems.push(`the Role rules are ${JSON.stringify(role?.rules)}`);
+    }
+    if (role?.metadata.namespace !== namespace) {
+      problems.push(`the Role is in ${role?.metadata.namespace}`);
+    }
+    const wantSubjects = [
+      { kind: "ServiceAccount", name: targets, namespace: RELEASE },
+    ];
+    if (JSON.stringify(binding?.subjects) !== JSON.stringify(wantSubjects)) {
+      problems.push(
+        `the RoleBinding subjects are ${JSON.stringify(binding?.subjects)}`,
+      );
+    }
+    if (
+      JSON.stringify(binding?.roleRef) !==
+        JSON.stringify({
+          apiGroup: "rbac.authorization.k8s.io",
+          kind: "Role",
+          name: targets,
+        }) ||
+      binding?.metadata.namespace !== namespace
+    ) {
+      problems.push(
+        `the RoleBinding is in ${binding?.metadata.namespace}, reaching ${JSON.stringify(binding?.roleRef)}`,
+      );
+    }
+    if (
+      !configMap ||
+      configMap.metadata.namespace !== namespace ||
+      configMap.data !== undefined
+    ) {
+      problems.push(
+        `the ConfigMap is ${configMap ? `in ${configMap.metadata.namespace} with data ${JSON.stringify(configMap.data)}` : "missing"}`,
+      );
+    }
+    if (account?.metadata.namespace !== undefined || !account) {
+      problems.push("the ServiceAccount is not in the release namespace");
+    }
+    // The only ServiceAccount of the hook is the one that mounts its token.
+    if (
+      account?.automountServiceAccountToken !== false ||
+      writer?.spec.template.spec.automountServiceAccountToken !== true ||
+      writer?.spec.template.spec.serviceAccountName !== targets
+    ) {
+      problems.push("the token is not mounted by the hook Pod alone");
+    }
+    // R5
+    const weight = (m: Rendered | undefined) =>
+      m?.metadata.annotations?.["helm.sh/hook-weight"];
+    const weights = {
+      configMap: weight(configMap),
+      account: weight(account),
+      role: weight(role),
+      binding: weight(binding),
+      writer: weight(writer),
+      cutTurn: weight(cutTurn),
+      check: weight(check),
+    };
+    const wantWeights = {
+      configMap: "-10",
+      account: "-10",
+      role: "-10",
+      binding: "-10",
+      writer: "5",
+      cutTurn: "0",
+      check: "10",
+    };
+    if (JSON.stringify(weights) !== JSON.stringify(wantWeights)) {
+      problems.push(`hook weights are ${JSON.stringify(weights)}`);
+    }
+    // Every resource is made after an install and again after an upgrade: the
+    // ConfigMap starts empty each time, so no address of an earlier one stays.
+    const hooked = Object.fromEntries(
+      Object.entries({ configMap, account, role, binding, writer }).map(
+        ([key, m]) => [key, m?.metadata.annotations?.["helm.sh/hook"]],
+      ),
+    );
+    const wantHooks = Object.fromEntries(
+      Object.keys(hooked).map((key) => [key, "post-install,post-upgrade"]),
+    );
+    if (JSON.stringify(hooked) !== JSON.stringify(wantHooks)) {
+      problems.push(`hook annotations are ${JSON.stringify(hooked)}`);
+    }
+    // A Pod that cannot start must not hold the release past a minute.
+    if (
+      writer?.spec.activeDeadlineSeconds !== 60 ||
+      writer?.spec.backoffLimit !== 0
+    ) {
+      problems.push(
+        `the hook Job has activeDeadlineSeconds ${writer?.spec.activeDeadlineSeconds} and backoffLimit ${writer?.spec.backoffLimit}, not 60 and 0`,
+      );
+    }
+    // R2: no address read at render is carried into the Jobs.
+    for (const ip of Object.values(SERVICES)) {
+      if (JSON.stringify([check, writer]).includes(ip)) {
+        problems.push(`the render carries the address ${ip}`);
+      }
+    }
+    if (out.includes(NOT_JUDGED)) problems.push(`it says "${NOT_JUDGED}"`);
+    return problems.length === 0 ? null : problems.join("; ");
   };
 }
 
@@ -354,6 +573,146 @@ export async function checkWorkerNamespace(
     );
   }
 
+  // R4: where the workers are in the release namespace (here by default, with
+  // no cluster to read) the check is as it was and the hook adds nothing.
+  const inRelease = isolationCheckInRelease()(parse(offline.stdout));
+  if (inRelease) {
+    errors.push(`worker namespace, rendered without a cluster: ${inRelease}`);
+  }
+  const fixed = spawnSync(
+    "helm",
+    [
+      "template",
+      "ap",
+      chart,
+      "--namespace",
+      RELEASE,
+      ...base,
+      "--set",
+      `worker.namespace.name=${RELEASE}`,
+    ],
+    { encoding: "utf8" },
+  );
+  const fixedProblem =
+    fixed.status === 0
+      ? isolationCheckInRelease()(parse(fixed.stdout))
+      : fixed.stderr;
+  if (fixedProblem) {
+    errors.push(
+      `worker namespace, rendered without a cluster, the release namespace named: ${fixedProblem}`,
+    );
+  }
+  // R6: at the longest fullname (50) the hook's uses of its name (ConfigMap,
+  // Role's resourceNames, the check's configMapKeyRef, --config-map) are one
+  // string, the fullname and the suffix as the other hooks' names are, and not
+  // the isolation check's.
+  const longRelease = "r".repeat(50);
+  const long = spawnSync(
+    "helm",
+    [
+      "template",
+      longRelease,
+      chart,
+      "--namespace",
+      RELEASE,
+      ...base,
+      "--set",
+      `worker.namespace.name=${SEPARATE}`,
+    ],
+    { encoding: "utf8" },
+  );
+  const longProblem =
+    long.status === 0
+      ? isolationCheckHandedOver(SEPARATE, longRelease)(
+          parse(long.stdout),
+          long.stdout,
+        )
+      : long.stderr;
+  if (longProblem) {
+    errors.push(`worker namespace, a 50-character fullname: ${longProblem}`);
+  }
+  // Kubernetes refuses a Job whose name, which the Job controller puts on its
+  // Pods as a label, passes 63 bytes. At the longest fullnames that install
+  // today (40 to 42, the worker namespace named apart) every Job of the chart,
+  // the new hook's included, stays within it: cut-turn-retry-since is the
+  // longest of the others, at 63 for a 42-character fullname.
+  for (const length of [40, 41, 42]) {
+    const release = "r".repeat(length - "-werft".length);
+    const named = spawnSync(
+      "helm",
+      [
+        "template",
+        release,
+        chart,
+        "--namespace",
+        RELEASE,
+        ...base,
+        "--set",
+        `worker.namespace.name=${SEPARATE}`,
+      ],
+      { encoding: "utf8" },
+    );
+    if (named.status !== 0) {
+      errors.push(
+        `worker namespace, a ${length}-character fullname: ${named.stderr}`,
+      );
+      continue;
+    }
+    const manifests = parse(named.stdout);
+    const handoff = manifests.find(
+      (m) => m.kind === "Job" && m.metadata.name.endsWith("-isolation-handoff"),
+    );
+    const tooLong = manifests
+      .filter((m) => m.kind === "Job")
+      .filter((m) => Buffer.byteLength(m.metadata.name) > 63)
+      .map((m) => `${m.metadata.name} (${Buffer.byteLength(m.metadata.name)})`);
+    if (!handoff || tooLong.length > 0) {
+      errors.push(
+        `worker namespace, a ${length}-character fullname: ${handoff ? "" : "no hook Job; "}Jobs over 63 bytes: ${tooLong}`,
+      );
+    }
+  }
+  // The hook is made only where the isolation check is and has somewhere
+  // else to take its addresses from: not with the scheduler off, not with the
+  // check off.
+  for (const [label, set] of [
+    ["the scheduler off", "scheduler.enabled=false"],
+    ["the isolation check off", "isolationCheck.enabled=false"],
+  ] as const) {
+    const off = spawnSync(
+      "helm",
+      [
+        "template",
+        "ap",
+        chart,
+        "--namespace",
+        RELEASE,
+        ...base,
+        "--set",
+        `worker.namespace.name=${SEPARATE}`,
+        "--set",
+        set,
+      ],
+      { encoding: "utf8" },
+    );
+    if (off.status !== 0) {
+      errors.push(`worker namespace, ${label}: ${off.stderr}`);
+      continue;
+    }
+    const made = parse(off.stdout).filter(
+      (m) =>
+        m.metadata.labels?.["app.kubernetes.io/component"] ===
+          TARGETS_COMPONENT ||
+        m.metadata.name === "ap-werft-isolation-handoff" ||
+        m.metadata.name === ISOLATION_CHECK,
+    );
+    if (made.length > 0) {
+      errors.push(
+        `worker namespace, ${label}: ${made.length} resources of the hook or the check are rendered, ${made.map((m) => `${m.kind}/${m.metadata.name}`)}`,
+      );
+    }
+  }
+
   await scene(
     "a new install",
     [defaultAccount],
@@ -366,15 +725,16 @@ export async function checkWorkerNamespace(
       roles: [SEPARATE],
       serviceAccounts: [SEPARATE],
     },
-    (manifests) => {
+    (manifests, out) => {
       const peers = workerPeersOf(manifests, "ap-werft-egress-proxy");
-      // Its Services are not made yet when the hook is rendered.
+      // Its Services are not made yet when the hook is rendered: the hook
+      // Pod hands their addresses over once it runs.
       return JSON.stringify(peers) === JSON.stringify([SEPARATE])
-        ? isolationCheckIn(SEPARATE, false)(manifests)
+        ? isolationCheckHandedOver(SEPARATE)(manifests, out)
         : `the egress proxy admits workers from ${peers}`;
     },
   );
-  // helm template, a GitOps render or a dry run reads no Service either.
+  // helm template, a GitOps render or a dry run takes the same way.
   const named = spawnSync(
     "helm",
     [
@@ -391,7 +751,7 @@ export async function checkWorkerNamespace(
   );
   const unread =
     named.status === 0
-      ? isolationCheckIn(SEPARATE, false)(parse(named.stdout))
+      ? isolationCheckHandedOver(SEPARATE)(parse(named.stdout), named.stdout)
       : named.stderr;
   if (unread) {
     errors.push(
@@ -504,6 +864,26 @@ export async function checkWorkerNamespace(
       `worker namespace, rendered without a cluster, a namespace named, worker.namespace.podSecurity set: NOTES is missing or still says the release namespace was not read`,
     );
   }
+  // R7: NOTES never says the check is not judged, and points at its log.
+  for (const [label, set] of [
+    ["a worker namespace of its own", [separate]],
+    ["the release namespace", [`worker.namespace.name=${RELEASE}`]],
+    ["no cluster, by default", []],
+  ] as const) {
+    const notes = notesOf(...set);
+    const location =
+      label === "a worker namespace of its own" ? SEPARATE : RELEASE;
+    if (
+      notes.includes(NOT_JUDGED) ||
+      !notes.includes(
+        `kubectl -n ${location} logs job/ap-werft-isolation-check`,
+      )
+    ) {
+      errors.push(
+        `worker namespace, NOTES, ${label}: it says "${NOT_JUDGED}", or does not name the check's log in ${location}`,
+      );
+    }
+  }
   // An isolation check left in the release namespace is no worker there.
   await scene(
     "a new install, an isolation check's Pod in the release namespace",
@@ -525,6 +905,45 @@ export async function checkWorkerNamespace(
     ["--set", "worker.namespace.create=false"],
     { current: SEPARATE, namespaces: [], roles: [SEPARATE] },
   );
+  // The way to keep a new install in one namespace: name the release's own.
+  await scene(
+    "a new install with worker.namespace.name set to the release namespace",
+    [defaultAccount],
+    ["--set", `worker.namespace.name=${RELEASE}`],
+    {
+      current: RELEASE,
+      namespaces: [],
+      policies: [RELEASE],
+      previous: undefined,
+      roles: [RELEASE],
+      serviceAccounts: [RELEASE],
+    },
+    (manifests) => {
+      const peers = workerPeersOf(manifests, "ap-werft-egress-proxy");
+      if (JSON.stringify(peers) !== JSON.stringify(["same"])) {
+        return `the egress proxy admits workers from ${peers}`;
+      }
+      const bindings = manifests
+        .filter(
+          (m) => m.kind === "RoleBinding" && m.metadata.name === SCHEDULER,
+        )
+        .map((m) => m.metadata.namespace ?? RELEASE);
+      if (JSON.stringify(bindings) !== JSON.stringify([RELEASE])) {
+        return `the scheduler RoleBinding is in ${bindings}`;
+      }
+      const job = manifests.find(
+        (m) => m.kind === "Job" && m.metadata.name === ISOLATION_CHECK,
+      );
+      const names = (job?.spec.template.spec.containers[0].env ?? []).map(
+        (e: { name: string }) => e.name,
+      );
+      return job?.metadata.namespace === undefined &&
+        names.includes("PROXY") &&
+        !names.includes("UNJUDGED")
+        ? null
+        : `the isolation check is not judged in the release namespace: ${job?.metadata.namespace}, ${names}`;
+    },
+  );
   await scene(
     "an install from before the setting, upgraded",
     [defaultAccount, deployedScheduler({})],
@@ -540,7 +959,7 @@ export async function checkWorkerNamespace(
     (manifests) => {
       const peers = workerPeersOf(manifests, "ap-werft-egress-proxy");
       return JSON.stringify(peers) === JSON.stringify(["same"])
-        ? null
+        ? isolationCheckInRelease()(manifests)
         : `the egress proxy admits workers from ${peers}`;
     },
   );
@@ -565,9 +984,10 @@ export async function checkWorkerNamespace(
     ],
     upgrade,
     { current: SEPARATE, previous: undefined, roles: [SEPARATE] },
-    isolationCheckIn(SEPARATE, true),
+    // The Services the render could read are no part of it: the same way as a new install.
+    (manifests, out) => isolationCheckHandedOver(SEPARATE)(manifests, out),
   );
-  // One Service the cluster does not have: nothing is dialled.
+  // What the cluster has or lacks of the Services makes no difference either.
   await scene(
     "an upgrade of an install with its own namespace, a Service missing",
     [
@@ -577,7 +997,7 @@ export async function checkWorkerNamespace(
     ],
     upgrade,
     { current: SEPARATE },
-    isolationCheckIn(SEPARATE, false),
+    (manifests, out) => isolationCheckHandedOver(SEPARATE)(manifests, out),
   );
   await scene(
     "a move: the namespace set on an install from before",

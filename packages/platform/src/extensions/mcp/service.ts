@@ -5,7 +5,10 @@ import {
   type DeleteWorkspaceMcpServerResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
+  type PutWorkspaceMcpAcceptedAuthKindsRequest,
+  type PutWorkspaceMcpAcceptedAuthKindsResponse,
   type PutWorkspaceMcpBearerTokenRequest,
+  type PutWorkspaceMcpConnectionLayersRequest,
   type PutWorkspaceMcpDefaultInstallRequest,
   type PutWorkspaceMcpDefaultInstallResponse,
   type PutWorkspaceMcpOAuthClientRequest,
@@ -44,6 +47,7 @@ import { createWorkspaceMcpCredentials } from "./credentials.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
 import {
   CONNECTION_CHANGED,
+  LAYER_OFF,
   NO_CREDENTIAL,
   notDone,
   refused,
@@ -103,6 +107,10 @@ export type WorkspaceMcpServiceDeps = {
   publicRemote?: WorkspaceMcpRemoteDeps;
   /** The console callback for a server; null when the console origin is unset. */
   redirectUriFor: (serverId: string) => string | null;
+  /** Hears a revocation that failed after the change it follows was stored. */
+  logger?: {
+    warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
+  };
   now?: () => Date;
   newId?: () => string;
 };
@@ -153,10 +161,34 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
   function oauthOf(record: WorkspaceMcpServerRecord): WorkspaceMcpOAuthPin {
     if (record.authKind === "none") throw NO_CREDENTIAL();
-    if (record.oauth === null) {
+    if (record.oauth === null || !record.acceptedAuthKinds.includes("oauth")) {
       throw refused("not_oauth", "This server takes a static token, not OAuth");
     }
     return record.oauth;
+  }
+
+  /** The server's OAuth metadata as discovery reads it now, to pin. */
+  async function discoveredPin(
+    server: { url: string; network: WorkspaceMcpNetwork | null },
+    scope?: string,
+  ): Promise<WorkspaceMcpOAuthPin> {
+    const found = await remoteCall(() =>
+      discover(remoteFor(server), server.url),
+    );
+    if (found.oauth === null) {
+      throw refused(
+        "oauth_unavailable",
+        "The server publishes no OAuth metadata; register it with a token",
+      );
+    }
+    const pin = found.oauth.pin;
+    if (scope !== undefined && scopeWidens(scope, pin.scope)) {
+      throw refused(
+        "scope_widened",
+        "The scope asks for more than the server offers",
+      );
+    }
+    return { ...pin, scope: scope ?? pin.scope };
   }
 
   function redirectUri(serverId: string): string {
@@ -170,6 +202,37 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       );
     }
     return uri;
+  }
+
+  /** What a change to what the server takes answers, once stored. */
+  async function answerTaken(
+    saved: Awaited<ReturnType<typeof store.setAcceptedAuthKinds>>,
+  ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+    if (saved.outcome === "would_disconnect") {
+      throw new SessionServiceError(
+        "BAD_REQUEST",
+        "This disconnects the connections made with what it takes out",
+        undefined,
+        {
+          reason_code: "connections_would_disconnect",
+          connections: saved.connections,
+        },
+      );
+    }
+    if (saved.outcome === "unsupported_kind") {
+      throw refused(
+        "auth_kind_unsupported",
+        "This release does not support the server's authentication; delete the server, or upgrade",
+      );
+    }
+    if (saved.outcome === "oauth_unknown") throw CONNECTION_CHANGED();
+    if (saved.outcome !== "saved") throw notDone(saved.outcome);
+    await revokeDropped(saved.revocations, saved.record);
+    return {
+      server: view(saved.record),
+      receipt_id: saved.receiptId,
+      disconnected: saved.disconnected,
+    };
   }
 
   /** Best effort, after the commit that took the token out. */
@@ -188,6 +251,24 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       token: revocation.token,
       hint: revocation.hint,
     });
+  }
+
+  /**
+   * Asks the authorization server to revoke what a stored change took out.
+   * Best effort: a failure is logged and the change stands.
+   */
+  async function revokeDropped(
+    revocations: readonly (WorkspaceMcpRevocation | null)[],
+    server: WorkspaceMcpServerRecord,
+  ): Promise<void> {
+    for (const revocation of revocations) {
+      const revoked = await revoke(revocation, server).catch(() => false);
+      if (revoked === false) {
+        deps.logger?.warn("A workspace MCP token was not revoked", {
+          server_id: server.id,
+        });
+      }
+    }
   }
 
   /**
@@ -316,33 +397,34 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       );
       let oauth: WorkspaceMcpOAuthPin | null = null;
       if (body.auth_kind === "oauth") {
-        const found = await remoteCall(() =>
-          discover(remoteFor({ url: body.url, network }), body.url),
+        oauth = await discoveredPin({ url: body.url, network }, body.scope);
+      }
+      const accepted =
+        "accepted_auth_kinds" in body
+          ? (body.accepted_auth_kinds ?? null)
+          : null;
+      if (accepted?.some((kind) => kind === body.auth_kind) === false) {
+        throw refused(
+          "accepted_auth_kinds_invalid",
+          "accepted_auth_kinds must name the server's own auth_kind",
         );
-        if (found.oauth === null) {
-          throw refused(
-            "oauth_unavailable",
-            "The server publishes no OAuth metadata; register it with a token",
-          );
-        }
-        const pin = found.oauth.pin;
-        if (body.scope !== undefined && scopeWidens(body.scope, pin.scope)) {
-          throw refused(
-            "scope_widened",
-            "The scope asks for more than the server offers",
-          );
-        }
-        oauth = { ...pin, scope: body.scope ?? pin.scope };
+      }
+      // A token server others may sign in to with OAuth keeps its metadata.
+      if (oauth === null && accepted?.includes("oauth")) {
+        oauth = await discoveredPin({ url: body.url, network });
       }
       const result = await store.create({
         ...check,
+        acceptedAuthKinds: accepted,
+        connectionLayers:
+          "connection_layers" in body ? body.connection_layers : undefined,
         workspaceId: caller.ownerId,
         id: newId(),
         name: body.name,
         url: body.url,
         authKind: body.auth_kind,
         oauth,
-        bearerToken: body.auth_kind === "bearer" ? body.token : null,
+        bearerToken: body.auth_kind === "bearer" ? (body.token ?? null) : null,
         network,
       });
       switch (result.outcome) {
@@ -394,6 +476,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         token: body.token,
       });
       if (result.outcome === "no_credential") throw NO_CREDENTIAL();
+      if (result.outcome === "layer_off") throw LAYER_OFF();
       if (result.outcome === "not_bearer") {
         throw refused(
           "not_bearer",
@@ -401,6 +484,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       }
       if (result.outcome !== "saved") throw notDone(result.outcome);
+      // The OAuth sign-in the token replaced, after the commit.
+      await revokeDropped([result.revocation], result.record);
       return view(await readTools(result.record, check));
     },
 
@@ -475,6 +560,13 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         registered,
       });
       if (result.outcome === "client_changed") throw CONNECTION_CHANGED();
+      if (result.outcome === "layer_off") throw LAYER_OFF();
+      if (result.outcome === "not_oauth") {
+        throw refused(
+          "not_oauth",
+          "This server takes a static token, not OAuth",
+        );
+      }
       if (result.outcome !== "started") throw notDone(result.outcome);
       return {
         authorization_url: authorizationUrl({
@@ -650,6 +742,57 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return { server: view(saved.record), receipt_id: saved.receiptId };
+    },
+
+    /**
+     * Sets the kinds of sign-in the server takes. One taken out disconnects
+     * every connection made with it, once the caller acknowledged that.
+     */
+    async putAcceptedAuthKinds(
+      caller: Caller,
+      serverId: string,
+      request: PutWorkspaceMcpAcceptedAuthKindsRequest,
+    ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+      const check = await manager(caller);
+      const record = await existing(caller, serverId);
+      if (record.authKind === "none") throw NO_CREDENTIAL();
+      // Read before anything is stored: a server whose metadata cannot be
+      // read keeps the kinds it takes now.
+      const oauth =
+        record.oauth === null && request.accepted_auth_kinds.includes("oauth")
+          ? await discoveredPin(record)
+          : null;
+      return answerTaken(
+        await store.setAcceptedAuthKinds({
+          ...check,
+          workspaceId: caller.ownerId,
+          serverId,
+          accepted: request.accepted_auth_kinds,
+          oauth,
+          acknowledgeDisconnects: request.acknowledge_disconnects === true,
+        }),
+      );
+    },
+
+    /** Whose connections the server takes: a layer turned off loses its own. */
+    async putConnectionLayers(
+      caller: Caller,
+      serverId: string,
+      request: PutWorkspaceMcpConnectionLayersRequest,
+    ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+      const check = await manager(caller);
+      const record = await existing(caller, serverId);
+      if (record.authKind === "none") throw NO_CREDENTIAL();
+      return answerTaken(
+        await store.setAcceptedAuthKinds({
+          ...check,
+          workspaceId: caller.ownerId,
+          serverId,
+          layers: request.connection_layers,
+          oauth: null,
+          acknowledgeDisconnects: request.acknowledge_disconnects === true,
+        }),
+      );
     },
 
     async refreshTools(

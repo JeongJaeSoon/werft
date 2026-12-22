@@ -25,17 +25,24 @@ import { readFile, writeFile } from "node:fs/promises";
 import type {
   Admission,
   Refusal,
-} from "../../packages/testkit/src/fake-bucket.ts";
-import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
+} from "../../packages/testkit/src/fakes/bucket.ts";
+import {
+  deleteAtEnd,
+  deleteMadeAgents,
+  e2eOwnerCookie,
+} from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
   admittedRequests,
   apiErrorRow,
   buildRun,
   checksOf,
+  fakeDelaySec,
   type LaunchRow,
+  lineWaits,
   type OutcomeRow,
   type Planned,
+  plannedTurn,
   RequestError,
   type RequestRow,
   type RunInput,
@@ -219,6 +226,9 @@ await call(owner, "POST", `/v1/teams/${team.id}/members`, {
   user_id: me.user.id,
 });
 
+// Disposed when the script ends, also when a step below throws.
+await using _agents = { [Symbol.asyncDispose]: deleteMadeAgents };
+
 async function makeAgent(slug: string) {
   const made = await call<{
     agent: { id: string; activation_revision: number };
@@ -242,6 +252,7 @@ async function makeAgent(slug: string) {
     },
     201,
   );
+  deleteAtEnd(apiUrl, "cookie" in owner ? owner.cookie : "", made.agent.id);
   const { release } = await call<{ release: { id: string } }>(
     owner,
     "POST",
@@ -435,7 +446,7 @@ function nextTurn(o: Opening): string {
     scenario.req_gap_sec,
     o.model,
   );
-  planned.set(turn.id, { tag: o.tag, seconds });
+  planned.set(turn.id, plannedTurn(o, seconds, turn, ask));
   if (!o.continuous)
     sentTurns.push({ spec: turn.id, tag: o.tag, sentMs: Date.now() });
   return turn.text;
@@ -766,6 +777,8 @@ const shortByTag = Object.fromEntries(
     ];
   }),
 );
+// `model.line_wait` (see lineWaits) is each agent's later model calls' wait in
+// the provider's line, from the requests the fake let through.
 const bucket = scenario.provider
   ? await fetch(`${messagesUrl}/bucket`)
       .then((r) => (r.ok ? r.json() : null))
@@ -790,6 +803,11 @@ const company =
               bucket,
               refused_requests: refusedRequests(refusals, started, planned),
               admitted_requests: admittedRequests(admissions, started, planned),
+              line_wait: lineWaits(admissions, planned, {
+                delaySec: fakeDelaySec(process.env.FAKE_MESSAGES_LATENCY),
+                startedMs: started,
+                window,
+              }),
             }
           : null,
       };

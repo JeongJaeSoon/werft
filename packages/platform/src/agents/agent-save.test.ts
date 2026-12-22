@@ -4,7 +4,11 @@ import {
   type AgentRelease,
   type AgentVersion,
   agentCardSchema,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+  saveAgentResponseSchema,
 } from "@werft-ai/contracts";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -111,6 +115,8 @@ function record(): AgentRecord {
       activation_revision: 3,
       auto_model_migration: false,
       packages_enabled: false,
+      security_level: "standard" as const,
+      docker_policy: "repository" as const,
       dm_enabled: true,
       model_migration_failure: null,
       ownerless: false,
@@ -137,6 +143,8 @@ type Script = {
   holds?: boolean[];
   record?: AgentRecord;
   instructions?: ReleaseInstructionsSource;
+  /** store.create makes the agent; otherwise the slug is taken. */
+  created?: boolean;
 };
 
 function scripted(script: Script) {
@@ -173,7 +181,10 @@ function scripted(script: Script) {
     findRelease: async () => null,
     agentStatus: async () => "active",
     releaseSuperseded: async () => false,
-    create: async () => ({ outcome: "slug_taken" }),
+    create: async () =>
+      script.created === true
+        ? { outcome: "created", detail: record() }
+        : { outcome: "slug_taken" },
     update: async (input) => {
       calls.update.push(input);
       return updates.shift() ?? pending;
@@ -566,5 +577,111 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     const saved = await result;
     expect(saved.release.reason).toBe("model_not_in_connection");
     expect(calls.insert).toEqual([]);
+  });
+});
+
+describe("a card's agents_md", () => {
+  const withAgentsMd = (agents_md: string) =>
+    agentCardSchema.parse({ ...card, agents_md });
+  const written = (calls: { update: unknown[] }) =>
+    (calls.update as { card: { card: { agents_md?: string } } }[])[0]?.card.card
+      .agents_md;
+
+  test("up to 40,000 characters it is stored with no warning, one more stores it and warns", async () => {
+    const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
+    const quiet = save({}, { card: withAgentsMd(atLine) });
+    expect((await quiet.result).warnings).toBeUndefined();
+    expect(written(quiet.calls)).toBe(atLine);
+
+    const past = `${atLine}가`;
+    const warned = save({}, { card: withAgentsMd(past) });
+    expect((await warned.result).warnings).toEqual(["agents_md_long"]);
+    expect(written(warned.calls)).toBe(past);
+    expect(warned.calls.insert).toHaveLength(1);
+  });
+
+  test("256 KiB is stored as sent and released", async () => {
+    const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
+    const { calls, result } = save({}, { card: withAgentsMd(full) });
+    expect((await result).warnings).toEqual(["agents_md_long"]);
+    expect(written(calls)).toBe(full);
+    expect(calls.insert).toHaveLength(1);
+  });
+
+  test("a save without a card, or creating with a short one, carries no warning", async () => {
+    const { result } = save({}, { connection_id: TEST_CONNECTION_ID });
+    expect((await result).warnings).toBeUndefined();
+
+    const { service } = scripted({ created: true });
+    const create = (agents_md: string) =>
+      service.createAgent(caller, {
+        slug: "finance",
+        name: "재무",
+        managing_team_id: crypto.randomUUID(),
+        card: withAgentsMd(agents_md),
+      });
+    expect((await create("표로 쓴다.")).warnings).toBeUndefined();
+    expect(
+      (await create("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)))
+        .warnings,
+    ).toEqual(["agents_md_long"]);
+  });
+
+  test("creating with a connection releases it and warns the same way", async () => {
+    const { service, calls } = scripted({ created: true });
+    const created = await service.createAgent(caller, {
+      slug: "finance",
+      name: "재무",
+      managing_team_id: crypto.randomUUID(),
+      card: withAgentsMd("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)),
+      connection_id: TEST_CONNECTION_ID,
+    });
+    expect(calls.insert).toHaveLength(1);
+    expect(created.warnings).toEqual(["agents_md_long"]);
+  });
+
+  test("plain text is stored as sent and released", async () => {
+    const text = "너는 재무 분석가다. 수치에는 출처를 단다.";
+    const { calls, result } = save({}, { card: withAgentsMd(text) });
+    const saved = await result;
+    expect(written(calls)).toBe(text);
+    expect(calls.insert).toHaveLength(1);
+    expect(saved.agents_md_secret_lines).toBeUndefined();
+  });
+
+  test("a long text with no secret-looking line is answered with the long warning alone", async () => {
+    const saved = await save(
+      {},
+      {
+        card: withAgentsMd("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)),
+      },
+    ).result;
+    const answered = saveAgentResponseSchema.parse(saved);
+    expect(answered.warnings).toEqual(["agents_md_long"]);
+    expect(answered).not.toHaveProperty("agents_md_secret_lines");
+  });
+
+  test("secret-looking lines are stored and warned about by number, and the warning carries no line text", async () => {
+    const [fake] = fakeSecrets();
+    const text = `# 역할\n키는 ${fake?.value} 이다.\n표로 답한다.`;
+    const { calls, result } = save({}, { card: withAgentsMd(text) });
+    const saved = await result;
+    expect(written(calls)).toBe(text);
+    expect(calls.insert).toHaveLength(1);
+    expect(saved.warnings).toEqual(["agents_md_secret_lines"]);
+    expect(saved.agents_md_secret_lines).toEqual([2]);
+    // The stored card in `versions` is the saver's own text; outside it the
+    // answer holds none of that text.
+    const { versions: _ownCard, ...rest } = saved;
+    expect(JSON.stringify(rest)).not.toContain(String(fake?.value));
+  });
+
+  test("past 20 secret-looking lines only the first 20 numbers are answered", async () => {
+    const [fake] = fakeSecrets();
+    const lines = Array.from({ length: 21 }, () => `use ${fake?.value}`);
+    const { result } = save({}, { card: withAgentsMd(lines.join("\n")) });
+    expect((await result).agents_md_secret_lines).toEqual(
+      Array.from({ length: 20 }, (_, index) => index + 1),
+    );
   });
 });
