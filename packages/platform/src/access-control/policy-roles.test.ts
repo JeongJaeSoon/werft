@@ -497,7 +497,7 @@ describe("design 4.1 role table", () => {
               reread: async (s) => ({
                 status: "ok",
                 principal: s.principal,
-                primaryOwner,
+                ...(primaryOwner ? { primaryOwner } : {}),
               }),
             },
             agents,
