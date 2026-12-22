@@ -15,8 +15,10 @@ import {
   requirePermitted,
 } from "../../access-control/index.ts";
 import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
+import type { GitHubConnectionResolver } from "../../github/service/github-connection-resolver.ts";
 import { payloadHash } from "../../payload-hash.ts";
 import { additionalRepositoryAllowed } from "../../sessions/index.ts";
+import { repoRefOf } from "../ports/forge.ts";
 import type { PushIntentJob, PushIntentStore } from "../ports/push-intents.ts";
 import type { PushRequestStore } from "../ports/push-requests.ts";
 import {
@@ -40,6 +42,7 @@ export function createPushRequestService(deps: {
   source: PushSource;
   /** Pins the repository entry the push must still match. */
   catalog: SessionCatalog;
+  installations?: Pick<GitHubConnectionResolver, "installed">;
 }) {
   const { authorization, store, intents, source, catalog } = deps;
 
@@ -91,6 +94,16 @@ export function createPushRequestService(deps: {
     const policyApproval = session.policyApproval;
     if (session.push !== "allow" || policyApproval === null) {
       return refusedWith("repository_not_allowed", repository);
+    }
+    if (entry.auth?.kind === "github_app" && deps.installations !== undefined) {
+      const repo = repoRefOf(entry.url);
+      if (
+        repo === null ||
+        (await deps.installations.installed(repositoryId, "author", repo)) !==
+          true
+      ) {
+        return refusedWith("github_refused", repository);
+      }
     }
     return {
       status: "ok" as const,
@@ -309,8 +322,12 @@ export function createPushRequestService(deps: {
           fields.checkpoint_revision,
         );
       const judged = await judgeTarget(actor.ownerId, sessionId, body);
-      if (judged.status === "refused" && judged.refusal === "session_stopped") {
-        return refuse(judged.refusal);
+      if (
+        judged.status === "refused" &&
+        (judged.refusal === "session_stopped" ||
+          judged.refusal === "github_refused")
+      ) {
+        return refuse(judged.refusal, judged.fields);
       }
       const replay = await store.replayCreate({
         ownerId: actor.ownerId,

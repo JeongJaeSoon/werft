@@ -393,6 +393,7 @@ export type RepoBundle = readonly [RepoRef, ...RepoRef[]];
 
 /** A GitHub connection: one App and its own token cache. */
 export interface GitHubConnection {
+  installationChanged?(installationId: number, blocked: boolean): void;
   readonly kind: "app";
   /** False for a GHES `api_base`. */
   readonly githubCom: boolean;

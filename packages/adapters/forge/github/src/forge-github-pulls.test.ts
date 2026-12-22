@@ -18,7 +18,11 @@ const PULLS = { contents: "read", pull_requests: "write" } as const;
 
 let github: FakeGitHub;
 beforeAll(async () => {
-  github = await startFakeGitHub({ appId: 101, publicKey });
+  github = await startFakeGitHub({
+    appId: 101,
+    publicKey,
+    installationId: 202,
+  });
   await github.createRepository("acme", "app", { "README.md": "hello\n" });
   await github.writeUnrelatedCommit("acme", "app", head);
 });

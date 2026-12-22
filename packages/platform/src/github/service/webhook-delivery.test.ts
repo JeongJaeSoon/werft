@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHmac, randomBytes } from "node:crypto";
 import {
   createGitHubWebhookDeliveries,
+  type GitHubInstallationChange,
   type GitHubPush,
 } from "./webhook-delivery.ts";
 
@@ -12,6 +13,7 @@ const sign = (body: string, secret = SECRET) =>
 function setup() {
   const asked: number[] = [];
   const pushed: GitHubPush[] = [];
+  const installations: GitHubInstallationChange[] = [];
   const deliveries = createGitHubWebhookDeliveries({
     webhookSecrets: async (appId) => {
       asked.push(appId);
@@ -25,6 +27,9 @@ function setup() {
             { workspaceId: "w-1", connectionId: "c-1", secret: SECRET },
           ]
         : [];
+    },
+    installationChanged: (change) => {
+      installations.push(change);
     },
     pushed: async (push) => {
       pushed.push(push);
@@ -50,7 +55,7 @@ function setup() {
         headers.signature === undefined ? sign(body) : headers.signature,
       body: new TextEncoder().encode(body),
     });
-  return { asked, pushed, deliver };
+  return { asked, pushed, installations, deliver };
 }
 
 describe("a GitHub App delivery", () => {
@@ -72,6 +77,39 @@ describe("a GitHub App delivery", () => {
       "unauthorized",
     );
     expect(asked).toEqual([999, 1234]);
+  });
+});
+
+describe("installation deliveries", () => {
+  test.each(["suspend", "unsuspend", "deleted"] as const)(
+    "a verified %s only reaches connections whose secret signed it",
+    async (action) => {
+      const { deliver, installations, pushed } = setup();
+      const body = JSON.stringify({ action, installation: { id: 60 } });
+      expect(
+        await deliver(body, {
+          event: "installation",
+          signature: sign(body, "x".repeat(32)),
+        }),
+      ).toBe("unauthorized");
+      expect(installations).toEqual([]);
+      expect(await deliver(body, { event: "installation" })).toBe("accepted");
+      expect(installations).toEqual([
+        { connectionIds: ["c-1"], appId: 1234, installationId: 60, action },
+      ]);
+      expect(pushed).toEqual([]);
+    },
+  );
+
+  test.each([
+    { action: "created", installation: { id: 60 } },
+    { action: "suspend", installation: { id: "60" } },
+  ])("an unsupported installation event has no effect: %j", async (body) => {
+    const { deliver, installations } = setup();
+    expect(await deliver(JSON.stringify(body), { event: "installation" })).toBe(
+      "accepted",
+    );
+    expect(installations).toEqual([]);
   });
 });
 

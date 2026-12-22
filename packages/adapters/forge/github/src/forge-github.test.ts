@@ -52,7 +52,7 @@ function appConnection(options: { now?: () => Date; apiBase?: string } = {}) {
   const warnings: Array<Record<string, unknown>> = [];
   const connection = createGitHubConnection({
     apiBase: options.apiBase ?? github.origin,
-    credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+    credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
     ...(options.now === undefined ? {} : { now: options.now }),
     retryAfterBaseMs: 1,
     paced: false,
@@ -117,7 +117,7 @@ describe("a GitHub App connection", () => {
     const [asked] = github.tokenRequests.slice(before);
     expect(github.tokenRequests.length - before).toBe(1);
     expect(asked).toMatchObject({
-      installationId: 202,
+      installationId: 1,
       status: 201,
       body: { repositories: ["app"], permissions: { contents: "read" } },
       jwt: { iss: "101" },
@@ -352,6 +352,68 @@ describe("a GitHub App connection", () => {
     });
   });
 
+  test("a stop event cuts cached credentials and unsuspend issues a fresh token", async () => {
+    const { connection } = appConnection();
+    const first = await connection.credential(repo, WRITE, "session");
+    connection.installationChanged?.(2, true);
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      false,
+    );
+
+    connection.installationChanged?.(1, true);
+    const before = github.tokenRequests.length;
+    await expect(connection.credential(repo, WRITE, "session")).rejects.toThrow(
+      "installation access changed",
+    );
+    expect(github.tokenRequests.length).toBe(before);
+
+    connection.installationChanged?.(1, false);
+    const next = await connection.credential(repo, WRITE, "session");
+    expect(next.fresh).toBe(true);
+    expect(next.credential.password).not.toBe(first.credential.password);
+    expect(github.tokenRequests.length).toBe(before + 1);
+  });
+
+  test("a missed suspend response or deleted installation cannot reuse cached credentials", async () => {
+    const fake = await startFakeGitHub({
+      appId: 101,
+      publicKey,
+      control: true,
+    });
+    const { connection } = appConnection({ apiBase: fake.origin });
+    const event = (action: string) =>
+      fetch(`${fake.origin}/_fake/installation/event`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+    try {
+      await fake.createRepository("acme", "app", { "README.md": "hello\n" });
+      await connection.credential(repo, WRITE, "session");
+      expect(await (await event("suspend")).json()).toEqual({
+        action: "suspend",
+        installation: { id: 1, app_id: 101 },
+      });
+      await expect(
+        connection.credential(repo, WRITE, "session"),
+      ).rejects.toThrow("installation is suspended");
+      expect(fake.tokenRequests).toHaveLength(1);
+
+      expect((await event("unsuspend")).status).toBe(200);
+      expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+        true,
+      );
+      expect(fake.tokenRequests).toHaveLength(2);
+
+      expect((await event("deleted")).status).toBe(200);
+      await expect(
+        connection.credential(repo, WRITE, "session"),
+      ).rejects.toThrow("not installed");
+      expect(fake.tokenRequests).toHaveLength(2);
+    } finally {
+      await fake.stop();
+    }
+  });
+
   test("names itself Werft in the User-Agent", async () => {
     const calls = spyOn(globalThis, "fetch");
     try {
@@ -381,7 +443,7 @@ describe("a GitHub App connection", () => {
     );
     const connection = createGitHubConnection({
       apiBase: github.origin,
-      credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+      credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
       paced: false,
       fetch: send,
     });
@@ -389,7 +451,7 @@ describe("a GitHub App connection", () => {
     const api = connection.api(repo, credential);
     await api.getRepository();
     await api.getPullRequest(1).catch(() => undefined);
-    expect(sent).toContain("/app/installations/202/access_tokens");
+    expect(sent).toContain("/app/installations/1/access_tokens");
     expect(sent).toContain("/repos/acme/app");
     expect(sent).toContain("/repos/acme/app/pulls/1");
   });

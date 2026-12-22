@@ -466,7 +466,8 @@ export async function startFakeGitHub(
       token = /^(?:token|Bearer) (.+)$/i.exec(authorization ?? "")?.[1];
     }
     const found = token === undefined ? undefined : issued.get(token);
-    if (!token || !found || found.expiresAt <= now()) return undefined;
+    if (!token || !found || found.expiresAt <= now() || deleted || suspended)
+      return undefined;
     return [token, found];
   }
 
@@ -498,9 +499,16 @@ export async function startFakeGitHub(
       appId === second?.appId
         ? installationId === second.installationId
         : installationId !== second?.installationId;
-    if (!ownInstallation) {
+    if (!ownInstallation || deleted) {
       record(404);
       return Response.json({ message: "Not Found" }, { status: 404 });
+    }
+    if (suspended) {
+      record(403);
+      return Response.json(
+        { message: "Installation suspended" },
+        { status: 403 },
+      );
     }
     const grants = appId === options.appId ? granted : second?.permissions;
     const asked = body as {
@@ -621,13 +629,18 @@ export async function startFakeGitHub(
   let failingUser = false;
   const appFailures = new Map<number, number>();
   let suspended = false;
+  let deleted = false;
   let installationId = options.installationId ?? 1;
   let firstInstalledOn = options.installedOn;
   const setInstallation = (change: {
     id?: number;
     installedOn?: string[] | undefined;
   }) => {
-    if (change.id !== undefined) installationId = change.id;
+    if (change.id !== undefined) {
+      installationId = change.id;
+      deleted = false;
+      suspended = false;
+    }
     if ("installedOn" in change) firstInstalledOn = change.installedOn;
   };
   let nextCommentId = 5000;
@@ -1436,11 +1449,12 @@ export async function startFakeGitHub(
     }
     if (repository) {
       const key = `${repository[1]}/${repository[2]}`;
-      return served.has(key) && installedOn(app.id, key)
+      return !deleted && served.has(key) && installedOn(app.id, key)
         ? Response.json({
             id: app.installation,
             app_id: app.id,
             permissions: app.permissions,
+            suspended_at: suspended ? "2026-11-01T00:00:00Z" : null,
           })
         : Response.json({ message: "Not Found" }, { status: 404 });
     }
@@ -1460,11 +1474,11 @@ export async function startFakeGitHub(
       suspended_at: suspended ? "2026-11-01T00:00:00Z" : null,
     };
     if (one) {
-      return Number(one[1]) === app.installation
+      return !deleted && Number(one[1]) === app.installation
         ? Response.json(installation)
         : Response.json({ message: "Not Found" }, { status: 404 });
     }
-    return Response.json([installation]);
+    return Response.json(deleted ? [] : [installation]);
   }
 
   const server = Bun.serve({
@@ -1483,6 +1497,38 @@ export async function startFakeGitHub(
           (await request.json()) as Parameters<typeof setInstallation>[0],
         );
         return Response.json({ installation_id: installationId });
+      }
+      if (
+        options.control === true &&
+        path === "/_fake/installation/event" &&
+        request.method === "POST"
+      ) {
+        const input = (await request.json().catch(() => null)) as {
+          action?: unknown;
+        } | null;
+        const action = input?.action;
+        if (
+          action !== "suspend" &&
+          action !== "unsuspend" &&
+          action !== "deleted"
+        ) {
+          return Response.json(
+            { message: "Unknown installation action" },
+            { status: 400 },
+          );
+        }
+        if (deleted && action !== "deleted") {
+          return Response.json(
+            { message: "Installation deleted" },
+            { status: 404 },
+          );
+        }
+        deleted = action === "deleted";
+        suspended = action === "suspend";
+        return Response.json({
+          action,
+          installation: { id: installationId, app_id: options.appId },
+        });
       }
       if (path === "/requests" && request.method === "GET") {
         return Response.json(
