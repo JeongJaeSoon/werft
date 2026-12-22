@@ -210,8 +210,10 @@ function TeamTable({
           key={team.id}
           className="cursor-pointer"
           onClick={(event) => {
-            // The link goes there itself.
+            // The link goes there itself. A modified click asks for a new
+            // tab, which only the link can give.
             if ((event.target as HTMLElement).closest("a")) return;
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
             void navigate({
               to: "/members/teams/$teamId",
               params: { teamId: team.id },
