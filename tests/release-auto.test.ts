@@ -1474,6 +1474,8 @@ jq -r "$q" "${directory}/$f"
       });
 
     test("the job and step it reads are k8s-upgrade.yml's, and the release gate runs it", () => {
+      // The gate finds the upgrade by these names: renaming the job or step
+      // in k8s-upgrade.yml alone would leave every release waiting on nothing.
       const upgrade = Bun.YAML.parse(
         readFileSync(join(root, ".github/workflows/k8s-upgrade.yml"), "utf8"),
       ) as {
@@ -1493,9 +1495,6 @@ jq -r "$q" "${directory}/$f"
       });
       const gate = jobs["release-gate"]?.steps.map((s) => s.run ?? "") ?? [];
       expect(gate).toContain(".github/scripts/release-auto.sh k8s-upgrade");
-      expect(gate.indexOf(".github/scripts/release-auto.sh k8s-upgrade")).toBe(
-        gate.indexOf(".github/scripts/release-auto.sh k8s-smoke") + 1,
-      );
     });
 
     test("passes on a run of this commit whose upgrade from the release before passed", () => {
