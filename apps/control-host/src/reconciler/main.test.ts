@@ -289,7 +289,6 @@ describe("sessionCleanupStep", () => {
     expect(messages).toContain("Provider exchange ledger reconciled");
     expect(messages).toContain("Task proposal expiry completed");
   });
-
   test("the pass closes a routine draft's proposal past its time with the task ones", async () => {
     const workspaceId = crypto.randomUUID();
     await db()
@@ -346,6 +345,7 @@ describe("sessionCleanupStep", () => {
     );
     await saved(30);
     const log = logger();
+
     await reconcilerPass(
       db() as unknown as NodePgDatabase<typeof schema>,
       {},
@@ -364,7 +364,6 @@ describe("sessionCleanupStep", () => {
       )?.fields,
     ).toMatchObject({ expired_count: 1, unclosed_count: 1 });
   });
-
   test("a pass deletes no authorization decision, tool call audit or egress refusal, however far past the workspace's audit retention", async () => {
     const workspaceId = crypto.randomUUID();
     await client.query(
@@ -416,20 +415,6 @@ describe("sessionCleanupStep", () => {
     await reconcilerPass(
       db() as unknown as NodePgDatabase<typeof schema>,
       {},
-      log,
-      false,
-    );
-
-    const state = await client.query<{ state: string }>(
-      "SELECT state FROM routine_proposals WHERE id = $1",
-      [proposalId],
-    );
-    expect(state.rows).toEqual([{ state: "expired" }]);
-    expect(
-      log.lines.find(
-        (line) => line.message === "Task proposal expiry completed",
-      )?.fields,
-    ).toMatchObject({ expired_count: 1, unclosed_count: 1 });
       logger(),
       false,
     );

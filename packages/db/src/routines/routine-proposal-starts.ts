@@ -99,6 +99,8 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           channelId: proposal.channel_id,
           threadTs: proposal.thread_ts,
           runTokenMax: draft.runTokenMax,
+          kind: "task",
+          sources: null,
           nextRunAt: input.nextRunAt,
         });
         await writeSucceededReceipt(tx, input.audit.principal, {
