@@ -315,6 +315,20 @@ describe("adding an allowed address", () => {
     });
   });
 
+  test("a row brought in from an address set is a console row whose receipt names the set", async () => {
+    const { destination } = await service.add(admin(), {
+      host: "api.example.com",
+      preset: "npm",
+    });
+    expect(destination.source).toBe("console");
+    expect(destination).not.toHaveProperty("preset");
+    expect(
+      (await receipts(ws.a)).map(
+        ({ result }) => (result as { preset?: unknown }).preset,
+      ),
+    ).toEqual(["npm"]);
+  });
+
   test("[보안] methods left out or null open read only (GET, HEAD, OPTIONS); all seven open every method, kept as null", async () => {
     const left = await service.add(admin(), { host: "api.example.com" });
     expect(left.destination.methods).toEqual(["GET", "HEAD", "OPTIONS"]);

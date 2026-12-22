@@ -207,7 +207,7 @@ Preconditions:
   - 거절: `web-user.mjs <run id> key owner personal sessions:read` 뒤 `ap_as owner`, 그 key로 `POST /v1/sessions` → `403`. `ap_compose exec -T postgres psql -U postgres -d sessions -c "SELECT action, outcome, reason_code, principal_kind, request_id FROM authz_decisions WHERE request_id = '$RID'"` → `session.submit | deny | role | api_key` 한 행.
   - 승인: [sessions.md](./sessions.md)의 권한 요청 대본으로 `needs_input`을 만들고 owner cookie로 `ap_web POST "/v1/sessions/$SID/answers"`(API key는 `403`). `... FROM authz_decisions d JOIN receipts r ON r.request_id = d.request_id WHERE d.request_id = '$RID'` → `session.approve | allow` 한 행과 `answer` receipt.
   - 허용된 API 생성(`POST /v1/sessions` 201)은 행을 남기지 않는다.
-- **e. 보존 기간.** bootstrap 뒤 `web-user.mjs login owner`로 cookie를 받은 owner가 `ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":45}'` → `200`, `29` → `400`, 다른 workspace id → `404`. API key는 `404`. `workspaces.settings->'audit_retention_days'`가 45. member cookie(`web-user.mjs invite`·`accept`·`login` 뒤 `ap_as member`)로 같은 POST → `403` `Only an owner can change audit retention`.
+- **e. 보존 기간.** bootstrap 뒤 `web-user.mjs login owner`로 cookie를 받은 owner가 `ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":45}'` → `200`, `29` → `400`, 다른 workspace id → `404`. API key는 `404`. `workspaces.settings->'audit_retention_days'`가 45. member cookie(`web-user.mjs invite`·`accept`·`login` 뒤 `ap_as member`)로 같은 POST → `403` `Only an admin can change audit retention`.
 - **e. 공유 범위·감사 열람·관리 목록.** owner bootstrap·login, member `a`·`b`·`c`를 초대·수락으로 만들고(d의 1, `ap_as <who>`로 바꾼다), owner가 팀 `research`를 만들어 `b`만 넣는다(b의 3). 세션 생성·메시지·종료·관리 종료와 공유·감사 열람·관리 목록 모두 `ap_web`으로 된다(위 Preconditions).
   1. `a`가 `POST /v1/sessions` `{"agent_release_id":"$REL","repository_id":"sample-app","message":"GATE-SPEC {\"id\":\"e1\",\"steps\":[],\"final\":\"confidential minutes\",\"finalDelayMs\":300000}"}` → `201`, `SID`. `ap_web POST "/v1/sessions/$SID/share" '{"scope":"private"}'` → `200`, `share.revision: 1`, `receipt_id`.
   2. `b`와 owner 각각 `ap_web GET /v1/sessions`에 `SID`가 없고, `GET /v1/sessions/$SID` → `404`, `ap_curl cookie "$API/v1/sessions/$SID/events"` → `404`. `a`는 `200`.
@@ -221,7 +221,7 @@ Preconditions:
   - 증거는 `$EVIDENCE/access-control-e.txt`, `access-control-e-sse.txt`, `access-control-e-admin-list.json`.
 
 - **f. 자격 연결.** d의 1처럼 owner와 member 둘(`agentadmin`, `other`)을 `web-user.mjs invite`·`accept`로 만든다.
-  1. agentadmin이 `capabilities`에 `"credential_refs":["notion_token"]`을 넣은 card로 에이전트를 만들고 `claude-coding-local` release를 만든다(`REL`). 같은 사람이 그 에이전트의 에이전트 key(`KEY`)를 발급한다.
+  1. agentadmin이 `capabilities`에 `"credential_refs":["notion_token"]`을 넣은 card로 에이전트를 만들고 `connection_id` `fake-messages`로 release를 만든다(`REL`). 같은 사람이 그 에이전트의 에이전트 key(`KEY`)를 발급한다.
   2. 연결 전 `ap_web POST "/v1/agents/$AID/activate" "{\"release_id\":\"$REL\",\"expected_revision\":-1}"` → `409 CREDENTIAL_UNBOUND`, `details.missing: ["notion_token"]`.
   3. `other`가 `ap_web POST "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'` → `403` `reason_code: role`. 에이전트 key로 같은 요청(`ap_post "/v1/agents/$AID/credential-bindings" '{"credential_ref":"notion_token"}'`) → `403` `reason_code: web_session_required`. 소문자 이름 규칙 밖의 이름(`"Notion Token"`) → `400`.
   4. agentadmin이 연결 → `200`, `created: true`, `receipt_id`. 활성화 → `200`.
