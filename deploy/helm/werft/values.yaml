@@ -593,7 +593,9 @@ worker:
         # images.pullSecrets Secrets in it.
         create: true
       # The docker slot's image, the one image the docker namespace runs
-      # privileged: <image>@sha256:<digest>. Empty: the chart's.
+      # privileged: <image>@sha256:<digest>. Empty: the official dind image
+      # the chart pins. It runs the chart's start script, files/docker-start.sh.
+      # On a closed network, change the registry alone and keep the digest.
       image: ""
       # The docker disk, for pulled images and the data of the containers
       # docker runs: a volume made for each Pod and gone with it, from

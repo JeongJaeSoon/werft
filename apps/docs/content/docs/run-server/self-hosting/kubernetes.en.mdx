@@ -393,15 +393,21 @@ On, the chart draws the following.
   - A Pod without `worker.vm.runtimeClassName`, or with another one
   - A Pod without the worker labels
   - A Pod with host network, PID, IPC or a host port
-  - A Pod with a volume other than a PVC, an ephemeral volume or emptyDir, or with a device
+  - A Pod with a volume other than a PVC, an ephemeral volume, emptyDir or the start script's ConfigMap, or with a device
   - A Pod asking for a resource other than cpu, memory and ephemeral-storage (a device plugin's, for one), or claiming a device through DRA
   - A Pod with an ephemeral container
   - A Pod privileged outside its `docker` container
   - A Pod whose worker container has lost its restrictions
   - A Pod not running as the worker ServiceAccount, or mounting a token
   - A Pod whose `docker` container is not `worker.vm.docker.image` (pinned by digest)
+  - A Pod where a container other than `docker` mounts the start script, where the `docker` container does not mount it whole and read-only at `/opt/werft-docker`, or where another mount covers that path
+  - A Pod whose `docker` container's command is not `["/bin/sh", "/opt/werft-docker/docker-start.sh"]`, or has args
+  - A Pod with a lifecycle hook or a probe
+  - A Pod whose `docker` container is told more than the proxy settings, the docker disk size and the socket group, or whose worker container's `DOCKER_HOST` is not the `docker` container's socket
 
   The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, and while the worker namespace moves out of the release namespace to a new one, this rule holds worker-labelled Pods only, in the new namespace too.
+- **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on the official `docker:<version>-dind` image the chart pins by digest. Before dockerd starts, the script stops if it sees a host device or no VM. The chart draws the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the admission rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
+- **Closed networks**: in `worker.vm.docker.image`, change only the registry and keep the digest. A tool that copies the manifest as it is, such as `crane copy`, keeps the digest on the mirror. Werft scans the pinned image for vulnerabilities daily, and changes the tag and the digest together when it moves to a new version.
 
 You need three things.
 

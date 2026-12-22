@@ -198,6 +198,7 @@ Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the con
 | `EXECUTION_K8S_DOCKER_NAMESPACE` | None | Namespace of docker session Pods (values `worker.vm.docker`, [where docker sessions run](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). When empty, the docker values below are not read. When set, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` must be set too |
 | `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | None | The namespace left after docker was turned off or renamed; its workers and workspaces are still read and reclaimed |
 | `EXECUTION_K8S_DOCKER_IMAGE` | None | Docker slot image, `<image>@sha256:<digest>` (values `worker.vm.docker.image`) |
+| `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | None | Name of the docker slot's start script ConfigMap, which the chart names with a hash of its content. A change replaces running docker Pods |
 | `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | None | Hash of the docker admission rules the chart drew; a change replaces running docker Pods |
 | `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | Docker disk size (MiB, values `worker.vm.docker.diskMb`) |
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | Cluster default | Docker disk StorageClass |
