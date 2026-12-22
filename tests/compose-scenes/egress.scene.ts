@@ -54,7 +54,7 @@ test(
     console.log(`egress probe: ${result}`);
     for (const url of PRIVATE) {
       // The proxy's own refusal: a 4xx answer, not a reached host or a timeout.
-      expect(result).toMatch(new RegExp(`egress ${url} status=4\\d\\d`));
+      expect(result).toMatch(new RegExp(`egress ${url} status=403`));
     }
     expect(result).toMatch(/allowlisted head=[0-9a-f]{40}/);
   },
