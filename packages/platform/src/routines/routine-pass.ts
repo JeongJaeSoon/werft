@@ -1,6 +1,7 @@
 import {
   type AuthorizationSubject,
   formatSurfaceRef,
+  type LookAroundSource,
   type RoutineRunOutcome,
   type RoutineSkipReason,
   SCHEDULED_TURN_GRACE_MS,
@@ -177,7 +178,7 @@ export function routineRunInput(
 
 /** The first line of every look-around run's input. */
 export const LOOK_AROUND_RUN_FIRST_LINE =
-  "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
+  "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. The one thing you may write is a proposal, with the propose_task tool of the werft server: a person decides whether it starts. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
 
 const SOURCE_WORDS = {
   code: (id) => `the code of repository ${id}`,
@@ -187,23 +188,26 @@ const SOURCE_WORDS = {
 
 /**
  * What a look-around run's turn starts with: the fixed first line, the places
- * it watches, one per line, the scheduled times that did not run, and the
- * routine's instructions.
+ * it watches, one per line with the id `propose_task` takes, the scheduled
+ * times that did not run, and the routine's instructions.
  */
 export function lookAroundRunInput(
   routine: Pick<RoutineRecord, "instructions" | "sources">,
   skips: readonly RoutineSkipCount[],
 ): string {
-  const places = (routine.sources ?? []).map((source) => {
+  const placeWords = (source: LookAroundSource) => {
     switch (source.kind) {
       case "connector":
-        return `- the workspace MCP server ${source.serverId}`;
+        return `the workspace MCP server ${source.serverId}`;
       case "past_tasks":
-        return "- your own past tasks";
+        return "your own past tasks";
       default:
-        return `- ${SOURCE_WORDS[source.kind](source.repositoryId)}`;
+        return SOURCE_WORDS[source.kind](source.repositoryId);
     }
-  });
+  };
+  const places = (routine.sources ?? []).map(
+    (source) => `- ${source.id}: ${placeWords(source)}`,
+  );
   return runInput(
     [LOOK_AROUND_RUN_FIRST_LINE, "", "Places:", ...places],
     routine.instructions,

@@ -8,10 +8,12 @@ import type {
   LookAroundTargetKey,
   TaskProposalId,
 } from "@werft-ai/contracts";
-import type {
-  ClaimedRoutine,
-  LookAroundProposalInput,
-  RoutineCreateInput,
+import {
+  type ClaimedRoutine,
+  type LookAroundProposalInput,
+  lookAroundPart,
+  lookAroundRunInput,
+  type RoutineCreateInput,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -214,6 +216,47 @@ describe("a look-around run's turn", () => {
         proposal({ item: { kind: "pull_request", number: 7 } }),
       ),
     ).toEqual({ outcome: "skipped", reason: "open_proposal" });
+    expect(await rows()).toHaveLength(1);
+  });
+
+  // The model knows only what its run's words say, so every word of them is
+  // tried as the place's id.
+  test("opens a proposal with a value its run's own words give", async () => {
+    const issues = { ...ISSUES, id: crypto.randomUUID() };
+    const { routineId } = await routineRun({ sources: [issues] });
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const routine = await createPostgresRoutineStore(db).find(
+      world.workspaceId,
+      routineId,
+    );
+    if (routine === null) throw new Error("no routine");
+    const [tool] =
+      lookAroundPart({
+        store: store(),
+        readTarget: async () => "open",
+        logger: { warn: () => {} },
+      }).tools ?? [];
+
+    const words = lookAroundRunInput(routine, []).split(/[\s:,.]+/);
+    expect(words).toContain(tool?.name ?? "");
+    const answers: string[] = [];
+    for (const source_id of new Set(words.filter(Boolean))) {
+      const { content } = (await tool?.call(
+        {
+          source_id,
+          item: { kind: "issue", number: 7 },
+          changed_at: new Date().toISOString(),
+          goal: "fix the flaky test",
+          done_when: "CI is green",
+        },
+        callOf(attemptId),
+      )) as { content: { text: string }[] };
+      answers.push(content[0]?.text ?? "");
+    }
+    expect(
+      answers.filter((answer) => answer.startsWith("Proposed.")),
+    ).toHaveLength(1);
     expect(await rows()).toHaveLength(1);
   });
 
