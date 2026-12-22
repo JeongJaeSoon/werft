@@ -290,6 +290,7 @@ describe("database schema", () => {
       "slack_settings",
       "slack_thread_bot_turns",
       "slack_thread_status",
+      "slack_uninstall_purges",
       "storage_usage",
       "surface_bindings",
       "task_proposal_skips",

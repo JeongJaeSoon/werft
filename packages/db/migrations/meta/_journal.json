@@ -3505,22 +3505,29 @@
     {
       "idx": 675,
       "version": "7",
-      "when": 1797917121161,
-      "tag": "0675_repository_configs",
+      "when": 1797915397654,
+      "tag": "0675_slack_uninstall_purges",
       "breakpoints": true
     },
     {
       "idx": 676,
       "version": "7",
-      "when": 1797917798786,
-      "tag": "0676_launch_repository_inputs",
+      "when": 1797919652607,
+      "tag": "0676_repository_configs",
       "breakpoints": true
     },
     {
       "idx": 677,
       "version": "7",
-      "when": 1797918972615,
-      "tag": "0677_session_repository_commands",
+      "when": 1797919744777,
+      "tag": "0677_launch_repository_inputs",
+      "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797919809682,
+      "tag": "0678_session_repository_commands",
       "breakpoints": true
     }
   ]

@@ -233,6 +233,7 @@
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
+| `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache |
 | `task_thread_mirrors` | `surface` | Wache |
