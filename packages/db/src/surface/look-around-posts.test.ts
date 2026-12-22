@@ -251,10 +251,10 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         channelId: "C1",
       })
     ).id;
-  const startable = (id: string) =>
+  const startable = (id: string, agentId = world.agentId) =>
     createPostgresTaskProposalStore(db).startable({
       proposalId: id as TaskProposalId,
-      agentId: world.agentId,
+      agentId,
     });
   const person = async () => {
     const id = randomUUID();
@@ -281,6 +281,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       lookAround: { cardTs: "100.000300", startPostTs: null },
       thread: { teamId: "T1", channelId: "C1", threadTs: "100.000300" },
     });
+    expect(await startable(id, randomUUID())).toBeNull();
 
     const listed = await run();
     const first = await proposal(listed.runId, "one");
@@ -297,26 +298,60 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   });
 
   test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {
-    await channelConversation();
+    const conversationId = await channelConversation();
     const { runId } = await run();
     const id = (await proposal(runId, "fix the flaky test")) as TaskProposalId;
     await post();
     await sent(lookAroundProposalKey(id), "100.000300");
     const store = createPostgresTaskProposalStore(db);
     const starter = await person();
-    const keep = (ts: string, by = starter) =>
-      store.recordStartPost({
-        proposalId: id,
-        agentId: world.agentId,
-        starter: by,
-        ts,
-      });
+    const keep = (ts: string, by = starter, agentId = world.agentId) =>
+      store.recordStartPost({ proposalId: id, agentId, starter: by, ts });
     expect(await keep("100.000600")).toBeNull();
     await store.startAtomic({ proposalId: id, agentId: world.agentId, starter });
+    expect(await keep("100.000600", starter, randomUUID())).toBeNull();
     expect(await keep("100.000600")).toBe("100.000600");
     expect(await keep("100.000700")).toBe("100.000600");
     expect(await keep("100.000700", await person())).toBeNull();
     expect((await startable(id))?.lookAround?.startPostTs).toBe("100.000600");
+
+    // Put back to open, its next starter puts up a post of their own.
+    const denial = {
+      request: {
+        action: "task.spawn",
+        subject: { surface: { kind: "slack" } },
+        resource: {
+          kind: "conversation",
+          id: conversationId,
+          owner_scope: world.workspaceId,
+        },
+        request_id: randomUUID(),
+      },
+      decision: {
+        outcome: "deny",
+        reason_code: "repository_not_allowed",
+        effective_scopes: [],
+        policy_version: "test",
+        decision_id: randomUUID(),
+      },
+    } as unknown as Parameters<typeof store.reopen>[0]["denial"];
+    expect(
+      await store.reopen({
+        proposalId: id,
+        agentId: world.agentId,
+        starter,
+        denial,
+      }),
+    ).toBe(true);
+    expect((await startable(id))?.lookAround?.startPostTs).toBeNull();
+    const next = await person();
+    await store.startAtomic({
+      proposalId: id,
+      agentId: world.agentId,
+      starter: next,
+    });
+    expect(await keep("100.000800", starter)).toBeNull();
+    expect(await keep("100.000800", next)).toBe("100.000800");
 
     await createPostgresTaskProposalMessages(db).closeStarted({
       proposalId: id,

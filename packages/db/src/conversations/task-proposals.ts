@@ -446,7 +446,7 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'open', started_by_user_id = NULL, started_at = NULL,
-              start_reply_ts = NULL
+              start_reply_ts = NULL, start_post_ts = NULL
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid AND state = 'started'
               AND started_by_user_id = ${input.starter}::uuid
