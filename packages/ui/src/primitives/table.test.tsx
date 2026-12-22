@@ -7,6 +7,7 @@ import { Switch } from "./switch.tsx";
 import {
   columnRatio,
   fitColumnWidths,
+  gapShares,
   markCutCells,
   Table,
   TableBody,
@@ -136,6 +137,27 @@ describe("fitColumnWidths", () => {
   });
 });
 
+describe("남는 폭을 칸 사이에 고르게", () => {
+  test("사이마다 한 몫을 글이 그쪽을 비우는 열에 준다", () => {
+    // 글, 글, 글: 마지막 열은 끝에 붙으므로 몫이 없다.
+    expect(gapShares([false, false, false])).toEqual([1, 1, 0]);
+    // 글, 글, 숫자: 숫자 앞의 몫은 숫자 열이 받는다.
+    expect(gapShares([false, false, true])).toEqual([1, 0, 1]);
+    // 글, 숫자, 글: 숫자와 뒤의 글 사이는 어느 쪽도 비지 않는다.
+    expect(gapShares([false, true, false])).toEqual([0, 1, 0]);
+  });
+
+  test("나눌 사이가 없으면 마지막 열이 다 받는다", () => {
+    expect(gapShares([false])).toEqual([1]);
+  });
+
+  test("gaps를 주면 비율 대신 그 몫으로 나누고, 긴 글 열도 내용 폭을 지킨다", () => {
+    expect(
+      fitColumnWidths([400, 80, 60], [3, 1, 0], 640, [], [1, 0, 1]),
+    ).toEqual([450, 80, 110]);
+  });
+});
+
 describe("columnRatio", () => {
   test("첫 열과 text 열 3, 숫자·단추·스위치와 머리 없는 열 0, 나머지 1", () => {
     const at = (index: number, variant: string, heading = "이름") =>
@@ -188,9 +210,9 @@ describe("Table 맞추기", () => {
       ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
     ];
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "61.667%",
-      "28.333%",
-      "10.000%",
+      "46.667%",
+      "13.333%",
+      "40.000%",
     ]);
     expect(table.hasAttribute("data-fitted")).toBe(true);
     expect(table.hasAttribute("data-measuring")).toBe(false);
@@ -249,6 +271,31 @@ describe("Table 맞추기", () => {
     } finally {
       Range.prototype.getBoundingClientRect = realRange;
     }
+  });
+
+  test("머리글이 비율을 밝힌 표는 남는 폭을 그 비율로 나눈다", () => {
+    stubLayout(true);
+    const { container } = render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={3}>
+              제목
+            </TableHead>
+            <TableHead scope="col">상태</TableHead>
+            <TableHead scope="col" variant="numeric">
+              비용
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const cols = [...container.querySelectorAll("colgroup[data-fit] > col")];
+    expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
+      "61.667%",
+      "28.333%",
+      "10.000%",
+    ]);
   });
 
   test("768 미만에서는 열을 정하지 않는다", () => {
@@ -338,6 +385,32 @@ describe("Table 칸", () => {
     );
   });
 
+  test("framed 틀과 compact 표는 40px 줄과 36px 머리를 쓰고, 목록은 그대로다", () => {
+    const compact = [
+      "md:[--werft-row-min-height:--spacing(10)]",
+      "md:[--werft-row-head-min-height:--spacing(9)]",
+    ];
+    const has = (el: Element | null) =>
+      compact.map((name) => el?.classList.contains(name));
+    const { container } = render(
+      <>
+        <TableContainer label="설정" framed={true}>
+          <Table />
+        </TableContainer>
+        <TableContainer label="목록">
+          <Table />
+          <Table compact={true} />
+        </TableContainer>
+      </>,
+    );
+    const [framed, list] = container.querySelectorAll("section");
+    const [, plain, small] = container.querySelectorAll("table");
+    expect(has(framed ?? null)).toEqual([true, true]);
+    expect(has(list ?? null)).toEqual([false, false]);
+    expect(has(plain ?? null)).toEqual([false, false]);
+    expect(has(small ?? null)).toEqual([true, true]);
+  });
+
   test("머리와 칸의 글 줄 높이는 정수 20px이다(상속한 1.5배가 18·19.5를 만들지 않는다)", () => {
     const { container } = render(<MembersTable />);
     for (const cell of [
@@ -348,15 +421,27 @@ describe("Table 칸", () => {
     }
   });
 
-  test("본문 줄에 마우스를 올리면 넓은 화면에서 줄을 칠하고 양 끝을 둥글린다", () => {
+  test("본문 줄에 마우스를 올리면 넓은 화면에서 줄을 네모로 옅게 칠한다", () => {
+    const { container } = render(<MembersTable />);
+    const body = container.querySelector("tbody");
+    expect(body?.classList.contains("md:[&>tr:hover>td]:bg-surface-sunken")).toBe(
+      true,
+    );
+    expect(body?.className).not.toContain("rounded");
+  });
+
+  test("줄의 바탕은 공용 전환 값으로 바뀌고, 움직임 줄이기에서는 0ms다", () => {
     const { container } = render(<MembersTable />);
     const body = container.querySelector("tbody");
     for (const name of [
-      "md:[&>tr:hover>td]:bg-hover",
-      "md:[&>tr:hover>td:first-child]:rounded-l-control",
-      "md:[&>tr:hover>td:last-child]:rounded-r-control",
+      "[&>tr>td]:transition-colors",
+      "[&>tr>td]:duration-[var(--werft-motion-normal)]",
     ])
       expect(body?.classList.contains(name)).toBe(true);
+    expect(TOKENS).toContain("--werft-motion-normal: 200ms;");
+    expect(TOKENS).toMatch(
+      /prefers-reduced-motion: reduce\)[^}]*--werft-motion-normal: 0ms;/,
+    );
   });
 
   test("actions 열의 단추 하한은 토큰 하나가 정하고 아이콘 단추는 빠진다", () => {
@@ -507,7 +592,7 @@ describe("Table 칸", () => {
     expect(active?.hasAttribute("data-inactive")).toBe(false);
   });
 
-  test("selected 행만 바탕과 둥근 끝을 갖고, 패널이 칸이 되는 70rem부터만 그린다", () => {
+  test("selected 행만 진한 바탕을 갖고 마우스를 올려도 지키며, 패널이 칸이 되는 70rem부터만 그린다", () => {
     const { container } = render(
       <table>
         <tbody>
@@ -524,18 +609,15 @@ describe("Table 칸", () => {
     expect(picked?.getAttribute("data-selected")).toBe("true");
     expect(other?.hasAttribute("data-selected")).toBe(false);
     const classes = picked?.className.split(/\s+/) ?? [];
-    expect(classes).toContain("@min-[70rem]:[&>td]:bg-hover");
+    expect(classes).toContain("@min-[70rem]:[&>td]:bg-active");
     expect(classes).toContain(
-      "@min-[70rem]:[&>td:first-child]:rounded-l-control",
-    );
-    expect(classes).toContain(
-      "@min-[70rem]:[&>td:last-child]:rounded-r-control",
+      "@min-[70rem]:data-[selected]:[&:hover>td]:bg-active",
     );
     // 시트로 열리는 폭(md~70rem)과 폰에서는 어떤 바탕도 그리지 않는다.
-    expect(
-      classes.filter((name) => /bg-hover|rounded-[lr]-/.test(name)),
-    ).toEqual(classes.filter((name) => name.startsWith("@min-[70rem]:")));
-    expect(other?.className).not.toMatch(/bg-hover|rounded-[lr]-/);
+    expect(classes.filter((name) => name.includes("bg-active"))).toEqual(
+      classes.filter((name) => name.startsWith("@min-[70rem]:")),
+    );
+    expect(other?.className).not.toMatch(/bg-active|rounded/);
   });
 });
 
