@@ -115,6 +115,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "wakeup_set",
   "wakeup_dropped",
   "wakeup_fired",
+  // A person's, a Slack bot's or an API key's turn started in a look-around
+  // run's session, which from then on is an ordinary one that may write.
+  "look_around_interjected",
 ] as const;
 /** Why a `wakeup_dropped` wakeup never fired. */
 export const WAKEUP_DROP_REASON_VALUES = [
