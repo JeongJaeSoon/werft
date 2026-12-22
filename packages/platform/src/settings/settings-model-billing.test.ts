@@ -450,6 +450,53 @@ describe("an operator gives a model no price table names its own rates", () => {
   });
 });
 
+describe("the price list an admin reads", () => {
+  const own = (id: string, over: { disabledAt?: Date } = {}) =>
+    row(id, {
+      network: "private",
+      models: [UNLISTED],
+      billingOverrides: {
+        [UNLISTED]: {
+          billing: "per_token",
+          rates: {
+            input: "0",
+            output: "6",
+          } as SetConnectionModelBillingRequest["rates"] & object,
+          changed_by: ADMIN as UserId,
+          changed_at: "2026-12-15T09:00:00.000Z",
+        },
+      },
+      ...over,
+    });
+
+  test("an enabled connection's own rates lead the tables', and a disabled one's are left out", async () => {
+    const { settings } = service([
+      own("relay"),
+      own("off", { disabledAt: AT }),
+    ]);
+    const listed = await settings.listModelPrices(admin);
+    expect(listed.web_search_usd).toBe(0.01);
+    expect(listed.items[0]).toMatchObject({
+      model: UNLISTED,
+      operator_connection: "relay",
+      input: 0,
+      output: 6,
+      cache_read: null,
+      us_multiplier: 1.1,
+    });
+    expect(
+      listed.items.filter((item) => item.operator_connection !== null),
+    ).toHaveLength(1);
+  });
+
+  test("a member may not read it", async () => {
+    const { settings } = service([]);
+    await expect(
+      settings.listModelPrices(caller(MEMBER, "member")),
+    ).rejects.toThrow(SessionServiceError);
+  });
+});
+
 describe("a model the LiteLLM snapshot priced, now that it is gone", () => {
   // The snapshot priced us.anthropic.claude-sonnet-4-5-20250929-v1:0 and
   // deepseek-chat flat. Bedrock's page names no tier past 200K for the Sonnet,
