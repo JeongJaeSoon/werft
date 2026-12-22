@@ -1,6 +1,6 @@
 {
-  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
-  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "id": "3f9d6220-736c-47d5-8489-512982534eff",
+  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5643,6 +5643,118 @@
         "agents_description_check": {
           "name": "agents_description_check",
           "value": "\"agents\".\"description\" IS NULL OR length(\"agents\".\"description\") <= 2000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.repository_configs": {
+      "name": "repository_configs",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "line": {
+          "name": "line",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "head_commit": {
+          "name": "head_commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "good_commit": {
+          "name": "good_commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "good_config": {
+          "name": "good_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "good_at": {
+          "name": "good_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "repository_configs_workspace_id_workspaces_id_fk": {
+          "name": "repository_configs_workspace_id_workspaces_id_fk",
+          "tableFrom": "repository_configs",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "repository_configs_repository_id_catalog_repositories_id_fk": {
+          "name": "repository_configs_repository_id_catalog_repositories_id_fk",
+          "tableFrom": "repository_configs",
+          "tableTo": "catalog_repositories",
+          "columnsFrom": ["repository_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "repository_configs_workspace_id_repository_id_branch_pk": {
+          "name": "repository_configs_workspace_id_repository_id_branch_pk",
+          "columns": ["workspace_id", "repository_id", "branch"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "repository_configs_outcome_check": {
+          "name": "repository_configs_outcome_check",
+          "value": "\"repository_configs\".\"outcome\" IN ('ok', 'absent', 'unreachable', 'invalid', 'unknown_version')"
+        },
+        "repository_configs_good_check": {
+          "name": "repository_configs_good_check",
+          "value": "(\"repository_configs\".\"good_commit\" IS NULL) = (\"repository_configs\".\"good_config\" IS NULL) AND (\"repository_configs\".\"good_commit\" IS NULL) = (\"repository_configs\".\"good_at\" IS NULL)"
         }
       },
       "isRLSEnabled": false
