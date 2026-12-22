@@ -191,11 +191,14 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           return proposal.lookAround.startPostTs;
         },
       },
-      links: { find: async () => held },
+      links: {
+        find: async (_installation, ref) =>
+          held?.surfaceRef === ref ? held : null,
+      },
       threads: {
         async reserveLink(input) {
           reserved.push(input);
-          held ??= linkOf(input);
+          if (held?.surfaceRef !== input.surfaceRef) held = linkOf(input);
           return held;
         },
         async open(caller, link, opening) {
@@ -1103,6 +1106,14 @@ describe("a press of a look-around proposal's card", () => {
     expect(await run(press({ threadTs: LIST }))).toBe("started");
     expect(putUp).toHaveLength(2);
     expect(reserved).toEqual([link(POST)]);
+  });
+
+  test("in its run's list, work another message opened in the list's thread does not hold it back", async () => {
+    card("listed");
+    held = linkOf({ ...link(LIST), openedByTs: "1761300000.000700" });
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(reserved).toEqual([link(POST)]);
+    expect(opened).toHaveLength(1);
   });
 
   test("a press from outside the card's own thread, or by one not allowed to spawn, puts up nothing and starts nothing", async () => {
