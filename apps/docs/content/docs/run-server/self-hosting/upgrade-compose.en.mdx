@@ -7,6 +7,8 @@ audience: "Compose operators"
 outcome: "Verify compatibility and backups, then apply a new release"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 Verify compatibility rules and backups, then upgrade a single-server Docker Compose installation to a new release. Only approve checkpoint-losing sessions after confirming the affected list.

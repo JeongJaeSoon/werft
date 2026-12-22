@@ -2697,7 +2697,7 @@ function refreshFrom(
       ...input,
       descriptor: { repository: { id: "sample-app", url, branch: "main" } },
       instructionFiles: ["AGENTS.md", "CLAUDE.md"],
-      egressTransport: null,
+      repositoryTransport: null,
     });
 }
 

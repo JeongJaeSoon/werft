@@ -16,7 +16,7 @@ export const testTypeErrors: Readonly<Record<string, number>> = {
   "tests/ci-static-checks.test.ts": 11,
   "tests/context-gap-flow.integration.test.ts": 1,
   "tests/conversation-runtime-flow.test.ts": 2,
-  "tests/credential-routes.test.ts": 4,
+  "tests/credential-routes.test.ts": 3,
   "tests/drain-park-flow.integration.test.ts": 2,
   "tests/egress-denial-memory.test.ts": 2,
   "tests/feature-gate-flow.integration.test.ts": 2,

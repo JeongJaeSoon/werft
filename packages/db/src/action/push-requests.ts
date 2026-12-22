@@ -68,7 +68,10 @@ import {
   insertPrincipalReceipt,
   insertSystemReceipt,
   principalReceipt,
+  pushStopped,
+  type SessionHoldParticipation,
   type SessionThreadNotices,
+  sessionPushStopped,
 } from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
@@ -481,12 +484,14 @@ async function replayCreate(
 export function createPostgresPushRequests(
   db: Database,
   notices: SessionThreadNotices,
+  sessionHeld?: SessionHoldParticipation["sessionHeld"],
 ): PushRequestStore & PushRequestDisplayReader {
   return {
     async findSession(ownerId, sessionId) {
       const [row] = await db
         .select({
           repositoryId: sessions.repositoryId,
+          stopped: pushStopped,
           checkpointRevision: sessions.checkpointRevision,
           attached: sessions.attachedRepositoryIds,
           releaseId: agentReleases.id,
@@ -517,6 +522,12 @@ export function createPostgresPushRequests(
       const policy = githubPolicyOfRow(row);
       return {
         repositoryId: row.repositoryId,
+        stopped: await sessionPushStopped(
+          db,
+          sessionId.toLowerCase(),
+          row.stopped,
+          sessionHeld,
+        ),
         checkpointRevision: row.checkpointRevision,
         attached: row.attached,
         policySource: policy.source,
@@ -559,7 +570,11 @@ export function createPostgresPushRequests(
       const scope = createScope(input.ownerId, sessionId, input.idempotencyKey);
       const refuse = async (
         tx: Database,
-        refusal: "not_found" | "request_open" | "checkpoint_moved",
+        refusal:
+          | "not_found"
+          | "request_open"
+          | "checkpoint_moved"
+          | "session_stopped",
         row: Row | null,
       ): Promise<PushWriteResult> => ({
         outcome: "refused",
@@ -581,10 +596,11 @@ export function createPostgresPushRequests(
       });
       return db.transaction(async (tx) => {
         await lockIdempotencyScope(tx, scope);
-        const replay = await replayCreate(tx, scope, input.payloadHash);
-        if (replay) return replay;
         const [session] = await tx
-          .select({ checkpointRevision: sessions.checkpointRevision })
+          .select({
+            checkpointRevision: sessions.checkpointRevision,
+            stopped: pushStopped,
+          })
           .from(sessions)
           .where(
             and(
@@ -595,6 +611,13 @@ export function createPostgresPushRequests(
           .limit(1)
           .for("update");
         if (!session) return refuse(tx, "not_found", null);
+        if (
+          await sessionPushStopped(tx, sessionId, session.stopped, sessionHeld)
+        ) {
+          return refuse(tx, "session_stopped", null);
+        }
+        const replay = await replayCreate(tx, scope, input.payloadHash);
+        if (replay) return replay;
         const [open] = await tx
           .select()
           .from(pushRequests)

@@ -1,5 +1,5 @@
 {
-  "id": "4f09f7d3-dd12-4eae-9aaa-92db9eb799b0",
+  "id": "3adf5278-7051-4d30-b696-550abfa80e97",
   "prevId": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
   "version": "7",
   "dialect": "postgresql",
@@ -6251,12 +6251,6 @@
         "lines_deleted": {
           "name": "lines_deleted",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "remote_base_commit": {
-          "name": "remote_base_commit",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -23009,6 +23003,19 @@
         "end_reason": {
           "name": "end_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retire_after_turn": {
+          "name": "retire_after_turn",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "retire_deadline": {
+          "name": "retire_deadline",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

@@ -62,22 +62,19 @@ function quoted(value: string): string {
 /**
  * Sends every fetch of one of the session's repositories through the proxy's
  * repository route, so a submodule, a git URL dependency, a private Go module
- * and Git LFS reach it the way the worker's own clone does: with the
- * attempt's token, and only for repositories the gate allows the session.
+ * and Git LFS reach it through the worker-local relay, like its own clone.
  * Each URL maps two ways, `.git` and bare, both onto `<id>/.git`: Git LFS
  * then puts its endpoint under that path whatever the id ends in. A URL that
  * only starts like a bare one (`…/repo-x`) comes out as a path no route has,
  * rather than as another id. Null when there is nothing to route.
  */
 export function repositoryRoutesConfig(
-  credentialUrl: string,
-  token: string,
+  relayOrigin: string,
   workspace: WorkspaceDescriptor,
 ): string | null {
   const routed = routedRepositories(workspace);
-  if (routed.length === 0 || /[\r\n\0]/.test(token)) return null;
-  const route = new URL(credentialUrl);
-  const base = `${route.protocol}//${route.host}/repository`;
+  if (routed.length === 0) return null;
+  const base = `${relayOrigin}/repository`;
   const lines: string[] = [];
   for (const { id, url } of routed) {
     const bare = bareUrl(url);
@@ -89,12 +86,7 @@ export function repositoryRoutesConfig(
       `\tinsteadOf = ${quoted(`${bare}/`)}`,
     );
   }
-  lines.push(
-    `[http ${quoted(`${base}/`)}]`,
-    `\textraHeader = ${quoted(`Authorization: Bearer ${token}`)}`,
-    "",
-  );
-  return lines.join("\n");
+  return [...lines, ""].join("\n");
 }
 
 /**
@@ -111,26 +103,19 @@ export function goPrivateModules(workspace: WorkspaceDescriptor): string[] {
 }
 
 /**
- * Writes this claim's repository routes for the engine, or removes them when
- * the claim gives no repository token: routes left from an earlier claim
- * would carry a token that no longer stands. True when routes were written.
+ * Writes this claim's repository routes, replacing config from older workers
+ * that included an authorization header. True when routes were written.
  */
 export async function writeRepositoryRoutes(
   home: string,
-  credentialUrl: string,
+  relayOrigin: string | null,
   workspace: WorkspaceDescriptor,
 ): Promise<boolean> {
   const path = join(home, REPOSITORY_ROUTES_FILE);
-  // One token per attempt stands for every repository the claim routes; a
-  // session without a repository of its own may still attach some.
-  const token = [
-    workspace.repository,
-    ...(workspace.additional_repositories ?? []),
-  ].find((repository) => repository?.access !== undefined)?.access?.token;
   const content =
-    token === undefined
+    relayOrigin === null
       ? null
-      : repositoryRoutesConfig(credentialUrl, token, workspace);
+      : repositoryRoutesConfig(relayOrigin, workspace);
   if (content === null) {
     await rm(path, { force: true });
     return false;
@@ -139,7 +124,6 @@ export async function writeRepositoryRoutes(
   // Appending nothing creates it when missing and leaves it alone otherwise.
   await writeFile(join(home, USER_GIT_CONFIG), "", { flag: "a" });
   const staged = `${path}.${process.pid}.tmp`;
-  // The token is attempt-scoped, but still nobody else's to read.
   await writeFile(staged, content, { mode: 0o600 });
   await rename(staged, path);
   return true;
