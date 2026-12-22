@@ -445,12 +445,13 @@ domains:
     # weight only unbalances the shards.
     shards: 4
     weights:
-      tests/ci-plan.test.ts: 108
       apps/worker/src/worker-host-outside-turn.test.ts: 48
       tests/ci-services.test.ts: 43
+      tests/ci-plan.test.ts: 38
       packages/adapters/runtimes/claude/src/runtime.integration.test.ts: 30
       tests/select-observe.test.ts: 29
       packages/adapters/runtimes/claude/src/workspace-permissions-auto.integration.test.ts: 29
+      tests/ci-plan.declaration.test.ts: 25
       packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 24
       apps/worker/src/worker-host.test.ts: 23
       tests/dev/hot-restart.test.ts: 19
