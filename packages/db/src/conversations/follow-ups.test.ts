@@ -1176,6 +1176,13 @@ describe("follow-ups", () => {
           runtimeId: conversationRuntimeIdSchema.parse(other),
         }),
       ).toEqual({ outcome: "not_holder" });
+      // Another runtime token than the lease was taken under.
+      expect(
+        await ask({
+          ...held.holder,
+          token: { id: other, seat: "seat-a", origin: "enrolled" },
+        }),
+      ).toEqual({ outcome: "not_holder" });
       for (const [table, column] of [
         ["conversation_turn_queue", "lease_expires_at"],
         ["conversation_turn_permits", "expires_at"],
