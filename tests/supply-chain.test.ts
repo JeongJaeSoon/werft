@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -212,6 +213,8 @@ describe("supply-chain-verdict.sh", () => {
     "worker-arm64": result,
     "egress-proxy-amd64": result,
     "egress-proxy-arm64": result,
+    "docker-slot-amd64": result,
+    "docker-slot-arm64": result,
     npm: result,
   });
 
@@ -260,6 +263,23 @@ describe("supply-chain-verdict.sh", () => {
     const run = await verdict(rest, "warn");
     expect(run.code).toBe(1);
     expect(run.out).toContain("::error::worker-arm64: no result");
+  });
+
+  test("the full verdict needs the pinned dind image's scan on each arch, a pull request's none", async () => {
+    for (const arch of ["amd64", "arm64"]) {
+      const { [`docker-slot-${arch}`]: _, ...rest } = all("clean");
+      const run = await verdict(rest, "warn");
+      expect(run.code).toBe(1);
+      expect(run.out).toContain(`::error::docker-slot-${arch}: no result`);
+    }
+    const pr = Object.fromEntries(
+      Object.entries(all("clean")).filter(
+        ([name]) => name.endsWith("amd64") && !name.startsWith("docker-slot"),
+      ),
+    );
+    expect(
+      (await verdict({ ...pr, npm: "clean" }, "fail", "[]", {}, "amd64")).code,
+    ).toBe(0);
   });
 
   test("a result without its arch stands in for neither", async () => {
@@ -495,7 +515,7 @@ describe("images.yml supply-chain", () => {
   test("is one job, on pull requests, judging every build", () => {
     // Branch protection requires it by this name.
     expect(Object.keys(workflow.on)).toContain("pull_request");
-    expect(job?.needs).toEqual(["plan", "build"]);
+    expect(job?.needs).toEqual(["plan", "build", "docker-slot-scan"]);
     // Skipped would count as passed.
     expect(job?.if).toBe("always()");
     expect(job?.steps?.some((step) => step.run?.includes("npm-audit.ts"))).toBe(
@@ -504,6 +524,54 @@ describe("images.yml supply-chain", () => {
     expect(existsSync(join(root, ".github/workflows/supply-chain.yml"))).toBe(
       false,
     );
+  });
+
+  test("scans the one dind image the chart pins, on both arches, wherever the verdict takes every image", async () => {
+    const scan = workflow.jobs["docker-slot-scan"] as Job & {
+      strategy?: { matrix?: { arch?: string[] } };
+    };
+    expect(scan.if).toBe(
+      "needs.plan.outputs.images == 'build' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')",
+    );
+    expect(scan.strategy?.matrix?.arch).toEqual(["amd64", "arm64"]);
+    const command = scan.steps?.find((s) => s.name === "Vulnerability scan")
+      ?.run;
+    if (!command) throw new Error("no docker-slot scan step");
+    // The step as written, with image-scan.sh replaced by one that echoes.
+    const dir = mkdtempSync(join(tmpdir(), "docker-slot-scan-"));
+    const runIn = (helpers: string) => {
+      mkdirSync(join(dir, "deploy/helm/werft/templates"), { recursive: true });
+      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+      writeFileSync(
+        join(dir, "deploy/helm/werft/templates/_helpers.tpl"),
+        helpers,
+      );
+      writeFileSync(
+        join(dir, ".github/scripts/image-scan.sh"),
+        'echo "scan $*"\n',
+        { mode: 0o755 },
+      );
+      const run = Bun.spawnSync(["bash", "-c", command], {
+        cwd: dir,
+        env: { ARCH: "arm64", PATH: process.env.PATH ?? "" },
+      });
+      return { code: run.exitCode, out: run.stdout.toString() };
+    };
+    const chartHelpers = readFileSync(
+      join(root, "deploy/helm/werft/templates/_helpers.tpl"),
+      "utf8",
+    );
+    const pinned = chartHelpers.match(
+      /docker:[^"]*-dind@sha256:[a-f0-9]{64}/g,
+    );
+    expect(pinned).toHaveLength(1);
+    expect(runIn(chartHelpers)).toEqual({
+      code: 0,
+      out: `scan docker-slot-arm64 ${pinned?.[0]} vulnerabilities\n`,
+    });
+    expect(runIn("no pin").code).toBe(1);
+    expect(runIn(`${chartHelpers}\n"${pinned?.[0]}"`).code).toBe(1);
+    rmSync(dir, { force: true, recursive: true });
   });
 
   test("the build runs by the plan and the verdict reads plan and result", () => {

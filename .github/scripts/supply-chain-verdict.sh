@@ -41,7 +41,8 @@ fi
 # cannot pass as "nothing to build".
 scope=${3:-all}
 case "$scope" in
-  all) scans=({control-host,worker,egress-proxy}-{amd64,arm64} npm) ;;
+  # docker-slot: the dind image the chart pins (images.yml docker-slot-scan).
+  all) scans=({control-host,worker,egress-proxy,docker-slot}-{amd64,arm64} npm) ;;
   amd64) scans=({control-host,worker,egress-proxy}-amd64 npm) ;;
   dependencies) scans=(npm) ;;
   *) echo "::error::unknown scan scope"; exit 2 ;;

@@ -350,6 +350,39 @@ jobs:
           path: digests/${{ matrix.app }}-${{ matrix.arch }}.json
           if-no-files-found: error
 
+  # The docker slot runs the official dind image the chart pins by digest
+  # (ap.dockerImage), never built here. Scanned as pinned wherever the verdict
+  # takes every image (daily, manual and tag runs): a fix is a new tag and its
+  # digest, changed together on that one line.
+  docker-slot-scan:
+    needs: plan
+    if: needs.plan.outputs.images == 'build' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Vulnerability scan
+        timeout-minutes: 10
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          pin="$(grep -o 'docker:[^"]*-dind@sha256:[a-f0-9]\{64\}' deploy/helm/werft/templates/_helpers.tpl)"
+          if [ -z "$pin" ] || [ "$(printf '%s\n' "$pin" | wc -l)" -ne 1 ]; then
+            echo "::error::the chart pins no single dind image: ${pin}"
+            exit 1
+          fi
+          .github/scripts/image-scan.sh "docker-slot-${ARCH}" "$pin" vulnerabilities
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulnerabilities-docker-slot-${{ matrix.arch }}
+          path: vulnerabilities/docker-slot-${{ matrix.arch }}.*
+          if-no-files-found: ignore
+
   # The required check. One job name whatever the event, so branch protection
   # can hold on to it. `always()`, not `!cancelled()`: a skipped required check
   # counts as passed, so it runs even when a build failed or the run was
@@ -359,7 +392,7 @@ jobs:
   # main push only warns: an outage must not stop every merge, and the daily run
   # and a publish still need a verdict.
   supply-chain:
-    needs: [plan, build]
+    needs: [plan, build, docker-slot-scan]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1499,7 +1532,7 @@ jobs:
             echo
             echo "| scan | result |"
             echo "| --- | --- |"
-            for scan in {control-host,worker,egress-proxy}-{amd64,arm64} npm; do
+            for scan in {control-host,worker,egress-proxy,docker-slot}-{amd64,arm64} npm; do
               echo "| ${scan} | $(cat "vulnerabilities/${scan}.txt" 2>/dev/null || echo "no result") |"
             done
             echo
