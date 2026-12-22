@@ -61,10 +61,10 @@ is_k8s_path() {
   case "$1" in
     deploy/* | packages/adapters/execution/* | apps/control-host/src/scheduler/* | \
       packages/platform/src/scheduler/* | packages/platform/src/testing/execution-backend-contract.ts | \
-      packages/testkit/src/fakes/github-main.ts | packages/testkit/src/fake-messages-main.ts | \
-      packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
-      packages/testkit/src/request-log.ts | packages/testkit/src/fake-latency.ts | \
-      packages/testkit/src/fake-bucket.ts | \
+      packages/testkit/src/fakes/github-main.ts | packages/testkit/src/fakes/anthropic-main.ts | \
+      packages/testkit/src/fakes/anthropic.ts | packages/testkit/src/fakes/scripted-messages.ts | \
+      packages/testkit/src/fakes/request-log.ts | packages/testkit/src/fakes/latency.ts | \
+      packages/testkit/src/fakes/bucket.ts | \
       infra/localstack/* | Dockerfile* | */Dockerfile* | .dockerignore | bun.lock | scripts/bun-install.sh | \
       .github/workflows/ci.yml | .github/scripts/ci-plan.sh | \
       .github/scripts/assert-no-docker-hub-images.sh | .github/actions/*) return 0 ;;
@@ -111,6 +111,7 @@ is_helm_path() {
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
       packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
+      packages/testkit/src/fakes/kube-api.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;

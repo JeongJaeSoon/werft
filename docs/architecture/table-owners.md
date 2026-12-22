@@ -76,6 +76,7 @@
 | `judgment_buffer_overflows` | `conversations` | Wache |
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
+| `task_proposal_skips` | `conversations` | Wache. 사람이 자기 수신함에서 건너뛴 열린 작업 제안(제안, 사람, 때). 제안 상태와 Slack 카드, 다른 사람의 목록은 바뀌지 않는다. 제안이 지워지면 같이 지워진다 |
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
 | `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
 | `agent_api_connections` | `extensions` | Takelage |
@@ -230,6 +231,7 @@
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
+| `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache |
 | `task_thread_mirrors` | `surface` | Wache |
@@ -239,4 +241,5 @@
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
+| `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션, 또는 대화 스레드와 건 턴)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
 <!-- table-owners:end -->

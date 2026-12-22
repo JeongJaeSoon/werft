@@ -682,6 +682,7 @@ function checkAppDatabase(
       let from = 0;
       const inOrder = [
         "packages/db/src/app-role.ts --check &&",
+        "installation-config-carry.ts --before-migrate &&",
         "db:migrate",
         "packages/db/src/app-role.ts",
         "installation-config-carry.ts",
@@ -692,7 +693,7 @@ function checkAppDatabase(
       });
       if (!inOrder) {
         errors.push(
-          `${where}: does not check the apps' key before the migration and run the role step between the migration and the carry`,
+          `${where}: does not check the snapshot carry and the apps' key before the migration and run the role step between the migration and the carry`,
         );
       }
     }
@@ -1525,6 +1526,7 @@ const ISOLATION_ENV = [
   "EXECUTION_BACKEND",
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+  "EXECUTION_WORKER_LOWEST_ISOLATION",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
@@ -1541,6 +1543,11 @@ const ISOLATION_ENV_PLACES = [
 ] as const;
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
+  [
+    "a lowest worker level that is not a level",
+    ["-f", ciDigests, "--set", "worker.lowestIsolation=Standard"],
+    /worker\.lowestIsolation must be reduced, standard or highest \(got "Standard"\)/,
+  ],
   [
     "a Codex worker image",
     [
@@ -5375,6 +5382,43 @@ async function checkIsolationCheck(): Promise<string[]> {
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
   const handoff = "werft/job/ap-werft-isolation-handoff";
+  // An IMDS that answers the token PUT with `put`, or never, and a GET with
+  // `get`; the PUT's answer can come `after` a delay, and only `times` times.
+  // What was asked of it is kept.
+  const credential = crypto.randomUUID();
+  const asked = new Set<string>();
+  const imdsServers: ReturnType<typeof Bun.serve>[] = [];
+  const imds = (
+    put: number | null,
+    get: number,
+    { after = 0, times = Infinity } = {},
+  ) => {
+    let left = times;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const ttl = request.headers.get("x-aws-ec2-metadata-token-ttl-seconds");
+        asked.add(`${request.method} ${new URL(request.url).pathname} ${ttl}`);
+        if (request.method !== "PUT") {
+          return new Response("", { status: get });
+        }
+        return put === null || left-- <= 0
+          ? new Promise<Response>(() => {})
+          : Bun.sleep(after).then(
+              () => new Response(credential, { status: put }),
+            );
+      },
+    });
+    imdsServers.push(server);
+    return `127.0.0.1:${server.port}`;
+  };
+  const putAnswers = imds(403, 401);
+  const getAnswers = imds(null, 200);
+  const tokenOnly = imds(null, 401);
+  const slow = imds(200, 401, { after: 1000 });
+  const tooSlow = imds(200, 401, { after: 5000 });
+  const onlyOnce = imds(200, 401, { times: 1 });
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5411,6 +5455,58 @@ async function checkIsolationCheck(): Promise<string[]> {
         CLOSED: `api=${silent} authorizer=${answering}`,
       },
       `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    [
+      "metadata answers the token PUT",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: putAnswers },
+      `{"verdict":"imds_open","reached":["metadata ${putAnswers}"]}`,
+      undefined,
+      `FAIL     the node IMDS setting is missing: ${putAnswers} answers a Pod with the worker labels (PUT 403, GET 401)`,
+    ],
+    [
+      "metadata answers GET without a token",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: getAnswers },
+      `{"verdict":"imds_open","reached":["metadata ${getAnswers}"]}`,
+    ],
+    // IMDSv2 required behind a hop limit of 1.
+    [
+      "metadata refuses GET, no answer to PUT",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: tokenOnly },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      `ok       metadata ${tokenOnly} gives nothing (PUT none, GET 401)`,
+    ],
+    [
+      "metadata answers the PUT after a second",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: slow },
+      `{"verdict":"imds_open","reached":["metadata ${slow}"]}`,
+    ],
+    // Each request is given seconds, not the hook's deadline.
+    [
+      "metadata answers the PUT past the timeout",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: tooSlow },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    // As the other probes: open only if it answers every time.
+    [
+      "metadata answers the PUT once",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: onlyOnce },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    // What answered is said even where a closed address could not be tried.
+    [
+      "an unfilled closed variable and metadata answers",
+      {
+        PROXY: proxy,
+        CLOSED: "api=$(GONE_SERVICE_HOST):3000",
+        IMDS: putAnswers,
+      },
+      `{"verdict":"imds_open","reached":["metadata ${putAnswers}"]}`,
+    ],
+    [
+      "a closed address and metadata answer",
+      { PROXY: proxy, CLOSED: `api=${answering}`, IMDS: putAnswers },
+      `{"verdict":"reachable","reached":["api ${answering}","metadata ${putAnswers}"]}`,
     ],
     [
       "the proxy never answers",
@@ -5672,6 +5768,7 @@ async function checkIsolationCheck(): Promise<string[]> {
           RESOLV_CONF: resolv,
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
+          IMDS: silent,
           ...given,
         },
         stdout: "pipe",
@@ -5682,6 +5779,17 @@ async function checkIsolationCheck(): Promise<string[]> {
     }),
   );
   for (const socket of open) socket.stop(true);
+  for (const server of imdsServers) server.stop(true);
+  // These two requests and no other, such as one for a role's credentials.
+  const requests = JSON.stringify([...asked].sort());
+  if (
+    requests !== '["GET /latest/meta-data/ null","PUT /latest/api/token 1"]'
+  ) {
+    fail(`it asked IMDS ${requests}`);
+  }
+  if (runs.some((run) => run.out.includes(credential))) {
+    fail("its log holds what IMDS answered");
+  }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];
     const last = run?.out.trim().split("\n").at(-1);
@@ -6237,6 +6345,108 @@ function checkApiRollout(): string[] {
   return found;
 }
 errors.push(...checkApiRollout());
+
+/**
+ * worker.lowestIsolation reaches the api and the scheduler alone, as the same
+ * entry; reduced renders as if unset. A level whose runtime is not named still
+ * renders, and NOTES warn of it.
+ */
+function checkWorkerLowestIsolation(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker lowest level: ${message}`);
+  const NAME = "EXECUTION_WORKER_LOWEST_ISOLATION";
+  const base = ["-f", ciDigests, "--set", "conversationRuntime.enabled=true"];
+  const plain = helmTemplate(base);
+  const reduced = helmTemplate([
+    ...base,
+    "--set",
+    "worker.lowestIsolation=reduced",
+  ]);
+  if (!plain.ok || !reduced.ok || plain.out !== reduced.out) {
+    fail("reduced renders other than leaving it unset");
+  }
+  const empty = helmTemplate([
+    ...base,
+    "--set-string",
+    "worker.lowestIsolation=",
+  ]);
+  if (!empty.ok || empty.out !== plain.out) {
+    fail("an empty value renders other than leaving it unset");
+  }
+  if (plain.out.includes(NAME)) fail(`unset, the render names ${NAME}`);
+  for (const level of ["standard", "highest"]) {
+    const carriers = render([
+      ...base,
+      "--set",
+      `worker.lowestIsolation=${level}`,
+    ]).flatMap((m) =>
+      [podSpecOf(m)]
+        .filter((spec) => spec !== undefined)
+        .flatMap((spec) =>
+          [...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+            .filter((c) =>
+              ((c.env ?? []) as EnvVar[]).some(
+                (e) => e.name === NAME && e.value === level,
+              ),
+            )
+            .map((c) => `${m.kind}/${m.metadata.name}/${c.name}`),
+        ),
+    );
+    if (
+      JSON.stringify(carriers) !==
+      JSON.stringify([
+        "Deployment/ap-werft-api/api",
+        "Deployment/ap-werft-scheduler/scheduler",
+      ])
+    ) {
+      fail(
+        `${level} reaches ${JSON.stringify(carriers)}, not the api and the scheduler alone`,
+      );
+    }
+  }
+  const WARNING = "Lowest worker level";
+  const warned: [string[], boolean][] = [
+    [[], false],
+    [["--set", "worker.lowestIsolation=standard"], true],
+    [
+      [
+        "--set",
+        "worker.lowestIsolation=standard",
+        "--set",
+        "worker.runtimeClassName=gvisor",
+      ],
+      false,
+    ],
+    [
+      [
+        "--set",
+        "worker.lowestIsolation=highest",
+        "--set",
+        "worker.runtimeClassName=gvisor",
+      ],
+      true,
+    ],
+    [
+      [
+        "--set",
+        "worker.lowestIsolation=highest",
+        "--set",
+        "worker.vm.runtimeClassName=werft-vm-standin",
+      ],
+      false,
+    ],
+  ];
+  for (const [args, expected] of warned) {
+    if (notesOf(args).includes(WARNING) !== expected) {
+      fail(
+        `NOTES ${expected ? "do not warn" : "warn"} of the lowest level with "${args.join(" ")}"`,
+      );
+    }
+  }
+  return found;
+}
+errors.push(...checkWorkerLowestIsolation());
 
 /**
  * The api's autoscaler, the api and proxy disruption budgets and their

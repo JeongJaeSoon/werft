@@ -95,6 +95,9 @@ const RUN_REASON = {
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  unchanged: "agent.routines.run.reason.unchanged",
+  source_unreadable: "agent.routines.run.reason.source_unreadable",
+  awaited_input: "agent.routines.run.reason.awaited_input",
 } as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
 
 export function RoutineDetailScreen() {
@@ -312,6 +315,9 @@ function RoutineView({
       >
         {notice}
       </output>
+      {routine.state === "ended" ? (
+        <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
+      ) : null}
       <section>
         {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
         <KeyValueList

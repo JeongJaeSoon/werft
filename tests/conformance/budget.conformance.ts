@@ -1,5 +1,5 @@
-import { describe, expect } from "bun:test";
-import { Api, e2eStack, poll } from "../e2e/client.ts";
+import { afterAll, describe, expect } from "bun:test";
+import { Api, deleteMadeAgents, e2eStack, poll } from "../e2e/client.ts";
 import { docker, serviceContainer } from "./docker.ts";
 import { scenario, scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
@@ -18,6 +18,7 @@ const api = new Api(
   await e2eStack({ needsMessages: false, connectionId: engine.connectionId }),
 );
 const TIMEOUT = 600_000;
+afterAll(deleteMadeAgents);
 /** How long the slow session's provider call stays open. */
 const HELD_MS = 180_000;
 

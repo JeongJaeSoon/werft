@@ -115,14 +115,15 @@ describe("listModelPrices", () => {
     expect(listed).toEqual(rows);
   });
 
-  test("a part the snapshot has no rate for is null, and judge models are marked", () => {
-    expect(row("gpt-4o")).toMatchObject({
-      input: 2.5,
+  test("a part a route page has no rate for is null, and judge models are marked", () => {
+    expect(row("zerogpu/gpt-5.6-luna")).toMatchObject({
+      input: 0.2,
+      cache_read: 0.2,
       cache_write: null,
       cache_write_long: null,
     });
-    expect(row("azure_ai/Microsoft-Decision-1.1")).toMatchObject({
-      input: 0.042,
+    expect(row("gpt-6-luna")).toMatchObject({
+      input: 0.1,
       output: 0,
       judge_only: true,
       speeds: {},

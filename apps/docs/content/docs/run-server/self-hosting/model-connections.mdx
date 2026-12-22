@@ -89,7 +89,7 @@ docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts im
 <a id="과금-없는-profile-billing-none" />
 <a id="과금-없는-연결-billing-none" />
 
-Ollama나 사설망 LiteLLM 같은 자체 호스팅 모델은 토큰당 요금이 없다. 사설망 연결에서 가격표와 LiteLLM 단가 snapshot 어디에도 없는 모델은 기본으로 비용 0(`priced_by=unmetered`)으로 기록되고 토큰만 집계된다. 반대로 요청 이름이나 응답 이름 중 하나라도 표에 있으면 그 단가로 계산하며(둘 다 있으면 비싼 쪽), 공개 주소 연결에서 표에 없는 모델은 단가 미상으로 호출 전에 거절된다([설정 레퍼런스](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)).
+Ollama나 사설망 LiteLLM 같은 자체 호스팅 모델은 토큰당 요금이 없다. 사설망 연결에서 가격표에 없고 운영자 단가도 없는 모델은 기본으로 비용 0(`priced_by=unmetered`)으로 기록되고 토큰만 집계된다. 반대로 요청 이름이나 응답 이름 중 하나라도 표에 있으면 그 단가로 계산하며(둘 다 있으면 비싼 쪽), 공개 주소 연결에서 표에 없는 모델은 단가 미상으로 호출 전에 거절된다([설정 레퍼런스](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)).
 
 가격표에 있는 모델까지 포함해 연결 전체를 0원으로 두려면 사설망 연결에 `billing: none`을 지정한다(생략 시 기본값은 `per_token`). 활성화 전에 [업그레이드 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)를 먼저 확인한다.
 
@@ -116,25 +116,62 @@ models:
 연결 정의(`billing`)를 바꾸지 않고 개별 모델의 과금을 따로 지정할 수 있다.
 
 1. 웹 콘솔의 **설정 > 연결·도구 > 모델 프로바이더**에서 해당 연결 행의 ⋯ 메뉴 **모델별 비용**을 연다.
-2. 단가표에 있는 모델의 과금을 바꾸고 저장한다. 유료 모델을 0원으로 바꾸면 저장 전에 경고 한 줄이 표시된다. Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델(LiteLLM 단가 snapshot 모델 포함)과 이미 단가를 넣은 모델에는 단가 칸(입력·출력·캐시 읽기·캐시 쓰기·긴 캐시 쓰기, 백만 토큰당 USD)이 있고, 입력과 출력을 넣으면 그 모델이 토큰당으로 바뀐다. 단가를 지우는 단추는 없다. 단가를 넣은 모델을 다시 막으려면 연결의 모델 목록에서 뺀다. 그 모델로 돌고 있는 turn은 끝까지 가고, 그 뒤로 새 turn과 대화 호출은 나가지 않는다.
+2. 단가표에 있는 모델의 과금을 바꾸고 저장한다. 유료 모델을 0원으로 바꾸면 저장 전에 경고 한 줄이 표시된다. Claude·OpenAI 가격표와 길이 구간 가격표, 경로 가격표에 없는 모델과 이미 단가를 넣은 모델에는 단가 칸(입력·출력·캐시 읽기·캐시 쓰기·긴 캐시 쓰기, 백만 토큰당 USD)이 있고, 입력과 출력을 넣으면 그 모델이 토큰당으로 바뀐다. 단가를 지우는 단추는 없다. 단가를 넣은 모델을 다시 막으려면 연결의 모델 목록에서 뺀다. 그 모델로 돌고 있는 turn은 끝까지 가고, 그 뒤로 새 turn과 대화 호출은 나가지 않는다.
 3. 콘솔의 **모델 프로바이더** 화면에서 모델별 과금을 `none` 또는 `per_token`으로 바꾼다. 설정 문서에서는 `connections.<id>.model_billing`에 `{"<모델>": "none"}` 형식으로 적는다.
 
-모델별 과금은 연결의 모델 목록에 있는 모델만 지정할 수 있다. `none`은 사설망 연결에서만 허용되고(공개 주소 연결은 400 `invalid_entry`, 가져오기는 `invalid_document`), `per_token`은 가격표나 LiteLLM 단가 snapshot에 있는 모델, 또는 운영자 단가를 함께 넣은 모델에만 지정할 수 있다. 연결 정의와 같은 값을 지정하면 개별 설정이 제거되며, `openai_decisions` 연결에는 지정할 수 없다.
+모델별 과금은 연결의 모델 목록에 있는 모델만 지정할 수 있다. `none`은 사설망 연결에서만 허용되고(공개 주소 연결은 400 `invalid_entry`, 가져오기는 `invalid_document`), `per_token`은 가격표에 있는 모델, 또는 운영자 단가를 함께 넣은 모델에만 지정할 수 있다. 연결 정의와 같은 값을 지정하면 개별 설정이 제거되며, `openai_decisions` 연결에는 지정할 수 없다.
 
 길이 구간 가격표는 Bedrock 지역, Azure 데이터 영역, 재판매사처럼 프롬프트 길이에 따라 단가가 바뀌는 경로마다 그 경로의 공식 가격 페이지에서 확인한 구간 단가를 담는다. 행마다 출처 주소와 확인 날짜가 있고, 판촉가는 끝나는 날까지만 쓴다.
 
-Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델에는 admin이 직접 단가를 넣을 수 있다. 콘솔에서는 **모델별 비용**의 단가 칸에, API에서는 `per_token`과 함께 `rates`를, 설정 문서에서는 `connections.<id>.model_rates`에 `{"<모델>": {"input": "0.5", "output": "2"}}` 형식으로 적는다. 값은 백만 토큰당 USD 문자열(`0`부터 `10000`까지, 소수 6자리까지)이고, 비운 캐시 칸은 `input`에서 채운다(`cache_read`는 `input`과 같게, `cache_write`는 1.25배, `cache_write_long`은 2.5배). 호출은 다음 열기부터 이 단가로 예약하고 정산하며 ledger에 `priced_by=admin`, `price_version=admin@<단가를 넣은 시각>`으로 남는다. 요청한 모델에 운영자 단가가 있으면 응답 이름이 단가 미상이어도 그 단가로 세고, 응답 이름이 가격표에 있으면 둘 중 비싼 쪽으로 센다. 단가가 없는 미등록 모델은 위와 같다(사설망 0원, 공개 주소 거절).
+가격표는 모델 이름을 온 그대로 찾는다. 앞의 경로 이름을 떼어 내는 경우는 둘뿐이다. `anthropic/<Claude 가격표 모델>`은 Claude 가격표의 그 모델로, `openai/<OpenAI 가격표 모델>`은 OpenAI 가격표의 그 모델로 센다. 그 밖의 경로(`azure/`, `snowflake/`, `github_copilot/` 등)는 길이 구간 가격표나 경로 가격표에 그 경로 이름의 행이 있을 때만 단가가 있고, 없으면 Claude·OpenAI 가격표에 같은 이름이 있어도 단가 미상이다. 심사 모델도 이름 그대로 찾는다.
+
+경로 가격표는 Azure 배포, Vertex AI, 재판매사처럼 프롬프트 길이와 상관없이 단가가 하나인 경로의 모델을 `azure/gpt-5.6-sol`, `kyma/claude-opus-5`처럼 경로 이름 그대로 담는다. 같은 모델이라도 경로마다 값이 달라서 행은 이름이 정확히 같을 때만 쓴다. Azure 행은 Global 배포 값이다(Data Zone과 Regional은 값이 다르다). 캐시 쓰기는 5분 쓰기와 1시간 쓰기를 따로 센다. 1시간 쓰기는 행에 값이 있으면(Vertex AI·`azure_ai/`·AIHubMix의 Claude, `hostinger_router/`) 그 값이고, 없으면 입력 단가의 2.5배다. 행마다 출처 주소와 확인 날짜가 있다. 이 표나 길이 구간 가격표에 있는 모델은 운영자 단가를 받지 않고 표의 값으로 센다.
+
+아래 경로 이름은 공식 가격 페이지에서 단가를 확인하지 못해 가격표에 없다. 이 모델을 쓰는 연결은 운영자 단가를 넣어야 공개 주소에서 호출되고, 사설망에서는 단가를 넣기 전까지 0원으로 기록된다.
+
+| 경로 | 모델 | 확인하지 못한 까닭 |
+| --- | --- | --- |
+| `snowflake/` | `claude-haiku-4-5`, `claude-haiku-5-5`, `claude-opus-4-5`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-sonnet-4-5`, `claude-sonnet-4-6`, `claude-sonnet-5`, `claude-sonnet-5-5` | USD가 아닌 크레딧으로 과금하고, 크레딧 값이 지역과 계약마다 다름 |
+| `github_copilot/` | `claude-fable-5`, `claude-opus-5`, `claude-sonnet-5`, `gpt-5.3-codex`, `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5.5`, `gpt-5.6-terra` | 구독 상품이라 포함 사용량을 넘는 몫만 토큰 단가로 과금 |
+| `azure/` | `gpt-5.5-pro`, `gpt-5.5-pro-2026-04-23` | Azure 가격표에 행이 없음 |
+| `azure/` | `gpt-5.5-2026-04-23` | Azure에 그 판이 없음 |
+| `azure_ai/` | `claude-sonnet-4-5`, `gpt-5.5-2026-04-23` | Foundry 모델 표에 없거나 그 판이 없음 |
+| `vertex_ai/` | `claude-mythos-5-2` | Google Cloud 파트너 모델 가격표에 행이 없음 |
+| `vertex_ai/` | `claude-opus-5-5` | Google Cloud 가격표에 200K를 넘는 입력 단가 칸이 비어 있음 |
+
+Bedrock의 Claude 행은 AWS가 공개하는 Bedrock 가격 목록(`AmazonBedrockFoundationModels`)에서 모델·경로마다 직접 읽은 값이다. `global.anthropic.…`은 Global 경로 값이고, 접두사 없는 `anthropic.…`과 `us.`·`eu.`·`apac.`·`au.`·`jp.`·`ca.`·`in.` 이름, `bedrock_mantle/anthropic.…`은 In-Region 경로 값(목록이 모든 상용 리전에 같은 값을 준다)이며, `us-gov.…`와 `bedrock/us-gov-<리전>/…`은 GovCloud 값이다. `bedrock/claude_platform/…`은 Anthropic 가격 페이지의 값이다. Azure Foundry의 `-fast` 모델 ID는 빠른 모드 가격 표의 입력·출력 값과 페이지가 적은 캐시 배수로 센다.
+
+가격표는 행이 있는 이름만 센다. 목록에 행이 없는 모델(Claude 3 계열과 Opus 4·Sonnet 4, `claude-mythos-preview`, GovCloud의 `claude-haiku-4-5`), Bedrock 페이지가 200K 넘는 구간을 적지 않은 `claude-sonnet-4-5`, 가격표에 행이 없는 날짜판(`azure/gpt-5.5-2026-04-23`), 대소문자가 다른 이름, 임의로 붙은 접두어(`mirror/azure/gpt-5.1`, `bedrock/us.anthropic.claude-opus-5`)는 이어 붙이지 않고 단가 미상으로 둔다.
+
+**단가가 사라지는 범위.** v0.6.15에 담긴 LiteLLM 단가 스냅샷의 이름 4,457개 가운데 3,893개는 이 릴리스의 가격표에 행이 없어 운영자 단가를 넣지 않으면 단가 미상이다(접두사가 85종, 접두사 없는 이름 포함). 개수가 많은 접두사와 예시는 다음과 같다. 나머지 75종 접두사는 합쳐 1,528개다. Bedrock·Azure의 Claude 이름 중 남는 것은 64개이고, 모두 위에 적은 모델(Claude 3 계열·instant·v1·v2·Opus 4·Sonnet 4·Sonnet 4.5·mythos-preview, GovCloud Haiku 4.5, 리전을 못 박은 `bedrock/<리전>/anthropic.claude-v1` 따위)이다.
+
+| 접두사 | 개수 | 예시 |
+| --- | --- | --- |
+| `bedrock/` | 514 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
+| `bedrock_mantle/` | 406 | `bedrock_mantle/ap-northeast-1/deepseek.v3.1` |
+| 접두사 없음 | 340 | `ai21.j2-mid-v1` |
+| `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
+| `azure/` | 186 | `azure/codex-mini` |
+| `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |
+| `novita/` | 130 | `novita/baichuan/baichuan-m2-32b` |
+| `gmi/` | 122 | `gmi/MiniMaxAI/MiniMax-M2` |
+| `vertex_ai/` | 101 | `vertex_ai/claude-3-5-haiku` |
+| `vercel_ai_gateway/` | 89 | `vercel_ai_gateway/alibaba/qwen-3-14b` |
+
+세는 법: 연결의 모델 목록에서 `GET /v1/installation/settings/connections`의 `model_billing[]`을 읽어 `basis`가 `unpriced`(공개 주소 연결)나 `private_unlisted`(사설망 연결)인 모델이 단가가 없는 모델이다. 콘솔에서는 "단가 표에 없는 모델" 표시가 같은 모델에 붙는다. 위 개수는 v0.6.15 스냅샷 이름을 이 릴리스의 가격표로 하나씩 조회해 센 것이고, 스냅샷에 없던 이름에 임의의 접두어를 붙여 가격표 모델로 세던 호출은 세지 않았다.
+
+Claude·OpenAI 가격표와 길이 구간 가격표, 경로 가격표에 없는 모델에는 admin이 직접 단가를 넣을 수 있다. 콘솔에서는 **모델별 비용**의 단가 칸에, API에서는 `per_token`과 함께 `rates`를, 설정 문서에서는 `connections.<id>.model_rates`에 `{"<모델>": {"input": "0.5", "output": "2"}}` 형식으로 적는다. 값은 백만 토큰당 USD 문자열(`0`부터 `10000`까지, 소수 6자리까지)이고, 비운 캐시 칸은 `input`에서 채운다(`cache_read`는 `input`과 같게, `cache_write`는 1.25배, `cache_write_long`은 2.5배). 호출은 다음 열기부터 이 단가로 예약하고 정산하며 ledger에 `priced_by=admin`, `price_version=admin@<단가를 넣은 시각>`으로 남는다. 요청한 모델에 운영자 단가가 있으면 응답 이름이 단가 미상이어도 그 단가로 세고, 응답 이름이 가격표에 있으면 둘 중 비싼 쪽으로 센다. 단가가 없는 미등록 모델은 위와 같다(사설망 0원, 공개 주소 거절).
 
 단가표에 있는 모델을 0원으로 만드는 모든 쓰기(모델별 과금, `billing: none` 연결에 유료 모델 추가, `billing: none` 연결 또는 `model_billing` 가져오기)는 응답에 `warning: "paid_model_zeroed"`와 `zeroed_models`를 반환하고 영수증에도 남긴다. 모델별 과금 변경은 `set_connection_model_billing` 영수증(작업자·시각·모델·이전 값·새 값)으로 기록된다.
 
-콘솔의 설정 > 모델 연결은 연결 표 아래에 **모델 단가** 표를 보인다. 가격표와 LiteLLM snapshot이 단가를 매기는 모델 이름마다 백만 토큰당 입력·출력·캐시 읽기·단기 쓰기·장기 쓰기 단가를 한 줄로 보이고, 켜 둔 연결에 운영자가 넣은 단가는 "운영자 단가" 태그를 달고 맨 앞에 온다. 제공사와 시리즈로 거르고 모델 이름으로 검색할 수 있으며, 줄을 누르면 긴 프롬프트 구간, speed·US 지역 배수, 웹 검색 요금을 보인다. `—`는 가격표에 따로 적힌 단가가 없는 칸이며 무료가 아니다. 같은 목록은 `GET /v1/installation/settings/model-prices`(workspace admin, 로그인)가 돌려준다.
+콘솔의 설정 > 모델 연결은 연결 표 아래에 **모델 단가** 표를 보인다. 가격표가 단가를 매기는 모델 이름마다 백만 토큰당 입력·출력·캐시 읽기·단기 쓰기·장기 쓰기 단가를 한 줄로 보이고, 켜 둔 연결에 운영자가 넣은 단가는 "운영자 단가" 태그를 달고 맨 앞에 온다. 제공사와 시리즈로 거르고 모델 이름으로 검색할 수 있으며, 줄을 누르면 긴 프롬프트 구간, speed·US 지역 배수, 웹 검색 요금을 보인다. `—`는 가격표에 따로 적힌 단가가 없는 칸이며 무료가 아니다. 같은 목록은 `GET /v1/installation/settings/model-prices`(workspace admin, 로그인)가 돌려준다.
 
-`GET /v1/installation/settings/connections`의 `model_billing`은 각 모델의 현재 과금 값과 근거(`basis`)를 돌려준다. 콘솔에서는 단가표가 모르는 모델(`private_unlisted`·`unpriced`)에 "단가 표에 없는 모델"이 붙고, 단가를 넣기 전에는 과금 선택이 잠기며, `none`이면서 근거가 `admin` 또는 `admin_carried`인 모델에만 "관리자가 0원으로 바꿈"이 붙는다. 프롬프트 길이에 따라 단가가 바뀌는데 길이 구간 가격표가 모르는 LiteLLM 단가 snapshot 모델(`not_carried: "prompt_tiers"`)에는 "옮기지 않음(길이 구간)"이 붙고, 단가 칸 설명 첫 줄이 다음 릴리스 전에 단가를 넣으라고 안내한다.
+`GET /v1/installation/settings/connections`의 `model_billing`은 각 모델의 현재 과금 값과 근거(`basis`)를 돌려준다. 콘솔에서는 단가표가 모르는 모델(`private_unlisted`·`unpriced`)에 "단가 표에 없는 모델"이 붙고, 단가를 넣기 전에는 과금 선택이 잠기며, `none`이면서 근거가 `admin` 또는 `admin_carried`인 모델에만 "관리자가 0원으로 바꿈"이 붙는다. v0.6.16부터 서버는 `not_carried`를 보내지 않는다.
 
 | `basis` 값 | 의미 |
 | --- | --- |
 | `table` | 내장 가격표 단가로 과금 |
-| `litellm` | LiteLLM 단가 snapshot으로 과금 |
+| `litellm` | v0.6.15까지의 서버만 돌려줌(LiteLLM 단가 snapshot으로 과금). v0.6.16부터는 나오지 않음 |
 | `private_unlisted` | 사설망 연결의 미등록 모델이라 비용 0 |
 | `unpriced` | 공개 주소 연결의 미등록 모델이라 단가 미상 |
 | `admin` | 운영자가 모델별로 지정한 값(`changed_by`·`changed_at` 포함) |

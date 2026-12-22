@@ -2,9 +2,10 @@
  * What the forward proxy holds for each client connection, and for each
  * upstream address it dials for one (proxy.ts).
  */
+
+import type { EntryRule } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
 import type { AccessCounter } from "./access-report.ts";
-import type { EntryRule } from "./entry-rules.ts";
 import type { EgressDecision } from "./policy.ts";
 import type { Queue } from "./proxy-sockets.ts";
 import type {

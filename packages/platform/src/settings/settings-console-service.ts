@@ -48,7 +48,6 @@ import {
   listModelPrices,
   modelBillingOf,
   modelBillingRefusal,
-  snapshotPromptTiers,
   storedModelRates,
   WEB_SEARCH_MICRO_USD,
 } from "../limits/index.ts";
@@ -152,9 +151,6 @@ function modelBillingView(
       model,
       ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
-      ...(charge.basis === "litellm" && snapshotPromptTiers(model)
-        ? { not_carried: "prompt_tiers" as const }
-        : {}),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };

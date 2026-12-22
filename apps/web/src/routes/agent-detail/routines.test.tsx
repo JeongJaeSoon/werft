@@ -101,6 +101,17 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(screen.getByRole("button", { name: "새 루틴" })).toBeDefined();
   });
 
+  test("an ended routine stays listed, as ended", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () =>
+        listed([routine({ state: "ended", next_run_at: null })], 0, 0),
+    });
+    const [row] = (await bodyRows(await table(), 1)) as [HTMLElement];
+    expect(stateOf(row)).toEqual({ text: "끝남", dot: "idle" });
+  });
+
   test("on a phone a row keeps its name with the state and schedule under it, and drops the other cells", async () => {
     renderAt(TAB, {
       ...agentServer().routes,

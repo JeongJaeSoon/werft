@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
+  type RoutineRunOutcome,
   type RoutineSkipReason,
   type TurnStatus,
 } from "@werft-ai/contracts";
@@ -28,6 +29,7 @@ import {
   routineRunDecision,
   routineRunEnd,
   routineRunInput,
+  routineRunOutcome,
   runRoutinePass,
   threadWorkStopped,
 } from "./routine-pass.ts";
@@ -273,6 +275,21 @@ describe("routineRunEnd", () => {
   test.each(cases)("turns %j: the run is %s", (turns, end) => {
     expect(routineRunEnd(turns)).toBe(end);
   });
+});
+
+describe("routineRunOutcome", () => {
+  test.each([
+    ["ended", "completed", "ended"],
+    ["failed", "cancelled", "stopped"],
+    ["failed", "failed", "failed"],
+    ["failed", undefined, "failed"],
+    ["skipped", undefined, "skipped"],
+  ] as const)(
+    "a run %s after a turn %s reads as %s",
+    (state, turn, outcome) => {
+      expect(routineRunOutcome(state, turn)).toBe(outcome);
+    },
+  );
 });
 
 describe("routineRunNext", () => {
@@ -538,6 +555,9 @@ function stage(
     /** Each membership asked of Slack, in order. */
     membersAsked: [] as unknown[],
     logged: [] as string[],
+    /** Each run whose line was closed, with what it was told to say. */
+    closed: [] as [string, RoutineRunOutcome][],
+    closeFails: false,
     /** What Slack says of the thread a routine was made in. */
     thread: "found" as Awaited<ReturnType<RoutineThreadFinder["find"]>>,
     /** Each thread asked of Slack, in order. */
@@ -678,6 +698,10 @@ function stage(
     serverDown: async ({ run }, _place, ts) => {
       const line = `${run.id} under ${ts}`;
       if (!world.downLines.includes(line)) world.downLines.push(line);
+    },
+    closeNotice: async (runId, outcome) => {
+      if (world.closeFails) throw new Error("slack is down");
+      world.closed.push([runId, outcome]);
     },
     members: {
       answerMembership: async (input) => {
@@ -1418,6 +1442,7 @@ describe("runRoutinePass", () => {
     });
     expect(world.routine.consecutiveMisses).toBe(2);
     expect(world.downLines).toEqual([`${run?.id} under 1792800000.000100`]);
+    expect(world.closed).toEqual([[run?.id ?? "", "skipped"]]);
     expect(world.tries).toMatchObject([
       { state: "decided", effect: "failed", queued: false },
     ]);
@@ -1732,6 +1757,33 @@ describe("runRoutinePass", () => {
 
 const LINE = "1792800000.000100";
 const THREAD = "1792700000.000900";
+
+describe("closing the line of a run that is over", () => {
+  test("an open run that is over closes its line once, told by its last turn", async () => {
+    const { world, pass } = stage();
+    await pass();
+    world.turns = ["completed", "cancelled"];
+    await pass();
+    await pass();
+    expect(world.closed).toEqual([[world.runs[0]?.id ?? "", "stopped"]]);
+  });
+
+  test("a run that fails before its session opens closes its line as failed", async () => {
+    const { world, pass } = stage({ notice: "lost" });
+    await pass();
+    expect(world.closed).toEqual([[world.runs[0]?.id ?? "", "failed"]]);
+  });
+
+  test("a line Slack does not take back leaves the run over and its routine paused as before", async () => {
+    const { world, pass } = stage({ routine: { consecutiveMisses: 2 } });
+    world.closeFails = true;
+    await pass();
+    world.turns = ["failed"];
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.pausedLines).toHaveLength(1);
+  });
+});
 
 describe("runRoutinePass for a routine not asked for its maker", () => {
   const unasked = (

@@ -148,8 +148,13 @@ const agents: AgentAuthority = {
   },
 };
 
+// `owner` is the workspace's primary owner, `admin` is not.
 const plain: IdentityReader = {
-  reread: async (s) => ({ status: "ok", principal: s.principal }),
+  reread: async (s) => ({
+    status: "ok",
+    principal: s.principal,
+    ...(s.principal.id === USERS.owner ? { primaryOwner: true } : {}),
+  }),
 };
 
 function userSubject(who: Who): AuthorizationSubject {
@@ -162,6 +167,12 @@ function userSubject(who: Who): AuthorizationSubject {
   };
   return { principal, actor_user_id: USERS[who], surface: { kind: "web" } };
 }
+
+const disputed = {
+  justification: "dispute",
+  justification_category: "other" as const,
+  justification_reference: "SEC-1",
+};
 
 async function decide(
   subject: AuthorizationSubject,
@@ -212,7 +223,12 @@ const reason = async (
     await decide(
       {
         ...userSubject(who),
-        ...(justification === undefined ? {} : { justification }),
+        ...(justification === undefined
+          ? {}
+          : {
+              ...(action === "session.audit_read" ? disputed : {}),
+              justification,
+            }),
       },
       action,
       conversationId,
@@ -381,13 +397,13 @@ describe("task.spawn", () => {
 });
 
 describe("session.audit_read on a conversation", () => {
-  test("is the workspace's managers', with a reason, on DMs and private channels", async () => {
+  test("is the primary owner's, with a reason, on DMs and private channels", async () => {
     for (const id of [MEMBERS_DM, PRIVATE, PUBLIC]) {
       expect(await reason("owner", "session.audit_read", id, "dispute")).toBe(
         "ok",
       );
       expect(await reason("admin", "session.audit_read", id, "dispute")).toBe(
-        "ok",
+        "role",
       );
       expect(await reason("member", "session.audit_read", id, "dispute")).toBe(
         "role",
@@ -407,12 +423,12 @@ describe("session.audit_read on a conversation", () => {
   test("leaves one decision row per read, with its reason", async () => {
     const recorded: DecisionEntry[] = [];
     await decide(
-      { ...userSubject("admin"), justification: "dispute" },
+      { ...userSubject("owner"), ...disputed },
       "session.audit_read",
       MEMBERS_DM,
       { recorded },
     );
-    await decide(userSubject("admin"), "session.audit_read", MEMBERS_DM, {
+    await decide(userSubject("owner"), "session.audit_read", MEMBERS_DM, {
       recorded,
     });
     expect(
@@ -490,7 +506,12 @@ describe("every conversation decision", () => {
       const { subject, identity } = key(creator);
       for (const action of [...NEW_ACTIONS, "session.audit_read"] as const) {
         const decision = await decide(
-          { ...subject, justification: "dispute" },
+          {
+            ...subject,
+            ...(action === "session.audit_read"
+              ? disputed
+              : { justification: disputed.justification }),
+          },
           action,
           MEMBERS_DM,
           { identity },
@@ -503,7 +524,12 @@ describe("every conversation decision", () => {
   test("is refused without the conversation store, or for an id that is no conversation id", async () => {
     for (const action of [...NEW_ACTIONS, "session.audit_read"] as const) {
       const unwired = await decide(
-        { ...userSubject("owner"), justification: "dispute" },
+        {
+          ...userSubject("owner"),
+          ...(action === "session.audit_read"
+            ? disputed
+            : { justification: disputed.justification }),
+        },
         action,
         PUBLIC,
         { conversations: null },

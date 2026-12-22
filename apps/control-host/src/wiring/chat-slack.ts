@@ -81,6 +81,7 @@ export {
   slackLinkRedirectUrl,
   slackOriginWording,
   slackPublicUrlsOf,
+  slackRoutineRunOver,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
 } from "@werft-ai/chat-slack";

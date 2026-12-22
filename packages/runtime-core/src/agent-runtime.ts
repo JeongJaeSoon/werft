@@ -117,6 +117,13 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   responseLanguage?: "ko" | "en" | "ja";
   /**
+   * The agent's instructions (`runtime_config.agents_md`), for the system
+   * prompt between the platform's parts and the repository's file. Never
+   * part of a checkpoint's fingerprint: a change reaches a live session as a
+   * turn's preface, so its checkpoints still resume.
+   */
+  agentInstructions?: string;
+  /**
    * The workspace turned off the engine's check of a WebFetch host with
    * Anthropic (`runtime_config.skip_web_fetch_preflight`). Absent: the check
    * stays on. Never part of a checkpoint's fingerprint.

@@ -80,6 +80,15 @@ export type Baseline = {
 export const baseline: Baseline = {
   crossDomainImports: [],
   kielToWacheImports: [
+    // What api/routes and apps/worker held when L1 came to read them.
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/contracts/src/conversations/repository-reads.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-turns.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-turns.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
+    "apps/worker/src/conversation/conversation-tools.ts -> packages/contracts/src/conversations/repository-reads.ts",
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
@@ -169,12 +178,13 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/sessions/timeline.ts": 1,
     "apps/control-host/src/api/routes/workers/conversation-runtime.ts": 12,
     "apps/control-host/src/api/routes/workers/worker.ts": 1,
+    "packages/platform/src/workers/catalog-refusals.ts": 2,
     "packages/platform/src/workers/egress-refusals.ts": 5,
     "packages/platform/src/workers/finalize-answer.ts": 6,
     "packages/platform/src/workers/private-upstream.ts": 3,
     "packages/platform/src/workers/provider-exchanges.ts": 2,
     "packages/platform/src/workers/worker-gateway-heartbeat.ts": 4,
-    "packages/platform/src/workers/worker-gateway.ts": 64,
+    "packages/platform/src/workers/worker-gateway.ts": 62,
   },
   surfaceActionImports: [],
   directFetch: {},

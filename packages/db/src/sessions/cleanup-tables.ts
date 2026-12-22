@@ -15,6 +15,9 @@
  */
 export const SESSION_TABLES_ON_PURGE = {
   achievement_judgments: "keep",
+  // What a session waited for and how it ended. The note, its one text, is
+  // empty once the wait has ended, and a session that is purged is long closed.
+  agent_waits: "keep",
   approval_checkpoint_voids: "purge",
   approval_checkpoints: "purge",
   // No text; the usage ledger and the provider exchanges point at it.
@@ -34,10 +37,10 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
   conversation_turns: "keep",
-  // An audit of what the session reached; audit retention takes it, not this.
+  // An audit of what the session reached; never deleted (no code removes audit rows).
   egress_accesses: "keep",
-  // A refusal is a record of what the session tried: it goes with its
-  // workspace's audit retention, not with the session.
+  // A refusal is a record of what the session tried; never deleted (no code
+  // removes audit rows, the workspace's audit retention only sets a listing window).
   egress_denials: "keep",
   events: "purge",
   executions: "purge",

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHubSettingsRow,
   type ConversationRuntimeTurn,
@@ -8,6 +9,8 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
 } from "@werft-ai/contracts";
+import type { Database } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
 import {
   type AgentRecord,
   type ConversationChannelBinding,
@@ -18,8 +21,17 @@ import {
   type GitHubGateReceipt,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  PRESS_CATALOG,
+  proposalPressStage,
+} from "../testing/proposal-press.ts";
 import { createSlackChannelSharingReader } from "./chat-slack.ts";
-import { wireConversationRepositoryReads } from "./conversation-repository-reads.ts";
+import {
+  wireConversationReads,
+  wireConversationRepositoryReads,
+} from "./conversation-repository-reads.ts";
 import { wireGitHubAgentContext } from "./github-agent-context.ts";
 
 const NOW = Date.parse("2026-12-15T00:00:00.000Z");
@@ -285,5 +297,64 @@ describe("wireConversationRepositoryReads", () => {
       "The agent was not found",
     );
     expect(w.issued).toEqual([]);
+  });
+});
+
+describe("wireConversationReads", () => {
+  let client: PGlite;
+  let db: Database;
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+  }, 60_000);
+  afterAll(async () => {
+    await client.close();
+  });
+
+  test("a task's drafted repository is judged by the agent's own list over the database: written as its id, or refused", async () => {
+    const stage = await proposalPressStage(db);
+    const recorded: unknown[] = [];
+    const turn = {
+      turnId: stage.turnId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      requester: { kind: "agent", id: stage.agentId },
+      installationId: stage.installationId,
+      place: { kind: "channel" },
+      thread: null,
+    } as unknown as ConversationToolTurn;
+    const { readTools } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        recordDecision: async ({ decision }: { decision: unknown }) => {
+          recorded.push(decision);
+          return { outcome: "recorded" };
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const propose = (repository: string) =>
+      readTools.decide({
+        decision: {
+          tool: "propose_task",
+          body: "b",
+          goal: "g",
+          done_when: "d",
+          reason: "r",
+          repository,
+        },
+      } as unknown as Parameters<typeof readTools.decide>[0]);
+
+    expect(await propose("acme/werft-sandbox")).toEqual({
+      outcome: "accepted",
+    });
+    expect(await propose("acme/elsewhere")).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
+    expect(recorded).toEqual([
+      expect.objectContaining({ repository: "sandbox" }),
+    ]);
   });
 });

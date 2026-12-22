@@ -5,7 +5,13 @@ import type { AcceptSessionInput, WorkerGateway } from "@werft-ai/platform";
 import { asc, eq } from "drizzle-orm";
 import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
-import { events, sessions, unassignedSessions } from "../schema.ts";
+import {
+  events,
+  executions,
+  receipts,
+  sessions,
+  unassignedSessions,
+} from "../schema.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
@@ -137,7 +143,18 @@ export async function newPartitionedSession(
 ): Promise<PartitionedSession> {
   const partition = `${name}-${crypto.randomUUID()}`;
   const ownerId = crypto.randomUUID();
-  const sessionId = await firstInput(db, { ownerId });
+  const sessionId = await partitionedSession(db, partition, {
+    principal: { ownerId },
+  });
+  return { sessionId, ownerId, partition };
+}
+
+/** Moves the session, and its wait for a worker, to `partition`. */
+export async function moveToPartition(
+  db: Database,
+  sessionId: string,
+  partition: string,
+): Promise<void> {
   await db
     .update(sessions)
     .set({ partition })
@@ -146,7 +163,41 @@ export async function newPartitionedSession(
     .update(unassignedSessions)
     .set({ partition })
     .where(eq(unassignedSessions.sessionId, sessionId));
-  return { sessionId, ownerId, partition };
+}
+
+/**
+ * A `queuedSession` on `partition`, on the shared fixture release unless
+ * `input` names another.
+ */
+export async function partitionedSession(
+  db: Database,
+  partition: string,
+  input: Pick<AcceptSessionInput, "principal"> & Partial<AcceptSessionInput>,
+): Promise<string> {
+  const sessionId = await queuedSession(db, {
+    ...input,
+    agentReleaseId: input.agentReleaseId ?? (await fixtureRelease(db)),
+  });
+  await moveToPartition(db, sessionId, partition);
+  return sessionId;
+}
+
+export async function sessionRow(db: Database, id: string) {
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
+  if (!row) throw new Error("session vanished");
+  return row;
+}
+
+export async function receiptRow(db: Database, id: string) {
+  const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
+  if (!row) throw new Error("receipt vanished");
+  return row;
+}
+
+export async function executionRow(db: Database, id: string) {
+  const [row] = await db.select().from(executions).where(eq(executions.id, id));
+  if (!row) throw new Error("execution vanished");
+  return row;
 }
 
 /**

@@ -235,7 +235,7 @@ process.exit(0);
 
 assert_mods_off() {
   local image="$1" fake with without
-  fake="$(cd "$(dirname "$0")/../.." && pwd)/packages/testkit/src/fake-anthropic.ts"
+  fake="$(cd "$(dirname "$0")/../.." && pwd)/packages/testkit/src/fakes/anthropic.ts"
   with="$(timeout 120 docker run --rm --label "$smoke_label" --network none \
     -v "$fake:/tmp/fake-anthropic.ts:ro" "$image" bun -e "$mod_policy_probe")"
   # The control: the same run with the policy hidden must load the mod, or the

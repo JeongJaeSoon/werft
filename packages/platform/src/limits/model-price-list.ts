@@ -9,9 +9,9 @@ import {
   BEFORE_4_6_CONTEXT_TOKENS,
   claudeSpeedMultiplier,
   filledRates,
+  JUDGE_MODEL_PRICES,
   type ModelRateBook,
   namedByTables,
-  SNAPSHOT_WRITES,
 } from "./model-prices.ts";
 import {
   CLAUDE_CACHE_WRITE_1H,
@@ -21,11 +21,6 @@ import {
   type ClaudeRates,
 } from "./model-prices-claude.ts";
 import {
-  type LiteLlmRates,
-  liteLlmRatesFor,
-  liteLlmRows,
-} from "./model-prices-litellm.ts";
-import {
   OPENAI_CACHE_WRITE_12H,
   OPENAI_CACHE_WRITE_30M,
   OPENAI_CARDS,
@@ -34,6 +29,7 @@ import {
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
+import { ROUTE_ROWS } from "./model-prices-route.ts";
 import {
   TIERED_CARDS,
   type TieredRates,
@@ -80,24 +76,6 @@ const listed = (
 });
 
 const tieredRates = (rates: TieredRates) => listed(rates, filledRates(rates));
-
-const snapshotRates = (
-  model: string,
-  given: { cacheRead: number; cacheWrite: number; cacheWriteLong: number },
-  promptTokens: number,
-): Rates => {
-  // The snapshot writes a part it has no rate for as 0.
-  const has = (part: number) => part || undefined;
-  return listed(
-    {
-      cacheRead: has(given.cacheRead),
-      cacheWrite: has(given.cacheWrite),
-      cacheWriteLong: has(given.cacheWriteLong),
-    },
-    // Never undefined: the name is one of the snapshot's own rows.
-    liteLlmRatesFor(model, promptTokens, SNAPSHOT_WRITES) as LiteLlmRates,
-  );
-};
 
 export type ConnectionRates = {
   readonly connection: string;
@@ -172,7 +150,7 @@ export function listModelPrices(
     max_prompt_tokens:
       card.long === undefined ? OPENAI_LONG_CONTEXT_TOKENS : null,
   }));
-  // A card past its `until` day names nothing, and the snapshot prices it.
+  // A card past its `until` day names nothing.
   const tiered = Object.entries(TIERED_CARDS)
     .filter(([model]) => tieredNames(model))
     .map(([model, card]) => ({
@@ -185,27 +163,20 @@ export function listModelPrices(
       })),
       ...unnamed(),
     }));
-  const { tokens, decisions } = liteLlmRows();
-  const snapshot = tokens
-    .filter(([model]) => !namedByTables(model))
-    .map(([model, entry]) => ({
-      model,
-      ...snapshotRates(model, entry, 0),
-      long_context: entry.tiers.map((tier) => ({
-        above_tokens: tier.aboveTokens,
-        inclusive: false,
-        ...snapshotRates(model, tier, tier.aboveTokens + 1),
-      })),
-      ...unnamed(),
-    }));
-  const priced = [...claude, ...openAi, ...tiered, ...snapshot];
+  const routes = Object.entries(ROUTE_ROWS).map(([model, row]) => ({
+    model,
+    ...tieredRates(row),
+    long_context: [],
+    ...unnamed(),
+  }));
+  const priced = [...claude, ...openAi, ...tiered, ...routes];
   const names = new Set(priced.map(({ model }) => model));
-  const judgeOnly = decisions
+  const judgeOnly = Object.entries(JUDGE_MODEL_PRICES)
     .filter(([model]) => !names.has(model))
-    .map(([model, { input, output }]) => ({
+    .map(([model, { short }]) => ({
       model,
-      input,
-      output,
+      input: short.inputUsdPerMtok,
+      output: short.outputUsdPerMtok,
       cache_read: null,
       cache_write: null,
       cache_write_long: null,

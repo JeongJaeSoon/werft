@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   authMeResponseSchema,
   bootstrapResponseSchema,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   createSessionResponseSchema,
   getReceiptResponseSchema,
   listTakeoversResponseSchema,
@@ -18,17 +16,13 @@ import {
   createPostgresDecisionLog,
   createPostgresInviteStore,
   createPostgresMemberStore,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-  DatabaseIdentityStore,
   memberships,
   sessions,
   users,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import { MemoryLogSink } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   createInviteService,
@@ -39,25 +33,29 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import {
+  asCookie,
+  bearer,
+  SAMPLE_REPOSITORIES,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
 import { testCatalog } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
   allowRepositories,
   releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
+import type { createApiApp } from "./app.ts";
 import {
   DatabaseApiKeyStore,
   generateApiKey,
   hashApiKey,
   issueApiKey,
 } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerInviteRoutes } from "./routes/access-control/invites.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
@@ -76,84 +74,65 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
   let keys: DatabaseApiKeyStore;
+  let send: TestApiSend;
   const sink = new MemoryLogSink();
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "members_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    keys = new DatabaseApiKeyStore(db);
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [sink] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: schema.createDatabaseAgentAuthority(db),
-      credentials: schema.createPostgresCredentialBindingStore(db),
-      sessions: schema.createPostgresSessionShareStore(db),
-      decisions: createPostgresDecisionLog(db),
-    });
-    const catalog = testCatalog({
-      repositories: {
-        "sample-app": {
-          url: "https://example.invalid/app.git",
-          branch: "main",
-          auth: { kind: "github_app", registered: true } as const,
-        },
-      },
-    });
-    const service = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization,
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: sessionReleases(db, catalog),
-    });
-    const members = createMemberService({
-      authorization,
-      store: createPostgresMemberStore(db),
-      sessions: schema.createPostgresSessionShareStore(db),
-    });
-    const invites = createInviteService({
-      authorization,
-      store: createPostgresInviteStore(db),
-    });
-    app = createApiApp({
-      logger,
-      keyStore: keys,
-      identity,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, service);
-        registerReceiptRoutes(router, service);
-        registerMemberRoutes(router, members, invites);
-        registerInviteRoutes(router, invites, null);
-        registerEventRoutes(router, service, {
-          wakeup: {
-            wait: (_, signal) =>
-              new Promise((resolve) =>
-                signal.addEventListener("abort", () => resolve(), {
-                  once: true,
-                }),
-              ),
-          },
-          keepaliveMs: KEEPALIVE_MS,
-          logger,
+    ({ app, send } = testApiApp(
+      db,
+      ({ db, logger }) => {
+        keys = new DatabaseApiKeyStore(db);
+        const authorization = createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+          agents: schema.createDatabaseAgentAuthority(db),
+          credentials: schema.createPostgresCredentialBindingStore(db),
+          sessions: schema.createPostgresSessionShareStore(db),
+          decisions: createPostgresDecisionLog(db),
         });
+        const catalog = testCatalog({ repositories: SAMPLE_REPOSITORIES });
+        const service = createSessionService({
+          ...sessionDeps(db),
+          authorization,
+          catalog,
+          releases: sessionReleases(db, catalog),
+        });
+        const members = createMemberService({
+          authorization,
+          store: createPostgresMemberStore(db),
+          sessions: schema.createPostgresSessionShareStore(db),
+        });
+        const invites = createInviteService({
+          authorization,
+          store: createPostgresInviteStore(db),
+        });
+        // The app takes no `authorization` here: only the services do.
+        return {
+          keyStore: keys,
+          routes: (router) => {
+            registerSessionRoutes(router, service);
+            registerReceiptRoutes(router, service);
+            registerMemberRoutes(router, members, invites);
+            registerInviteRoutes(router, invites, null);
+            registerEventRoutes(router, service, {
+              wakeup: {
+                wait: (_, signal) =>
+                  new Promise((resolve) =>
+                    signal.addEventListener("abort", () => resolve(), {
+                      once: true,
+                    }),
+                  ),
+              },
+              keepaliveMs: KEEPALIVE_MS,
+              logger,
+            });
+          },
+        };
       },
-    });
+      sink,
+    ));
   }, 60_000);
 
   afterAll(async () => {
@@ -169,15 +148,8 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     });
   const get = (path: string, headers: HeadersInit) =>
     app.request(path, { headers });
-  const bearer = (plaintext: string) => ({
-    Authorization: `Bearer ${plaintext}`,
-  });
   const cookieOf = (response: Response) =>
     (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-  });
   // Its release is made with the workspace (setup below).
   const sessionBody = {
     agent_release_id: "",
@@ -307,10 +279,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   });
 
   test("a member's key sees the sessions they made on the web, and /auth/me names the workspace", async () => {
-    const others = await issueApiKey(keys, {
+    const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const byCookie = await createSession(asCookie(ownerCookie));
     const listed = await get("/v1/sessions", bearer(others.plaintext));
@@ -326,10 +298,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   });
 
   test("an API key takes no management action, whatever its scopes", async () => {
-    const personal = await issueApiKey(keys, {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     expect(
       (await get("/v1/takeovers", bearer(personal.plaintext))).status,
@@ -338,18 +310,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       200,
     );
   });
-
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
 
   async function managementRows() {
     return {
@@ -424,10 +384,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       );
     }
 
-    const personal = await issueApiKey(keys, {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const operator = await issueApiKey(keys, {
       ownerId: crypto.randomUUID(),
@@ -593,15 +553,23 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
   test("a personal key stops when its creator is disabled; another member's does not", async () => {
     const creatorId = await addMember("creator@example.com");
-    const personal = await issueApiKey(keys, {
+    // Issued while an admin, so the key holds more than a member does.
+    const roleIs = (role: "admin" | "member") =>
+      db
+        .update(memberships)
+        .set({ role })
+        .where(eq(memberships.userId, creatorId));
+    await roleIs("admin");
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: creatorId,
+      userId: creatorId,
     });
-    const others = await issueApiKey(keys, {
+    await roleIs("member");
+    const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     expect((await get("/v1/sessions", bearer(personal.plaintext))).status).toBe(
       200,
@@ -627,16 +595,16 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
   test("disabling a member blocks the web session and personal key, cuts open streams, and parks what they asked for", async () => {
     const memberCookie = await login("member@example.com");
-    const personal = await issueApiKey(keys, {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
-      scopes: ALL,
-      personalFor: memberId,
+      scopes: scopesForRole("member"),
+      userId: memberId,
     });
     // The first admin's key: what the offboarding must leave running.
-    const others = await issueApiKey(keys, {
+    const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const asked = await createSession(asCookie(memberCookie));
     const row = await sessionRow(asked.session_id);
@@ -645,6 +613,17 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect(row.createdByApiKeyId).toBeNull();
     const byKey = await createSession(bearer(personal.plaintext));
     expect((await sessionRow(byKey.session_id)).createdByUserId).toBe(memberId);
+    // Two sessions only the member reaches, beside `asked`, which all share.
+    const alone = await createSession(asCookie(memberCookie));
+    const frozen = [byKey.session_id, alone.session_id];
+    await db.insert(schema.sessionShares).values(
+      frozen.map((sessionId) => ({
+        sessionId,
+        ownerId: row.ownerId,
+        workspaceId,
+        scope: "private" as const,
+      })),
+    );
 
     const cookieStream = await stream(asked.session_id, {
       Cookie: memberCookie,
@@ -712,7 +691,8 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         revoked_web_sessions: 1,
         revoked_personal_keys: 1,
         revoked_linked_accounts: 0,
-        sessions_awaiting_takeover: 2,
+        sessions_frozen: 2,
+        turns_stopped: 3,
       },
     });
     const offboardedAt = Date.now();
@@ -755,21 +735,20 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect(alive).toBe(true);
     await othersStream.cancel();
 
-    const refused = await post(
-      `/v1/sessions/${asked.session_id}/messages`,
-      { message: "continue" },
-      { ...asCookie(ownerCookie), "Idempotency-Key": crypto.randomUUID() },
-    );
-    expect(refused.status).toBe(409);
-    expect(
-      ((await refused.json()) as { error: { code: string } }).error.code,
-    ).toBe("TAKEOVER_REQUIRED");
+    const write = (sessionId: string) =>
+      post(
+        `/v1/sessions/${sessionId}/messages`,
+        { message: "continue" },
+        { ...asCookie(ownerCookie), "Idempotency-Key": crypto.randomUUID() },
+      );
+    expect((await write(asked.session_id)).status).toBe(202);
+    expect((await write(alone.session_id)).status).toBe(404);
 
     const listed = listTakeoversResponseSchema.parse(
       await (await get("/v1/takeovers", { Cookie: ownerCookie })).json(),
     );
     expect(listed.items.map((item) => item.session_id).sort()).toEqual(
-      [asked.session_id, byKey.session_id].sort(),
+      [...frozen].sort(),
     );
     expect(
       listed.items.every((item) => item.departed_user_id === memberId),
@@ -789,9 +768,11 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     });
     expect(noCsrf.status).toBe(403);
 
+    // A private session is outside the admin's share: a reason is asked for.
     const taken = await app.request(`/v1/sessions/${sessionId}/takeover`, {
       method: "POST",
-      headers: asCookie(ownerCookie),
+      headers: { ...asCookie(ownerCookie), "Content-Type": "application/json" },
+      body: JSON.stringify({ justification: "carrying on their work" }),
     });
     expect(taken.status).toBe(200);
     const { receipt_id } = (await taken.json()) as { receipt_id: string };

@@ -15,6 +15,7 @@ import {
   type RoutineScheduleProblem,
   routineCounts,
   routineScheduleProblem,
+  routineScheduleText,
   runsWithinDay,
 } from "./routine-schedule.ts";
 import { localDateTimeAt } from "./zoned-time.ts";
@@ -51,6 +52,26 @@ function next(
 }
 
 describe("routine schedule words", () => {
+  test("describes each schedule in the routine's local time", () => {
+    const at = time("14:00");
+    const day = date("2026-12-22");
+    const cases: Array<[RoutineSchedule, string]> = [
+      [{ kind: "once", date: day, time: at }, "Once on 2026-12-22 at 14:00"],
+      [{ kind: "daily", time: at }, "Daily at 14:00"],
+      [{ kind: "weekdays", time: at }, "Weekdays at 14:00"],
+      [
+        { kind: "weekly", days: [3, 1], time: at },
+        "Weekly on Mon, Wed at 14:00",
+      ],
+      [{ kind: "monthly", day: 22, time: at }, "Monthly on day 22 at 14:00"],
+      [
+        { kind: "every_hours", hours: 2, date: day, time: at },
+        "Repeats every 2 h starting 2026-12-22 at 14:00",
+      ],
+    ];
+    for (const [schedule, text] of cases)
+      expect(routineScheduleText(schedule)).toBe(text);
+  });
   test("parseRoutineLocalDate takes only a real calendar date", () => {
     const table = [
       ["2026-12-14", "2026-12-14"],
@@ -584,7 +605,10 @@ describe("routineCounts", () => {
 
   test("counts the routines on and their runs within a day, literally", () => {
     const cases: [
-      { state: "on" | "paused" | "deleted"; schedule: RoutineSchedule }[],
+      {
+        state: "on" | "paused" | "ended" | "deleted";
+        schedule: RoutineSchedule;
+      }[],
       { on: number; runsWithinDay: number },
     ][] = [
       [[], { on: 0, runsWithinDay: 0 }],
@@ -599,6 +623,7 @@ describe("routineCounts", () => {
       [
         [
           { state: "paused", schedule: sixHourly },
+          { state: "ended", schedule: daily },
           { state: "deleted", schedule: daily },
         ],
         { on: 0, runsWithinDay: 0 },

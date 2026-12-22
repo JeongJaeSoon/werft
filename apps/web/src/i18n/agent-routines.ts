@@ -23,6 +23,9 @@ export const agentRoutinesKo = {
   "agent.routines.open": "{name} 열기",
   "agent.routines.state.on": "켜짐",
   "agent.routines.state.paused": "멈춤",
+  "agent.routines.state.ended": "끝남",
+  "agent.routines.detail.ended":
+    "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요.",
   "agent.routines.state.unknown": "알 수 없음",
   "agent.routines.paused.person": "사람이 멈췄습니다.",
   "agent.routines.paused.misses": "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
@@ -94,9 +97,15 @@ export const agentRoutinesKo = {
     "채널이나 스레드에 닿지 못했습니다",
   "agent.routines.run.reason.thread_work_stopped":
     "스레드의 세션이 멈춰 있었습니다",
-  "agent.routines.run.reason.budget_refused": "팀 예산이 모자랐습니다",
+  "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.unchanged":
+    "지난 회차 뒤로 볼 곳에 바뀐 것이 없었습니다",
+  "agent.routines.run.reason.source_unreadable":
+    "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
+  "agent.routines.run.reason.awaited_input":
+    "회차가 승인이나 답을 기다려 닫았습니다",
   "agent.routines.run.pausedForInput":
     "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
   "agent.routines.run.skippedBehindInput":
@@ -173,6 +182,9 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.open": "Open {name}",
   "agent.routines.state.on": "On",
   "agent.routines.state.paused": "Paused",
+  "agent.routines.state.ended": "Ended",
+  "agent.routines.detail.ended":
+    "This one-time run is over. To run it again, make a new one.",
   "agent.routines.state.unknown": "Unknown",
   "agent.routines.paused.person": "Paused by a person.",
   "agent.routines.paused.misses":
@@ -247,9 +259,15 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "The channel or thread could not be reached",
   "agent.routines.run.reason.thread_work_stopped":
     "The thread's session was stopped",
-  "agent.routines.run.reason.budget_refused": "The team budget ran short",
+  "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.reason.unchanged":
+    "Nothing it watches changed since the last run",
+  "agent.routines.run.reason.source_unreadable":
+    "The agent could not read a place it watches",
+  "agent.routines.run.reason.awaited_input":
+    "Closed: the run waited for an approval or an answer",
   "agent.routines.run.pausedForInput":
     "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
   "agent.routines.run.skippedBehindInput":
@@ -328,6 +346,9 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.open": "{name} を開く",
   "agent.routines.state.on": "有効",
   "agent.routines.state.paused": "停止中",
+  "agent.routines.state.ended": "終了",
+  "agent.routines.detail.ended":
+    "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
   "agent.routines.state.unknown": "不明",
   "agent.routines.paused.person": "人が停止しました。",
   "agent.routines.paused.misses":
@@ -401,9 +422,15 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "チャンネルかスレッドに届きませんでした",
   "agent.routines.run.reason.thread_work_stopped":
     "スレッドのセッションが止まっていました",
-  "agent.routines.run.reason.budget_refused": "チーム予算が足りませんでした",
+  "agent.routines.run.reason.budget_refused":
+    "エージェントの予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.reason.unchanged":
+    "前回の実行から見る場所に変化がありませんでした",
+  "agent.routines.run.reason.source_unreadable":
+    "エージェントが読めない見る場所がありました",
+  "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
   "agent.routines.run.pausedForInput":
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":
