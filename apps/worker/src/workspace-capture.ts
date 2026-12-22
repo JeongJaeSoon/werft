@@ -770,7 +770,7 @@ async function captureWorkspaceOnce(
       const listing = await lightObjects(
         (args) => required(bundling(args), args[0] ?? "git"),
         {
-          carried: new Set(input.remoteBase?.carried),
+          carried: new Set(chain.length ? input.remoteBase?.carried : []),
           chain,
           covered,
           names,

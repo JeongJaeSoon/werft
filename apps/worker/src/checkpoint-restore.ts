@@ -100,6 +100,8 @@ export async function stageCheckpointBundle(input: {
   gitCommit: string;
   repository: string;
   signal: AbortSignal;
+  /** Brings into the repository what the bundles need and do not carry. */
+  prerequisites?: (repository: string) => Promise<void>;
 }): Promise<StagedCheckpoint> {
   const { repository, signal } = input;
   const git = localGit(dirname(repository), signal, { GIT_DIR: repository });
@@ -107,6 +109,7 @@ export async function stageCheckpointBundle(input: {
     git(["init", "--quiet", "--bare", "--template=", repository]),
     "init",
   );
+  await input.prerequisites?.(repository);
   const fetch = (bundle: string, refspec: string) =>
     check(
       git([
@@ -151,6 +154,19 @@ export async function stageCheckpointBundle(input: {
   const refs = await listed(input.bundle);
   tips.push(...refs.values());
   await fetch(input.bundle, `refs/*:${STAGED}*`);
+  return {
+    ...(await stagedRefs(git, refs, input.gitCommit)),
+    repository,
+    tips,
+  };
+}
+
+/** The checkpoint's refs, fetched under `refs/bundle/`, read and checked. */
+export async function stagedRefs(
+  git: Git,
+  refs: ReadonlyMap<string, string>,
+  gitCommit: string,
+): Promise<CheckpointBundleRefs> {
   const staged = peeledCommits(
     await required(
       git(["for-each-ref", `--format=${PEELED_REF_FORMAT}`, STAGED]),
@@ -166,7 +182,7 @@ export async function stageCheckpointBundle(input: {
     : null;
   const checked = checkpointBundleRefs(
     [...refs.keys()].map((name) => [name, stagedAs(name)]),
-    input.gitCommit,
+    gitCommit,
     indexCommit === null
       ? undefined
       : (await required(git(["rev-parse", `${indexCommit}^@`]), "rev-parse"))
@@ -176,7 +192,7 @@ export async function stageCheckpointBundle(input: {
   if (checked.status === "invalid") {
     throw new CheckpointBundleRefused(checked.reason);
   }
-  return { ...checked.refs, repository, tips };
+  return checked.refs;
 }
 
 /**
@@ -440,7 +456,7 @@ export async function clearWorkspace(
  * limits: one that runs out throws `GitResourceLimitError`, which fails the
  * restore like any other git failure.
  */
-function localGit(
+export function localGit(
   cwd: string,
   signal: AbortSignal,
   env: Record<string, string>,

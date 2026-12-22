@@ -1,0 +1,175 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WorkspaceDescriptor } from "@werft-ai/contracts";
+import {
+  check,
+  type Git,
+  type GitResult,
+  redactor,
+  routed,
+  runGit,
+  splitSecret,
+} from "./workspace.ts";
+
+/** What it takes to reach the session's repository from a repository of the worker's own. */
+export type RepositoryAccess = {
+  descriptor: WorkspaceDescriptor;
+  /** The egress proxy's credential routes, as `GitWorkspace` takes them. */
+  egressTransport: string | null;
+  egressReportToken?: string | undefined;
+};
+
+/** The remote would not let this session read its repository. */
+export class RemoteBaseRefused extends Error {
+  constructor(said: string) {
+    super(`The repository refused the fetch: ${said}`);
+    this.name = "RemoteBaseRefused";
+  }
+}
+
+/** The remote did not answer; the restore waits and asks again. */
+export class RemoteBaseUnreachable extends Error {
+  constructor(said: string) {
+    super(`The repository did not answer: ${said}`);
+    this.name = "RemoteBaseUnreachable";
+  }
+}
+
+// What git says, directly or through the egress proxy.
+const NOT_BY_ID = /not our ref|unadvertised object/i;
+const REFUSED =
+  /returned error: 40[134]\b|Repository not found|repository '[^']*' not found|Authentication failed|could not read Username/i;
+
+function failed(result: GitResult): Error {
+  const said = result.stderr.trim();
+  return REFUSED.test(said)
+    ? new RemoteBaseRefused(said)
+    : new RemoteBaseUnreachable(said);
+}
+
+/**
+ * A git in the bare repository `into` whose network commands reach the
+ * session's repository under `url`. `into` must be one the worker just made:
+ * the engine's own config never sees the credential.
+ */
+export function repositoryGit(
+  access: RepositoryAccess,
+  into: string,
+  signal: AbortSignal,
+): { git: Git; url: string } {
+  const { repository } = access.descriptor;
+  if (repository === null) {
+    throw new Error("The session has no repository to fetch from");
+  }
+  const remote = routed(
+    splitSecret(repository.url),
+    repository.access,
+    access.egressTransport,
+  );
+  const git: Git = (args, options = {}) =>
+    runGit(args, {
+      cwd: options.cwd ?? into,
+      egressReportToken: access.egressReportToken,
+      extra: { env: { GIT_DIR: into } },
+      network: options.network === true ? remote : null,
+      overrides: [],
+      redact: redactor(
+        repository.url,
+        remote.secret,
+        remote.route === undefined ? [] : [remote.route.token],
+      ),
+      signal,
+    });
+  return { git, url: remote.route?.url ?? remote.url };
+}
+
+/**
+ * Fetches `commits` into `into`, leaving a ref on each. False when the
+ * repository answers and no longer has one of them: a commit counts as gone
+ * only after every branch was fetched too, since a server may refuse to be
+ * asked by commit id.
+ */
+async function fetchCommits(
+  { git, url }: { git: Git; url: string },
+  commits: readonly string[],
+  options: { filter?: string; depth?: string } = {},
+): Promise<boolean> {
+  const fetch = (
+    limits: ReadonlyArray<string | undefined>,
+    refspecs: readonly string[],
+  ) =>
+    git(
+      [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        ...limits.filter((limit) => limit !== undefined),
+        "--",
+        url,
+        ...refspecs,
+      ],
+      { network: true },
+    );
+  const byId = await fetch(
+    [options.filter, options.depth],
+    commits.map((commit) => `+${commit}:refs/remote-base/${commit}`),
+  );
+  if (byId.code === 0) return true;
+  if (!NOT_BY_ID.test(byId.stderr)) throw failed(byId);
+  // Whole history here: the commit is rarely a branch's tip.
+  const branches = await fetch(
+    [options.filter],
+    ["+refs/heads/*:refs/remote-branches/*"],
+  );
+  if (branches.code !== 0) throw failed(branches);
+  for (const commit of commits) {
+    if ((await git(["cat-file", "-e", `${commit}^{commit}`])).code !== 0) {
+      return false;
+    }
+    await check(
+      git(["update-ref", `refs/remote-base/${commit}`, commit]),
+      "update-ref",
+    );
+  }
+  return true;
+}
+
+/**
+ * Whether the repository still has every one of `commits`, asked before the
+ * workspace is touched and without downloading their history.
+ */
+export async function remoteHolds(
+  access: RepositoryAccess,
+  commits: readonly string[],
+  signal: AbortSignal,
+): Promise<boolean> {
+  const into = await mkdtemp(join(tmpdir(), "werft-remote-base-"));
+  try {
+    const remote = repositoryGit(access, into, signal);
+    await check(
+      remote.git(["init", "--quiet", "--bare", "--template=", into]),
+      "init",
+    );
+    return await fetchCommits(remote, commits, {
+      filter: "--filter=tree:0",
+      depth: "--depth=1",
+    });
+  } finally {
+    await rm(into, { force: true, recursive: true });
+  }
+}
+
+/** The history a light bundle leaves out, fetched into the bare repository `into`. */
+export async function fetchRemoteBase(
+  access: RepositoryAccess,
+  into: string,
+  commits: readonly string[],
+  signal: AbortSignal,
+): Promise<void> {
+  if (!(await fetchCommits(repositoryGit(access, into, signal), commits))) {
+    // It had them a moment ago; the next attempt's check decides.
+    throw new RemoteBaseUnreachable("a base commit went away mid-restore");
+  }
+}

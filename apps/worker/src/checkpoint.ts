@@ -11,6 +11,7 @@ import type {
   TranscriptMirror,
   WorkerCheckpointState,
 } from "@werft-ai/runtime-core";
+import type { ReplacedWorkspace } from "./replaced-workspace.ts";
 
 /**
  * How a run is opened: fresh, or continuing the engine session a checkpoint
@@ -28,6 +29,7 @@ export type RuntimeResumePlan =
        * without its conversation: the preparer read none there either.
        */
       committedInstructions?: () => string | null;
+      replacedBase?: ReplacedWorkspace & { revision: number };
     }
   | {
       mode: "resume";
@@ -42,6 +44,8 @@ export type RuntimeResumePlan =
        * Absent, the preparer's answer stands.
        */
       committedInstructions?: () => string | null;
+      /** The checkpoint's changes were merged onto a branch that moved on. */
+      replacedBase?: ReplacedWorkspace & { revision: number };
       /**
        * Set by a restore whose `committedInstructions`, read at the session
        * branch's tip, differ from those the checkpoint pinned: the engine's

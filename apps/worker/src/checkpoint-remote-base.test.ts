@@ -93,6 +93,7 @@ const attempt = (
     commits?: readonly string[];
     maxBundleBytes?: number;
     tips?: readonly string[];
+    chainBytes?: number;
   } = {},
 ) =>
   captureWorkspace({
@@ -114,7 +115,7 @@ const attempt = (
     },
     ...(more.tips === undefined
       ? {}
-      : { base: { maxBytes: 1 << 28, tips: more.tips } }),
+      : { base: { maxBytes: more.chainBytes ?? 1 << 28, tips: more.tips } }),
   });
 
 async function capture(
@@ -517,6 +518,22 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     expect(second.bundle.incremental).toBe(true);
     expect(await packed(first.bundle.path)).toContain(rootTree);
     expect(await packed(second.bundle.path)).not.toContain(rootTree);
+    expect(await gitState(root)).toEqual(await gitState(work));
+  });
+
+  test("a link that does not fit on the chain stands alone with all it needs", async () => {
+    await writeFile(join(work, "a.txt"), "a, edited\n");
+    const first = await capture();
+    await writeFile(join(work, "dir", "b.txt"), "b, edited\n");
+    const second = await capture({
+      carried: first.remoteBase?.carried ?? [],
+      chainBytes: 1,
+      tips: first.bundle.tips,
+    });
+
+    const root = await restored(second);
+
+    expect(second.bundle.incremental).toBe(false);
     expect(await gitState(root)).toEqual(await gitState(work));
   });
 });

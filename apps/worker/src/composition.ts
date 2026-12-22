@@ -160,6 +160,12 @@ export function createWorkerHost(
                   egressTransport: config.egressCredentialUrl,
                   egressReportToken: egressBind.bound(),
                 }),
+              remoteBase: {
+                egressTransport: config.egressCredentialUrl,
+                egressReportToken: () => egressBind.bound(),
+                clone: (descriptor, signal) =>
+                  workspace.prepare({ descriptor, restore: null, signal }),
+              },
             }
           : {}),
         logger: checkpointLogger,

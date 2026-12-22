@@ -115,6 +115,11 @@ export class InstructionsPins {
     return this.#pin;
   }
 
+  /** The branch's commit as last fetched, told to the engine or not yet. */
+  get fetched(): InstructionsPin | undefined {
+    return this.#afterInput ?? this.#pin;
+  }
+
   inputSent(): void {
     if (this.#afterInput === undefined) return;
     this.#pin = this.#afterInput;

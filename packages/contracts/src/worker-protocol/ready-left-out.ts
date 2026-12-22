@@ -18,6 +18,20 @@ export const unrestoredPathsSchema = z
   })
   .strict();
 
+// `replaced_base`: the checkpoint's base commit was gone from the repository,
+// and the changes of `revision` were merged onto the branch as it is now. The
+// counts are what that merge could not settle or carry.
+export const replacedBaseSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    conflicts: z.number().int().nonnegative(),
+    kept: z.number().int().nonnegative(),
+    commits: z.number().int().nonnegative(),
+    branches: z.number().int().nonnegative(),
+    stashes: z.number().int().nonnegative(),
+  })
+  .strict();
+
 // `stash_left_out`: how many stash entries the checkpoint did not carry, by
 // reason; never sent when there were none.
 export const stashLeftOutSchema = z

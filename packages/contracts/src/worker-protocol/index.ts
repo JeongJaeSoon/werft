@@ -69,7 +69,11 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
-import { stashLeftOutSchema, unrestoredPathsSchema } from "./ready-left-out.ts";
+import {
+  replacedBaseSchema,
+  stashLeftOutSchema,
+  unrestoredPathsSchema,
+} from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
@@ -1184,6 +1188,9 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     manifest_ref: z.string().min(1),
     // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
+    // The gateway takes a manifest that leaves the remote's history out
+    // (version 3). Absent, the worker writes the whole checkpoint.
+    remote_base: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);
@@ -1676,6 +1683,7 @@ export const workerReadyRequestSchema = workerScopeSchema
     restored_revision: revisionSchema.nullable(),
     unrestored_paths: unrestoredPathsSchema.optional(),
     stash_left_out: stashLeftOutSchema.optional(),
+    replaced_base: replacedBaseSchema.optional(),
   })
   .strict();
 export const workerReadyResponseSchema = z.object({ activated: z.boolean() });
