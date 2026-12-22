@@ -106,6 +106,40 @@ describe("sign-in methods", () => {
     expect(gone.textContent).toContain("https://keycloak.test");
   });
 
+  test("a list that cannot be read says so and can be asked for again", async () => {
+    let down = true;
+    renderAt(PAGE, {
+      ...routes(),
+      [LIST]: () =>
+        down ? apiError(503, "UNAVAILABLE", "down") : json(200, listing()),
+    });
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    // The page's own failure, not the app's screen for a page that threw.
+    expect(
+      screen.getByRole("heading", { name: text["loginMethods.title"] }),
+    ).toBeDefined();
+    expect(rows()).toHaveLength(0);
+    down = false;
+    const user = await setupUser();
+    await user.click(retry);
+    await listed();
+    expect(rows().length).toBeGreaterThan(0);
+  });
+
+  test("a refused list says who may see it instead of asking to retry", async () => {
+    renderAt(PAGE, {
+      ...routes(),
+      [LIST]: () => apiError(403, "FORBIDDEN", "no"),
+    });
+    expect(
+      await screen.findByText("이 화면을 볼 권한이 없습니다"),
+    ).toBeDefined();
+    // A boolean, so that a failure does not print the whole document.
+    expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
+      true,
+    );
+  });
+
   test("says why nothing can be connected", async () => {
     renderAt(PAGE, routes(listing({ methods: [password()], linkable: [] })));
     expect(
