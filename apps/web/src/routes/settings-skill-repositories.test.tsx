@@ -232,6 +232,12 @@ const detail = (
   over: Partial<SkillRepositoryView> = {},
 ): SkillRepositoryDetail => ({ repository: repository(over), skills });
 
+/** The answer to a switch, ref or access write. */
+const written = (
+  body: SkillRepositoryDetail,
+  check: "checked" | "queued" | "running" | null = "checked",
+) => json(200, { ...body, receipt_id: RECEIPT_ID, check });
+
 const asOwner = { [ME]: () => json(200, me()) };
 const writes = (calls: readonly Recorded[]) =>
   calls
@@ -1119,14 +1125,12 @@ describe("App 설치로 읽는 저장소", () => {
       [`GET ${ONE}`]: () =>
         json(200, detail([on(1, "pdf")], synced("access_changed"))),
       [`POST ${ONE}/access`]: () =>
-        json(200, {
-          ...detail([on(1, "pdf")], {
+        written(
+          detail([on(1, "pdf")], {
             access: "installation",
             generation: skillRepositoryGenerationSchema.parse(4),
           }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        }),
+        ),
     });
     await rowOf("pdf");
     expect(
@@ -1307,11 +1311,7 @@ describe("스킬 스위치", () => {
             }),
           }),
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -1340,11 +1340,7 @@ describe("스킬 스위치", () => {
             }),
           },
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -1373,11 +1369,7 @@ describe("스킬 스위치", () => {
             pending_version: pendingVersion({ version: 1, baseline: null }),
           }),
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -1400,11 +1392,7 @@ describe("스킬 스위치", () => {
         json(200, { items: [librarySkill("pdf")] }),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [on(1, "pdf"), skill(2, "docx")];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -1649,11 +1637,7 @@ describe("스킬 스위치", () => {
       [`GET ${ONE}`]: () => json(200, detail(skills)),
       [`PUT ${ONE}/skills/${skillId(5)}/switch`]: () => {
         skills = [WEB_ARTIFACTS];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -1704,11 +1688,7 @@ describe("스킬 스위치", () => {
             last_check: check(),
           }),
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        });
+        return written(detail(skills), null);
       },
     });
     const user = await setupUser();
@@ -1757,11 +1737,7 @@ describe("스킬 스위치", () => {
       [`GET ${ONE}`]: () => json(200, detail(skills)),
       [`PUT ${ONE}/skills/${skillId(4)}/switch`]: () => {
         skills = [skill(4, "xlsx")];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        });
+        return written(detail(skills), null);
       },
     });
     const user = await setupUser();
@@ -1791,11 +1767,7 @@ describe("스킬 스위치", () => {
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
           skills = [skill(1, "pdf", { status: "checking", enabled: true })];
           readsAfterOn = 0;
-          return json(200, {
-            ...detail(skills),
-            receipt_id: RECEIPT_ID,
-            check: "running",
-          });
+          return written(detail(skills), "running");
         },
       });
       const control = () => screen.queryByRole("switch", { name: "pdf" });
@@ -1827,11 +1799,7 @@ describe("스킬 스위치", () => {
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
           skills = [skill(1, "pdf", { status: "checking", enabled: true })];
           readsAfterOn = 0;
-          return json(200, {
-            ...detail(skills),
-            receipt_id: RECEIPT_ID,
-            check: "queued",
-          });
+          return written(detail(skills), "queued");
         },
       });
       const control = () => screen.queryByRole("switch", { name: "pdf" });
@@ -2119,11 +2087,7 @@ describe("화면이 읽은 저장소 세대", () => {
       },
       [`PUT ${ONE}/ref`]: (request) =>
         request.headers.get("If-Match") === String(generation)
-          ? json(200, {
-              ...detail(ANTHROPIC, { generation, ref: "v2" }),
-              receipt_id: RECEIPT_ID,
-              check: "checked",
-            })
+          ? written(detail(ANTHROPIC, { generation, ref: "v2" }))
           : apiError(412, "VERSION_MISMATCH", "Changed", false, {
               reason_code: "repository_changed",
               current_generation: generation,
@@ -2325,11 +2289,7 @@ describe("저장소 확인과 ref", () => {
             reason_code: "ref_not_found",
           });
         ref = body.ref;
-        return json(200, {
-          ...detail(ANTHROPIC, { ref }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(ANTHROPIC, { ref }));
       },
     });
     const user = await setupUser();
@@ -2793,11 +2753,7 @@ describe("스킬을 켠 결과", () => {
         [`GET ${ONE}`]: () => json(200, detail(skills)),
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
           skills = [after];
-          return json(200, {
-            ...detail(skills),
-            receipt_id: RECEIPT_ID,
-            check: outcome,
-          });
+          return written(detail(skills), outcome);
         },
       });
       const user = await setupUser();
@@ -2830,11 +2786,7 @@ describe("스킬을 켠 결과", () => {
             }),
           }),
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -2874,11 +2826,7 @@ describe("스킬을 켠 결과", () => {
       [`GET ${ONE}`]: () => json(200, detail(skills, unread)),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [skill(1, "pdf", { status: "checking", enabled: true })];
-        return json(200, {
-          ...detail(skills, unread),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills, unread));
       },
     });
     const user = await setupUser();
@@ -2918,11 +2866,7 @@ describe("스킬을 켠 결과", () => {
             }),
           }),
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     const user = await setupUser();
@@ -2958,11 +2902,7 @@ describe("스킬을 켠 결과", () => {
       },
       [`PUT ${ONE}/ref`]: () => {
         changed = true;
-        return json(200, {
-          ...detail(ANTHROPIC, { ref: "v2" }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(ANTHROPIC, { ref: "v2" }));
       },
     });
     const user = await setupUser();
@@ -3484,11 +3424,7 @@ describe("밀리거나 답이 없는 확인", () => {
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
           skills = [on(1, "pdf")];
           reads = 0;
-          return json(200, {
-            ...detail(skills),
-            receipt_id: RECEIPT_ID,
-            check: "queued",
-          });
+          return written(detail(skills), "queued");
         },
       });
       const control = () => screen.queryByRole("switch", { name: "pdf" });
@@ -3550,12 +3486,7 @@ describe("밀리거나 답이 없는 확인", () => {
     [
       "ref 변경 뒤 밀린 확인",
       `PUT ${ONE}/ref`,
-      () =>
-        json(200, {
-          ...listed(0, "listed"),
-          receipt_id: RECEIPT_ID,
-          check: "queued",
-        }),
+      () => written(listed(0, "listed"), "queued"),
       () =>
         fireEvent.click(
           within(screen.getByRole("dialog")).getByRole("button", {
@@ -4257,19 +4188,11 @@ describe("쓰는 곳", () => {
       ),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [on(1, "pdf"), skills[1] ?? skill(2, "docx")];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
       [`PUT ${ONE}/skills/${skillId(2)}/switch`]: () => {
         skills = [skills[0] ?? skill(1, "pdf"), on(2, "docx")];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     await screen.findByText("지정된 에이전트 2개 · 끝나지 않은 세션 0개");
@@ -4637,11 +4560,7 @@ describe("켜기 확인과 라이브러리 링크", () => {
         [USAGE]: answer,
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
           skills = [on(1, "pdf")];
-          return json(200, {
-            ...detail(skills),
-            receipt_id: RECEIPT_ID,
-            check: "checked",
-          });
+          return written(detail(skills));
         },
       });
       const user = await setupUser();
@@ -4717,11 +4636,10 @@ describe("응답이 오는 순서", () => {
         "GET /v1/workspace/skills": () =>
           json(200, { items: versioned ? [librarySkill("pdf")] : [] }),
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
-          json(200, {
-            ...detail([skill(1, "pdf", { status: "checking", enabled: true })]),
-            receipt_id: RECEIPT_ID,
-            check: "queued",
-          }),
+          written(
+            detail([skill(1, "pdf", { status: "checking", enabled: true })]),
+            "queued",
+          ),
       });
       const pdf = () => screen.queryByRole("switch", { name: "pdf" });
       const link = () =>
@@ -4811,11 +4729,7 @@ describe("응답이 오는 순서", () => {
         json(200, { items: [librarySkill("pdf")] }),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        });
+        return written(detail(skills), null);
       },
     });
     const row = await rowOf("pdf");
@@ -5062,11 +4976,7 @@ describe("제거와 다시 읽기가 겹칠 때", () => {
             current_version_id: VERSION_ID,
           },
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        });
+        return written(detail(skills), null);
       },
     });
     const user = await setupUser();
@@ -5159,11 +5069,7 @@ describe("겹치는 쓰기와 잠기는 스위치", () => {
       // Another repository's skill took the name meanwhile.
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [skill(1, "pdf", { status: "conflict" })];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
@@ -5424,11 +5330,7 @@ describe("제거와 복구를 지난 결과와 초점", () => {
         [`GET ${ONE}`]: () => json(200, detail(skills, removedOr(state))),
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
           skills = [{ ...skill(1, "pdf"), current_version_id: VERSION_ID }];
-          return json(200, {
-            ...detail(skills),
-            receipt_id: RECEIPT_ID,
-            check: null,
-          });
+          return written(detail(skills), null);
         },
         [`POST ${ONE}/check`]: () =>
           json(200, { ...detail(skills), outcome: "checked" }),
@@ -5640,11 +5542,7 @@ describe("다른 요청이 바꾼 행과 이름", () => {
       ...asOwner,
       [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")])),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
-        json(200, {
-          ...detail([on(1, "pdf")]),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        }),
+        written(detail([on(1, "pdf")]), null),
     });
     const user = await setupUser();
     await user.click(await toggle("pdf"));
@@ -5717,11 +5615,7 @@ describe("다른 요청이 바꾼 행과 이름", () => {
             current_version_id: VERSION_ID,
           },
         ];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        });
+        return written(detail(skills), null);
       },
     });
     const user = await setupUser();
@@ -5772,13 +5666,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         new Promise<Response>((resolve) => {
           const at = held.length === 0 ? GENERATION : BACK;
           held.push(() =>
-            resolve(
-              json(200, {
-                ...detail([on(1, "pdf")], { generation: at }),
-                receipt_id: RECEIPT_ID,
-                check: "checked",
-              }),
-            ),
+            resolve(written(detail([on(1, "pdf")], { generation: at }))),
           );
         }),
     });
@@ -5810,11 +5698,10 @@ describe("제거와 되살리기를 지난 쓰기", () => {
       ...asOwner,
       [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf")], { generation })),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
-        json(200, {
-          ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
-          receipt_id: RECEIPT_ID,
-          check: null,
-        }),
+        written(
+          detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+          null,
+        ),
     });
     const user = await setupUser();
     await user.click(await toggle("pdf"));
@@ -5923,11 +5810,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
       [`PUT ${ONE}/ref`]: () => {
         generation = skillRepositoryGenerationSchema.parse(4);
         ref = "v2";
-        return json(200, {
-          ...detail(ANTHROPIC, { generation, ref }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(ANTHROPIC, { generation, ref }));
       },
     });
     const user = await setupUser();
@@ -6241,13 +6124,10 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         new Promise<Response>((resolve) => {
           held.answer = () =>
             resolve(
-              json(200, {
-                ...detail([
-                  skill(1, "pdf", { current_version_id: VERSION_ID }),
-                ]),
-                receipt_id: RECEIPT_ID,
-                check: null,
-              }),
+              written(
+                detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+                null,
+              ),
             );
         }),
     });
@@ -6284,14 +6164,12 @@ describe("제거와 되살리기를 지난 쓰기", () => {
     [
       "답",
       () =>
-        json(200, {
-          ...detail(ANTHROPIC, {
+        written(
+          detail(ANTHROPIC, {
             generation: skillRepositoryGenerationSchema.parse(4),
             ref: "v2",
           }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        }),
+        ),
       "따라가는 ref를 바꿨습니다: v2",
     ],
     [
@@ -6373,11 +6251,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         flips++;
         const answer = (at: typeof GENERATION) =>
-          json(200, {
-            ...detail([on(1, "pdf")], { generation: at }),
-            receipt_id: RECEIPT_ID,
-            check: "checked",
-          });
+          written(detail([on(1, "pdf")], { generation: at }));
         if (flips > 1) return answer(BACK);
         return new Promise<Response>((resolve) => {
           held.answer = () => resolve(answer(GENERATION));
@@ -6456,13 +6330,10 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         new Promise<Response>((resolve) => {
           held.push(() =>
             resolve(
-              json(200, {
-                ...detail([
-                  skill(1, "pdf", { current_version_id: VERSION_ID }),
-                ]),
-                receipt_id: RECEIPT_ID,
-                check: null,
-              }),
+              written(
+                detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+                null,
+              ),
             ),
           );
         }),
@@ -6623,13 +6494,11 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         ...asOwner,
         [`GET ${ONE}`]: () => json(200, legacy(detail([on(1, "pdf")]))),
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
-          json(
-            200,
-            legacy({
-              ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
-              receipt_id: RECEIPT_ID,
-              check: null,
-            }),
+          written(
+            legacy(
+              detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+            ),
+            null,
           ),
       },
       "ko",
@@ -7004,11 +6873,10 @@ describe("제거와 되살리기를 지난 쓰기", () => {
           return json(200, read);
         },
         [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
-          json(200, {
-            ...detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
-            receipt_id: RECEIPT_ID,
-            check: null,
-          }),
+          written(
+            detail([skill(1, "pdf", { current_version_id: VERSION_ID })]),
+            null,
+          ),
       },
       "ko",
       // As production takes it: an answer without one is warned of, not
@@ -7053,7 +6921,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       current_generation: 4,
     });
   const offAnswer = (skills: SkillRepositorySkillView[]) =>
-    json(200, { ...detail(skills), receipt_id: RECEIPT_ID, check: null });
+    written(detail(skills), null);
 
   test("이 화면의 제거가 답 없이 실패하고 다시 읽기가 제거를 보면, 제거된 화면에도 그 실패를 보인다", async () => {
     let state: SkillRepositoryView["state"] = "active";
@@ -7137,13 +7005,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
           held.answer = () => {
             // Another repository's skill took the name meanwhile.
             skills = [skill(1, "pdf", { status: "conflict" })];
-            resolve(
-              json(200, {
-                ...detail(skills),
-                receipt_id: RECEIPT_ID,
-                check: "checked",
-              }),
-            );
+            resolve(written(detail(skills)));
           };
         }),
     });
@@ -7180,14 +7042,12 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
         new Promise<Response>((resolve) => {
           held.answer = () =>
             resolve(
-              json(200, {
-                ...detail(ANTHROPIC, {
+              written(
+                detail(ANTHROPIC, {
                   generation: skillRepositoryGenerationSchema.parse(4),
                   ref: "v2",
                 }),
-                receipt_id: RECEIPT_ID,
-                check: "checked",
-              }),
+              ),
             );
         }),
     });
@@ -7237,14 +7097,12 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
           new Promise<Response>((resolve) => {
             held.answer = () =>
               resolve(
-                json(200, {
-                  ...detail([on(1, "pdf")], {
+                written(
+                  detail([on(1, "pdf")], {
                     generation: skillRepositoryGenerationSchema.parse(4),
                     ref: "v2",
                   }),
-                  receipt_id: RECEIPT_ID,
-                  check: "checked",
-                }),
+                ),
               );
           }),
       });
@@ -7364,11 +7222,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
           return mismatch();
         }
         skills = [on(1, "pdf")];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
@@ -7432,11 +7286,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       [`POST ${ONE}/check`]: mismatch,
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [on(1, "pdf")];
-        return json(200, {
-          ...detail(skills),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills));
       },
     });
     await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
@@ -7859,11 +7709,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
             held.refuse = () => resolve(mismatch4());
           });
         skills = [on(1, "pdf")];
-        return json(200, {
-          ...detail(skills, { generation }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(skills, { generation }));
       },
     });
     await screen.findByText("지정된 에이전트 0개 · 끝나지 않은 세션 0개");
@@ -8055,13 +7901,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
         return new Promise<Response>((resolve) => {
           held.turn = () => {
             skills = [on(1, "pdf")];
-            resolve(
-              json(200, {
-                ...detail(skills, { generation }),
-                receipt_id: RECEIPT_ID,
-                check: "checked",
-              }),
-            );
+            resolve(written(detail(skills, { generation })));
           };
         });
       },
@@ -8283,11 +8123,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       [`PUT ${ONE}/ref`]: async (request) => {
         ref = ((await request.json()) as { ref: string }).ref;
         generation = skillRepositoryGenerationSchema.parse(4);
-        return json(200, {
-          ...detail(ANTHROPIC, { ref, generation }),
-          receipt_id: RECEIPT_ID,
-          check: "checked",
-        });
+        return written(detail(ANTHROPIC, { ref, generation }));
       },
     });
     const user = await setupUser();
@@ -8479,13 +8315,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
         new Promise<Response>((resolve) => {
           held.answer = () => {
             skills = [on(1, "pdf")];
-            resolve(
-              json(200, {
-                ...detail(skills),
-                receipt_id: RECEIPT_ID,
-                check: "checked",
-              }),
-            );
+            resolve(written(detail(skills)));
           };
         }),
     });
