@@ -285,6 +285,7 @@
                                   "session.rename",
                                   "session.audit_read",
                                   "session.admin_list",
+                                  "audit_target.list",
                                   "session.cleanup_restore",
                                   "session.execution_revoke",
                                   "conversation.view",
@@ -399,6 +400,7 @@
                                   "session.rename",
                                   "session.audit_read",
                                   "session.admin_list",
+                                  "audit_target.list",
                                   "session.cleanup_restore",
                                   "session.execution_revoke",
                                   "conversation.view",
@@ -569,6 +571,7 @@
                                   "session.rename",
                                   "session.audit_read",
                                   "session.admin_list",
+                                  "audit_target.list",
                                   "session.cleanup_restore",
                                   "session.execution_revoke",
                                   "conversation.view",
@@ -727,6 +730,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -841,6 +845,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -1011,6 +1016,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -1780,6 +1786,31 @@
         "required": [
           "state"
         ]
+      },
+      "AuditTargetsQuery": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The person whose conversations and sessions are listed. A disabled member is accepted."
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "additionalProperties": false
       },
       "CountSessionsQuery": {
         "type": "object",
@@ -6553,6 +6584,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -6667,6 +6699,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -6837,6 +6870,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -6946,6 +6980,7 @@
                     "session.rename",
                     "session.audit_read",
                     "session.admin_list",
+                    "audit_target.list",
                     "session.cleanup_restore",
                     "session.execution_revoke",
                     "conversation.view",
@@ -7194,6 +7229,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -7308,6 +7344,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -7478,6 +7515,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -7630,6 +7668,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -7744,6 +7783,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -7914,6 +7954,7 @@
                               "session.rename",
                               "session.audit_read",
                               "session.admin_list",
+                              "audit_target.list",
                               "session.cleanup_restore",
                               "session.execution_revoke",
                               "conversation.view",
@@ -8084,6 +8125,7 @@
                     "session.rename",
                     "session.audit_read",
                     "session.admin_list",
+                    "audit_target.list",
                     "session.cleanup_restore",
                     "session.execution_revoke",
                     "conversation.view",
@@ -8168,6 +8210,7 @@
                           "session.rename",
                           "session.audit_read",
                           "session.admin_list",
+                          "audit_target.list",
                           "session.cleanup_restore",
                           "session.execution_revoke",
                           "conversation.view",
@@ -15037,6 +15080,146 @@
         },
         "required": [
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "ListAuditTargetsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "conversation"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "conversation_kind": {
+                      "type": "string",
+                      "enum": [
+                        "channel",
+                        "dm"
+                      ]
+                    },
+                    "agent_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "last_activity_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "turn_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "conversation_kind",
+                    "agent_id",
+                    "last_activity_at",
+                    "turn_count"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "session"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "agent_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "last_activity_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "needs_input",
+                        "idle",
+                        "failed",
+                        "stopped"
+                      ]
+                    },
+                    "share_scope": {
+                      "type": "string",
+                      "enum": [
+                        "private",
+                        "people",
+                        "team",
+                        "workspace",
+                        "private_channel"
+                      ]
+                    },
+                    "frozen": {
+                      "type": "boolean",
+                      "description": "Whether the session was frozen with its owner disabled."
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "agent_id",
+                    "last_activity_at",
+                    "status",
+                    "share_scope",
+                    "frozen"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
         ],
         "additionalProperties": false
       },
@@ -34136,6 +34319,7 @@
                 "session.rename",
                 "session.audit_read",
                 "session.admin_list",
+                "audit_target.list",
                 "session.cleanup_restore",
                 "session.execution_revoke",
                 "conversation.view",
@@ -96186,6 +96370,232 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListAdminSessionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/audit-targets": {
+      "get": {
+        "operationId": "listAuditTargets",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "What an audit read of one person can open, metadata only",
+        "description": "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The person whose conversations and sessions are listed. A disabled member is accepted."
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next_cursor` of the page before; omit it for the first page.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many items a page holds at most.",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of targets, newest activity first.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "kind": "conversation",
+                      "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                      "conversation_kind": "dm",
+                      "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                      "last_activity_at": "2026-11-02T09:00:00Z",
+                      "turn_count": 4
+                    }
+                  ],
+                  "next_cursor": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListAuditTargetsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }

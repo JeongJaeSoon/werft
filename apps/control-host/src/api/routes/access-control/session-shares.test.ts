@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   type adminSessionSchema,
   auditReadResponseSchema,
+  type ListAuditTargetsResponse,
   listAdminSessionsResponseSchema,
+  listAuditTargetsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   type SessionDetail,
   type SessionShareView,
@@ -341,6 +343,57 @@ describe("GET /v1/admin/sessions", () => {
         )
       ).status,
     ).toBe(403);
+  });
+});
+
+describe("GET /v1/admin/audit-targets", () => {
+  test("passes the person and the page, answers ids and counts, and refuses a missing person", async () => {
+    const asked: unknown[] = [];
+    const listing: ListAuditTargetsResponse = {
+      items: [
+        {
+          kind: "conversation",
+          id: SESSION,
+          conversation_kind: "dm",
+          agent_id: TEAM,
+          last_activity_at: "2026-10-11T00:00:00.000000Z",
+          turn_count: 2,
+        },
+      ],
+      next_cursor: "next",
+    };
+    const api = app({
+      listAuditTargets: async (_caller, query) => {
+        asked.push(query);
+        return listing;
+      },
+    });
+    const listed = await call(
+      api,
+      "GET",
+      `/v1/admin/audit-targets?user_id=${USER}&limit=5`,
+    );
+    expect(listed.status).toBe(200);
+    expect(listAuditTargetsResponseSchema.parse(await listed.json())).toEqual(
+      listing,
+    );
+    expect(asked).toEqual([{ user_id: USER, limit: 5 }]);
+    // A row has no field for anything anyone wrote.
+    expect(
+      listAuditTargetsResponseSchema.safeParse({
+        ...listing,
+        items: [{ ...listing.items[0], title: "written text" }],
+      }).success,
+    ).toBe(false);
+    const nobody = await call(api, "GET", "/v1/admin/audit-targets");
+    expect(nobody.status).toBe(400);
+    expect(asked).toHaveLength(1);
+    const refused = await call(
+      app({ listAuditTargets: fails("FORBIDDEN") }),
+      "GET",
+      `/v1/admin/audit-targets?user_id=${USER}`,
+    );
+    expect(refused.status).toBe(403);
   });
 });
 

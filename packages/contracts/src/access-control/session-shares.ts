@@ -7,6 +7,7 @@ import {
   sessionStatusSchema,
 } from "../api/session.ts";
 import { listTurnsResponseSchema } from "../api/turn.ts";
+import { conversationKindSchema } from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
   opaqueCursorSchema,
@@ -175,6 +176,55 @@ export const listAdminSessionsResponseSchema = z
   .object({ items: z.array(adminSessionSchema).max(ADMIN_SESSION_LIST_LIMIT) })
   .strict();
 
+export const auditTargetsQuerySchema = z
+  .object({
+    user_id: userIdSchema.describe(
+      "The person whose conversations and sessions are listed. A disabled member is accepted.",
+    ),
+    cursor: opaqueCursorSchema.optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(PAGE_LIMIT_MAX)
+      .default(PAGE_LIMIT_DEFAULT),
+  })
+  .strict();
+
+/** Ids, kinds, counts and times only: nothing anyone wrote. */
+export const auditTargetSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("conversation"),
+      id: z.uuid(),
+      conversation_kind: conversationKindSchema,
+      agent_id: z.uuid(),
+      last_activity_at: timestampSchema,
+      turn_count: z.number().int().min(0),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("session"),
+      id: sessionIdSchema,
+      agent_id: z.uuid().nullable(),
+      last_activity_at: timestampSchema,
+      status: sessionStatusSchema,
+      share_scope: sessionShareScopeSchema,
+      frozen: z.boolean().meta({
+        description: "Whether the session was frozen with its owner disabled.",
+      }),
+    })
+    .strict(),
+]);
+
+export const listAuditTargetsResponseSchema = z
+  .object({
+    items: z.array(auditTargetSchema).max(PAGE_LIMIT_MAX),
+    next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+
 export const adminTerminateSessionRequestSchema = z
   .object({
     expected_revision: revisionSchema,
@@ -217,6 +267,11 @@ export type SetSessionShareResponse = z.infer<
   typeof setSessionShareResponseSchema
 >;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
+export type AuditTargetsQuery = z.infer<typeof auditTargetsQuerySchema>;
+export type AuditTarget = z.infer<typeof auditTargetSchema>;
+export type ListAuditTargetsResponse = z.infer<
+  typeof listAuditTargetsResponseSchema
+>;
 export type AdminSession = z.infer<typeof adminSessionSchema>;
 export type ListAdminSessionsResponse = z.infer<
   typeof listAdminSessionsResponseSchema

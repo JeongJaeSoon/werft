@@ -204,6 +204,7 @@ admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않
   - `justification_category`: 사유의 종류. `security_incident`(보안 사고), `legal_request`(법무 요청), `subject_request`(당사자 요청), `incident_support`(장애 지원), `other`(기타) 가운데 하나다.
   - `justification`: 왜 읽는지 적는 글. 1000자까지다.
   - `justification_reference`: Werft 밖의 근거 기록. 티켓 번호, 사건 번호, 링크 같은 것으로 200자까지다.
+- **열람 대상 찾기.** `GET /v1/admin/audit-targets?user_id=…`는 Primary Owner만 부를 수 있다. 그 사람의 개인 대화, 그 사람이 말한 비공개 채널 대화, 그 사람이 만든 세션 가운데 내 공유 범위 밖이거나 얼린 것을 최근 활동 순으로 돌려준다. 줄에는 id, 종류, 에이전트, 마지막 활동 시각, 대화의 turn 수나 세션의 상태·공유 범위만 있다. 글, 제목, 요약은 없고 본문으로 찾는 길도 없다. 세션 자동 정리로 숨긴 세션은 나오지 않는다. 꺼진 구성원도 고를 수 있고, 다음 쪽은 `cursor`로 읽는다. 여는 것은 대상마다 사유를 붙인 감사 열람으로 따로 한다.
 - **관리 종료.** `POST /v1/admin/sessions/{id}/terminate`(`{"expected_revision": …, "justification": "…"}`)는 admin이 범위와 관계없이 세션을 멈춘다. 사유가 stop 이유가 되고 요청자의 세션 화면에도 보인다. 이렇게 멈춘 세션은 재개와 `start_fresh`가 `403`(`reason_code: admin_terminated`)이라, 요청자는 새 세션을 열어 이어 간다. 콘솔 세션 목록에 보이는 열린 세션은 줄 끝의 **관리자 종료**로 같은 일을 한다.
 - **관리 복구.** `POST /v1/admin/sessions/{id}/recovery-decisions`는 admin만 범위와 관계없이 복구 결정을 내린다. 본문은 [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)의 복구 결정과 같고, 그 `reason`이 사유다.
 - **인수.** 나간 멤버의 세션이 인수하는 사람에게 보이지 않는 범위면 `POST /v1/sessions/{id}/takeover`에 `{"justification": "…"}`를 준다. 없으면 `403`(`reason_code: justification_required`)이다.

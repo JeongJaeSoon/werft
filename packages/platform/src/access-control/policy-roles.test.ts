@@ -486,6 +486,7 @@ describe("design 4.1 role table", () => {
   test("of the admins, only the primary owner holds the owner's actions", async () => {
     for (const action of [
       "audit_retention.manage",
+      "audit_target.list",
       "login_method.manage",
       "session_cleanup.manage",
       "primary_owner.transfer",

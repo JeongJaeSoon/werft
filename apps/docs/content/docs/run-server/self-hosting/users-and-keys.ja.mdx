@@ -215,6 +215,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
   - `justification_category`: 理由の種類。`security_incident`（セキュリティ事故）、`legal_request`（法務の依頼）、`subject_request`（本人の依頼）、`incident_support`（障害対応）、`other`（その他）のいずれかです。
   - `justification`: 読む理由の説明。1000 文字までです。
   - `justification_reference`: Werft の外にある根拠の記録。チケット番号、インシデント番号、リンクなどで、200 文字までです。
+- **閲覧対象の検索.** `GET /v1/admin/audit-targets?user_id=…` は Primary Owner だけが呼べます。その人の個人会話、その人が発言した非公開チャンネルの会話、その人が作ったセッションのうち自分の共有範囲外か凍結されたものを、最近の活動順に返します。行にあるのは id、種類、エージェント、最後の活動時刻と、会話の turn 数かセッションの状態と共有範囲だけです。本文、タイトル、要約はなく、本文で検索する手段もありません。自動整理で隠したセッションは出ません。無効化したメンバーも指定でき、次のページは `cursor` で読みます。開くには、対象ごとに理由を付けた監査閲覧を別に行います。
 - **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、管理者は範囲に関係なくセッションを止めます。理由が停止理由になり、依頼者のセッション画面にも表示されます。こうして止めたセッションの再開と `start_fresh` は `403`（`reason_code: admin_terminated`）なので、依頼者は新しいセッションを開いて続けます。コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** で同じことができます。
 - **管理復旧.** `POST /v1/admin/sessions/{id}/recovery-decisions` で、管理者だけが範囲に関係なく復旧の決定を出します。本文は[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)の復旧決定と同じで、その `reason` が理由です。
 - **引き継ぎ.** 離れたメンバーのセッションが引き継ぐ人に見えない範囲なら、`POST /v1/sessions/{id}/takeover` に `{"justification": "…"}` を渡します。なければ `403`（`reason_code: justification_required`）です。

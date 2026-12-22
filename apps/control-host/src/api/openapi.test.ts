@@ -90,6 +90,7 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
 const SCREEN_PENDING_OPERATIONS = [
+  "get /v1/admin/audit-targets",
   "get /v1/admin/sessions",
   "get /v1/agents/{id}/caller-limits",
   "post /v1/admin/sessions/{id}/execution-restore",
@@ -473,6 +474,7 @@ describe("OpenAPI document", () => {
         "/healthz",
         "/readyz",
         "/v1",
+        "/v1/admin/audit-targets",
         "/v1/admin/session-cleanups",
         "/v1/admin/session-cleanups/{session_id}/restore",
         "/v1/admin/sessions",

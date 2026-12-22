@@ -1,6 +1,8 @@
 import {
   ADMIN_SESSION_LIST_LIMIT,
+  type AuditTargetsQuery,
   type ListAdminSessionsResponse,
+  type ListAuditTargetsResponse,
   type NewSessionShareScope,
   type SessionShareView,
   type SetSessionShareRequest,
@@ -164,6 +166,33 @@ export function createSessionShareService(deps: {
         default:
           return { share: shareView(result.share), receipt_id: receiptId };
       }
+    },
+
+    async listAuditTargets(
+      caller: Caller,
+      query: AuditTargetsQuery,
+    ): Promise<ListAuditTargetsResponse> {
+      await requirePermitted(authorization, caller, "audit_target.list", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      // The policy allows only a person.
+      const viewerUserId = caller.actor?.userId;
+      const workspaceId = caller.actor?.workspaceId;
+      if (!viewerUserId || !workspaceId) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only a person lists what an audit can read",
+        );
+      }
+      return store.auditTargets({
+        ownerId: caller.ownerId,
+        workspaceId,
+        userId: query.user_id,
+        viewerUserId,
+        ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        limit: query.limit,
+      });
     },
 
     async listForAdmin(caller: Caller): Promise<ListAdminSessionsResponse> {

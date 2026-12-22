@@ -1661,6 +1661,7 @@ describe("login, logout, me", () => {
     // Retention, sign-in methods and the role itself are the primary owner's.
     for (const action of [
       "audit_retention.manage",
+      "audit_target.list",
       "login_method.manage",
       "session_cleanup.manage",
       "primary_owner.transfer",
