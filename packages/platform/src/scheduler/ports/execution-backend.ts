@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import type {
-  ExecutionBackend as ExecutionBackendKind,
-  ExecutionState,
-  WorkerRuntime,
+import {
+  type ExecutionBackend as ExecutionBackendKind,
+  type ExecutionState,
+  SECURITY_LEVEL_VALUES,
+  type SecurityLevel,
+  type WorkerRuntime,
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
 import {
@@ -543,6 +545,11 @@ export function assertRuntimeInstalled(
 export type InstalledIsolation = {
   readonly standard: boolean;
   readonly highest: boolean;
+  /**
+   * The level no worker is launched below; unset is `reduced`. A session that
+   * would launch below it is held.
+   */
+  readonly lowest?: SecurityLevel;
   /** The RuntimeClass of each runtime prepared, for the launch record. */
   readonly runtimeClassNames?: {
     readonly standard?: string;
@@ -550,21 +557,34 @@ export type InstalledIsolation = {
   };
 };
 
+/** The installation's lowest level: `reduced` when it names none. */
+export const lowestOf = (installed: InstalledIsolation): SecurityLevel =>
+  installed.lowest ?? "reduced";
+
 /**
  * Which runtimes the installation prepared, read without building a backend.
  * It says only what was prepared: the two RuntimeClass names, whichever
  * backend runs the workers. A name left unset is a runtime not prepared, so
  * Compose, whose workers run in the Docker daemon's own runtime, prepared
- * neither.
+ * neither. `EXECUTION_WORKER_LOWEST_ISOLATION` names the lowest level, and a
+ * value that is not a level throws: a typo must not lower it silently.
  */
 export function installedIsolation(
   environment: Readonly<Record<string, string | undefined>>,
 ): InstalledIsolation {
   const standard = environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS?.trim();
   const highest = environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS?.trim();
+  const lowest =
+    environment.EXECUTION_WORKER_LOWEST_ISOLATION?.trim() || "reduced";
+  if (!(SECURITY_LEVEL_VALUES as readonly string[]).includes(lowest)) {
+    throw new Error(
+      `EXECUTION_WORKER_LOWEST_ISOLATION must be one of ${SECURITY_LEVEL_VALUES.join(", ")}, not ${JSON.stringify(lowest)}`,
+    );
+  }
   return {
     standard: Boolean(standard),
     highest: Boolean(highest),
+    lowest: lowest as SecurityLevel,
     runtimeClassNames: {
       ...(standard ? { standard } : {}),
       ...(highest ? { highest } : {}),
