@@ -164,7 +164,6 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
-const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -391,7 +390,6 @@ async function agentInSlack(
     agentId,
     key: { appId, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -403,7 +401,6 @@ async function agentInSlack(
     mode: options.mode ?? "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   // Set after the channel was connected: it covers that channel too.
@@ -3556,7 +3553,6 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
             mode: "off",
             home: false,
             ceiling: DEFAULT_SURFACE_CEILING,
-            managerRoles: MANAGERS,
           });
           expect(saved.outcome).toBe("set");
         } else if ("agentPaused" in step) {
@@ -9355,7 +9351,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -9457,7 +9452,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       // The waiting try counts among the turns the stop ended.
@@ -9518,7 +9512,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -9729,7 +9722,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       // The second try, queued; the first is already that try's.
@@ -9807,7 +9799,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");
@@ -9858,7 +9849,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
                 throw new Error(stopped.outcome);
@@ -9979,7 +9969,6 @@ describe.each(ENGINES)(
                 agentId: fixture.agentId,
                 bindingId: fixture.bindingId,
                 reason: "test",
-                managerRoles: MANAGERS,
               });
               if (stopped.outcome !== "stopped")
                 throw new Error(stopped.outcome);
@@ -16197,7 +16186,6 @@ describe.each(ENGINES)(
           agentId: fixture.agentId,
           bindingId: fixture.bindingId,
           reason: "test",
-          managerRoles: MANAGERS,
         },
       );
       expect(stopped.outcome).toBe("stopped");

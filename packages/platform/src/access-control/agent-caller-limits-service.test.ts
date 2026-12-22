@@ -112,7 +112,6 @@ describe("caller limits service", () => {
       agentId: AGENT,
       rules: REQUEST.rules,
       ifMatch: 1,
-      managerRoles: ["admin"],
     });
   });
 

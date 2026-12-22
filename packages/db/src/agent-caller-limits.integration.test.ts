@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
   type AgentCallerLimitRule,
   agentCardRequestSchema,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -37,8 +36,6 @@ import {
 import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 const CATALOG = testSessionCatalog();
 
@@ -105,7 +102,6 @@ integration("agent caller limits on PostgreSQL", () => {
       agentId,
       rules,
       ifMatch,
-      managerRoles: MANAGERS,
     });
 
   const revisionOf = async (agentId: string) =>

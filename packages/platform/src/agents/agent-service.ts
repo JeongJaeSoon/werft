@@ -45,7 +45,6 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  MANAGEMENT_ROLES,
   MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,
@@ -388,9 +387,6 @@ export function createAgentService(deps: {
             actor: receiptActorOf(caller),
           },
         );
-  const AGENT_MANAGERS = MANAGEMENT_ROLES["agent.manage"] ?? [];
-  // Who names any live team as an agent's managing team, as setManagingTeam.
-  const TEAM_ASSIGNERS = MANAGEMENT_ROLES["agent.admin.manage"] ?? [];
 
   // An agent with a settings row takes its GitHub settings from `PUT
   // …/github/settings`; a release no longer carries them.
@@ -671,7 +667,6 @@ export function createAgentService(deps: {
       await store.insertRelease({
         principal: caller,
         workspaceId: caller.ownerId,
-        managerRoles: AGENT_MANAGERS,
         // Judged under the agent's lock: a first settings row saved since the
         // read above makes what was carried wrong.
         refuseGitHubWhenSettings: carry,
@@ -711,7 +706,6 @@ export function createAgentService(deps: {
         releaseId,
         expectedRevision: input.expectedActivationRevision,
         approvedBy: userId,
-        managerRoles: AGENT_MANAGERS,
         intent: input.intent,
         reason: input.reason,
         runtimeKinds: installedKinds,
@@ -872,7 +866,6 @@ export function createAgentService(deps: {
                   },
                 }),
             updatedBy: userId,
-            managerRoles: AGENT_MANAGERS,
           }),
         );
         if (result.outcome === "updated")
@@ -917,7 +910,6 @@ export function createAgentService(deps: {
                 }),
           },
           updatedBy: userId,
-          managerRoles: AGENT_MANAGERS,
         }),
       );
       if (result.outcome === "stale") {
@@ -1183,10 +1175,7 @@ export function createAgentService(deps: {
         ...(request.description === undefined
           ? {}
           : { description: request.description }),
-        managingTeam: {
-          id: request.managing_team_id,
-          managerRoles: TEAM_ASSIGNERS,
-        },
+        managingTeam: { id: request.managing_team_id },
         card,
         contentSha256: cardContentSha256(card),
         createdBy: userId,
@@ -1264,7 +1253,6 @@ export function createAgentService(deps: {
           principal: caller,
           workspaceId: caller.ownerId,
           agentId,
-          managerRoles: AGENT_MANAGERS,
           deletedBy: userId,
         }),
       );
@@ -1354,7 +1342,6 @@ export function createAgentService(deps: {
         await store.insertRelease({
           principal: caller,
           workspaceId: caller.ownerId,
-          managerRoles: AGENT_MANAGERS,
           refuseGitHubWhenSettings: request.github !== undefined,
           reason: "direct",
           release: {
@@ -1426,7 +1413,6 @@ export function createAgentService(deps: {
           releaseId: release.id,
           expectedRevision: request.expected_revision,
           approvedBy: userId,
-          managerRoles: AGENT_MANAGERS,
           // A person's own activation, a rollback included: it takes a new
           // behavior revision.
           intent: { kind: "direct" },

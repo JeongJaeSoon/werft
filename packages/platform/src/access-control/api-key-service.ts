@@ -8,11 +8,7 @@ import type {
   ListApiKeysResponse,
   RevokeApiKeyResponse,
 } from "@werft-ai/contracts";
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  MANAGEMENT_ROLES,
-} from "./policy.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { WorkspaceKey, WorkspaceKeyStore } from "./ports/api-key-store.ts";
 import {
   requireAllowedUnrecorded,
@@ -175,7 +171,6 @@ export function createApiKeyService(deps: {
           scopes: [...new Set(body.scopes)],
           expiresAt,
           receiptId,
-          issuerRoles: MANAGEMENT_ROLES[action] ?? [],
         }),
       );
       // Whatever else a store answers issued no key.
@@ -197,10 +192,7 @@ export function createApiKeyService(deps: {
       // each listing.
       const page = await store.list(
         caller.ownerId,
-        {
-          personalOf: userId,
-          allAgentKeysFor: MANAGEMENT_ROLES["api_key.manage"] ?? [],
-        },
+        { personalOf: userId },
         query,
       );
       return { items: page.items.map(viewOf), next_cursor: page.nextCursor };
@@ -231,7 +223,6 @@ export function createApiKeyService(deps: {
           workspaceId: caller.ownerId,
           keyId: key.id,
           receiptId,
-          revokerRoles: MANAGEMENT_ROLES[action] ?? [],
         }),
       );
       return {

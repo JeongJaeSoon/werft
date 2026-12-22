@@ -47,7 +47,6 @@ import { createPostgresAgentUsageStore } from "./usage/agent-usage.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const HOLD = "hold-locks";
 const LIMITS = { storageLimitBytes: 1e15 };
 const SCOPES: SessionScope[] = [
@@ -258,7 +257,6 @@ integration("private agents on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject,
-      managerRoles: MANAGERS,
     });
 
   const setManagingTeam = (by: Caller, agentId: string, teamId: string) =>
@@ -267,7 +265,6 @@ integration("private agents on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       teamId,
-      managerRoles: MANAGERS,
     });
 
   async function setUsage(
@@ -284,7 +281,6 @@ integration("private agents on PostgreSQL", () => {
       scope,
       teamIds,
       ifMatch: current?.revision ?? 1,
-      managerRoles: MANAGERS,
     });
     return result;
   }

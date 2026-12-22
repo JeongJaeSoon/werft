@@ -12,7 +12,6 @@ import {
   callerFor,
   createAuthorizationPolicy,
   type IdentityReader,
-  MANAGEMENT_ROLES,
 } from "./policy.ts";
 import type {
   AgentAdminStore,
@@ -588,38 +587,6 @@ describe("agent.admin.manage by role (design 4.1)", () => {
     });
   }
 
-  test("the store is asked against the team.manage roles for a team, agent.admin.manage for the rest", async () => {
-    const asked: Array<readonly string[]> = [];
-    const service = createAgentAdminService({
-      authorization: createAuthorizationPolicy({ agents }),
-      store: {
-        async list() {
-          return { users: [], teams: [] };
-        },
-        async add(input) {
-          asked.push(input.managerRoles);
-          return { outcome: "added", admins: { users: [], teams: [] } };
-        },
-        async remove() {
-          return { outcome: "removed", admins: { users: [], teams: [] } };
-        },
-        async setManagingTeam() {
-          return { outcome: "not_found" };
-        },
-        async listAdministered() {
-          return [];
-        },
-        ...NO_OWNERLESS,
-      },
-    });
-    await service.addAgentAdmin(caller("admin"), AGENT, "teams", TEAM);
-    await service.addAgentAdmin(caller("admin"), AGENT, "users", USERS.member);
-    // Both lists are ["admin"] today, so identity is what tells the
-    // two policies apart.
-    expect(asked[0]).toBe(MANAGEMENT_ROLES["team.manage"]);
-    expect(asked[1]).toBe(MANAGEMENT_ROLES["agent.admin.manage"]);
-  });
-
   test("a role lost after the check is refused by the store as team_not_allowed", async () => {
     const service = createAgentAdminService({
       authorization: createAuthorizationPolicy({ agents }),
@@ -872,8 +839,7 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
       admins: { users: [], teams: [] },
     },
   ) {
-    const calls: { roles: readonly string[]; subject: AgentAdminSubject }[] =
-      [];
+    const calls: AgentAdminSubject[] = [];
     let listed = 0;
     const store: AgentAdminStore = {
       async list() {
@@ -896,7 +862,7 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
         return { items: [], count: 0 };
       },
       async assignOwnerless(input) {
-        calls.push({ roles: input.managerRoles, subject: input.subject });
+        calls.push(input.subject);
         return assigned;
       },
     };
@@ -923,9 +889,7 @@ describe("agent.ownerless.manage: the workspace's admins only", () => {
         TEAM,
       );
       expect(assigned.receipt_id).toBe("019a0000-0000-7000-8000-00000000e0a1");
-      expect(calls).toEqual([
-        { roles: ["admin"], subject: { kind: "team", id: TEAM } },
-      ]);
+      expect(calls).toEqual([{ kind: "team", id: TEAM }]);
     });
   }
 

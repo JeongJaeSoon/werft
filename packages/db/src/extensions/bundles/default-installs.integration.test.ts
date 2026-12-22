@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import { SecretKey } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -69,7 +68,6 @@ integration("default installs, on PostgreSQL", () => {
         name: "research",
         defaultInstall: true,
         principal: owner,
-        managerRoles: WORKSPACE_MANAGER_ROLES,
       });
     expect((await set(mine.ws, mine.owner)).outcome).toBe("not_found");
     expect(await defaults.names(mine.ws)).toEqual(new Set());

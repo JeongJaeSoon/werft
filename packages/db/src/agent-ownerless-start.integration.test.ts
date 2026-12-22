@@ -43,7 +43,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { storageLimitBytes: 1e15 };
 const ACCEPTED = { outcome: "accepted" } as const;
 const INACTIVE = { outcome: "not_runnable", reason: "agent_inactive" } as const;
@@ -102,7 +101,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(who) },
-      managerRoles: MANAGERS,
     });
 
   // A workspace owner, one member who administers the agent, and an agent
@@ -190,7 +188,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId: w.agentId,
       subject: { kind: "user", id: idOf(w.keeper) },
-      managerRoles: MANAGERS,
     });
 
   const disable = (by: Caller, who: Caller) =>

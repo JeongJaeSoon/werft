@@ -360,7 +360,7 @@ describe("a grant against what it cannot lift", () => {
       rule("audit_log.read", "allow"),
       rule("audit_log.read", "deny"),
     ];
-    for (const sources of [both, both.toReversed()]) {
+    for (const sources of [both, [...both].reverse()]) {
       expect(await cells("audit_log.read", sources)).toBe(NOBODY);
     }
   });

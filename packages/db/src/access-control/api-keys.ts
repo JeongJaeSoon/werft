@@ -8,13 +8,16 @@ import type {
   IssueKeyResult,
   Principal,
   RevokeKeyResult,
+  RoleAction,
   WorkspaceKey,
   WorkspaceKeyStore,
 } from "@werft-ai/platform";
 import {
   keyIssueRefusal,
   keyRevokeRefusal,
+  MANAGEMENT_ROLES,
   receiptActorOf,
+  roleHolds,
 } from "@werft-ai/platform";
 import {
   and,
@@ -112,7 +115,10 @@ function keyOf(
   };
 }
 
-// One of the roles that take the right, or, for a key bound to an agent, an
+const manageAction = (kind: WorkspaceKey["kind"]) =>
+  kind === "agent" ? "api_key.manage" : "api_key.manage_own";
+
+// A role that holds the right, or, for a key bound to an agent, an
 // admin of that agent; the admin row is share-locked like the membership.
 export async function holdsRight(
   tx: Database,
@@ -120,11 +126,11 @@ export async function holdsRight(
   userId: string,
   need: {
     role: WorkspaceRole;
-    roles: readonly WorkspaceRole[];
+    action: RoleAction;
     agentId: string | null;
   },
 ): Promise<boolean> {
-  if (need.roles.includes(need.role)) return true;
+  if (roleHolds(need.role, need.action)) return true;
   if (need.agentId === null) return false;
   return lockedAdministers(tx, workspaceId, need.agentId, userId);
 }
@@ -221,7 +227,7 @@ export function createPostgresWorkspaceKeyStore(
         if (
           !(await holdsRight(tx, input.workspaceId, input.createdByUserId, {
             role,
-            roles: input.issuerRoles,
+            action: manageAction(input.kind),
             agentId: input.agentId,
           }))
         ) {
@@ -291,7 +297,9 @@ export function createPostgresWorkspaceKeyStore(
           .where(
             and(
               liveMembership(workspaceId, filter.personalOf),
-              inArray(memberships.role, [...filter.allAgentKeysFor]),
+              inArray(memberships.role, [
+                ...(MANAGEMENT_ROLES["api_key.manage"] ?? []),
+              ]),
             ),
           ),
       );
@@ -353,7 +361,7 @@ export function createPostgresWorkspaceKeyStore(
         if (
           !(await holdsRight(tx, input.workspaceId, userId, {
             role,
-            roles: input.revokerRoles,
+            action: manageAction(key.kind),
             agentId: key.kind === "agent" ? key.agentId : null,
           }))
         ) {

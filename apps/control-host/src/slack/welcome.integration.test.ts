@@ -87,7 +87,6 @@ import { slackWelcomeSweep } from "./welcome-sweep.ts";
 const APP_ID = "A0WELCOME";
 const TEAM = "T0ACME";
 const BOT_USER = "U0BOT";
-const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -308,7 +307,6 @@ async function installedAgent(
     agentId,
     key: { appId: APP_ID, teamId: TEAM },
     credentialRef: "slack_bot_token",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
 

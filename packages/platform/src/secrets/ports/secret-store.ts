@@ -1,4 +1,4 @@
-import type { SecretPurpose, WorkspaceRole } from "@werft-ai/contracts";
+import type { SecretPurpose } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import {
   STORED_OWNER_KINDS,
@@ -68,14 +68,13 @@ export type SecretSummary = {
 };
 
 /**
- * A write made by a person through the API: their role is re-read under
- * lock against `roles`, and a receipt naming the purpose and last four
+ * A write made by a person through the API: under lock their role must still
+ * manage the workspace, and a receipt naming the purpose and last four
  * characters is written in the same transaction.
  */
 export type SecretAudit = {
   principal: Principal;
   receiptId: string;
-  roles: readonly WorkspaceRole[];
 };
 
 export type PutSecretResult =

@@ -29,7 +29,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -54,8 +53,6 @@ import {
   type PutGitHubAppResult,
 } from "../ports/github-app-store.ts";
 import { githubFailureOf, githubUnavailable } from "./github-failure.ts";
-
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 const refused = (reasonCode: string, message: string) =>
   new SessionServiceError("BAD_REQUEST", message, undefined, {
@@ -324,7 +321,6 @@ export function createGitHubAppService(deps: {
   const auditOf = (caller: Caller): SecretAudit => ({
     principal: caller,
     receiptId: newId(),
-    roles: MANAGERS,
   });
 
   // After a write has committed, a failed reload must not report it failed;

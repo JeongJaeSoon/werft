@@ -60,7 +60,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 // A write whose turn or answer carries this pauses inside its transaction,
 // every lock it took held (the trigger installed in beforeAll).
 const HOLD = "hold-locks";
@@ -343,7 +342,6 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject,
-      managerRoles: MANAGERS,
     });
 
   const revokeKey = (by: Caller, keyId: string) =>
@@ -357,7 +355,6 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       workspaceId: by.ownerId,
       keyId,
       receiptId: randomUUID(),
-      revokerRoles: MANAGERS,
     });
 
   const unlink = (who: Caller, linkedAccountId: string) =>

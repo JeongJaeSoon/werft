@@ -6,7 +6,6 @@ import {
   type BundleInputFile,
   callerFor,
   createExtensionBundleService,
-  EXTENSION_MANAGER_ROLES,
   type ExtensionBundle,
   plainTextHostExtractor,
   pluginSlugOf,
@@ -244,7 +243,6 @@ async function workspace() {
       kind: over.kind ?? "attach",
       ...(over.follow ? { follow: true } : {}),
       principal: owner,
-      managerRoles: EXTENSION_MANAGER_ROLES,
     });
 
   return {

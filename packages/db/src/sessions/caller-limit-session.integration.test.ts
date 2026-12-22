@@ -50,7 +50,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { storageLimitBytes: 1e15 };
 const SCOPES: SessionScope[] = [
   "sessions:read",
@@ -264,7 +263,6 @@ integration("caller limits on session create and input", () => {
       agentId,
       rules,
       ifMatch: current?.revision ?? 1,
-      managerRoles: MANAGERS,
     });
     expect(["set", "unchanged"]).toContain(result.outcome);
   }

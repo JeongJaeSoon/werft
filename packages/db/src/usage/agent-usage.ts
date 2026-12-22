@@ -6,6 +6,7 @@ import {
   decideUsage,
   type PutAgentUsageResult,
   relationOf,
+  roleHolds,
   type UsageFacts,
   type UsageReading,
 } from "@werft-ai/platform";
@@ -384,7 +385,6 @@ export async function lockAgentUsageForWrite(
     workspaceId: string;
     agentId: string;
     actorUserId: string;
-    managerRoles: readonly string[];
   },
 ): Promise<
   | { outcome: "actor_inactive" | "not_found" }
@@ -394,7 +394,7 @@ export async function lockAgentUsageForWrite(
   const people = await lockPeople(tx, workspaceId, [input.actorUserId]);
   const me = people.find((p) => p.userId === input.actorUserId);
   if (!me?.live) return { outcome: "actor_inactive" };
-  const manager = input.managerRoles.includes(me.role);
+  const manager = roleHolds(me.role, "agent.usage.manage");
 
   const [agent] = await tx
     .select({ id: agents.id })
@@ -436,7 +436,6 @@ async function put(
       workspaceId,
       agentId,
       actorUserId: actor.userId,
-      managerRoles: input.managerRoles,
     });
     if ("outcome" in locked) return locked;
     const { manager, usage } = locked;

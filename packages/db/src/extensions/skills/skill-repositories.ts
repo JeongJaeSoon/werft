@@ -28,6 +28,7 @@ import type {
 import {
   checkBaseline,
   repositoryVersionUsable,
+  roleHolds,
   sourceKeyOf,
 } from "@werft-ai/platform";
 import {
@@ -591,7 +592,7 @@ async function managerOf(
   if (!userId) return { outcome: "actor_inactive" };
   const role = await lockedRole(tx, input.workspaceId, userId);
   if (role === null) return { outcome: "actor_inactive" };
-  if (!input.managerRoles.includes(role)) return { outcome: "outranked" };
+  if (!roleHolds(role, "workspace.manage")) return { outcome: "outranked" };
   return { userId };
 }
 

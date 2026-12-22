@@ -27,7 +27,6 @@ import {
   type Caller,
   type CreatedSurfaceApp,
   delay,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -299,7 +298,7 @@ export function createSlackAppService(deps: {
     action: typeof SLACK_INSTALL_ACTION | typeof WORKSPACE_ACTION,
   ): SurfaceAppActor => ({
     principal: caller,
-    managerRoles: MANAGEMENT_ROLES[action] ?? [],
+    action,
   });
 
   /** The agent's allowed bots and its install's token, read without Slack. */

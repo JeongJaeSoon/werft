@@ -303,7 +303,6 @@ integration("deleting an agent on PostgreSQL", () => {
       scopes: ["sessions:read"],
       expiresAt: null,
       receiptId: randomUUID(),
-      issuerRoles: ["admin", "admin"],
     });
     expect(issued.outcome).toBe("agent_not_found");
     const adminChange = await admins.add({
@@ -311,7 +310,6 @@ integration("deleting an agent on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: userId },
-      managerRoles: ["admin", "admin"],
     });
     expect(adminChange.outcome).toBe("not_found");
 
@@ -564,7 +562,6 @@ integration("deleting an agent on PostgreSQL", () => {
         scopes: ["sessions:read"],
         expiresAt: null,
         receiptId: randomUUID(),
-        issuerRoles: ["admin", "admin"],
       });
       issued.catch(() => {});
       await waitUntil(

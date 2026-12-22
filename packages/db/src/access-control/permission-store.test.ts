@@ -186,7 +186,7 @@ test("a manager denied agent creation between authorization and insert cannot ta
     createdBy: managerId,
     slug: "late",
     name: "Late",
-    managingTeam: { id: teamId, managerRoles: ["admin"] },
+    managingTeam: { id: teamId },
     card: agentCardRequestSchema.parse({
       role: "Test",
       instructions: "Test",

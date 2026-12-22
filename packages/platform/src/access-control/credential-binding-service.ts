@@ -6,11 +6,7 @@ import {
   type ListCredentialBindingsResponse,
   type RevokeCredentialBindingResponse,
 } from "@werft-ai/contracts";
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  MANAGEMENT_ROLES,
-} from "./policy.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   CredentialBinding,
   CredentialBindingStore,
@@ -25,8 +21,6 @@ import {
 
 // Binding a credential name to an agent: owners, admins and that agent's
 // admins, never a key. The value never reaches Werft.
-
-const BINDERS = MANAGEMENT_ROLES["credential.bind"] ?? [];
 
 // What each refusal a binding store answers becomes, whichever write answered
 // it. A kind the table lacks, `not_found` among them, is NOT_FOUND.
@@ -126,7 +120,6 @@ export function createCredentialBindingService(deps: {
           credentialRef: body.credential_ref,
           boundBy: userId,
           receiptId,
-          binderRoles: BINDERS,
         }),
         ["bound", "already_bound"],
         {
@@ -159,7 +152,6 @@ export function createCredentialBindingService(deps: {
           agentId,
           bindingId,
           receiptId,
-          revokerRoles: BINDERS,
         }),
         ["revoked"],
       );

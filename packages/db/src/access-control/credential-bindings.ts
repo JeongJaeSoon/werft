@@ -277,7 +277,7 @@ export function createPostgresCredentialBindingStore(
         if (
           !(await holdsRight(tx, input.workspaceId, input.boundBy, {
             role,
-            roles: input.binderRoles,
+            action: "credential.bind",
             agentId,
           }))
         ) {
@@ -328,7 +328,7 @@ export function createPostgresCredentialBindingStore(
         if (
           !(await holdsRight(tx, input.workspaceId, userId, {
             role,
-            roles: input.revokerRoles,
+            action: "credential.bind",
             agentId,
           }))
         ) {

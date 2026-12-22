@@ -1,4 +1,4 @@
-import type { MemoryAccess, WorkspaceRole } from "@werft-ai/contracts";
+import type { MemoryAccess } from "@werft-ai/contracts";
 import {
   aboveMemoryCeiling,
   type Principal,
@@ -68,7 +68,6 @@ export function setAgentMemoryAccess(
     agentId: string;
     access: MemoryAccess;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
   },
 ): Promise<SetAgentMemoryAccessResult> {
   return db.transaction(async (tx) => {

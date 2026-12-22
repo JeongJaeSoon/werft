@@ -38,8 +38,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const BINDERS: readonly WorkspaceRole[] = ["admin", "admin"];
-
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
     await query;
@@ -152,7 +150,6 @@ integration("credential bindings on PostgreSQL", () => {
       credentialRef,
       boundBy: userOf(by),
       receiptId,
-      binderRoles: BINDERS,
     });
   }
 
@@ -166,7 +163,6 @@ integration("credential bindings on PostgreSQL", () => {
         live.find((binding) => binding.credentialRef === credentialRef)?.id ??
         randomUUID(),
       receiptId: randomUUID(),
-      revokerRoles: BINDERS,
     });
   }
 

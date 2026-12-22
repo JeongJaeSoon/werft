@@ -26,7 +26,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   receiptActorOf,
@@ -835,7 +834,6 @@ export function createGitHubRepositoryService(deps: {
       const result = await store.resolve({
         ...write,
         agentId,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         receiptId,
         base: repositoryIdBase(repository.name),
         githubRepositoryId: repository.id,

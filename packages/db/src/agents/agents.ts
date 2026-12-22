@@ -14,7 +14,6 @@ import {
   type ReceiptOperation,
   storedAgentCardSchema,
   type UnreadableRelease,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   ActivateResult,
@@ -23,7 +22,11 @@ import type {
   Principal,
   SavedBehavior,
 } from "@werft-ai/platform";
-import { receiptActorOf, storedRuntimeRuns } from "@werft-ai/platform";
+import {
+  receiptActorOf,
+  roleHolds,
+  storedRuntimeRuns,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -500,11 +503,7 @@ export async function agentDeleted(
  */
 export async function lockAgentToChange(
   tx: Database,
-  input: {
-    principal: Principal;
-    workspaceId: string;
-    managerRoles: readonly WorkspaceRole[];
-  },
+  input: { principal: Principal; workspaceId: string },
   agentId: string,
 ): Promise<
   | { agent: NonNullable<Awaited<ReturnType<typeof lockAgent>>> }
@@ -521,7 +520,7 @@ export async function lockAgentToChange(
     role !== null &&
     !(await holdsRight(tx, input.workspaceId, userId, {
       role,
-      roles: input.managerRoles,
+      action: "agent.manage",
       agentId: agent.id,
     }))
   ) {
@@ -790,7 +789,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           input.managingTeam.id,
           {
             userId: input.createdBy,
-            manager: input.managingTeam.managerRoles.includes(role),
+            manager: roleHolds(role, "agent.admin.manage"),
           },
         );
         if (allowed !== "ok") return { outcome: allowed };

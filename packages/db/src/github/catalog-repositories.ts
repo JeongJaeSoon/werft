@@ -161,7 +161,7 @@ export function createPostgresCatalogRepositoryStore(
         if (
           !(await holdsRight(tx, input.workspaceId, input.userId, {
             role,
-            roles: input.managerRoles,
+            action: "agent.manage",
             agentId: input.agentId.toLowerCase(),
           }))
         ) {

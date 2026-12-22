@@ -9,7 +9,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   callerFor,
-  EXTENSION_MANAGER_ROLES,
   type SkillListingEntry,
   type SkillRepositoryStore,
   sourceNamesFor,
@@ -121,7 +120,6 @@ async function registered(
       id: randomUUID(),
       receiptId: randomUUID(),
       principal: owner.caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
       url: URL,
       github: { repositoryId, repository: "anthropics/skills", ownerId: 70 },
       sourceNames: sourceNamesFor(
@@ -148,7 +146,6 @@ async function registered(
     id,
     receiptId: randomUUID(),
     principal: owner.caller,
-    managerRoles: EXTENSION_MANAGER_ROLES,
   });
   return {
     workspaceId,
@@ -789,7 +786,6 @@ describe("a repository of another workspace", () => {
       id: mine.id,
       receiptId: randomUUID(),
       principal: stranger.caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
     };
     return { mine, other, asStranger };
   }

@@ -204,7 +204,6 @@ function world(
       agentId: options.linkTo ?? AGENT,
       key: { appId: APP_ID, teamId: TEAM },
       credentialRef: `slack_app:${APP_ROW}/slack_bot_token`,
-      managerRoles: ["admin"],
     });
   }
 

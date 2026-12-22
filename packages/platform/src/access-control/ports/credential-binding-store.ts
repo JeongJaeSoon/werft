@@ -1,4 +1,3 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../index.ts";
 
 /** A credential name an agent may use; the value lives outside Werft. */
@@ -44,11 +43,6 @@ export interface CredentialBindingStore {
     credentialRef: string;
     boundBy: string;
     receiptId: string;
-    /**
-     * The roles that may bind, re-read under the binder's membership lock;
-     * the agent's admins may as well.
-     */
-    binderRoles: readonly WorkspaceRole[];
   }): Promise<BindCredentialResult>;
   revoke(input: {
     principal: Principal;
@@ -56,7 +50,6 @@ export interface CredentialBindingStore {
     agentId: string;
     bindingId: string;
     receiptId: string;
-    revokerRoles: readonly WorkspaceRole[];
   }): Promise<RevokeCredentialResult>;
   /** The agent's live bindings; null when the workspace has no such agent. */
   list(

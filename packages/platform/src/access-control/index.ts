@@ -11,6 +11,7 @@ export {
   consoleUserOf,
 } from "./console-session.ts";
 export { sentIfMatchOf } from "./if-match.ts";
+export type { RoleAction } from "./permission-policy.ts";
 export {
   AGENT_ADMIN_ACTIONS,
   type AgentAuthority,

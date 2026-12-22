@@ -27,7 +27,6 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -464,7 +463,6 @@ export function createAgentGitHubService(deps: {
           agentId,
           enabled,
           principal: caller,
-          managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         }),
       );
       return { enabled, receipt_id: result.receiptId };
@@ -505,7 +503,6 @@ export function createAgentGitHubService(deps: {
         pushAttached: request.push_attached,
         userId,
         principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         check: (current, repositoryCeiling) => {
           const held = new Set<unknown>(
             Array.isArray(current?.repositories) ? current.repositories : [],
@@ -619,7 +616,6 @@ export function createAgentGitHubService(deps: {
         target,
         userId,
         principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
         check: (repository, ceiling) => {
           if (repository.heldCount >= AGENT_GITHUB_REPOSITORIES_MAX) {
             throw refused("repository", "too_many_repositories");
