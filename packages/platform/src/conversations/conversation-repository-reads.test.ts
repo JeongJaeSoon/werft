@@ -159,6 +159,8 @@ function setup(
     logs: new Map<number, Uint8Array[]>(),
     // Set: the log arrives this far, then waits on its signal.
     logHangs: false,
+    // Set: the jobs list answers with every job, whatever run it is of.
+    jobsOfAnyRun: false,
     api: null as Error | "never" | null,
     recorded: "recorded" as "recorded" | "turn_ended",
     closed: false,
@@ -229,7 +231,9 @@ function setup(
       },
       async listWorkflowRunJobs(runId: number, page: number) {
         await called(kind, `listWorkflowRunJobs ${runId} ${page}`);
-        const jobs = state.jobs.filter((job) => job.runId === runId);
+        const jobs = state.jobsOfAnyRun
+          ? state.jobs
+          : state.jobs.filter((job) => job.runId === runId);
         if (jobs.length === 0) throw new GitHubCallError("jobs", 404, null);
         return {
           jobs: jobs.slice((page - 1) * 100, page * 100),
@@ -1649,6 +1653,21 @@ describe("a CI run's log", () => {
       false,
     );
     expect(s.seen.places).toEqual([]);
+  });
+
+  test("a job of another run is not read even when the jobs list returns it", async () => {
+    const s = setup();
+    s.state.jobsOfAnyRun = true;
+    s.state.jobs = [job(4, "success"), job(6, "failure", 10)];
+    expect(
+      await s.read({
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, job_id: 6 },
+      }),
+    ).toEqual(refused("not_found"));
+    expect(s.seen.calls.some((call) => call.includes("readJobLog"))).toBe(
+      false,
+    );
   });
 
   test("with the workflows feature off the log is refused as a CI read, and GitHub is not asked", async () => {
