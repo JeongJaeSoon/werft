@@ -4,8 +4,8 @@ name: Pages
 # and deploys it. The public site describes the released product, so a run is
 # started by a release tag (v*, the tag images.yml releases) or by hand: on
 # main to push an urgent docs fix before the next release, on a tag to deploy
-# again. A pull request proves the same build and layout in ci.yml (`docs`,
-# `pages`) and never deploys.
+# again. A pull request proves the same build and layout in ci.yml (`docs`)
+# and never deploys.
 #
 # A run does not deploy the ref it was started on. `target` picks what the
 # site should be now (.github/scripts/pages-target.sh): the highest stable

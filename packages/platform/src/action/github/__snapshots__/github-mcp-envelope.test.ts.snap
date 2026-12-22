@@ -3323,6 +3323,9 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                   "minLength": 1,
                   "type": "string",
                 },
+                "repository_instructions": {
+                  "type": "string",
+                },
                 "status": {
                   "enum": [
                     "pending",

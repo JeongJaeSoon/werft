@@ -7,6 +7,7 @@ import {
   SECURITY_LEVEL_VALUES,
   WORKER_RUNTIME_VALUES,
 } from "@werft-ai/contracts";
+import type { RepositoryEnvironment } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -59,6 +60,20 @@ export const launchPlans = pgTable(
     installedHighest: boolean("installed_highest").notNull(),
     // The installation's lowest level when the plan was made.
     installedLowest: text("installed_lowest").notNull().default("reduced"),
+    installedDocker: boolean("installed_docker").notNull().default(false),
+    dockerRequested: boolean("docker_requested").notNull().default(false),
+    docker: boolean().notNull().default(false),
+    dockerDeviation: text("docker_deviation"),
+    dockerPolicy: text("docker_policy"),
+    repositoryConfigs: jsonb("repository_configs")
+      .$type<RepositoryEnvironment["repositoryConfigs"]>()
+      .notNull()
+      .default([]),
+    tools: jsonb()
+      .$type<RepositoryEnvironment["tools"]>()
+      .notNull()
+      .default({}),
+    toolDeviation: text("tool_deviation"),
     // No foreign key: the launch row goes with the session's purge, and the
     // plan stays.
     workerLaunchId: text("worker_launch_id"),
@@ -124,6 +139,10 @@ export const launchPlans = pgTable(
     check(
       "launch_plans_agent_level_check",
       sql`${table.agentLevel} IS NULL OR ${table.agentLevel} IN (${sqlLiterals(SECURITY_LEVEL_VALUES)})`,
+    ),
+    check(
+      "launch_plans_docker_check",
+      sql`NOT ${table.docker} OR (${table.runtime} IS NOT DISTINCT FROM 'highest' AND ${table.dockerRequested} AND ${table.installedDocker} AND ${table.installedHighest} AND ${table.dockerPolicy} IS NOT DISTINCT FROM 'repository')`,
     ),
     check(
       "launch_plans_runtime_outcome_check",

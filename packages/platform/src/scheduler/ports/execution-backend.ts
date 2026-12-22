@@ -543,6 +543,8 @@ export function assertRuntimeInstalled(
 
 /** Which levels above `reduced` an installation prepared a runtime for. */
 export type InstalledIsolation = {
+  /** Absent until the installation supplies a Docker backend. */
+  readonly docker?: boolean;
   readonly standard: boolean;
   readonly highest: boolean;
   /**

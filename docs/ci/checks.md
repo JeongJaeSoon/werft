@@ -45,9 +45,10 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
-- 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`와 `pages`가 돈다.
+- 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`가 돈다.
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
+- 경로마다 어느 `is_*_path`가 받는지는 `tests/ci-plan.paths.test.ts`의 표가 지킨다. `ci-plan.sh`의 `is_*` 함수를 git 없이 bash 한 번으로 부르고, 표에 없는 함수가 있거나 경로가 표에 적은 것과 다른 함수에 받히면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
 - 수동 run(`workflow_dispatch`)은 `only` 입력으로 job 하나를 고른다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
 
@@ -60,15 +61,12 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
 | `check (static)` | `bun run typecheck`, `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 6분 / 9분 |
 | `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. `lineCap`에 있는 파일은 min(적힌 값, 그 main에서 잰 줄 수)를 넘지 않았다. 파일이 줄어도 `lineCap`은 고치지 않아도 된다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
-| `docs-checks (<n>/3)` | `tests/`의 저장소 정책·문서 시험과, `tests/` 밖에서 문서 쪽을 읽는 단위 시험과, `CHANGELOG.md`를 읽는 `packages/db/src/migration-safety.test.ts`(`--pages`에는 없다). 정렬한 파일 목록을 세 job에 차례로 나눠 돌린다(`unit-part.ts docs`). `check`는 세 job을 한 결과로 읽으므로 하나만 실패해도 실패한다 | 문서만 바꾼 PR과 push. 코드와 `apps/docs/content`의 문서 페이지를 함께 바꾼 PR은 정책 시험(`tests/`)을 빼고 페이지를 읽는 단위 시험 셋만(`unit-part.ts docs <n> --pages`). 이 PR의 integration domain과 묶음이 그 시험을 고르지 못하는 경우가 있어서다. `ci-plan.sh`가 내는 `docs_pages`로 정하고, main push는 모든 domain이 돌아 따로 더하지 않는다 | 4분 / 12분 |
+| `docs-checks` | `tests/`의 저장소 정책·문서 시험과, `tests/` 밖에서 문서 쪽을 읽는 단위 시험과, `CHANGELOG.md`를 읽는 `packages/db/src/migration-safety.test.ts`(`--pages`에는 없다). 파일 목록(`unit-part.ts docs`)을 job 하나에서 돌린다. 세 job으로 나눴을 때 run 51064197882에서 3.3·5.0·6.0분이 걸려, 한 job으로는 13분쯤 걸린다 | 문서만 바꾼 PR과 push. 코드와 `apps/docs/content`의 문서 페이지를 함께 바꾼 PR은 정책 시험(`tests/`)을 빼고 페이지를 읽는 단위 시험 셋만(`unit-part.ts docs --pages`, 1분 안). 이 PR의 integration domain과 묶음이 그 시험을 고르지 못하는 경우가 있어서다. `ci-plan.sh`가 내는 `docs_pages`로 정하고, main push는 모든 domain이 돌아 따로 더하지 않는다 | 14분 / 20분 |
 | `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 아홉 묶음으로(`unit: packages`, `unit: db`, `unit: db sessions, conversations, scheduler`, `unit: worker, web`, `unit: control Slack`, `unit: control API`, `unit: other apps`, `unit: slow tests`, `unit: tests`). 묶음은 바뀐 경로가 닿는 domain의 시험 파일이 든 것만 돈다. 이 선택은 integration domain을 고르는 `integration-jobs.ts select`를 그대로 쓴다. web 경로만 바뀌면 `db`·`sessions` domain에 닿지 않아 두 db 묶음은 돌지 않는다. 바뀐 경로를 읽지 못하면 모든 묶음이 돈다. main push는 묶음을 고르지 않고 다 돈다. 패키지 시험이 import 없이 `apps/`나 저장소 루트를 훑으면 이 선택이 못 보므로 그런 시험은 `tests/`에 둔다 | web console만 바꾼 PR과 push, `only: check`로 손으로 돌린 run(묶음을 고르지 않고 다 돈다) | 11분 / 20분 |
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
-| `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다 | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
-| `pages` | Pages에 올릴 사이트의 구조와 크기 예산 | `docs` 뒤 | 1분 / 5분 |
+| `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다. 그 빌드로 Pages에 올릴 사이트의 구조와 크기 예산도 본다(따로 있던 `pages` job은 20초 안팎이라 이 job의 step으로 옮겼다) | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
 | `workspace-quota` | quota가 되는 daemon에서 workspace 시험 | `docker` domain을 계획한 릴리스용 push 또는 수동 실행. `daily-suites.yml`이 main head에서 하루 한 번 확인한다 | 3분 / 15분 |
 | `helm-chart` | `helm lint`, render 검사, kubeconform | chart 검사가 쓰는 경로(`is_helm_path`)를 바꾼 PR. 재사용하지 않은 main push | 1분 / 10분 |
-
-`pages`도 실패하면 `check`가 빨갛다. 필수 이름은 아니지만 필수 check를 막는다.
 
 ### integration의 구성원
 
@@ -99,11 +97,12 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 - 목록에 든 domain이 없으면 integration job을 띄우지 않고, `integration`과 `check`가 "건너뜀"으로 판정한다. 그 판정은 PR에서 `domains`가 `[]`일 때만 통과한다.
 - 일부 domain만 돈 run에서 `integration`은 `integration: planned domains passed (db, sessions)`와 `not selected: storage, egress`를 낸다. 모든 domain이 돈 run은 `integration: all domains passed`다.
 - 지운 경로는 따라갈 수 없어서 아래의 선언 규칙으로 domain을 고른다. 새 계산이 실패하면(설치 실패 포함) `::warning::`을 내고 선언 규칙(`integration-jobs.ts select`)으로 고른다. main push는 전부 돌고, 같은 diff의 PR이 고를 domain(`selected`)을 같은 함수로 구해 `ci-reuse.sh`에 넘긴다.
+- `.github/` 아래나 CI 핵심 경로를 바꾼 PR은 계산 없이 모든 domain을 돈다. 같은 PR에서 그 경로를 뺀 나머지로 `select-observe.ts select`를 돌려 보여 주기만 한다. 결과는 `changes` job의 `observed` 출력, job summary 표의 "Without the CI and root files (select-observe.ts select)" 줄, step 이름 `Observed domains <목록>`에 남는다. 나머지 경로가 없으면 `[]`, 계산이 실패하면 `unknown`이다. plan은 어느 경우에도 바뀌지 않는다. CI를 바꾼 PR 안에서 이 계산이 무엇을 골랐을지 보는 자리다.
 
 선언 규칙(`integration-jobs.ts select`)은 이렇다.
 
 - domain은 자기 `paths`나 `inputs` 아래의 경로가 바뀌면 돈다. `shared` 아래의 경로가 바뀌면 모든 domain이 돈다.
-- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
+- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.declaration.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
 - `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
 - 다음 경로가 바뀌면 모든 integration domain이 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리. 루트 `CHANGELOG.md`와 문서만 바꾼 PR은 예외로, domain이 돌지 않는다.
 - `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, 생성물 일치(`docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
@@ -123,7 +122,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 **옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스까지의 migration으로 만든 DB에 되돌리고, 그 뒤의 migration을 적용한다. 표마다 행 수가 줄지 않는지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그의 마지막 migration까지 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
 
-**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 6분을 넘으면 `bun .github/scripts/shard-weights.ts --target 240`을 돌린다. 같은 job이 run마다 80~100초 흔들리므로 추정 목표를 4분으로 둔다. 최근 main push run(run id를 인자로 줄 수도 있다)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
+**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 9분(`shard_test_minutes`)을 넘으면 `bun .github/scripts/shard-weights.ts --target 480`을 돌린다. 같은 job이 run마다 1분 안팎 흔들리므로 추정 목표를 8분으로 둔다. 4분 목표로 31개였던 shard를 8분 목표로 17개로 줄였다. shard마다 설치와 서비스 기동이 반복되므로, 동시 job 한도 40이 차는 날에는 shard 수가 기다림을 정한다. 최근 main push run(run id를 인자로 줄 수도 있다)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
 
 ## 필수가 아닌 gate
 
@@ -221,6 +220,25 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
   --json databaseId,createdAt,updatedAt \
   --jq '.[] | "\(.databaseId) \(((.updatedAt | fromdate) - (.createdAt | fromdate)) / 60 | floor)분"'
 ```
+
+### 시간 예산 (`ci-budget`)
+
+시험이 늘면 PR CI가 다시 길어진다. 층마다 예산을 `.github/ci-budgets.yml`에 적고, `ci.yml`의 `ci-budget` job이 run마다 integration job의 junit 보고서와 job 시각을 예산과 대조한다. 넘은 것마다 `::warning` 주석과 job summary의 표 한 줄이 남는다. PR을 막지 않는다. 어떤 job도 `ci-budget`을 기다리지 않고 `continue-on-error`라서, 이 job이 실패해도 필수 결과는 그대로다.
+
+| 예산 | 값 | 이유 |
+| --- | --- | --- |
+| `pr_check_wall_minutes` | 10 분 | PR run이 생긴 때부터 `check`가 끝날 때까지. PR 한 라운드의 목표(위 표의 p50 10분)를 run 하나에 건다. job이 runner를 기다린 시간도 들어가므로, 동시 job 한도가 찬 날에는 시험이 빨라도 모든 PR이 넘는다. 이 줄만 넘었으면 run의 job 시각(jobs API의 `started_at`·`completed_at`)으로 기다림인지 본다 |
+| `shard_test_minutes` | 9 분 | integration shard의 시험 단계(junit 총 시간). shard는 `shard-weights.ts --target 480`으로 가장 느린 shard가 8분 안이 되게 나눈다(네 번의 전체 CI run 50954861276, 50954589555, 50959627081, 50953361432의 파일별 중앙값으로 추정 380~470초). 같은 job이 run마다 1분 안팎 흔들려 1분을 더 둔다 |
+| `integration_file_seconds` | 60 초 | 파일 하나가 shard의 1/8을 넘지 않는다. 넘으면 그 파일이 shard 길이를 정한다 |
+| `unit_file_seconds` | 10 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 이보다 길면 단위 시험이 아니라 숨은 integration이다 |
+| `unit_part_minutes` | 10 분 | dispatch(`only=check`)와 web만 바꾼 PR의 단위 part. run 50998782480에서 part 다섯이 3.9~9.5분(가장 긴 것이 `unit: slow tests`)이었다. 가장 긴 part가 지금보다 길어지면 넘는다 |
+| `e2e_shard_minutes` | 10 분 | e2e는 PR에서 돌지 않지만 main과 dispatch의 길이를 붙잡는다 |
+| `kind_job_minutes` | 20 분 | `k8s-smoke`. kind cluster와 image 빌드가 대부분이다. 2026-12-22 PR run 12번에서 13.2~16.2분이었다 |
+
+- 층은 시험 피라미드의 첫 셈과 같은 규칙으로 나눈다. 이름이 `.integration.test.*`이거나, 본문이 DB(PGlite, postgres), LocalStack, Docker, `Bun.serve`, `Bun.spawn`, `child_process`를 쓰면 integration이고 나머지는 단위다.
+- 파일 시간은 PR이 고른 domain의 파일만 잰다. 단위 part는 junit을 남기지 않으므로 그 job 길이만 본다.
+- main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다.
+- 예산을 바꾸면 이 표도 같이 바꾼다. `tests/ci-issue-scripts.ci-budget.test.ts`가 두 값이 같은지 본다.
 
 ## push 전에
 
