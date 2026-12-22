@@ -1,3 +1,4 @@
+import type { WerftConfigFailureReason } from "../agents/werft-config.ts";
 import type {
   ApprovalCheckpointFailure,
   StatusEventPhase,
@@ -75,6 +76,9 @@ export type TurnEventMessageKey =
   | "session.event.configBlocked"
   | "session.event.configUnavailable"
   | "session.event.configTools"
+  | "session.event.commandsGiven"
+  | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
+  | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
@@ -546,6 +550,35 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           }),
         ],
       };
+    }
+    if (typeof data.repository === "string") {
+      const words = { repository: clip(data.repository) };
+      if (data.subtype === "repository_commands") {
+        return {
+          label,
+          summary: [message("session.event.commandsGiven", words)],
+        };
+      }
+      if (
+        data.subtype === "repository_command_result" &&
+        (data.outcome === "succeeded" ||
+          data.outcome === "refused" ||
+          data.outcome === "command_failed" ||
+          data.outcome === "no_result")
+      ) {
+        return {
+          label,
+          summary: [
+            message(`session.event.commandResult.${data.outcome}`, words),
+          ],
+        };
+      }
+      if (data.subtype === "repository_commands_stopped") {
+        return {
+          label,
+          summary: [message("session.event.commandsStopped", words)],
+        };
+      }
     }
     if (
       data.subtype === "repository_restore_failed" &&

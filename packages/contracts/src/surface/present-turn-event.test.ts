@@ -1059,3 +1059,25 @@ describe("presentTurnEvent", () => {
     });
   });
 });
+
+test("a repository's command events say which repository and what came of them", () => {
+  const said = (subtype: string, outcome?: string) =>
+    presentTurnEvent({
+      event: "system",
+      data: { type: "system", subtype, repository: "docs", outcome },
+    }).summary;
+  const params = { repository: "docs" };
+  expect(said("repository_commands")).toEqual([
+    { key: "session.event.commandsGiven", params },
+  ]);
+  expect(said("repository_command_result", "refused")).toEqual([
+    { key: "session.event.commandResult.refused", params },
+  ]);
+  expect(said("repository_commands_stopped")).toEqual([
+    { key: "session.event.commandsStopped", params },
+  ]);
+  // An outcome this build does not know gets no line of its own.
+  expect(
+    JSON.stringify(said("repository_command_result", "exploded")),
+  ).not.toContain("commandResult");
+});
