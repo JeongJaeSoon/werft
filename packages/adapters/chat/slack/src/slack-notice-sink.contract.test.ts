@@ -53,6 +53,25 @@ function describeSlackNoticeSinkContract(
       ]);
     });
 
+    test("a line keyed as the thread's line is not said where that line was", async () => {
+      const { sink, delivered } = make();
+      const said = notice("U0A");
+      await sink.recordInThread({
+        ...said,
+        sessionId: null,
+        sessionLinkId: null,
+        notice: { message: "muteOn" },
+      });
+      await sink.record({ ...said, unlessThreadLine: true });
+      await sink.record({
+        ...notice("U0A", "200.000200"),
+        unlessThreadLine: true,
+      });
+      expect(delivered()).toEqual([
+        { channelId: "C0OPS", threadTs: "200.000200", slackUserId: "U0A" },
+      ]);
+    });
+
     test("tells the same person once in a thread, however often they write", async () => {
       const { sink, delivered } = make();
       await sink.record(notice("U0A"));

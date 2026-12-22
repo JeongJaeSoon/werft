@@ -178,7 +178,9 @@ export function createConversationTurnListService(deps: {
       const { message } = row;
       // A proposal's words are kept as a reply's answer is.
       const replied =
-        row.item.decision === "reply" || row.item.decision === "propose_task";
+        row.item.decision === "reply" ||
+        row.item.decision === "propose_task" ||
+        row.item.decision === "propose_routine";
       const { proposal } = row;
       const link = message?.post
         ? {

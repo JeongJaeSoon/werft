@@ -25,6 +25,7 @@ export { conversationReplyDedupeKey } from "./conversation-replies.ts";
 export {
   bindingModeRead,
   DM_TURNED_OFF_NOTICE_KEY_PREFIX,
+  heardListen,
   insertDmBindingRow,
   syncDmRowModes,
   tellDmTurnedOff,

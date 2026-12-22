@@ -989,6 +989,16 @@ describe("agents as the switch holds them", () => {
     expect(await rolloutNow()).toBe("shadow");
     expect(await rolloutReceipts()).toEqual([]);
   });
+
+  test("an agent at shadow that does not speak first holds no unmentioned message", async () => {
+    await forceRollout("shadow");
+    await client.query(
+      "UPDATE agents SET proactive_enabled = false WHERE id = $1",
+      [agentId],
+    );
+    expect(await post()).toBe("not_held");
+    expect(await buffered()).toBe(0);
+  });
 });
 
 // The personal conversation setting machine.

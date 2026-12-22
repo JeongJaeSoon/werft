@@ -9,7 +9,9 @@ outcome: "OIDC 공급자로 로그인하게 하고 가입 규칙을 정한다"
 
 ## 무엇을 하게 되나
 
-설치 admin이 회사 OpenID Connect(OIDC) 공급자(Google Workspace, OneLogin, Microsoft Entra ID, Okta, Keycloak 등)를 콘솔에 등록하고, 테스트 로그인으로 확인한 뒤 활성화해 가입 규칙과 비밀번호 로그인 정책을 구성한다.
+공급자 추가·수정·켜기·끄기·삭제, 비밀번호 로그인 닫기와 열기, 비상 관리자 변경은 [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)만 한다. 다른 admin은 읽기만 하며 화면의 버튼이 잠긴다.
+
+Primary Owner가 회사 OpenID Connect(OIDC) 공급자(Google Workspace, OneLogin, Microsoft Entra ID, Okta, Keycloak 등)를 콘솔에 등록하고, 테스트 로그인으로 확인한 뒤 활성화해 가입 규칙과 비밀번호 로그인 정책을 구성한다.
 
 werft는 **비밀번호**(첫 admin 생성에 필수, 나중에 설치 전체에서 닫아도 비상 관리자 한 명은 유지)와 **OIDC 공급자**(콘솔에서 issuer당 하나씩 여러 개 등록 가능) 두 가지 로그인 수단을 지원한다.
 

@@ -52,7 +52,6 @@ import {
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
-import { reasonCodeOf } from "../../workspace-slack.tsx";
 import type { SlackApp } from "./actions.ts";
 import { Outcome, RecheckButton, RecheckError } from "./app.tsx";
 import {
@@ -196,12 +195,6 @@ function InviteCopy({
   );
 }
 
-const LISTEN_LABEL = {
-  free: "slack.listen.free",
-  mention: "slack.listen.mention",
-  off: "slack.listen.off",
-} as const satisfies Record<Binding["listen"], MessageKey>;
-
 type ReportMode = NonNullable<Binding["report_mode"]>;
 const REPORT_LABEL = {
   notify_only: "slack.report.notify_only",
@@ -310,10 +303,7 @@ export function SlackChannels({
   const pickerOpener = useRef<HTMLButtonElement | null>(null);
   const lockAction = useRef<HTMLDivElement>(null);
   const locked = lockedApp !== null;
-  const rollout = useSlackNotice(agentId).data?.rollout;
-  // Said only once the switch is known to be off, so it never flashes on load.
-  const switchOff = rollout === "off";
-  const defaultReport = defaultReportOf(rollout);
+  const defaultReport = defaultReportOf(useSlackNotice(agentId).data?.rollout);
   const defaultReportLabel = defaultReport
     ? t("slack.report.default", { mode: t(REPORT_LABEL[defaultReport]) })
     : t("slack.report.defaultPlain");
@@ -342,7 +332,7 @@ export function SlackChannels({
           body,
         }),
       ),
-    onSuccess: async (result, change) => {
+    onSuccess: async (_result, change) => {
       if (change.kind === "connect") notify(t("slack.channelConnected"));
       else
         setNotice(
@@ -351,11 +341,7 @@ export function SlackChannels({
               ? "slack.homeSaved"
               : change.kind === "report"
                 ? "slack.reportSaved"
-                : change.kind !== "listen"
-                  ? "slack.saved"
-                  : (result.dropped_buffered ?? 0) > 0
-                    ? "slack.listenSavedDropped"
-                    : "slack.listenSaved",
+                : "slack.saved",
           ),
         );
       setPicking(false);
@@ -449,30 +435,16 @@ export function SlackChannels({
         body: {
           channel_id: row.external_surface_id,
           mode,
+          // The one write that carries `listen`: a channel that hears nothing
+          // is in use again by hearing everything; every other save leaves
+          // it out, so a channel the server moved to mention stays there.
+          ...(mode === "on" && row.listen === "off"
+            ? { listen: "free" as const }
+            : {}),
           home: row.home,
           ceiling: row.ceiling,
         },
       });
-  };
-  // The one write that carries `listen`: every other one leaves it out, so a
-  // channel the server moved to mention is never put back to free.
-  const changeListen = (
-    row: Binding,
-    name: string,
-    listen: Binding["listen"],
-  ) => {
-    if (update.isPending || locked || listen === row.listen) return;
-    update.mutate({
-      kind: "listen",
-      row: { id: row.id, name },
-      body: {
-        channel_id: row.external_surface_id,
-        mode: row.mode,
-        listen,
-        home: row.home,
-        ceiling: row.ceiling,
-      },
-    });
   };
   // Null picks none: the channel then reports as its agent's default.
   const changeReport = (
@@ -542,7 +514,6 @@ export function SlackChannels({
             {homeStep ? <p className="m-0">{t("slack.homeStepHint")}</p> : null}
             {/* A channel's replies follow no session sharing. */}
             <p className="m-0">{t("slack.channelsAudience")}</p>
-            {switchOff ? <p className="m-0">{t("slack.listenHint")}</p> : null}
           </>
         }
         actions={actions}
@@ -581,23 +552,12 @@ export function SlackChannels({
             {update.error ? (
               <div>
                 <FieldError id={refusalId}>
-                  {refusedRow && update.variables?.kind === "report"
+                  {refusedRow
                     ? t("slack.reportFailed", {
                         channel: refusedRow.name,
                         reason: slackFailure(update.error, t),
                       })
-                    : refusedRow
-                      ? t(
-                          reasonCodeOf(update.error) ===
-                            "external_shared_channel"
-                            ? "slack.listenExternalShared"
-                            : "slack.listenFailed",
-                          {
-                            channel: refusedRow.name,
-                            reason: slackFailure(update.error, t),
-                          },
-                        )
-                      : slackFailure(update.error, t)}
+                    : slackFailure(update.error, t)}
                 </FieldError>
               </div>
             ) : null}
@@ -618,8 +578,8 @@ export function SlackChannels({
               <GridTable
                 aria-label={t("slack.connectedChannels")}
                 columns={COLUMNS}
-                align={["start", "start", "start", "end"]}
-                // On a phone each channel is a card: four columns do not fit.
+                align={["start", "start", "end"]}
+                // On a phone each channel is a card: three columns do not fit.
                 narrowAt={640}
                 narrowCards
                 framed
@@ -627,9 +587,6 @@ export function SlackChannels({
                 <GridTableHeader>
                   <GridTableColumnHeader>
                     {t("slack.channelColumn")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("slack.listenColumn")}
                   </GridTableColumnHeader>
                   <GridTableColumnHeader>
                     {t("slack.reportColumn")}
@@ -727,50 +684,6 @@ export function SlackChannels({
                           {meta}
                         </div>
                       </GridTableCell>
-                      <GridTableCell cardLabel={t("slack.listenColumn")}>
-                        {manages &&
-                        row.status !== "left" &&
-                        row.status !== "gone" ? (
-                          <span className={SELECT_CELL}>
-                            <NativeSelect
-                              size="sm"
-                              // In a table the select's w-full squeezes it to one character.
-                              className="w-auto max-w-full"
-                              aria-label={t("slack.listenOf", {
-                                channel: name,
-                              })}
-                              value={row.listen}
-                              aria-disabled={update.isPending}
-                              aria-invalid={refused(row, "listen")}
-                              aria-describedby={
-                                refused(row, "listen") ? refusalId : undefined
-                              }
-                              onChange={(event) =>
-                                changeListen(
-                                  row,
-                                  name,
-                                  event.target.value as Binding["listen"],
-                                )
-                              }
-                            >
-                              {BINDING_LISTEN.map((value) => (
-                                <NativeSelectOption key={value} value={value}>
-                                  {t(LISTEN_LABEL[value])}
-                                </NativeSelectOption>
-                              ))}
-                            </NativeSelect>
-                            {refused(row, "listen") ? (
-                              <Badge variant="red">
-                                {t("slack.listenRefused")}
-                              </Badge>
-                            ) : null}
-                          </span>
-                        ) : (
-                          <Text as="span" variant="sub">
-                            {t(LISTEN_LABEL[row.listen])}
-                          </Text>
-                        )}
-                      </GridTableCell>
                       <GridTableCell cardLabel={t("slack.reportColumn")}>
                         {manages &&
                         row.status !== "left" &&
@@ -849,7 +762,7 @@ export function SlackChannels({
                                 aria-label={t("slack.inUseOf", {
                                   channel: name,
                                 })}
-                                checked={row.mode !== "off"}
+                                checked={inUse(row)}
                                 aria-disabled={update.isPending}
                                 onCheckedChange={(checked) =>
                                   change(row, checked ? "on" : "off", name)
@@ -872,7 +785,7 @@ export function SlackChannels({
                             </div>
                           ) : (
                             <Text as="span" variant="sub">
-                              {t(row.mode !== "off" ? "slack.on" : "slack.off")}
+                              {t(inUse(row) ? "slack.on" : "slack.off")}
                             </Text>
                           )
                         }
@@ -1032,11 +945,13 @@ export function SlackChannels({
   );
 }
 
-// The channel, its state and what to do about it; what it listens to; how it
-// reports; then the in-use switch and any approve button beside it, as wide
-// as the widest row's.
-const COLUMNS = "minmax(0,1fr) max-content max-content max-content";
-const BINDING_LISTEN = Object.keys(LISTEN_LABEL) as Binding["listen"][];
+// The channel, its state and what to do about it; how it reports; then the
+// in-use switch and any approve button beside it, as wide as the widest
+// row's.
+const COLUMNS = "minmax(0,1fr) max-content max-content";
+
+// A channel that hears nothing is not in use, whatever its mode says.
+const inUse = (row: Binding) => row.mode !== "off" && row.listen !== "off";
 
 /** The `/invite` line, for any channel the bot should join. */
 function InviteRow({

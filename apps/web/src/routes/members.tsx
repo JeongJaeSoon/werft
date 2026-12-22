@@ -74,6 +74,7 @@ import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame } from "../components/member-table.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -97,12 +98,14 @@ const REASONS: Record<
   Partial<Record<MemberRefusal, MessageKey>>
 > = {
   role: {
+    primary_owner: "members.primaryOwnerKept",
     self_protected: "members.roleSelf",
     last_admin: "members.roleLastAdmin",
     member_disabled: "members.edit.disabledNote",
     account_disabled: "members.roleAccountDisabled",
   },
   disable: {
+    primary_owner: "members.primaryOwnerKept",
     self_protected: "members.disableSelf",
     last_admin: "members.disableLastAdmin",
   },
@@ -134,6 +137,8 @@ function refusal(
 ) {
   if (error.code === "FORBIDDEN")
     return permissionReason(t, "member.manage", role);
+  if (reasonCode(error) === "primary_owner")
+    return t("members.primaryOwnerKept");
   const reason = error.code.toLowerCase() as MemberRefusal;
   const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));

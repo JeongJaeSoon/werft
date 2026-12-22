@@ -22,6 +22,7 @@ export const membersKo = {
     "바꾸는 즉시 이 사람이 할 수 있는 일이 새 역할에 맞게 바뀝니다.",
   "members.roleChangeConfirm": "역할 바꾸기",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",
+  "members.primaryOwnerKept": "먼저 프라이머리 오너를 넘기세요.",
   "members.disableLastAdmin":
     "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
   "members.roleSelf": "자기 자신의 역할은 바꿀 수 없습니다.",
@@ -143,6 +144,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "What they can do changes to match the new role as soon as you confirm.",
   "members.roleChangeConfirm": "Change role",
   "members.disableSelf": "You cannot disable yourself.",
+  "members.primaryOwnerKept": "Transfer primary owner first.",
   "members.disableLastAdmin":
     "The only admin cannot be disabled — make someone else an admin first.",
   "members.roleSelf": "You cannot change your own role.",
@@ -265,6 +267,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "変更するとすぐに、この人ができる操作が新しいロールに合わせて変わります。",
   "members.roleChangeConfirm": "ロールを変更",
   "members.disableSelf": "自分自身は無効化できません。",
+  "members.primaryOwnerKept": "先にプライマリーオーナーを移してください。",
   "members.disableLastAdmin":
     "唯一の管理者は無効化できません。先にほかの人を管理者にしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",

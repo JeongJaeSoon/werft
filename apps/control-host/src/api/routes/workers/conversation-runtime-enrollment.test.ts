@@ -483,6 +483,13 @@ describe("an enrolled runtime's bearer", () => {
               decision: { tool: "reply", body: "Here it is.", reason: "asked" },
             }
           : {}),
+        ...(path === "/follow-up-tool"
+          ? {
+              turn_id: crypto.randomUUID(),
+              lease_id: crypto.randomUUID(),
+              args: { action: "cancel" },
+            }
+          : {}),
       },
     }));
 

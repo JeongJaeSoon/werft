@@ -437,6 +437,28 @@ describe("구성원 화면", () => {
     );
   });
 
+  test("그 사이 프라이머리 오너가 된 어드민의 변경은 먼저 넘기라는 말로 보인다", async () => {
+    const boss = member({
+      user_id: GONE_ID,
+      email: "boss@example.com",
+      display_name: "Boss",
+      role: "admin",
+    });
+    renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner, boss], next_cursor: null })),
+      ...noInvites,
+      [`PATCH /v1/members/${GONE_ID}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "primary owner", false, {
+          reason_code: "primary_owner",
+        }),
+    });
+    const user = await setupUser();
+    await changeRole(user, "Boss", "member");
+    expect(await toastAlert(true)).toBe("먼저 프라이머리 오너를 넘기세요.");
+  });
+
   test("어드민에게는 어드민 선택지가 열려 있고 역할 설명이 그대로다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),

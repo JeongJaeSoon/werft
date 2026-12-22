@@ -9,7 +9,9 @@ outcome: "OIDC プロバイダーでログインできるようにし、参加�
 
 ## 作業内容 [#무엇을-하게-되나]
 
-設置の管理者が自社の OpenID Connect（OIDC）プロバイダー（Google Workspace、OneLogin、Microsoft Entra ID、Okta、Keycloak など）をコンソールへ登録し、テストログインで検証して有効化したうえで、参加ルールとパスワードログイン方針を構成します。
+プロバイダーの追加・変更・オン・オフ・削除、パスワードログインを閉じる操作と開く操作、緊急管理者の変更は [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) だけが行えます。ほかの管理者は参照のみで、画面のボタンはロックされます。
+
+Primary Owner が自社の OpenID Connect（OIDC）プロバイダー（Google Workspace、OneLogin、Microsoft Entra ID、Okta、Keycloak など）をコンソールへ登録し、テストログインで検証して有効化したうえで、参加ルールとパスワードログイン方針を構成します。
 
 werft は **パスワード**（最初のワークスペースの管理者作成に必須、設置全体で閉じても非常時管理者一名は維持）と **OIDC プロバイダー**（コンソールで issuer ごとに一つずつ複数登録可能）の二種類のログイン手段を備えます。
 
