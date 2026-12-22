@@ -14,9 +14,7 @@ import {
   createPostgresPushIntents,
   createPostgresPushRequests,
   createPostgresSessionUnitOfWork,
-  createPostgresWerftStatusStore,
   createPostgresWorkerUnitOfWork,
-  sessionResponseLanguage,
   settleTurnPushIntents,
   turnRowPlace,
 } from "@werft-ai/db";
@@ -54,6 +52,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { errorOf } from "../testing/api-error.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { authorizerError } from "../testing/listener-refusal.ts";
+import { wireWerftMcpStores } from "../wiring/werft-mcp.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
@@ -130,9 +129,7 @@ beforeEach(async () => {
   werftParts = werftMcpParts(
     { version: WERFT_VERSION },
     {
-      statusStore: createPostgresWerftStatusStore(db),
-      repositoryCommands: schema.createPostgresRepositoryCommandStore(db),
-      responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
+      ...wireWerftMcpStores(db),
       authorization: createAuthorizationPolicy({
         identity: schema.createDatabaseIdentityReader(db),
         agents: schema.createDatabaseAgentAuthority(db),
