@@ -68,7 +68,7 @@ spec:
   ingress:
     - from:
         {{- include "ap.workerPeers" (dict "workers" $workers "release" $release "installation" $installation) | trim | nindent 8 }}
-        {{- if .Values.conversationRuntime.enabled }}
+        {{- if include "ap.conversationRuntimeOn" . }}
         - podSelector:
             matchLabels:
               {{- include "ap.selectorLabels" (dict "root" . "component" "conversation-runtime") | nindent 14 }}
@@ -166,7 +166,7 @@ spec:
         values: [scheduler, reconciler, slack, migrate, checkpoint-gc, session-archive, session-purge]
   policyTypes: [Ingress]
   ingress: []
-{{- if .Values.conversationRuntime.enabled }}
+{{- if include "ap.conversationRuntimeOn" . }}
 ---
 # The conversation runtime is held as a worker Pod is: nothing reaches it, and
 # it reaches the egress proxy alone, with no DNS.

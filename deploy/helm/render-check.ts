@@ -785,7 +785,7 @@ const CONVERSATION_RUNTIME_ENV = [
 ];
 
 /**
- * The conversation runtime, rendered only when it is enabled: one replica
+ * The conversation runtime, rendered only when it is on: one replica
  * held as a worker Pod is (the egress proxy alone, no resolver, nothing in),
  * with its bearer as its one Secret key, no provider key and no volume that
  * outlives it. The api takes the bearer exactly when the runtime is there.
@@ -833,10 +833,18 @@ function checkConversationRuntime(
   );
   const apiEnv: EnvVar[] =
     api === undefined ? [] : (podSpecOf(api).containers[0].env ?? []);
-  if (apiEnv.some((v) => v.name === "CONVERSATION_RUNTIME_TOKEN") !== enabled) {
+  const bearer = apiEnv.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN");
+  if ((bearer !== undefined) !== enabled) {
     errors.push(
       `${label}: the api ${enabled ? "lacks" : "holds"} the conversation runtime's bearer`,
     );
+  }
+  // A Secret without it must still start the api: the runtime enrols.
+  if (
+    bearer !== undefined &&
+    bearer.valueFrom?.secretKeyRef?.optional !== true
+  ) {
+    errors.push(`${label}: the api requires the conversation runtime's bearer`);
   }
   // The api reads who it is off its own account token, which its Pod keeps
   // unmounted by default: a volume of the token and the cluster's CA, there
@@ -1708,7 +1716,8 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
   ],
   // The conversation runtime's own single-image check, scheduler and slack
-  // off so it answers first: both slots, each with its fix.
+  // off so it answers first (serviceaccounts.yaml is the first template to ask
+  // whether the runtime is on): both slots, each with its fix.
   [
     "the conversation runtime on Codex images.worker and images.workerPrevious",
     [
@@ -1723,7 +1732,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set",
       `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
     ],
-    /templates\/conversation-runtime\.yaml:.*images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
+    /templates\/serviceaccounts\.yaml:.*images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
   ],
   ...[false, true].map((retracted): [string, string[], RegExp] => [
     `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
@@ -1767,18 +1776,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "conversationRuntime.enabled=true,scheduler.enabled=false,slack.enabled=false",
       ...listInstead([CODEX_LISTED, listedWorker({ retracted: true })]),
     ],
-    /templates\/conversation-runtime\.yaml:.*images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
-  ],
-  [
-    "the conversation runtime with no Claude image listed",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true",
-      ...listInstead([listedWorker({ retracted: true })]),
-    ],
-    /conversationRuntime.enabled needs a Claude worker image/,
+    /templates\/serviceaccounts\.yaml:.*images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
   ],
   // codexSandbox went with the Codex engine: a value that still asks for its
   // profile is refused with the fix, not dropped without a word.
@@ -6384,18 +6382,36 @@ function checkWorkerProxyAddressShared(
     : [];
 }
 
-const runtimeOn = render([
+const runtimeOff = render([
   "-f",
   ciDigests,
   "--set",
-  "conversationRuntime.enabled=true",
+  "conversationRuntime.enabled=false",
 ]);
 errors.push(
-  ...checkConversationRuntime("default", render(["-f", ciDigests]), false),
+  ...checkConversationRuntime(
+    "the conversation runtime is on unless turned off",
+    render(["-f", ciDigests]),
+    true,
+  ),
   ...checkWorkerProxyAddressShared("default", render(["-f", ciDigests])),
-  ...checkConversationRuntime("conversation runtime on", runtimeOn, true),
-  ...check("conversation runtime on", runtimeOn, true),
+  ...checkConversationRuntime("conversation runtime off", runtimeOff, false),
+  ...check("conversation runtime off", runtimeOff, true),
 );
+// With no Claude worker image the runtime is left out and the notes say why.
+{
+  const label =
+    "with no Claude worker image the runtime is left out and the notes say why";
+  const args = [
+    "-f",
+    ciDigests,
+    ...listInstead([listedWorker({ retracted: true })]),
+  ];
+  errors.push(...checkConversationRuntime(label, render(args), false));
+  if (!notesOf(args).includes("Left out: there is no Claude worker image")) {
+    errors.push(`${label}: the NOTES do not say why it is left out`);
+  }
+}
 // From a list it runs the newest Claude image that is not retracted.
 {
   const listed = render([
