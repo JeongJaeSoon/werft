@@ -207,6 +207,7 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
+  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
@@ -1618,22 +1619,7 @@ const repositoryAttachments = createRepositoryAttachmentService({
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   authorization,
-  // The same fields the egress authorizer logs for a failed call: no message,
-  // which can carry a connection string or GitHub's text.
-  onInternalError: (error, { tool, sessionId, requestId }) =>
-    logger.error("GitHub MCP call failed", {
-      session_id: sessionId,
-      tool,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
-  // The call is refused as unapproved; this tells a store fault apart.
-  onJudgeError: (error, { sessionId, requestId }) =>
-    logger.warn("GitHub MCP approval could not be judged", {
-      session_id: sessionId,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  ...githubMcpLogs(logger),
   services: (bound) => ({
     pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
