@@ -270,7 +270,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     });
   });
 
-  test("a person's reply in a thread the agent is in is queued to wait 30 min for a runtime, as a mention's try is; an overheard post's, 30 s", async () => {
+  test("a person's reply in a thread the agent is in is queued to wait 2 min for a runtime, as a mention's try is; an overheard post's, 30 s", async () => {
     const waitOf = async (priorityClass: "overheard" | "engaged") => {
       const h = harness();
       await h.turns.start({ ...h.request, priorityClass });
@@ -282,7 +282,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     expect(await waitOf("engaged")).toBe(PERSON_TURN_TAKE_MS);
     expect(await waitOf("overheard")).toBe(OPERATOR_TURN_TAKE_MS);
     expect([PERSON_TURN_TAKE_MS, OPERATOR_TURN_TAKE_MS]).toEqual([
-      30 * 60_000,
+      2 * 60_000,
       30_000,
     ]);
   });

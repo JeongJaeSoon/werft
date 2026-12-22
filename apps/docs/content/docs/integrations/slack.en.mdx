@@ -86,7 +86,7 @@ Pushes are governed by policy, so no push approval cards are posted. Only linked
 Once resolved (in Slack or on the web), buttons are replaced with the outcome (`Allowed · @name` or `Allowed on the web · @name`). Free-text answers show `Typed answer` in the thread rather than the text itself. Interactions arrive at `/v1/slack/interactions/{agent_id}` and verify the signing secret and 300-second timestamp window.
 
 - **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 80 characters).
-- **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m, and fail if no runtime appears for 30m.
+- **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m. With no runtime for 2m in a row, the caller is told once that the agent cannot answer right now, and the request ends (in a channel only the caller sees it; a guest, and a channel shared with another organization, get the first sentence alone). A runtime that comes back later does not answer it.
 - **Slow-response notice on the web**: When sending a message or answering an approval takes more than 3 seconds on the web session screen, it shows "Working through earlier requests." The server has queued the request; it has not failed. This 3-second notice appears only on the web screen.
 
 ## Task reports

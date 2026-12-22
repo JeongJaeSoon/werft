@@ -50,6 +50,7 @@ export {
   turnGoneUntaken,
   turnOutOnTopic,
   turnOutOnTopicSince,
+  turnsHeldByToken,
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
 export {

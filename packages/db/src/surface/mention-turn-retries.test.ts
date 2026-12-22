@@ -469,6 +469,10 @@ async function endedTry(c: {
   topic?: string;
   /** Whether the mention is still this try's; a next try's otherwise. */
   mention?: boolean;
+  /** An unlinked caller, named by their Slack id; a Werft user otherwise. */
+  slackUser?: string;
+  /** The mention's own ts; a reply's, not the thread's, by default. */
+  ts?: string;
 }) {
   const turn = conversationTurnIdSchema.parse(randomUUID());
   const topic = c.topic ?? randomUUID();
@@ -476,8 +480,17 @@ async function endedTry(c: {
     `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
        topic_id, origin, state, requester_kind, requester_id,
        slack_installation_id)
-     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
-    [turn, WORKSPACE, AGENT, CONVERSATION, topic, PERSON, INSTALLATION],
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $8, $6, $7)`,
+    [
+      turn,
+      WORKSPACE,
+      AGENT,
+      CONVERSATION,
+      topic,
+      c.slackUser ?? PERSON,
+      INSTALLATION,
+      c.slackUser === undefined ? "user" : "slack_user",
+    ],
   );
   await client.query(
     `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
@@ -500,7 +513,12 @@ async function endedTry(c: {
       `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
          channel_id, ts, kind, conversation_turn_id)
        VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)`,
-      [WORKSPACE, AGENT, `100.${randomBytes(3).readUIntBE(0, 3)}`, turn],
+      [
+        WORKSPACE,
+        AGENT,
+        c.ts ?? `100.${randomBytes(3).readUIntBE(0, 3)}`,
+        turn,
+      ],
     );
   }
   return turn;
@@ -543,6 +561,7 @@ test("the line to call again is the try's one last line, keyed as its answer wou
     takeMs: PERSON_TURN_TAKE_MS,
     reason: "not_taken",
     topic,
+    slackUser: "U0CALLER",
   });
   const stopped = await endedTry({
     takeMs: PERSON_TURN_TAKE_MS,
@@ -573,6 +592,124 @@ test("the line to call again is the try's one last line, keyed as its answer wou
       },
     },
   ]);
+});
+
+// The "cannot answer now" line of a try no runtime took, as posted.
+for (const c of [
+  {
+    name: "a member's mention in a channel thread: theirs alone, in the thread",
+    short: false,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "a member's mention that starts a thread: theirs alone, beside it",
+    ts: "100.1",
+    short: false,
+    posted: { kind: "notice", to: "U0CALLER", thread: "" },
+  },
+  {
+    name: "a muted thread: still theirs, muting hides progress and not a failure",
+    muted: true,
+    short: false,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "a guest: the first sentence only",
+    kind: "guest",
+    short: true,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "someone of another company: the first sentence only",
+    kind: "external",
+    short: true,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "a channel shared with another company: the first sentence only",
+    shared: true,
+    short: true,
+    posted: { kind: "notice", to: "U0CALLER", thread: "100.1" },
+  },
+  {
+    name: "a one-to-one conversation: in place, muted too",
+    channel: "D1",
+    muted: true,
+    short: false,
+    posted: { kind: "conversation_reply", to: null, thread: "100.1" },
+  },
+]) {
+  test(`the line that it cannot be answered now, ${c.name}`, async () => {
+    const topic = await threadOf();
+    if (c.channel !== undefined) {
+      await client.query(
+        "UPDATE conversation_topics SET slack_channel_id = $2 WHERE id = $1",
+        [topic, c.channel],
+      );
+    }
+    if (c.muted) {
+      await client.query(
+        "UPDATE conversation_topics SET muted_at = now() WHERE id = $1",
+        [topic],
+      );
+    }
+    if (c.kind !== undefined) {
+      await client.query(
+        `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+           seen_at) VALUES ($1, 'U0CALLER', $2, now())`,
+        [INSTALLATION, c.kind],
+      );
+    }
+    if (c.shared) {
+      await client.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id,
+           installation_id, external_surface_id, surface_kind, mode,
+           ceiling_actions, ceiling_disclosure, external_shared)
+         VALUES ($1, $2, $3, $4, 'C1', 'public_channel', 'on', '{}',
+           'summary', true)`,
+        [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+      );
+    }
+    const turn = await endedTry({
+      takeMs: PERSON_TURN_TAKE_MS,
+      reason: "not_taken",
+      topic,
+      slackUser: "U0CALLER",
+      ...(c.ts === undefined ? {} : { ts: c.ts }),
+    });
+
+    expect(await retriesOf().tell(turn, "expired")).toBe("enqueued");
+
+    const words = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+    const { rows } = await client.query(
+      `SELECT kind, slack_user_id AS "to", thread_ts AS thread,
+         body ->> 'text' AS text FROM slack_outbox`,
+    );
+    expect(rows).toEqual([
+      {
+        ...c.posted,
+        text: c.short ? words.mentionExpiredShort : words.mentionExpired,
+      },
+    ]);
+  });
+}
+
+test("an unlinked caller's line is not written for a bot, which reads no message only it can see", async () => {
+  const topic = await threadOf();
+  const turn = await endedTry({
+    takeMs: PERSON_TURN_TAKE_MS,
+    reason: "not_taken",
+    topic,
+    slackUser: "U0BOT",
+  });
+  await client.query(
+    "UPDATE conversation_turns SET requester_kind = 'slack_bot' WHERE id = $1",
+    [turn],
+  );
+
+  expect(await retriesOf().tell(turn, "expired")).toBe("silent");
+  const { rows } = await client.query("SELECT 1 FROM slack_outbox");
+  expect(rows).toEqual([]);
 });
 
 test("a mention's try its writer never queued is told once, as its one line, to send it again; with the rollout not on, nothing is said", async () => {
@@ -828,9 +965,9 @@ async function triedAfterWaiting(input: string, attempt: number) {
     "SELECT take_by FROM conversation_turn_queue WHERE turn_id = $1",
     [turn],
   );
-  // Its take time moved on: 30 min from AT, not from when it was queued.
+  // Its take time moved on: 2 min from AT, not from when it was queued.
   expect(rows.map((row) => new Date(row.take_by).toISOString())).toEqual([
-    "2026-12-07T03:30:00.000Z",
+    new Date(AT.getTime() + PERSON_TURN_TAKE_MS).toISOString(),
   ]);
   await client.query(
     `UPDATE conversation_turn_queue SET state = 'ended', ended_at = $2,
@@ -913,6 +1050,27 @@ test("a mention is told it runs late once, counted from its first try: not with 
   await tryOf({ ageMs: 600_000, state: "leased" });
 
   expect(await latePast()).toEqual([again.turn]);
+});
+
+test("a mention is told it runs late only while a runtime was there for it in the last minute: with none, the line that it cannot be answered is said instead", async () => {
+  const seenAgo = async (ms: number) => {
+    const { turn } = await tryOf({ ageMs: 300_000 });
+    // Its wait started again when a runtime was last there.
+    await client.query(
+      `UPDATE conversation_turn_queue SET take_ms = $2, take_by = $3
+       WHERE turn_id = $1`,
+      [
+        turn,
+        PERSON_TURN_TAKE_MS,
+        new Date(AT.getTime() - ms + PERSON_TURN_TAKE_MS),
+      ],
+    );
+    return turn;
+  };
+  const there = await seenAgo(60_000);
+  await seenAgo(60_001);
+
+  expect(await latePast()).toEqual([there]);
 });
 
 test("one late line per thread: two mentions of it name the earlier one, and none while one told it runs late is queued or out", async () => {

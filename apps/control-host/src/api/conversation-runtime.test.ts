@@ -438,7 +438,7 @@ describe("an operator's conversation turn", () => {
     ]);
   });
 
-  test("a mention's try, first or again, is queued to wait 30 min for a runtime", async () => {
+  test("a mention's try, first or again, is queued to wait 2 min for a runtime", async () => {
     const at = new Date("2026-12-07T00:00:00.000Z");
     const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
     const mention = {
@@ -519,7 +519,7 @@ describe("an operator's conversation turn", () => {
       { attempt: 1, waitMs: PERSON_TURN_TAKE_MS },
       { attempt: 2, waitMs: PERSON_TURN_TAKE_MS },
     ]);
-    expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
+    expect(PERSON_TURN_TAKE_MS).toBe(2 * 60_000);
   });
 
   test("a mention in a channel's thread is queued with the routine draft and follow-up tools, first try or again; one in a DM with neither", async () => {

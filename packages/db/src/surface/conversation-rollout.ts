@@ -10,6 +10,7 @@ import {
   asWerftNotice,
   type ConversationRolloutChange,
   type ConversationRolloutStore,
+  liveRuntimes,
   shadowDayOf,
   shadowDayOver,
 } from "@werft-ai/platform";
@@ -20,8 +21,10 @@ import {
   conversationRuntimeReport,
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
+  turnsHeldByToken,
   turnThreads,
 } from "../conversations/index.ts";
+import { createPostgresConversationRuntimeTokenStore } from "../conversations/runtime-tokens.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
@@ -227,8 +230,9 @@ export async function beginShadowDay(
  * Turns on each agent whose shadow day is over at `now`, one transaction
  * each, as a person raising it would: report modes kept, one receipt (`by`
  * `shadow_day`). Each is read again under its lock, so a person's choice
- * made meanwhile stands. None is turned on while no conversation runtime has
- * ever asked a turn on this install. Each keeps when its day began and when
+ * made meanwhile stands. None is turned on while no conversation runtime is
+ * there, since an `on` mention then goes unanswered. Each keeps when its day
+ * began and when
  * this pass ended it (`shadowDayStartedAt`, `shadowDayEndedAt`). How many were
  * turned on.
  */
@@ -237,7 +241,12 @@ export async function endShadowDays(
   now: Date,
   limit: number,
 ): Promise<number> {
-  if ((await conversationRuntimeReport(db)) === null) return 0;
+  const there = await liveRuntimes({
+    rows: createPostgresConversationRuntimeTokenStore(db),
+    queue: { heldByToken: (liveAt) => turnsHeldByToken(db, liveAt) },
+    now,
+  });
+  if (there.runtimes === 0) return 0;
   const listening = await db
     .select({
       workspaceId: agents.workspaceId,

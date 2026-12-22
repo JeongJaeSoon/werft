@@ -24,6 +24,7 @@ import {
   leaseRequester,
   MENTION_TURN_OUTSIDE_REASONS,
   openWithKey,
+  PERSON_TURN_WAIT_RENEW_MS,
   type SecretKey,
   sameResult,
   sealWithKey,
@@ -519,6 +520,32 @@ export type PostgresConversationTurnQueue = ConversationTurnQueue & {
 };
 
 /**
+ * How many turns each runtime holds: those whose lease runs past `liveAt`,
+ * or every leased one without it.
+ */
+export async function turnsHeldByToken(
+  db: Database,
+  liveAt?: Date,
+): Promise<Map<string, number>> {
+  const held = await db
+    .select({ tokenId: queue.runtimeTokenId, turns: count() })
+    .from(queue)
+    .where(
+      and(
+        eq(queue.state, "leased"),
+        isNotNull(queue.runtimeTokenId),
+        liveAt === undefined ? undefined : gt(queue.leaseExpiresAt, liveAt),
+      ),
+    )
+    .groupBy(queue.runtimeTokenId);
+  return new Map(
+    held.flatMap((row) =>
+      row.tokenId === null ? [] : [[row.tokenId, row.turns]],
+    ),
+  );
+}
+
+/**
  * The last report a conversation runtime made when it asked for a turn; null
  * when none ever asked, as on an install that runs no runtime.
  */
@@ -800,8 +827,9 @@ export function createPostgresConversationTurnQueue(
 
   // A runtime that asks for a turn (`asked`) is there, and so is one that
   // holds a turn (one with no room asks for none; one that reports still
-  // holds its turn): a waiting m2 turn with less than half its take time
-  // left waits a take time from now. A turn of any other origin is no
+  // holds its turn): a waiting m2 turn whose wait started
+  // `PERSON_TURN_WAIT_RENEW_MS` ago, or half its take time ago where that is
+  // sooner, waits a take time from now. A turn of any other origin is no
   // runtime's to take, so a runtime being there leaves its wait as it is. A
   // row another call holds is left to that call, so this waits on none.
   async function restartWaits(now: Date, asked: boolean) {
@@ -814,7 +842,8 @@ export function createPostgresConversationTurnQueue(
         WHERE turn_id IN (
           SELECT waiting.turn_id FROM ${queue} waiting
           WHERE waiting.state = 'queued'
-            AND waiting.take_by < ${at} + waiting.take_ms * interval '1 millisecond' / 2
+            AND waiting.take_by < ${at} + greatest(waiting.take_ms / 2,
+              waiting.take_ms - ${PERSON_TURN_WAIT_RENEW_MS}::int) * interval '1 millisecond'
             AND EXISTS (SELECT 1 FROM ${conversationTurns} t
               WHERE t.id = waiting.turn_id AND t.origin = 'm2')
             AND ${asked ? sql`true` : out}
@@ -1251,24 +1280,7 @@ export function createPostgresConversationTurnQueue(
     endHeldByToken: ({ tokenId, now }) =>
       inQueue((tx) => endHeldByTokenIn(tx, tokenId, now)),
 
-    async heldByToken(liveAt) {
-      const held = await db
-        .select({ tokenId: queue.runtimeTokenId, turns: count() })
-        .from(queue)
-        .where(
-          and(
-            eq(queue.state, "leased"),
-            isNotNull(queue.runtimeTokenId),
-            liveAt === undefined ? undefined : gt(queue.leaseExpiresAt, liveAt),
-          ),
-        )
-        .groupBy(queue.runtimeTokenId);
-      return new Map(
-        held.flatMap((row) =>
-          row.tokenId === null ? [] : [[row.tokenId, row.turns]],
-        ),
-      );
-    },
+    heldByToken: (liveAt) => turnsHeldByToken(db, liveAt),
 
     // One statement on the rows named, locked in one order, under no topic's
     // lock and after no sweep: a beat waits on nothing but those rows. Whoever

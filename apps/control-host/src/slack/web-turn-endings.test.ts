@@ -376,7 +376,7 @@ async function takeByOf(agentId: string, start: Date): Promise<number> {
   return (rows[0]?.take_by.getTime() ?? 0) - start.getTime();
 }
 
-test("a web DM try with no runtime waits 30 min in its queue, as a mention's: not given up at 30 s, still waiting 1 ms before 30 min, ended untaken 1 ms after with no try after it and nothing in Slack", async () => {
+test("a web DM try with no runtime waits 2 min in its queue, as a mention's: not given up at 30 s, still waiting 1 ms before 2 min, ended untaken 1 ms after with no try after it and nothing in Slack", async () => {
   const asked = await world();
   const start = new Date(Date.now() + 24 * 60 * 60_000);
   let clock = start;
@@ -393,11 +393,11 @@ test("a web DM try with no runtime waits 30 min in its queue, as a mention's: no
   const waiting = [{ state: "running", queue: "queued", marked: false }];
 
   expect(await webTurns.start(asked)).toMatchObject({ outcome: "queued" });
-  expect(await takeByOf(asked.agentId, start)).toBe(1_800_000);
+  expect(await takeByOf(asked.agentId, start)).toBe(120_000);
   expect(await at(30_001)).toEqual(waiting);
-  expect(await at(1_799_999)).toEqual(waiting);
+  expect(await at(119_999)).toEqual(waiting);
   const ended = [{ state: "no_decision", queue: "ended", marked: true }];
-  expect(await at(1_800_001)).toEqual(ended);
+  expect(await at(120_001)).toEqual(ended);
   expect(await at(3_600_000)).toEqual(ended);
   expect(slack).toEqual([]);
 });
@@ -407,14 +407,16 @@ test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min 
   const start = new Date(Date.now() + 24 * 60 * 60_000);
   let clock = start;
   const { queue, webTurns, pass, slack } = harness(() => clock);
-  const failAt = async (ms: number) => {
-    clock = new Date(start.getTime() + ms);
+  // A try not taken within 2 min ends, so a late failure is of one taken in time.
+  const failAt = async (ms: number, takenAt = ms) => {
+    clock = new Date(start.getTime() + takenAt);
     const leased = await queue.lease({
       runtimeId,
       now: clock,
-      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      leaseMs: ms - takenAt + CONVERSATION_TURN_LEASE_MS,
     });
     if (leased === null) throw new Error("not leased");
+    clock = new Date(start.getTime() + ms);
     await queue.report({
       turnId: leased.turn_id,
       leaseId: leased.lease_id,
@@ -437,7 +439,7 @@ test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min 
   await failAt(43_000);
   expect([await triesAt(102_999), await triesAt(103_001)]).toEqual([3, 4]);
   // Its next 2 min after 25 min: 27 min from the first try.
-  await failAt(25 * 60_000);
+  await failAt(25 * 60_000, 104_000);
   expect(await triesAt(27 * 60_000 + 1)).toBe(5);
   // Its next 5 min after 28 min: past 30 min.
   await failAt(28 * 60_000);
@@ -495,7 +497,7 @@ test("a web input's try whose next comes after its agent's one-to-one conversati
   expect(slack).toEqual([]);
 });
 
-test("a web try its writer never queued is queued again 30 s after it was written, not 1 ms sooner, though its queue then waits 30 min", async () => {
+test("a web try its writer never queued is queued again 30 s after it was written, not 1 ms sooner, though its queue then waits 2 min", async () => {
   const asked = await world();
   const start = new Date(Date.now() + 24 * 60 * 60_000);
   let clock = start;
@@ -521,7 +523,7 @@ test("a web try its writer never queued is queued again 30 s after it was writte
 
   expect(await at(29_999)).toEqual([{ requeued: false, queue: null }]);
   expect(await at(30_001)).toEqual([{ requeued: true, queue: "queued" }]);
-  expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 1_800_000);
+  expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 120_000);
 });
 
 /** Whether the turn-ending pass would still look at the agent's turns. */
@@ -655,7 +657,7 @@ test("a web turn that decided to reply posts nothing to the agent's Slack outbox
   expect(slack).toEqual([]);
 });
 
-test("the slack role's own pass, as main.ts wires it, queues a web DM try its writer never queued again 30 s after it was written, for the queue to wait 30 min", async () => {
+test("the slack role's own pass, as main.ts wires it, queues a web DM try its writer never queued again 30 s after it was written, for the queue to wait 2 min", async () => {
   const asked = await world(true);
   const start = new Date(Date.now() + 24 * 60 * 60_000);
   let clock = start;
@@ -706,7 +708,7 @@ test("the slack role's own pass, as main.ts wires it, queues a web DM try its wr
 
   expect(await at(29_999)).toEqual([{ requeued: false, queue: null }]);
   expect(await at(30_001)).toEqual([{ requeued: true, queue: "queued" }]);
-  expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 1_800_000);
+  expect(await takeByOf(asked.agentId, start)).toBe(30_001 + 120_000);
 });
 
 test("the slack role opens a proposal for the installation's task_proposal_open_sec in ms, 24 hours until one is saved", async () => {
