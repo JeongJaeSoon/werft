@@ -7,12 +7,18 @@ import {
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { asWerftNotice, type StoredSourceSet } from "@werft-ai/platform";
+import {
+  asWerftNotice,
+  type StoredSourceSet,
+  UNSAVED_DRAIN_NOTICE_KEY_PREFIX,
+} from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
+import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
 import { released } from "./slack-shared.ts";
 
@@ -33,17 +39,34 @@ const progressLine = (row: SQL) => sql`(
   OR (${row}.kind = 'failure_notice' AND ${row}.body ->> 'progress_only' IS NOT NULL))`;
 
 /**
- * A row of a task's thread that a mute does not keep back: a turn that
- * failed or ended unknown, a card asking for an approval or an answer, and
- * the line saying a person is needed where no card asks. The cleanup's line
- * is the caller's own exception.
+ * Whether a muted thread, and one told of no turns, takes row `row` whatever
+ * else it keeps back: the cleanup's line, or the one for a turn a shutdown
+ * could not save (unsaved-drain-notice.ts).
+ */
+export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
+  ${row}.kind = 'model_notice'
+  AND starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})))`;
+
+/**
+ * The other rows of a task's thread that a mute does not keep back: a turn
+ * that failed or ended unknown, a card asking for an approval or an answer,
+ * and the line saying a person is needed where no card asks. A turn whose
+ * work a shutdown could not save is told by that line (`passesMute`), not by
+ * its failure too.
  */
 export const mutedWorkTakes = (row: SQL) => sql`(
   ${row}.kind = 'input_notice'
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
       OR (${row}.dedupe_key LIKE 'failure:%'
-        AND ${row}.body ->> 'progress_only' IS NULL))))`;
+        AND ${row}.body ->> 'progress_only' IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM slack_outbox ud
+          WHERE ud.session_link_id = ${row}.session_link_id
+            AND ud.kind = 'model_notice'
+            AND starts_with(ud.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})
+            AND ${row}.dedupe_key = 'failure:' || ud.session_link_id::text
+              || ':' || split_part(ud.dedupe_key, ':', 4))))))`;
 
 /**
  * A mention's progress line its thread's mute keeps from going. A task's

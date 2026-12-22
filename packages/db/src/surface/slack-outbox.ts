@@ -159,9 +159,8 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
-import { beginMuted, mutedWorkTakes } from "./muted-lines.ts";
+import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -437,7 +436,7 @@ const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 // line, or posting its kind while unmuted or one a mute lets through. A closed
 // link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL AND (${cleanupNoticeRow(row)} OR (
+  l.revoked_at IS NULL AND (${passesMute(row)} OR (
   (NOT l.muted OR ${mutedWorkTakes(row)})
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}

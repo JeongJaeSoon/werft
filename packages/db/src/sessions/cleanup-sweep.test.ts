@@ -1243,7 +1243,9 @@ describe("a thread muted, or told of no turns", () => {
       const others = await otherLines(line);
 
       // The two rows keyed 'failure:' are how its work failed.
-      const kept = "muted" in silenced ? [others[1], others[3]] : [];
+      const kept = others.filter(
+        (_, at) => "muted" in silenced && (at === 1 || at === 3),
+      );
       expect(await claimed()).toEqual(kept);
       await createPostgresSlackOutboxStore(db).closeUnaddressed();
       for (const id of others.filter((id) => !kept.includes(id))) {
