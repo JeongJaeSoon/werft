@@ -595,7 +595,6 @@ test("required check only accepts verified product or documentation results", ()
     "docs",
     "workspace-quota",
     "helm-chart",
-    "pages",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -686,7 +685,7 @@ test("required check only accepts verified product or documentation results", ()
       "args=()",
       '[ "$DOCS_ONLY" = true ] || args+=(--pages)',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-      'files=$(bun .github/scripts/unit-part.ts docs "$PART" "${args[@]}")',
+      'files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")',
       'mapfile -t files <<<"$files"',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       'bun test --timeout=15000 "${files[@]}"',
@@ -698,7 +697,6 @@ test("required check only accepts verified product or documentation results", ()
 const plannedConsumers = [
   "helm-chart",
   "docs",
-  "pages",
   "workspace-quota",
 ] as const;
 
@@ -728,7 +726,6 @@ function productNeeds() {
     "helm-chart": { result: "success" },
     "k8s-smoke": { result: "success" },
     docs: { result: "success" },
-    pages: { result: "success" },
     "ui-pack": { result: "success" },
     "sdk-pack-smoke": { result: "success" },
     "workspace-quota": { result: "success" },
@@ -757,7 +754,7 @@ test("product results bind named jobs to the plan and selection", () => {
   expect(productVerdict(productNeeds(), "all", "")).not.toBe(0);
   const main = productNeeds();
   main.changes.outputs.site = "false";
-  for (const job of ["docs", "pages"] as const) main[job].result = "skipped";
+  main.docs.result = "skipped";
   expect(productVerdict(main)).toBe(0);
   const web = productNeeds();
   Object.assign(web.changes.outputs, {
@@ -790,7 +787,7 @@ test("product results bind named jobs to the plan and selection", () => {
   docs["docs-checks"].result = "success";
   expect(productVerdict(docs)).toBe(0);
   docs.changes.outputs.site = "true";
-  for (const job of ["docs", "pages"] as const) docs[job].result = "success";
+  docs.docs.result = "success";
   expect(productVerdict(docs)).toBe(0);
 });
 
@@ -820,7 +817,7 @@ test.each(["helm", "site", "product"])(
       const needs = productNeeds();
       const consumers = {
         helm: ["helm-chart"],
-        site: ["docs", "pages"],
+        site: ["docs"],
         product: ["workspace-quota"],
       } as const;
       for (const job of consumers[flag as keyof typeof consumers])

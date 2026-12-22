@@ -744,7 +744,6 @@ describe("ci.yml main push group", () => {
         "ci-budget",
         "e2e-gate",
         "integration",
-        "pages",
         "quickstart-gate",
         "select-observe",
       ].sort(),
@@ -755,18 +754,6 @@ describe("ci.yml main push group", () => {
         if: expect.stringMatching(/\b(always|cancelled)\(\)/),
       });
     }
-    const pages = (docs: string, cancelled = false) =>
-      Boolean(
-        evaluate(jobs.pages?.if ?? "", {
-          needs: { docs: { result: docs } },
-          cancelled,
-        }),
-      );
-    expect(pages("success")).toBe(true);
-    for (const docs of ["skipped", "failure", "cancelled"]) {
-      expect({ docs, runs: pages(docs) }).toEqual({ docs, runs: false });
-    }
-    expect(pages("success", true)).toBe(false);
   });
 
   test("the delay stays out of the baseline ratchet and the check verdict", () => {

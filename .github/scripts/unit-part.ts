@@ -103,9 +103,7 @@ export function matrix(files: string[], only?: ReadonlySet<Part>) {
 }
 
 // A documentation-only change runs the repository policy and documentation
-// tests: all of tests/ and the unit tests that read the docs pages. They are
-// dealt over DOCS_PARTS jobs by position in the sorted list.
-export const DOCS_PARTS = 3;
+// tests: all of tests/ and the unit tests that read the docs pages, in one job.
 const DOCS_PAGE_TESTS = [
   "apps/control-host/src/api/werft-docs.test.ts",
   "apps/control-host/src/api/werft-test-questions.test.ts",
@@ -132,31 +130,18 @@ export function docsFiles(suite: string[], pagesOnly = false): string[] {
   ].sort();
 }
 
-export function docsPart(files: string[], part: number): string[] {
-  const mine = files.filter((_, index) => index % DOCS_PARTS === part - 1);
-  if (mine.length === 0) throw new Error(`docs part ${part} has no files`);
-  return mine;
-}
-
 function docsMain(options: string[]): void {
-  const part = Number(options[0]);
-  const pagesOnly = options[1] === "--pages";
-  if (
-    options.length !== (pagesOnly ? 2 : 1) ||
-    !Number.isInteger(part) ||
-    part < 1 ||
-    part > DOCS_PARTS
-  ) {
-    console.error(`usage: unit-part.ts docs <1..${DOCS_PARTS}> [--pages]`);
+  const pagesOnly = options[0] === "--pages";
+  if (options.length !== (pagesOnly ? 1 : 0)) {
+    console.error("usage: unit-part.ts docs [--pages]");
     process.exit(2);
   }
   const all = docsFiles(
     suiteFiles(join(import.meta.dir, "..", "..")),
     pagesOnly,
   );
-  const mine = docsPart(all, part);
-  console.error(`docs part ${part}: ${mine.length} of ${all.length} files`);
-  for (const path of mine) console.log(`./${path}`);
+  console.error(`docs: ${all.length} files`);
+  for (const path of all) console.log(`./${path}`);
 }
 
 function main(argv: string[]): void {
