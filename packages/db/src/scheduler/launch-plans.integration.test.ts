@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { LaunchPlanRecord } from "@werft-ai/platform";
+import {
+  type LaunchPlanRecord,
+  repositoryEnvironment,
+} from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -13,6 +16,12 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { TEST_QUEUE } from "../testing/launches.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+  sessionPinColumns,
+} from "../testing/spec-pins.ts";
+import { takeOpenLaunchPlan } from "./launch-plans.ts";
 
 /**
  * Real PostgreSQL only: PGlite has a single connection, so it cannot show
@@ -72,6 +81,60 @@ integration("launch plans under concurrent writers", () => {
     runtime: "standard",
     deviation: null,
     decidedBy: "agent_setting",
+  });
+
+  test("a block committed between plan and reservation is effective on another connection", async () => {
+    const releaseId = await makeFixtureRelease(db);
+    const { agentId } = await releaseAgent(db, releaseId);
+    const sessionId = crypto.randomUUID();
+    await db
+      .update(schema.agents)
+      .set({ securityLevel: "standard", dockerPolicy: "repository" })
+      .where(eq(schema.agents.id, agentId));
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: "owner-a",
+      repoUrl: "https://example.invalid/app.git",
+      branch: "main",
+      agentReleaseId: releaseId,
+      ...sessionPinColumns(),
+    });
+    await db.insert(unassignedSessions).values({ sessionId });
+    const installed = { standard: true, highest: true, docker: true };
+    const { decision, ...environment } = repositoryEnvironment(
+      {
+        kind: "launch",
+        level: "standard",
+        runtime: "standard",
+        deviation: null,
+        decidedBy: "agent_setting",
+      },
+      [],
+      "repository",
+      installed,
+    );
+    expect(decision.kind).toBe("launch");
+    expect(
+      await store.recordLaunchPlan({
+        ...planFor(sessionId),
+        agentId,
+        agentLevel: "standard",
+        installed,
+        environment,
+      }),
+    ).toBe("written");
+    await db.transaction(async (tx) => {
+      expect(
+        await takeOpenLaunchPlan(tx, { sessionId, installed }),
+      ).not.toBeNull();
+      await db.transaction(async (admin) => {
+        await admin
+          .update(schema.agents)
+          .set({ dockerPolicy: "blocked" })
+          .where(eq(schema.agents.id, agentId));
+      });
+      expect(await takeOpenLaunchPlan(tx, { sessionId, installed })).toBeNull();
+    });
   });
 
   const open = async (sessionId: string) =>
@@ -261,4 +324,44 @@ integration("launch plans under concurrent writers", () => {
     ).toHaveLength(1);
     expect(await open(sessionId)).toBe(0);
   });
+
+  test("planning a small queue does not scan all 50,000 sessions", async () => {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`INSERT INTO sessions (id,owner_id,repo_url,branch)
+        SELECT gen_random_uuid(),'owner-a','https://example.invalid/app.git','session/' || i
+        FROM generate_series(1,50000) AS i`);
+      await client.query("ANALYZE sessions");
+      await client.query("ANALYZE unassigned_sessions");
+      const reads: Array<{ query: string; params: unknown[] }> = [];
+      const observed = drizzle(client, {
+        schema,
+        logger: {
+          logQuery(query, params) {
+            if (
+              query.includes('from "unassigned_sessions"') &&
+              query.includes('"launch_plans"')
+            )
+              reads.push({ query, params });
+          },
+        },
+      });
+      await createPostgresSchedulerStore(observed, {
+        sessionBudget: { costUsd: 1000, tokens: null },
+        connectForLock: () => pool.connect(),
+      }).sessionsToPlan({ installed: INSTALLED, limit: 100 });
+      const read = reads[0];
+      if (!read) throw new Error("planning query not observed");
+      const explained = await client.query(
+        `EXPLAIN ${read.query}`,
+        read.params,
+      );
+      const steps = explained.rows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(steps).not.toMatch(/Seq Scan on sessions\b/);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  }, 60000);
 });

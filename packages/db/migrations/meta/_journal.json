@@ -3508,6 +3508,13 @@
       "when": 1797917121161,
       "tag": "0675_repository_configs",
       "breakpoints": true
+    },
+    {
+      "idx": 676,
+      "version": "7",
+      "when": 1797917798786,
+      "tag": "0676_launch_repository_inputs",
+      "breakpoints": true
     }
   ]
 }
