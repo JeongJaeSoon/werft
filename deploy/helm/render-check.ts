@@ -870,6 +870,27 @@ function checkConversationRuntime(
       );
     }
   }
+  // The enrolment socket's folder is a Compose volume. No Pod of this chart
+  // mounts anything there, so no other Pod can reach a socket the api opens,
+  // and the api opens none where nothing is mounted.
+  for (const m of manifests) {
+    const pod = podSpecOf(m);
+    for (const c of [
+      ...(pod?.initContainers ?? []),
+      ...(pod?.containers ?? []),
+    ]) {
+      for (const mount of c.volumeMounts ?? []) {
+        if (
+          typeof mount.mountPath === "string" &&
+          mount.mountPath.startsWith("/run/werft-conversation-runtime")
+        ) {
+          errors.push(
+            `${label}: ${m.kind}/${m.metadata.name} container ${c.name} mounts ${mount.mountPath}, the enrolment socket's folder`,
+          );
+        }
+      }
+    }
+  }
   // The runtime's own service account is there exactly when it is.
   const accounts = manifests.filter(
     (m) =>
