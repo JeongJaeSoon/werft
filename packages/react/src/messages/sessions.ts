@@ -9,6 +9,11 @@ import {
   repositoryConfigJa,
   repositoryConfigKo,
 } from "./repository-config.ts";
+import {
+  sessionControlEn,
+  sessionControlJa,
+  sessionControlKo,
+} from "./session-control.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -301,26 +306,7 @@ export const sessionsKo = {
   "session.callerLimited.tool":
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다",
 
-  "session.control": "세션 제어",
-  "session.control.interrupt": "지금 턴 멈추기",
-  "session.control.pause": "일시 정지",
-  "session.control.resume": "다시 시작",
-  "session.control.terminate": "세션 끝내기",
-  "session.control.terminate.title": "이 세션을 끝낼까요?",
-  "session.control.terminate.consequence":
-    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
-  "session.control.terminate.consequence.recovery":
-    "세션이 닫히고 다시 열 수 없습니다. 기다리는 메시지와 요청이 취소됩니다. 결과를 알 수 없는 턴은 그대로 남고, 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
-  "session.control.terminate.confirm": "세션 끝내기",
-  "session.control.restart": "새로 시작",
-  "session.control.restart.title": "앞 대화를 잊고 새로 시작할까요?",
-  "session.control.restart.consequence":
-    "하던 턴을 멈추고 기다리는 메시지와 요청을 처리하지 않습니다. 다음 메시지부터 앞 대화를 이어받지 않습니다. 작업 파일은 커밋하지 않은 것까지 그대로 둡니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
-  "session.control.restart.confirm": "새로 시작",
-  "session.control.restart.done":
-    "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
-  "session.control.cancel": "취소",
-  "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 제목 옆에 보입니다.",
+  ...sessionControlKo,
 
   "session.composer.label": "다음 지시",
   "session.composer.send": "보내기",
@@ -799,26 +785,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.callerLimited.tool":
     "A limit set on the people who use this agent doesn't allow a tool this session uses",
 
-  "session.control": "Session control",
-  "session.control.interrupt": "Stop this turn",
-  "session.control.pause": "Pause",
-  "session.control.resume": "Resume",
-  "session.control.terminate": "End session",
-  "session.control.terminate.title": "End this session?",
-  "session.control.terminate.consequence":
-    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone.",
-  "session.control.terminate.consequence.recovery":
-    "The session is closed and cannot be reopened. Waiting messages and requests are cancelled. A turn whose result is unknown stays as it is, and nothing already done outside (commits, pushes) is undone.",
-  "session.control.terminate.confirm": "End session",
-  "session.control.restart": "Start over",
-  "session.control.restart.title": "Start over and forget the conversation?",
-  "session.control.restart.consequence":
-    "The running turn is stopped, and waiting messages and requests are not processed. From the next message on, the session does not remember the conversation so far. The work files stay as they are, uncommitted ones included. Nothing already done outside (commits, pushes) is undone.",
-  "session.control.restart.confirm": "Start over",
-  "session.control.restart.done":
-    "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
-  "session.control.cancel": "Cancel",
-  "session.control.sent": "Request sent. The new state shows beside the title.",
+  ...sessionControlEn,
 
   "session.composer.label": "Next instruction",
   "session.composer.send": "Send",
@@ -1295,27 +1262,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.callerLimited.tool":
     "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
 
-  "session.control": "セッション操作",
-  "session.control.interrupt": "このターンを停止",
-  "session.control.pause": "一時停止",
-  "session.control.resume": "再開",
-  "session.control.terminate": "セッションを終了",
-  "session.control.terminate.title": "このセッションを終了しますか？",
-  "session.control.terminate.consequence":
-    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.terminate.consequence.recovery":
-    "セッションは閉じられ、再び開くことはできません。待機中のメッセージとリクエストは取り消されます。結果が不明なターンはそのまま残り、すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.terminate.confirm": "セッションを終了",
-  "session.control.restart": "新しく始める",
-  "session.control.restart.title": "これまでの会話を忘れて新しく始めますか？",
-  "session.control.restart.consequence":
-    "実行中のターンを停止し、待機中のメッセージとリクエストは処理しません。次のメッセージからは、これまでの会話を引き継ぎません。作業ファイルは、コミットしていないものも含めてそのまま残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.restart.confirm": "新しく始める",
-  "session.control.restart.done":
-    "新しく始めました。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
-  "session.control.cancel": "キャンセル",
-  "session.control.sent":
-    "リクエストを送信しました。変更後の状態はタイトルの横に表示されます。",
+  ...sessionControlJa,
 
   "session.composer.label": "次の指示",
   "session.composer.send": "送信",
