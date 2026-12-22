@@ -4,10 +4,10 @@ description: "See in tables what each way of stopping a session halts at 0, 10, 
 pageId: "P45"
 docType: "설명"
 audience: "Operators responsible for security incident response and session stops"
-outcome: "State what each stop means halts and what it leaves running, and adjust your procedures for the 4 known gaps"
+outcome: "State what each stop means halts and what it leaves running, and see how later changes address the gaps"
 ---
 
-This is the test record of what each way of stopping a suspicious session halts, and how fast. The order of steps is in [Security incident response](/run-server/self-hosting/incident-response); this page describes how those means actually behave. The places that are still not blocked are collected in [Known gaps](#gaps).
+This is the test record of what each way of stopping a suspicious session halts, and how fast. The order of steps is in [Security incident response](/run-server/self-hosting/incident-response); this page describes how those means actually behave. See [Gaps and follow-up changes](#gaps) for the findings and subsequent changes.
 
 ## How it was tested [#method]
 
@@ -125,7 +125,7 @@ Whether a program running inside the session can read tokens was also checked. V
 
 Where the repository route token is stored is described under "Engine and git delivery" in [Execution isolation](/run-server/self-hosting/explanation/isolation).
 
-## Known gaps [#gaps]
+## Gaps and follow-up changes [#gaps]
 
 This table describes the changes made in response to the gaps. The timelines above record the original test.
 

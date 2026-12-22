@@ -91,6 +91,12 @@ describe("repositoryRoutesConfig", () => {
   });
 });
 
+test("a legacy claim without repository access carries no Git authorization header", () => {
+  expect(
+    repositoryRouteHeader(ROUTE, { workspace: { repository: null } }),
+  ).toBeUndefined();
+});
+
 describe("goPrivateModules", () => {
   test("names the routed github.com repositories as module paths", () => {
     expect(goPrivateModules(workspace)).toEqual([

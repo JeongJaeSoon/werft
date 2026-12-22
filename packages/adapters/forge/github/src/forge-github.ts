@@ -219,7 +219,8 @@ export function createGitHubConnection(
     credentials,
     logger,
   );
-  const tokens = new Map<number, Map<string, Promise<GitCredential>>>();
+  type CachedToken = { ready: Promise<GitCredential>; issued?: GitCredential };
+  const tokens = new Map<number, Map<string, CachedToken>>();
   const changes = new Map<number, { revision: number; blocked: boolean }>();
   let revision = 0;
   const repositoryInstallations = new Map<string, number>();
@@ -275,8 +276,7 @@ export function createGitHubConnection(
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, level]) => `${name}:${level}`)
       .join(",")}|${use}`;
-    const cache =
-      tokens.get(installation) ?? new Map<string, Promise<GitCredential>>();
+    const cache = tokens.get(installation) ?? new Map<string, CachedToken>();
     tokens.set(installation, cache);
 
     function assertCurrent() {
@@ -286,31 +286,27 @@ export function createGitHubConnection(
     }
 
     const held = cache.get(key);
-    if (held !== undefined) {
-      const credential = await held;
+    if (
+      held !== undefined &&
+      (held.issued?.expiresAt === undefined ||
+        held.issued.expiresAt.getTime() - now().getTime() >
+          REFRESH_BEFORE_EXPIRY_MS)
+    ) {
+      const credential = await held.ready;
       assertCurrent();
-      if (
-        credential.expiresAt === undefined ||
-        credential.expiresAt.getTime() - now().getTime() >
-          REFRESH_BEFORE_EXPIRY_MS
-      ) {
-        return { credential, fresh: false };
-      }
-      if (cache.get(key) !== held) {
-        const credential = await cache.get(key);
-        assertCurrent();
-        if (credential !== undefined) return { credential, fresh: false };
-      }
+      return { credential, fresh: false };
     }
 
-    const issuing = issue(installation, repos, permissions);
-    cache.set(key, issuing);
+    const pending: CachedToken = {
+      ready: issue(installation, repos, permissions),
+    };
+    cache.set(key, pending);
     try {
-      const credential = await issuing;
+      pending.issued = await pending.ready;
       assertCurrent();
-      return { credential, fresh: true };
+      return { credential: pending.issued, fresh: true };
     } catch (error) {
-      if (cache.get(key) === issuing) cache.delete(key);
+      if (cache.get(key) === pending) cache.delete(key);
       throw error;
     }
   }
