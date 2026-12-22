@@ -101,6 +101,8 @@ describe("the notice that a pasted key was masked", () => {
     test(`is not shown after ${what}`, async () => {
       await revoke(ko, "ko", answer);
       expect(await screen.findByText(taken)).toBeDefined();
+      // A toast's words follow its region, so one raised now is not read yet.
+      await Bun.sleep(150);
       expect(screen.queryByText(ko["common.reasonMasked"])).toBeNull();
     });
   }
