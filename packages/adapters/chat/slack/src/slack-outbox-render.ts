@@ -250,13 +250,11 @@ export function slackOutboxAiLabel(
   read?: SurfaceAiLabel,
 ): SurfaceAiLabel | undefined {
   if (slackNoticeLook(claim)) return undefined;
-  if (
-    claim.kind === "conversation_reply" ||
-    claim.kind === "routine_proposal"
-  ) {
+  const { kind } = claim;
+  if (kind === "conversation_reply" || kind === "routine_proposal") {
     return { requestedBy: claim.body.requested_by ?? null };
   }
-  return SURFACE_OUTBOX_KIND_TABLE[claim.kind].aiLabelled ? read : undefined;
+  return SURFACE_OUTBOX_KIND_TABLE[kind].aiLabelled ? read : undefined;
 }
 
 /**
@@ -348,7 +346,6 @@ export function slackOutboxPresentation(
       fallback: false,
     };
   }
-  // A routine draft over its [Start], everything the model wrote plain text.
   const routine = slackRoutineProposalRowBlocks(claim);
   if (routine !== null) {
     const blocks = withSlackAiLabel(routine, locale, label);
