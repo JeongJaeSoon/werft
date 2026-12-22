@@ -3564,6 +3564,13 @@
       "when": 1797930688776,
       "tag": "0683_agent_shadow_day_record",
       "breakpoints": true
+    },
+    {
+      "idx": 684,
+      "version": "7",
+      "when": 1797939869155,
+      "tag": "0684_turn_permit_repository_reads_closed",
+      "breakpoints": true
     }
   ]
 }
