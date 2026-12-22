@@ -1,6 +1,7 @@
 import type {
   ModelCutCause,
   ReleaseUnappliedReason,
+  ReplacedBase,
   StashLeftOut,
   UserLocale,
   WerftConfigFailureReason,
@@ -152,5 +153,17 @@ export type SessionThreadNotices = {
       restoredRevision: number;
       stashLeftOut: StashLeftOut;
     },
+  ): Promise<number>;
+  enqueueWorkspaceReplacedNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      replacedBase: ReplacedBase;
+    },
+  ): Promise<number>;
+  enqueueRemoteBaseRefusedNotices(
+    tx: Database,
+    input: { sessionId: string; checkpointRevision: number },
   ): Promise<number>;
 };

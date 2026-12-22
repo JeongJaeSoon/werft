@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type ReplacedBase,
   type StashLeftOut,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -112,6 +113,105 @@ const STASH_COPY: Record<
   en: (total, reasons) =>
     `${total === 1 ? "1 stash entry" : `${total} stash entries`} could not be brought back: ${reasons}. Make them again if they are needed. The agent was told the same.`,
 };
+
+/** One post per checkpoint merged onto a new base. */
+export function workspaceReplacedDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  restoredRevision: number,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-base-missing:${workspaceId}:${sessionId}:${restoredRevision}:${sessionLinkId}`;
+}
+
+const REPLACED_COPY: Record<
+  UserLocale,
+  {
+    merged: string;
+    left: Record<keyof ReplacedBase, (count: number) => string>;
+    kept: string;
+  }
+> = {
+  ko: {
+    merged:
+      "이 세션이 시작한 커밋이 저장소에서 사라져서, 브랜치의 지금 코드에 바꾼 것을 합쳤어요.",
+    left: {
+      conflicts: (n) => `겹친 ${n}곳은 파일에 충돌 표시를 해 두었어요.`,
+      kept: (n) =>
+        `파일 ${n}개는 브랜치의 것을 두었어요. 전에 바꾼 내용이 있으면 옆의 \`.recovered\` 파일에 있어요.`,
+      commits: (n) =>
+        `push하지 않았던 커밋 ${n}개는 커밋하지 않은 변경이 됐어요.`,
+      branches: (n) => `다른 브랜치 ${n}개의 커밋은 옮기지 않았어요.`,
+      stashes: (n) => `stash ${n}개는 옮기지 않았어요.`,
+    },
+    kept: "전의 체크포인트는 남겨 두었어요.",
+  },
+  ja: {
+    merged:
+      "このセッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。",
+    left: {
+      conflicts: (n) => `重なった ${n} か所はファイルに競合の印を残しました。`,
+      kept: (n) =>
+        `${n} 件のファイルはブランチの内容のままです。以前の変更があれば、隣の \`.recovered\` ファイルにあります。`,
+      commits: (n) =>
+        `push していなかったコミット ${n} 件は、未コミットの変更になりました。`,
+      branches: (n) => `他のブランチ ${n} 件のコミットは移していません。`,
+      stashes: (n) => `stash ${n} 件は移していません。`,
+    },
+    kept: "以前のチェックポイントは残しています。",
+  },
+  en: {
+    merged:
+      "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now.",
+    left: {
+      conflicts: (n) => `Conflicts are marked in the files (${n}).`,
+      kept: (n) =>
+        `Files kept as the branch has them: ${n}. Where the session had its own version, it is beside them as \`.recovered\`.`,
+      commits: (n) => `Commits not pushed, now uncommitted changes: ${n}.`,
+      branches: (n) => `Other branches whose commits were not carried: ${n}.`,
+      stashes: (n) => `Stash entries not carried: ${n}.`,
+    },
+    kept: "The earlier checkpoint is kept.",
+  },
+};
+
+export function workspaceReplacedNoticeText(
+  locale: UserLocale | null | undefined,
+  replaced: ReplacedBase,
+): string {
+  const copy = REPLACED_COPY[locale ?? DEFAULT_USER_LOCALE];
+  return [
+    copy.merged,
+    ...(
+      ["conflicts", "kept", "commits", "branches", "stashes"] as const
+    ).flatMap((key) =>
+      replaced[key] > 0 ? [copy.left[key](replaced[key])] : [],
+    ),
+    copy.kept,
+  ].join(" ");
+}
+
+/** One post per checkpoint the repository would not give the base of. */
+export function remoteBaseRefusedDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  checkpointRevision: number,
+  sessionLinkId: string,
+): string {
+  return `remote-base-refused:${workspaceId}:${sessionId}:${checkpointRevision}:${sessionLinkId}`;
+}
+
+const REFUSED_COPY: Record<UserLocale, string> = {
+  ko: "저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 체크포인트에 그대로 있어요. 접근 권한을 되돌린 뒤 '복원 다시 시도'를 눌러 주세요.",
+  ja: "リポジトリにアクセスできないため、セッションを続けられません。変更したファイルはチェックポイントに残っています。アクセス権を戻してから「復元を再試行」を押してください。",
+  en: "The session cannot go on because its repository cannot be reached. The changed files are still in the checkpoint. Give the access back, then choose Retry the restore.",
+};
+
+export function remoteBaseRefusedNoticeText(
+  locale: UserLocale | null | undefined,
+): string {
+  return REFUSED_COPY[locale ?? DEFAULT_USER_LOCALE];
+}
 
 /** The stash entries a restore did not bring back, each reason with its count. */
 export function checkpointStashNoticeText(

@@ -13,6 +13,7 @@ import type {
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  ReplacedBase,
   RuntimeKind,
   SanitizedToolDecision,
   SessionExtension,
@@ -785,6 +786,8 @@ export type ReadyInput = {
   unrestoredPaths?: { paths: readonly string[]; count: number };
   /** Stash entries that checkpoint did not carry, by reason; told once per revision. */
   stashLeftOut?: StashLeftOut;
+  /** That checkpoint's changes were merged onto a new base; told once. */
+  replacedBase?: ReplacedBase & { revision: number };
 };
 export type ReadyResult =
   // `activated` when this report completed a resume from `paused`.

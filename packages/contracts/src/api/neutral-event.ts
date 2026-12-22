@@ -72,6 +72,48 @@ export function unrestoredPathsOf(
 export const WORKSPACE_STASH_NOT_RESTORED_SUBTYPE =
   "workspace_stash_not_restored";
 
+export const WORKSPACE_BASE_MISSING_SUBTYPE = "workspace_base_missing";
+
+/**
+ * What merging a checkpoint onto a branch that moved on could not settle or
+ * carry, when the commit the checkpoint stood on was gone.
+ */
+export type ReplacedBase = {
+  /** Conflicts left marked in files. */
+  conflicts: number;
+  /** Files kept as the branch has them. */
+  kept: number;
+  /** Commits not pushed, which are uncommitted changes now. */
+  commits: number;
+  /** Other local branches whose commits stay in the old checkpoint only. */
+  branches: number;
+  /** Stash entries that stay in the old checkpoint only. */
+  stashes: number;
+};
+
+/** What a `workspace_base_missing` event says; null for anything else. */
+export function replacedBaseOf(data: unknown): ReplacedBase | null {
+  const record = asRecord(data);
+  if (
+    record === null ||
+    record.type !== "system" ||
+    record.subtype !== WORKSPACE_BASE_MISSING_SUBTYPE
+  ) {
+    return null;
+  }
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0
+      ? value
+      : 0;
+  return {
+    conflicts: count(record.conflicts),
+    kept: count(record.kept),
+    commits: count(record.commits),
+    branches: count(record.branches),
+    stashes: count(record.stashes),
+  };
+}
+
 /** Why stash entries a checkpoint did not carry are not in the workspace. */
 export type StashLeftOut = {
   /** Held files .gitignore leaves out, so the checkpoint never took them. */

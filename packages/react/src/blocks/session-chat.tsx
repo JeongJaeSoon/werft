@@ -8,6 +8,7 @@ import {
   isNoApproverNotice,
   presentTurnEvent,
   type SessionEgressDenial,
+  replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
@@ -324,7 +325,8 @@ export function chatItems(
         });
       } else if (
         unrestoredPathsOf(payload.data) !== null ||
-        stashLeftOutOf(payload.data) !== null
+        stashLeftOutOf(payload.data) !== null ||
+        replacedBaseOf(payload.data) !== null
       ) {
         // What a restore left out is gone from disk; the person may be
         // counting on it, so it is said in the conversation.

@@ -504,10 +504,12 @@ export class WorkerStartup {
     }
     this.reportStartup();
     this.unrestoredLine = leftOutInputLine(claim.runtime_config);
-    if (claim.restore === null) return true;
+    // Set for a workspace brought back alone too, which has no `restore`.
+    const replaced = plan.replacedBase;
+    if (claim.restore === null && replaced === undefined) return true;
     const restored =
       plan.mode === "resume"
-        ? (plan.restoredRevision ?? claim.restore.revision)
+        ? (plan.restoredRevision ?? claim.restore?.revision ?? null)
         : null;
     const unrestored =
       plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
@@ -519,11 +521,21 @@ export class WorkerStartup {
       this.unrestoredLine,
       unrestored,
       stash,
+      replaced,
     );
+    let base = replaced && {
+      revision: replaced.revision,
+      conflicts: replaced.conflicts,
+      kept: replaced.kept.length,
+      commits: replaced.commits.length,
+      branches: replaced.branches.length,
+      stashes: replaced.stashes,
+    };
     const ready = (paths: typeof unrestored, left: typeof stash) =>
       this.deps.options.gateway.ready({
         ...this.deps.scope,
         restored_revision: restored,
+        ...(base === undefined ? {} : { replaced_base: base }),
         ...(paths === undefined ? {} : { unrestored_paths: paths }),
         ...(left === undefined
           ? {}
@@ -545,11 +557,16 @@ export class WorkerStartup {
     ): Promise<{ activated: boolean }> =>
       ready(paths, left).catch((error: unknown) => {
         if (
-          (paths === undefined && left === undefined) ||
+          (paths === undefined && left === undefined && base === undefined) ||
           !(error instanceof WorkerGatewayRequestError) ||
           error.code !== "BAD_REQUEST"
         ) {
           throw error;
+        }
+        // The newest field goes first.
+        if (base !== undefined) {
+          base = undefined;
+          return tell(paths, left);
         }
         return left !== undefined && paths !== undefined
           ? tell(paths, undefined)

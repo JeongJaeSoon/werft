@@ -8,12 +8,22 @@ import type { ReadyInput } from "./ports/worker-unit-of-work.ts";
 export function readyLeftOut(
   request: Pick<
     WorkerReadyRequest,
-    "restored_revision" | "unrestored_paths" | "stash_left_out"
+    | "restored_revision"
+    | "unrestored_paths"
+    | "stash_left_out"
+    | "replaced_base"
   >,
-): Pick<ReadyInput, "unrestoredPaths" | "stashLeftOut"> {
-  if (request.restored_revision === null) return {};
+): Pick<ReadyInput, "unrestoredPaths" | "stashLeftOut" | "replacedBase"> {
   const { unrestored_paths: paths, stash_left_out: stash } = request;
+  // A workspace brought back alone reports no restored revision, and may
+  // still have been merged onto a new base.
+  const replaced =
+    request.replaced_base === undefined
+      ? {}
+      : { replacedBase: request.replaced_base };
+  if (request.restored_revision === null) return replaced;
   return {
+    ...replaced,
     ...(paths === undefined ? {} : { unrestoredPaths: paths }),
     ...(stash === undefined
       ? {}

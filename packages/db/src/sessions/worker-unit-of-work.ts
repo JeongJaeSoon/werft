@@ -247,6 +247,7 @@ import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   boundedReason,
   RESTORE_FAILURES_CLEARED,
+  noticeRemoteBaseRefused,
   recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
@@ -3594,12 +3595,13 @@ export function createPostgresWorkerUnitOfWork(
         })();
         // Told only of a restore the session goes on from: one refused as
         // the wrong revision fails the resume instead.
-        if (result.outcome === "ok" && input.restoredRevision !== null) {
+        const told = input.restoredRevision ?? input.replacedBase?.revision;
+        if (result.outcome === "ok" && told !== undefined) {
           await recordRestoreLeftOut(tx, notices, {
             ...input,
             sessionId: session.id,
             attemptId: fence.attemptId,
-            restoredRevision: input.restoredRevision,
+            restoredRevision: told,
           });
         }
         return result;
@@ -3722,6 +3724,9 @@ export function confirmExecutionGone(
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
+      if (startupOutcome === "recovery_required") {
+        await noticeRemoteBaseRefused(tx, sources.notices, session.id);
+      }
       // Stamped no earlier than the observation it rests on.
       const observedAt =
         observed?.observedAt && observed.observedAt > now

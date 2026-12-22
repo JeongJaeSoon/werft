@@ -1,6 +1,8 @@
 import {
   type SessionAttention,
+  type ReplacedBase,
   type StashLeftOut,
+  WORKSPACE_BASE_MISSING_SUBTYPE,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
@@ -11,6 +13,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  checkpoints,
   events,
   receipts,
   sessions,
@@ -41,6 +44,8 @@ export const RESTORE_FAILURE_LIMIT = 3;
  * (`isUnsupportedFeaturesReason`), which keeps the worker's reason.
  */
 export const INCOMPATIBLE_CHECKPOINT_REASON = "incompatible_checkpoint";
+/** What a worker releases with when its repository refused the base fetch. */
+const REMOTE_BASE_REFUSED_REASON = "remote_base_refused";
 
 /**
  * Only a retracted worker image restores the checkpoint: it waits for an
@@ -191,6 +196,35 @@ export async function recordStartupFailure(
     now,
   });
   return "recovery_required";
+}
+
+/**
+ * Tells the thread why a session stopped, when it was its repository refusing
+ * the fetch its checkpoint needs; once per checkpoint.
+ */
+export async function noticeRemoteBaseRefused(
+  tx: Database,
+  notices: SessionThreadNotices,
+  sessionId: string,
+): Promise<void> {
+  const [session] = await tx
+    .select({
+      reason: sessions.restoreFailureReason,
+      revision: sessions.checkpointRevision,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (
+    session?.reason !== REMOTE_BASE_REFUSED_REASON ||
+    session.revision === null
+  ) {
+    return;
+  }
+  await notices.enqueueRemoteBaseRefusedNotices(tx, {
+    sessionId,
+    checkpointRevision: session.revision,
+  });
 }
 
 /**
@@ -362,10 +396,37 @@ export async function recordRestoreLeftOut(
     restoredRevision: number;
     unrestoredPaths?: { paths: readonly string[]; count: number } | undefined;
     stashLeftOut?: StashLeftOut | undefined;
+    replacedBase?: (ReplacedBase & { revision: number }) | undefined;
     now: Date;
   },
 ): Promise<void> {
   const { sessionId, restoredRevision } = input;
+  if (input.replacedBase !== undefined) {
+    const { revision, ...replacedBase } = input.replacedBase;
+    await recordOncePerRevision(
+      tx,
+      WORKSPACE_BASE_MISSING_SUBTYPE,
+      { ...input, restoredRevision: revision },
+      replacedBase,
+    );
+    // The merged files may be edited away: the checkpoint they came from is
+    // kept from collection.
+    await tx
+      .update(checkpoints)
+      .set({ contextRetiredAt: input.now })
+      .where(
+        and(
+          eq(checkpoints.sessionId, sessionId),
+          eq(checkpoints.revision, revision),
+          isNull(checkpoints.contextRetiredAt),
+        ),
+      );
+    await notices.enqueueWorkspaceReplacedNotices(tx, {
+      sessionId,
+      restoredRevision: revision,
+      replacedBase,
+    });
+  }
   if (input.unrestoredPaths !== undefined && input.unrestoredPaths.count > 0) {
     const unrestored = {
       paths: [...input.unrestoredPaths.paths],

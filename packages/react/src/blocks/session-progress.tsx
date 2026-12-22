@@ -232,7 +232,11 @@ export function blockedReason(
     case "RESTORE_FAILED":
       return attention.retry_at === null
         ? {
-            text: `${t("session.blocked.restoreFailed")} ${decision(null)}`,
+            text: `${t(
+              attention.reason === "remote_base_refused"
+                ? "session.blocked.remoteBaseRefused"
+                : "session.blocked.restoreFailed",
+            )} ${decision(null)}`,
             agent: false,
           }
         : { text: t("session.blocked.reopening"), agent: false, pending: true };

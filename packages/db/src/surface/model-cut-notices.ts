@@ -3,6 +3,7 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   type ReleaseUnappliedReason,
+  type ReplacedBase,
   type StashLeftOut,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -12,6 +13,10 @@ import {
   checkpointFallbackNoticeText,
   checkpointStashDedupeKey,
   checkpointStashNoticeText,
+  remoteBaseRefusedDedupeKey,
+  remoteBaseRefusedNoticeText,
+  workspaceReplacedDedupeKey,
+  workspaceReplacedNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
   checkpointTranscriptFullDedupeKey,
@@ -327,6 +332,50 @@ export function enqueueCheckpointStashNotices(
   });
 }
 
+/**
+ * The thread hears that a checkpoint's changes were merged onto a new base;
+ * once per revision brought back.
+ */
+export function enqueueWorkspaceReplacedNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    restoredRevision: number;
+    replacedBase: ReplacedBase;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => workspaceReplacedNoticeText(locale, input.replacedBase),
+    dedupeKey: (workspaceId, linkId) =>
+      workspaceReplacedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session stopped because its repository refused
+ * the fetch its checkpoint needs.
+ */
+export function enqueueRemoteBaseRefusedNotices(
+  tx: Database,
+  input: { sessionId: string; checkpointRevision: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: remoteBaseRefusedNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      remoteBaseRefusedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.checkpointRevision,
+        linkId,
+      ),
+  });
+}
+
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRepositoryStop(tx, { sessionId, repository, reason }) {
@@ -350,6 +399,8 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
   enqueueCheckpointStashNotices,
+  enqueueWorkspaceReplacedNotices,
+  enqueueRemoteBaseRefusedNotices,
 };
 
 async function enqueueThreadNotice(
