@@ -7,6 +7,7 @@ export * from "./action/ports/github-api.ts";
 export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
 export * from "./extensions/api-connections/service.ts";
+export * from "./extensions/api-connections/stand-in.ts";
 export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";

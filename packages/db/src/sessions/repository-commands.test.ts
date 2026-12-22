@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GITHUB_CEILING_DEFAULT, isRecord } from "@werft-ai/contracts";
 import {
+  apiConnectionStandIn,
   createWerftMcpServer,
   environmentStopped,
   repositoryCommandsPart,
+  SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { testDatabaseUrl, withTempDatabase } from "@werft-ai/testkit/postgres";
@@ -146,7 +149,13 @@ afterEach(async () => {
 
 test("only names cross the API connection boundary and history holds no commands or variable values", async () => {
   queries.length = 0;
-  const response = await claimRepositoryEnvironment(db, scope, true, false);
+  const response = await claimRepositoryEnvironment(
+    db,
+    scope,
+    true,
+    false,
+    null,
+  );
   expect(response).toEqual({
     session_environment: [
       { name: "STAGE", value: publicValue, source: "repository_file" },
@@ -218,7 +227,9 @@ test("a public-looking API connection name is excluded from claim and marked sec
       start: [],
     },
   });
-  expect(await claimRepositoryEnvironment(db, scope, true, false)).toEqual({
+  expect(
+    await claimRepositoryEnvironment(db, scope, true, false, null),
+  ).toEqual({
     session_environment: [
       { name: "STAGE", value: publicValue, source: "repository_file" },
     ],
@@ -229,14 +240,62 @@ test("a public-looking API connection name is excluded from claim and marked sec
 });
 
 test("old workers receive only safe values in the prompt, and a stale fence gets neither", async () => {
-  expect(await claimRepositoryEnvironment(db, scope, false, false)).toEqual({});
+  expect(
+    await claimRepositoryEnvironment(db, scope, false, false, null),
+  ).toEqual({});
   const stale = { ...scope, auth_revision: 10 };
-  expect(await claimRepositoryEnvironment(db, stale, true, true)).toEqual({});
+  expect(await claimRepositoryEnvironment(db, stale, true, true, null)).toEqual(
+    {},
+  );
   expect(await repositoryTurnInstructions(db, stale, 1)).toBeNull();
   const line = await repositoryTurnInstructions(db, scope, 1);
   expect(line).toContain(publicValue);
   expect(line).not.toContain(secret);
   expect(line).not.toContain("forbidden");
+});
+
+test("a connection turned on for the agent reaches the session as its stand-in once it has a key", async () => {
+  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  await db.delete(schema.repositoryConfigs);
+  const [connection] = await db.select().from(schema.apiConnections);
+  const [session] = await db.select().from(schema.sessions);
+  if (!connection || !session) throw new Error("missing seed");
+  const { id: connectionId, workspaceId } = connection;
+  const { agentId } = await releaseAgent(db, session.agentReleaseId);
+  const claim = () =>
+    claimRepositoryEnvironment(db, scope, true, true, secretKey);
+  const standIn = {
+    session_environment: [
+      {
+        name: "ACCESS_TOKEN",
+        value: apiConnectionStandIn(
+          secretKey,
+          { sessionId: id, connectionId, fieldNo: 1 },
+          { fakePrefix: "", fakeLength: null },
+        ),
+        source: "api_connection",
+      },
+    ],
+  };
+  const key = { connectionId, workspaceId };
+
+  await db
+    .insert(schema.apiConnectionKeys)
+    .values({ ...key, subject: "workspace" });
+  expect(await claim()).toEqual({});
+
+  await db.insert(schema.agentApiConnections).values({ ...key, agentId });
+  expect(await claim()).toEqual(standIn);
+
+  await db
+    .update(schema.apiConnectionKeys)
+    .set({ subject: `agent:${crypto.randomUUID()}` });
+  expect(await claim()).toEqual({});
+
+  await db
+    .update(schema.apiConnectionKeys)
+    .set({ subject: `agent:${agentId.toLowerCase()}` });
+  expect(await claim()).toEqual(standIn);
 });
 
 const grant = { sessionId: id, attemptId: scope.attempt_id };
@@ -268,14 +327,14 @@ async function deliver(sequence: number, canReport = true) {
       status: "running",
       message: "again",
     });
-  await claimRepositoryEnvironment(db, scope, true, canReport);
+  await claimRepositoryEnvironment(db, scope, true, canReport, null);
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
 
 test("an attempt that supports reporting cannot report a delivery that does not", async () => {
   const store = createPostgresRepositoryCommandStore(db);
   await deliver(1, false);
-  await claimRepositoryEnvironment(db, scope, true, true);
+  await claimRepositoryEnvironment(db, scope, true, true, null);
   expect(
     (await db.select().from(schema.attempts))[0]?.reportsRepositoryCommands,
   ).toBe(true);
@@ -484,7 +543,7 @@ test.skipIf(!testDatabaseUrl())(
       try {
         const pg = postgres(pool, { schema });
         await seed(pg);
-        await claimRepositoryEnvironment(pg, scope, true, true);
+        await claimRepositoryEnvironment(pg, scope, true, true, null);
         await repositoryTurnInstructions(pg, scope, 1);
         const store = createPostgresRepositoryCommandStore(pg);
         const outcomes = await Promise.all([

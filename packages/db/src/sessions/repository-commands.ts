@@ -1,14 +1,18 @@
 import { brandedAttemptIdSchema, type WorkerScope } from "@werft-ai/contracts";
 import {
+  apiConnectionStandIn,
   type CommandSource,
   type EnvironmentRun,
   firstRepositoryStop,
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
+  type SecretKey,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
+import { agentApiConnectionFields } from "../extensions/api-connections/agent-fields.ts";
 import type { Database } from "../queries.ts";
 import {
   apiConnectionFields,
@@ -59,16 +63,42 @@ async function sources(db: Database, sessionId: string) {
   );
 }
 
-/** The gate has already refreshed the branches. Keep only capability flags on the attempt. */
+/** A stand-in under each variable name of the agent's connections. */
+async function connectionStandIns(
+  db: Database,
+  secretKey: SecretKey,
+  of: { sessionId: string; workspaceId: string; agentId: string },
+) {
+  const fields = await agentApiConnectionFields(db, of);
+  return fields.map((field) => ({
+    name: field.envName,
+    value: apiConnectionStandIn(
+      secretKey,
+      { sessionId: of.sessionId, ...field },
+      field,
+    ),
+    source: "api_connection" as const,
+  }));
+}
+
+/**
+ * The gate has already refreshed the branches. Keep only capability flags on
+ * the attempt. An installation with no secret key stores no connection key,
+ * so it has no stand-in to hand out.
+ */
 export async function claimRepositoryEnvironment(
   db: Database,
   scope: WorkerScope,
   acceptsEnvironment: boolean,
   reportsResults: boolean,
+  secretKey: SecretKey | null,
 ) {
   return db.transaction(async (tx) => {
     const [session] = await tx
-      .select({ workspaceId: sessions.workspaceId })
+      .select({
+        workspaceId: sessions.workspaceId,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
+      })
       .from(sessions)
       .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
       .where(currentAttempt(scope))
@@ -82,18 +112,27 @@ export async function claimRepositoryEnvironment(
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
+    const standIns =
+      secretKey === null || session.agentId === null
+        ? []
+        : await connectionStandIns(tx, secretKey, {
+            sessionId: scope.session_id,
+            workspaceId: session.workspaceId,
+            agentId: session.agentId,
+          });
     const configs = await sources(tx, scope.session_id);
-    if (!configs.length) return {};
-    const connectionNames = await connectionEnvironmentNames(
-      tx,
-      session.workspaceId,
-    );
+    const connectionNames = configs.length
+      ? await connectionEnvironmentNames(tx, session.workspaceId)
+      : new Set<string>();
     const { env } = mergeWerftConfigs(configs, { connectionNames });
-    const entries = Object.entries(env).map(([name, value]) => ({
-      name,
-      value,
-      source: "repository_file" as const,
-    }));
+    const entries = [
+      ...Object.entries(env).map(([name, value]) => ({
+        name,
+        value,
+        source: "repository_file" as const,
+      })),
+      ...standIns,
+    ];
     return entries.length ? { session_environment: entries } : {};
   });
 }
