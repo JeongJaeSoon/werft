@@ -1,0 +1,166 @@
+{{/*
+The two admission policies and their bindings, drawn while a docker
+namespace is (ap.dockerNamespaces, current or previous). Cluster-scoped, so
+named for the namespace and fullname both, as the node reader is, and kept
+on uninstall with the namespace they guard: a namespace labelled privileged
+is never left without them.
+*/}}
+{{- define "ap.dockerPolicies" -}}
+{{- $docker := include "ap.dockerNamespaces" . | fromJson -}}
+{{- $dockerNamespaces := compact (list $docker.current $docker.previous) -}}
+{{- $workers := include "ap.workerNamespaces" . | fromJson -}}
+{{- $workerNamespaces := compact (list $workers.current $workers.previous) -}}
+{{- $vm := (include "ap.workerRuntimeClasses" . | fromJson).vm -}}
+{{- $installation := include "ap.installationId" . -}}
+{{- $suffix := printf "%s/%s" .Release.Namespace (include "ap.fullname" .) | sha256sum | trunc 10 -}}
+{{- $dockerPods := printf "%s-docker-pods-%s" (include "ap.fullname" .) $suffix -}}
+{{- $noPrivileged := printf "%s-workers-no-privileged-%s" (include "ap.fullname" .) $suffix -}}
+{{- $privileged := "has(c.securityContext) && has(c.securityContext.privileged) && c.securityContext.privileged" -}}
+{{- $match := dict "resourceRules" (list (dict "apiGroups" (list "") "apiVersions" (list "v1") "operations" (list "CREATE" "UPDATE") "resources" (list "pods" "pods/ephemeralcontainers"))) -}}
+# Every Pod in a docker namespace, whoever makes it: the highest level's VM
+# only, with the worker labels (so the worker NetworkPolicy holds it), nothing
+# of the node's, the worker's ServiceAccount without a token, privileged only
+# in the slot named docker, which runs the chart's image, and the worker slot
+# as the scheduler makes it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $dockerPods }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    {{- toYaml $match | nindent 4 }}
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers
+        + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+        + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])
+  validations:
+    - expression: >-
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ $vm | quote }}
+      message: {{ printf "a Pod in the docker namespace runs only under RuntimeClass %s (worker.vm.runtimeClassName)" $vm | quote }}
+    - expression: >-
+        has(object.metadata.labels)
+        && 'app.kubernetes.io/part-of' in object.metadata.labels
+        && object.metadata.labels['app.kubernetes.io/part-of'] == 'werft'
+        && 'app.kubernetes.io/component' in object.metadata.labels
+        && object.metadata.labels['app.kubernetes.io/component'] == 'worker'
+        && 'werft.installation' in object.metadata.labels
+        && object.metadata.labels['werft.installation'] == {{ $installation | quote }}
+      message: a Pod in the docker namespace carries the worker labels, so the worker NetworkPolicy holds it
+    - expression: >-
+        !(has(object.spec.hostNetwork) && object.spec.hostNetwork)
+        && !(has(object.spec.hostPID) && object.spec.hostPID)
+        && !(has(object.spec.hostIPC) && object.spec.hostIPC)
+        && variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))
+      message: a Pod in the docker namespace takes no host network, PID, IPC or port
+    - expression: >-
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.persistentVolumeClaim) || has(v.ephemeral) || has(v.emptyDir)))
+        && variables.containers.all(c, !has(c.volumeDevices))
+      message: a Pod in the docker namespace mounts only PVCs, ephemeral volumes and emptyDir, and no device
+    - expression: >-
+        !has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0
+      message: a Pod in the docker namespace takes no ephemeral container
+    - expression: >-
+        object.spec.containers.all(c, c.name == 'docker' || !({{ $privileged }}))
+        && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, !({{ $privileged }})))
+      message: in the docker namespace only the container named docker is privileged
+    - expression: >-
+        object.spec.containers.filter(c, c.name == 'worker').all(c, has(c.securityContext)
+          && has(c.securityContext.privileged) && !c.securityContext.privileged
+          && has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation
+          && has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot
+          && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop)
+          && 'ALL' in c.securityContext.capabilities.drop)
+      message: the worker container in the docker namespace is not privileged, does not escalate, runs as non-root and drops ALL capabilities
+    - expression: >-
+        has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken
+        && has(object.spec.serviceAccountName) && object.spec.serviceAccountName == {{ printf "%s-worker" (include "ap.fullname" .) | quote }}
+      message: {{ printf "a Pod in the docker namespace runs as %s-worker and mounts no ServiceAccount token" (include "ap.fullname" .) | quote }}
+    - expression: >-
+        object.spec.containers.filter(c, c.name == 'docker').all(c, c.image == {{ include "ap.dockerImage" . | quote }})
+      message: {{ printf "the docker container runs %s (worker.vm.docker.image) alone" (include "ap.dockerImage" .) | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $dockerPods }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  policyName: {{ $dockerPods }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: {{ toJson $dockerNamespaces }}
+---
+# No privileged container in a worker namespace: the scheduler makes none
+# there, so a docker slot starts only in a docker namespace, on the VM.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $noPrivileged }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    {{- toYaml $match | nindent 4 }}
+  validations:
+    - expression: >-
+        (object.spec.containers
+          + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+          + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : []))
+        .all(c, !({{ $privileged }}))
+      message: {{ printf "a worker namespace takes no privileged container; docker sessions run in %s" (join ", " $dockerNamespaces) | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $noPrivileged }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  policyName: {{ $noPrivileged }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: {{ toJson $workerNamespaces }}
+    {{- if has .Release.Namespace $workerNamespaces }}
+    # Workers in the release namespace (an install from before the worker
+    # namespace): only theirs, so the api, the database and the rest there
+    # are not held to it.
+    objectSelector:
+      matchLabels:
+        app.kubernetes.io/part-of: werft
+        app.kubernetes.io/component: worker
+        werft.installation: {{ $installation | quote }}
+    {{- end }}
+{{- end -}}
+
+{{/*
+A hash of the docker rules as drawn (the policies above and the docker
+namespace's worker NetworkPolicy), for the scheduler: rules redrawn change
+it, so docker Pods are replaced and their gate is checked again.
+*/}}
+{{- define "ap.dockerPolicyDigest" -}}
+{{- $docker := include "ap.dockerNamespaces" . | fromJson -}}
+{{- print (include "ap.dockerPolicies" .) (include "ap.workerNetworkPolicy" (dict "root" . "namespace" $docker.current "docker" true)) | sha256sum -}}
+{{- end -}}

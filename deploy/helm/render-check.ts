@@ -25,6 +25,7 @@ import {
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import { nextWorkersGate } from "./next-workers-gate.ts";
+import { checkWorkerDocker } from "./render-check-docker.ts";
 import {
   checkWorkerNamespace,
   NOT_JUDGED,
@@ -1527,6 +1528,7 @@ const ISOLATION_ENV = [
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
   "EXECUTION_WORKER_LOWEST_ISOLATION",
+  "EXECUTION_K8S_DOCKER_NAMESPACE",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
@@ -6818,6 +6820,7 @@ function checkTestExamples(): string[] {
 }
 errors.push(...checkTestExamples());
 errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
+errors.push(...(await checkWorkerDocker(chart, ciDigests)));
 // The isolation check's hook, in a worker namespace of its own, mounts a token
 // and so is held to the same Pod rules as the other workloads.
 errors.push(

@@ -195,9 +195,52 @@ namespaceSelector:
 {{- end -}}
 {{- end -}}
 
-{{/* NetworkPolicy peers for the worker Pods, in each worker namespace (ap.workerNamespaces). */}}
+{{/* The worker NetworkPolicy in .namespace; a .docker one reaches the api through the proxy alone. */}}
+{{- define "ap.workerNetworkPolicy" -}}
+{{- $namespace := .namespace -}}
+{{- $release := .root.Release.Namespace -}}
+{{- with .root -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ap.fullname" . }}-worker
+  {{- if ne $namespace $release }}
+  namespace: {{ $namespace }}
+  {{- end }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ include "ap.installationId" . | quote }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ap.selectorLabels" (dict "root" . "component" "egress-proxy") | nindent 14 }}
+          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
+      ports:
+        - {protocol: TCP, port: 3128}
+        - {protocol: TCP, port: 3129}
+    {{- if and .Values.networkPolicy.worker.allowDirectGateway (not $.docker) }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
+          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
+      ports:
+        - {protocol: TCP, port: 3200}
+    {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* NetworkPolicy peers for the worker Pods, in each worker namespace (ap.workerNamespaces) and the .docker ones when given. */}}
 {{- define "ap.workerPeers" -}}
-{{- range $namespace := compact (list $.workers.current $.workers.previous) }}
+{{- range $namespace := compact (concat (list $.workers.current $.workers.previous) (default list $.docker)) }}
 - podSelector:
     matchLabels:
       app.kubernetes.io/part-of: werft
@@ -337,6 +380,89 @@ second fence.
 {{- fail (printf "worker.vm.runtimeClassName must differ from worker.runtimeClassName (both are %q): leave worker.vm.runtimeClassName empty, or name another RuntimeClass there" $vm) -}}
 {{- end -}}
 {{- dict "standard" $standard "vm" $vm | toJson -}}
+{{- end -}}
+
+{{/*
+The docker sessions' namespaces, as JSON {"current": <namespace or "">,
+"previous": <namespace or "">}. "current" is set while
+worker.vm.docker.enabled is on. Docker runs as root in a privileged slot of a
+Pod that only the highest level's VM may hold, so the render fails without
+what fences it there: that RuntimeClass, NetworkPolicy,
+ValidatingAdmissionPolicy (Kubernetes 1.30), and a namespace of its own. The
+RuntimeClass is looked up only where lookup answers; under `helm template`
+NOTES says so.
+"previous" is the one the deployed scheduler used that docker no longer uses
+(turned off, or renamed). It stays drawn, labelled restricted and still under
+the rules, so no namespace is left labelled privileged without them; it goes
+at the first upgrade that finds no worker or workspace there. The scheduler
+carries both, as it does the worker namespaces; under `helm template` nothing
+is read, so there an old name is not drawn.
+*/}}
+{{- define "ap.dockerNamespaces" -}}
+{{- $vm := (include "ap.workerRuntimeClasses" . | fromJson).vm -}}
+{{- $docker := dig "docker" dict (default dict .Values.worker.vm) -}}
+{{- $enabled := dig "enabled" false $docker -}}
+{{- if not (kindIs "bool" $enabled) -}}
+{{- fail (printf "worker.vm.docker.enabled must be true or false (got %q)" (toString $enabled)) -}}
+{{- end -}}
+{{- $deployed := "" -}}
+{{- $deployedPrevious := "" -}}
+{{- $found := lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-scheduler" (include "ap.fullname" .)) -}}
+{{- range ($found | default dict | dig "spec" "template" "spec" "containers" list) -}}
+{{- if eq .name "scheduler" -}}
+{{- range .env -}}
+{{- if eq .name "EXECUTION_K8S_DOCKER_NAMESPACE" }}{{ $deployed = .value | default "" }}{{ end -}}
+{{- if eq .name "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE" }}{{ $deployedPrevious = .value | default "" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $current := "" -}}
+{{- if $enabled -}}
+{{- if not $vm -}}
+{{- fail "worker.vm.docker.enabled needs worker.vm.runtimeClassName: docker sessions run only in the highest level's VM (Kata); name its RuntimeClass first" -}}
+{{- end -}}
+{{- if not .Values.networkPolicy.enabled -}}
+{{- fail "worker.vm.docker.enabled needs networkPolicy.enabled: docker runs as root in its VM, and only the worker NetworkPolicy keeps it to the egress proxy" -}}
+{{- end -}}
+{{- if not (semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version) -}}
+{{- fail (printf "worker.vm.docker.enabled needs Kubernetes 1.30 or newer (got %s): the rules that keep privileged Pods to the VM are ValidatingAdmissionPolicies" .Capabilities.KubeVersion.Version) -}}
+{{- end -}}
+{{- $workers := include "ap.workerNamespaces" . | fromJson -}}
+{{- $name := dig "namespace" "name" "" $docker | default (printf "%s-docker" .Release.Namespace | trunc 63 | trimSuffix "-") -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $name) -}}
+{{- fail (printf "worker.vm.docker.namespace.name must be a namespace name (got %q)" $name) -}}
+{{- end -}}
+{{- if has $name (list .Release.Namespace $workers.current $workers.previous) -}}
+{{- fail (printf "worker.vm.docker.namespace.name %q must be a namespace of its own, not the release's or a worker namespace: the rules there take privileged Pods only on the VM" $name) -}}
+{{- end -}}
+{{- if and (lookup "v1" "ServiceAccount" .Release.Namespace "default") (not (lookup "node.k8s.io/v1" "RuntimeClass" "" $vm)) -}}
+{{- fail (printf "worker.vm.docker.enabled: the cluster has no RuntimeClass %q (worker.vm.runtimeClassName)" $vm) -}}
+{{- end -}}
+{{- $current = $name -}}
+{{- end -}}
+{{- $held := "" -}}
+{{- if and $deployedPrevious (ne $deployedPrevious $current) -}}
+{{- $held = include "ap.holdsWorkers" (dict "root" . "namespace" $deployedPrevious) -}}
+{{- end -}}
+{{- $previous := "" -}}
+{{- if and $deployed (ne $deployed $current) -}}
+{{- if $held -}}
+{{- fail (printf "worker.vm.docker: docker sessions are still leaving %s, and %s is under the docker rules too; turning docker off or renaming its namespace again waits until none is left in %s" $deployedPrevious $deployed $deployedPrevious) -}}
+{{- end -}}
+{{- $previous = $deployed -}}
+{{- else if $held -}}
+{{- $previous = $deployedPrevious -}}
+{{- end -}}
+{{- dict "current" $current "previous" $previous | toJson -}}
+{{- end -}}
+
+{{/* The docker slot's image, pinned by digest: the one image the docker namespace runs privileged. */}}
+{{- define "ap.dockerImage" -}}
+{{- $image := dig "docker" "image" "" (default dict .Values.worker.vm) | default "docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c" | toString | trim -}}
+{{- if not (regexMatch "^[^@[:space:]]+@sha256:[a-f0-9]{64}$" $image) -}}
+{{- fail (printf "worker.vm.docker.image must name an image by digest, <image>@sha256:<64 hex digits> (got %q)" $image) -}}
+{{- end -}}
+{{- $image -}}
 {{- end -}}
 
 {{/*
@@ -604,6 +730,9 @@ the api offer a level no worker runs under.
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
   "EXECUTION_WORKER_LOWEST_ISOLATION" "set worker.lowestIsolation"
+  "EXECUTION_K8S_DOCKER_NAMESPACE" "set worker.vm.docker"
+  "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE" "leave it out: the chart carries it while docker sessions leave a namespace"
+  "EXECUTION_K8S_DOCKER_POLICY_DIGEST" "leave it out: the chart hashes the docker rules it draws"
 -}}
 {{- range $name := sortAlpha $names -}}
 {{- if hasKey $keys $name -}}
