@@ -11,6 +11,7 @@ import {
   type SessionOverviewHeadMessages,
   type SessionOverviewRowMessages,
   type SessionOverviewRowProps,
+  sessionReminderOf,
   sessionWaitMessage,
   shortSessionId,
   useShownWait,
@@ -22,6 +23,7 @@ import {
   Badge,
   Code,
   cn,
+  formatClockTime,
   formatDuration,
   formatElapsed,
   type StatusDotStatus,
@@ -278,9 +280,20 @@ function Row({
     ) : (
       (finishedTurns ?? messages.unknown)
     );
+  const reminder = sessionReminderOf(session);
   const detail = [
     admission,
     waiting && since ? formatElapsed(since, locale, now) : null,
+    reminder?.state === "next"
+      ? `${t("session.chat.reminder.watching")} · ${t(
+          "session.chat.reminder.next",
+          {
+            time: formatClockTime(reminder.at, locale),
+          },
+        )}`
+      : reminder?.state === "paused"
+        ? t("session.chat.reminder.paused")
+        : null,
     session.admin_termination ? t("sessionList.adminStop") : null,
   ].filter((part) => part !== null);
   // A word apart from the status, in the cell's size, as the design's sub text.
