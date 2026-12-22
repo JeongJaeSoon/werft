@@ -129,6 +129,7 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
   egressAllowRequestSchema,
   egressCaStatusSchema,
@@ -291,6 +292,11 @@ import {
   passwordResetResponseSchema,
   patchGitHubRepositoryRequestSchema,
   pauseSessionRequestSchema,
+  permissionExportQuerySchema,
+  permissionExportSchema,
+  permissionPolicySnapshotSchema,
+  permissionPreviewRequestSchema,
+  permissionPreviewSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   pickAgentGitHubRepositoryRequestSchema,
@@ -555,6 +561,7 @@ import {
   workspaceMcpServerParamsSchema,
   workspaceMcpServerSchema,
   workspaceParamsSchema,
+  workspacePermissionsSchema,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_WINDOW_SEC,
@@ -591,6 +598,9 @@ const openApiDocumentResponseSchema = z.looseObject({
 
 // Request schemas are rendered as input (defaults optional); responses as output.
 const requestComponents = {
+  PermissionExportQuery: permissionExportQuerySchema,
+  PermissionPreviewRequest: permissionPreviewRequestSchema,
+  ReplaceWorkspacePermissionsRequest: permissionPolicySnapshotSchema,
   CreateSessionRequest: createSessionRequestSchema,
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
@@ -742,6 +752,11 @@ const requestComponents = {
   PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
+  WorkspacePermissions: workspacePermissionsSchema,
+  PermissionExport: permissionExportSchema,
+  PermissionPolicySnapshot: permissionPolicySnapshotSchema,
+  PermissionPreview: permissionPreviewSchema,
+  EffectivePermissions: effectivePermissionsSchema,
   ApiErrorResponse: apiErrorResponseSchema,
   ApiRootResponse: apiRootResponseSchema,
   HealthResponse: healthResponseSchema,
@@ -1825,6 +1840,20 @@ const ALL_SCOPES = [
   "sessions:control",
   "sessions:recover",
 ];
+const EXAMPLE_POLICY = {
+  version: 1,
+  workspace_id: EXAMPLE_WORKSPACE.id,
+  groups: [],
+  roles: [],
+  assignments: [
+    {
+      target: { kind: "user", id: EXAMPLE_USER_ID },
+      roles: [],
+      groups: [],
+      permissions: [{ action: "agent.create", effect: "deny" }],
+    },
+  ],
+};
 const EXAMPLE_TEAM_ID = "019a0000-0000-7000-8000-00000000b0a1";
 const EXAMPLE_TEAM_MEMBER_ID = "5b9e2d7c-1a4f-4c3b-9e8d-7f6a5b4c3d21";
 const EXAMPLE_TEAM = {
@@ -2560,9 +2589,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/audit/events",
     operationId: "listAuditEvents",
     tag: "Audit log",
-    summary: "List or export the workspace's audit log (admin only)",
+    summary: "List or export the workspace's audit log",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
     scope: "read",
     auth: "session",
     query: "ListAuditEventsQuery",
@@ -2607,9 +2636,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/audit/events/counts",
     operationId: "countAuditEvents",
     tag: "Audit log",
-    summary: "Count the audit rows a list would return, per kind (admin only)",
+    summary: "Count matching audit events by kind",
     description:
-      "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.",
+      "Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Requires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.",
     scope: "read",
     auth: "session",
     query: "CountAuditEventsQuery",
@@ -4525,12 +4554,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Auth",
     summary: "The authenticated principal, user and workspace",
     description:
-      "Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. The web app boots from this. It changes nothing.",
+      "Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace.",
     scope: "read",
     success: {
       status: 200,
       schema: "AuthMeResponse",
-      description: "The authenticated principal; `scopes` is what it may do.",
+      description:
+        "The caller and the actions available before resource checks.",
       example: {
         principal: {
           kind: "user",
@@ -10753,6 +10783,150 @@ export const API_ROUTE_DECLARATIONS = [
     success: { status: 200, schema: "RevokeApiKeyResponse" },
     errors: [401, 403, 404, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/permissions",
+    operationId: "getWorkspacePermissions",
+    tag: "Members",
+    summary: "Read roles, groups, assignments and the permission matrix",
+    description:
+      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "WorkspacePermissions",
+      description:
+        "The current policy, active directory and action matrix. This example shows one row.",
+      example: {
+        revision: 1,
+        policy: EXAMPLE_POLICY,
+        teams: [],
+        users: [{ id: EXAMPLE_USER_ID, name: "Ada", role: "member" }],
+        matrix: [
+          {
+            action: "agent.create",
+            roles: ["admin", "member"],
+            agent_admin: false,
+            scope: null,
+            primary_owner: false,
+            outside_share: false,
+            assignable: true,
+            check: "role",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/permissions/preview",
+    operationId: "previewWorkspacePermissions",
+    tag: "Members",
+    summary: "Review a proposed policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.",
+    auth: "session",
+    body: "PermissionPreviewRequest",
+    requestExample: { revision: 0, document: EXAMPLE_POLICY },
+    success: {
+      status: 200,
+      schema: "PermissionPreview",
+      description:
+        "The full proposed replacement and each added, modified or removed entry.",
+      example: {
+        revision: 0,
+        policy: EXAMPLE_POLICY,
+        changes: [
+          {
+            section: "assignments",
+            id: `user:${EXAMPLE_USER_ID}`,
+            change: "add",
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/permissions",
+    operationId: "replaceWorkspacePermissions",
+    tag: "Members",
+    summary: "Apply a reviewed permission policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Send the revision and policy from preview. Omitted entries are removed. The save rechecks the editor and live targets. On REVISION_CONFLICT, read and review the current policy again. A change records a set_workspace_permissions receipt.",
+    auth: "session",
+    body: "ReplaceWorkspacePermissionsRequest",
+    requestExample: { revision: 0, policy: EXAMPLE_POLICY },
+    success: {
+      status: 200,
+      schema: "PermissionPolicySnapshot",
+      description:
+        "The saved document and revision. Saving identical content preserves the revision.",
+      example: { revision: 1, policy: EXAMPLE_POLICY },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/permissions/export",
+    operationId: "exportWorkspacePermissions",
+    tag: "Members",
+    summary: "Export the saved policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Choose json or yaml. The document contains workspace-local identifiers. It omits memberships, resource relationships, credentials and the revision.",
+    auth: "session",
+    query: "PermissionExportQuery",
+    success: {
+      status: 200,
+      schema: "PermissionExport",
+      description: "The current policy encoded as requested.",
+      example: { document: JSON.stringify(EXAMPLE_POLICY, null, 2) },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/permissions",
+    operationId: "getEffectivePermissions",
+    tag: "Members",
+    summary: "Explain a member’s saved permissions",
+    description:
+      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EffectivePermissions",
+      description:
+        "The base role and effective actions. This example shows one direct denial.",
+      example: {
+        revision: 1,
+        user_id: EXAMPLE_USER_ID,
+        role: "member",
+        permissions: [
+          {
+            action: "agent.create",
+            result: "deny",
+            sources: [
+              {
+                target: { kind: "user", id: EXAMPLE_USER_ID },
+                action: "agent.create",
+                effect: "deny",
+                role_id: null,
+                group_id: null,
+              },
+            ],
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "post",

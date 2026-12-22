@@ -79,7 +79,6 @@ import {
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
-  createPostgresTeamStore,
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
@@ -175,7 +174,6 @@ import {
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
-  createTeamService,
   createThreadPostTexts,
   createTimelineService,
   createUsageService,
@@ -399,6 +397,7 @@ import { registerLinkedAccountRoutes } from "./routes/access-control/linked-acco
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
+import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
@@ -743,14 +742,14 @@ const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackAppStore = createPostgresSlackAppStore(db, secretKey);
-const { authorization, channelMembers: slackChannelMembers } =
-  wireAuthorization({
-    db,
-    ...outbound.slack,
-    appStore: slackAppStore,
-    secrets: slackSecretStore,
-    logger,
-  });
+const access = wireAuthorization({
+  db,
+  ...outbound.slack,
+  appStore: slackAppStore,
+  secrets: slackSecretStore,
+  logger,
+});
+const { authorization, channelMembers: slackChannelMembers } = access;
 const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
@@ -1360,10 +1359,6 @@ const apiKeys = createApiKeyService({
 const shares = createSessionShareService({
   authorization,
   store: sessionShares,
-});
-const teams = createTeamService({
-  authorization,
-  store: createPostgresTeamStore(db),
 });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
@@ -2174,6 +2169,7 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
 });
 const auth = {
   identity,
+  permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),
@@ -2365,7 +2361,8 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
+    registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);
+    registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);
