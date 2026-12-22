@@ -28,6 +28,7 @@ import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  lookAroundPlace,
   lookAroundStartable,
   withdrawLookAroundForTarget,
 } from "./look-around-proposals.ts";
@@ -191,11 +192,19 @@ export const proposalStateOfTurn = (turnId: SQL) =>
     ${taskProposalStateOfTurn(turnId)},
     (SELECT rp.state FROM routine_proposals rp WHERE rp.turn_id = ${turnId}))`;
 
-// A proposal `p` whose agent `a` is joined live, open and not past its
-// expiry, of an agent `userId` is inside: what a person's list may give.
+// Every proposal `p` of a live agent `a`, a look-around one's place as `l`.
+const placedProposals = sql`
+  task_proposals p
+  JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+  LEFT JOIN LATERAL ${lookAroundPlace} l ON true`;
+
+// One of `placedProposals` open and not past its expiry, of an agent `userId`
+// is inside, and up in Slack, where a press of its [Start] finds it: what a
+// person's list may give.
 const listable = (db: Database, workspaceId: string, userId: string) => sql`
   p.workspace_id = ${workspaceId}::uuid
   AND p.state = 'open' AND p.expires_at > now()
+  AND (p.source_kind = 'conversation' OR l.conversation_id IS NOT NULL)
   AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
 
 export function createPostgresTaskProposalStore(
@@ -601,8 +610,7 @@ export function createPostgresTaskProposalStore(
       const rows = rowsOf(
         await db.execute(sql`
           WITH listed AS (
-            SELECT p.id, p.workspace_id FROM task_proposals p
-            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+            SELECT p.id, p.workspace_id FROM ${placedProposals}
             WHERE p.id = ${input.proposalId}::uuid
               AND ${listable(db, input.workspaceId, userId)}
           ), skipped AS (
@@ -629,6 +637,10 @@ export function createPostgresTaskProposalStore(
         input.agentId === undefined
           ? sql`true`
           : sql`p.agent_id = ${input.agentId}::uuid`;
+      const ofRoutine =
+        input.routineId === undefined
+          ? sql`true`
+          : sql`l.routine_id = ${input.routineId}::uuid`;
       const after =
         cursor === null
           ? sql`true`
@@ -642,6 +654,9 @@ export function createPostgresTaskProposalStore(
           team_id: string | null;
           channel_id: string | null;
           thread_ts: string | null;
+          place_id: ConversationId;
+          routine_id: string | null;
+          routine_name: string;
           repository_reads: (Omit<RepositoryReadLocation, "kind"> & {
             kind: string;
             read_at: string;
@@ -652,8 +667,13 @@ export function createPostgresTaskProposalStore(
           .execute(sql`
             SELECT p.*, p.opened_at::text AS cursor_at, a.name AS agent_name,
               t.answer_text, t.decision_reason,
-              tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
-              tp.slack_thread_ts AS thread_ts,
+              coalesce(p.conversation_id, l.conversation_id) AS place_id,
+              coalesce(tp.slack_team_id, l.team_id) AS team_id,
+              coalesce(tp.slack_channel_id, l.channel_id) AS channel_id,
+              coalesce(tp.slack_thread_ts, nullif(l.card_thread_ts, ''),
+                l.card_ts) AS thread_ts,
+              CASE WHEN l.routine_state <> 'deleted' THEN l.routine_id END
+                AS routine_id, l.routine_name,
               (SELECT coalesce(json_agg(json_build_object(
                   'kind', r.kind, 'repository', r.repository, 'path', r.path,
                   'number', r.number, 'commit', r.commit_sha,
@@ -662,15 +682,15 @@ export function createPostgresTaskProposalStore(
                   r.commit_sha), '[]'::json)
                 FROM conversation_turn_repository_reads r
                 WHERE r.turn_id = p.turn_id) AS repository_reads
-            FROM task_proposals p
-            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-            JOIN conversation_turns t ON t.id = p.turn_id
-            JOIN conversation_topics tp ON tp.id = p.topic_id
+            FROM ${placedProposals}
+            LEFT JOIN conversation_turns t ON t.id = p.turn_id
+            LEFT JOIN conversation_topics tp ON tp.id = p.topic_id
             WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}
               AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
                 WHERE s.proposal_id = p.id
                   AND s.user_id = ${input.userId.toLowerCase()}::uuid)
               AND ${ofAgent}
+              AND ${ofRoutine}
               AND ${after}
             ORDER BY p.opened_at, p.id
             LIMIT ${input.limit + 1}`)
@@ -683,7 +703,11 @@ export function createPostgresTaskProposalStore(
           proposalId: row.id,
           agentId: row.agent_id,
           agentName: row.agent_name,
-          conversationId: row.conversation_id,
+          routine:
+            row.routine_id === null
+              ? null
+              : { id: row.routine_id, name: row.routine_name },
+          conversationId: row.place_id,
           openedAt: new Date(row.opened_at),
           expiresAt: new Date(row.expires_at),
           draft: row.draft,
