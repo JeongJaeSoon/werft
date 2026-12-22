@@ -100,6 +100,8 @@ const authority = {
   /** The answer to a request on such a connection, and what each asked. */
   swap: (): Served => ({ status: 503 }),
   asked: [] as Array<Record<string, unknown>>,
+  /** The features of each question about a destination. */
+  features: [] as string[][],
 };
 
 /** The key the fake authorizer hands out; no service's shape. */
@@ -224,6 +226,7 @@ beforeAll(async () => {
         return Response.json({ decision: "deny", reason: "not_listed" });
       }
       const rules = authority.rules[host];
+      authority.features.push(body?.features ?? []);
       return Response.json({
         decision: "allow",
         network: "public",
@@ -300,6 +303,7 @@ beforeEach(() => {
     },
   });
   authority.asked.length = 0;
+  authority.features.length = 0;
   upstreamHeaders.length = 0;
   dialled.length = 0;
   dialledTls.length = 0;
@@ -468,6 +472,7 @@ describe("a tunnel to an API connection's address", () => {
     for (const served of [
       { status: 503 },
       { status: 200, body: { decision: "allow" } },
+      { status: 200, body: { decision: "deny" } },
       // A header the connection does not name is not the authorizer's to set.
       {
         status: 200,
@@ -479,6 +484,20 @@ describe("a tunnel to an API connection's address", () => {
     }
     expect(dialled).toEqual([]);
     expect(received).toEqual([]);
+  });
+
+  test("only a tunnel's question offers to read its requests", async () => {
+    const raw = net.connect(proxy.port, "127.0.0.1");
+    raw.on("error", () => undefined);
+    raw.write(
+      `GET http://api.example.com/ HTTP/1.1\r\nhost: api.example.com\r\nproxy-authorization: ${basic(token)}\r\n\r\n`,
+    );
+    await until(() => authority.features.length > 0);
+    raw.destroy();
+    await ask(get("/"));
+    expect(
+      authority.features.map((told) => told.includes("api-connections")),
+    ).toEqual([false, true]);
   });
 
   test("[보안] a key the upstream sends back never reaches the client", async () => {

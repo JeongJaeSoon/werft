@@ -152,6 +152,16 @@ describe("forwardAnswerOf", () => {
     }
   });
 
+  test("reads the key headers an allow names for an API connection", () => {
+    const connection = { headers: ["authorization", "x-api-key"] };
+    expect(
+      forwardAnswerOf({ ...ALLOW, connection }, denyOf),
+    ).toMatchObject({ kind: "allow", grant: { connection } });
+    for (const bad of [null, {}, { headers: "x" }, { headers: [1] }]) {
+      expect(forwardAnswerOf({ ...ALLOW, connection: bad }, denyOf)).toBeNull();
+    }
+  });
+
   test("an answer not as told is no answer", () => {
     for (const body of [
       null,

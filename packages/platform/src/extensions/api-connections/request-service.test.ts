@@ -226,6 +226,10 @@ test("a connection takes only its own levels' keys, methods and paths", async ()
     decision: "deny",
     reason: "path",
   });
+  expect(await ask(sent, { methods: ["GET"], path: "/v1/../v2" })).toEqual({
+    decision: "deny",
+    reason: "traversal",
+  });
   expect(await ask(sent, { methods: ["GET"] })).toEqual({
     decision: "deny",
     reason: "no_key",

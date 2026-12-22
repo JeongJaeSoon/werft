@@ -38,4 +38,6 @@ test("a stand-in takes the field's prefix and whole length", () => {
     fakeLength: 200,
   });
   expect(long).toMatch(/^sk_test_[0-9A-Za-z]{192}$/);
+  // The whole alphabet is drawn from, not one corner of it.
+  expect(new Set(long.slice(prefix.length)).size).toBeGreaterThan(30);
 });
