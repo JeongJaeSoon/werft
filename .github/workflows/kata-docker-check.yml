@@ -1,8 +1,10 @@
-# Whether rootless Docker runs as a sidecar inside a Kata microVM Pod without
-# `privileged` (94S-3296): k3s and kata-deploy on the runner, a test Pod, then
-# hello-world and a small compose. A "no" with the step that stopped is a result.
-# deploy/kata-check/run.sh does the work. A pass does not confirm isolation: the
-# Pod has no NetworkPolicy.
+# Whether root inside a Kata VM gets past the egress proxy (94S-3559): k3s and
+# kata-deploy on the runner, the chart's worker and proxy NetworkPolicies and
+# docker namespace rules, and a docker session Pod running dockerd as root in
+# its VM. The scenes N1-N13 try every way out from the docker container and
+# from containers it starts; two mutations must turn their scenes red.
+# deploy/kata-check/run.sh does the work. A green run is what lets docker
+# sessions open (94S-3297 cites it).
 #
 # Manual only, no schedule. A failure is a red run, nothing else reports it.
 # Exception to the ghcr mirror (ci-image-mirror.yml): the images come from Docker
@@ -20,6 +22,13 @@ on:
           - qemu
           - clh
         default: qemu
+      docker_disk:
+        description: How /var/lib/docker sits on the docker disk volume
+        type: choice
+        options:
+          - loop
+          - direct
+        default: loop
 
 permissions:
   contents: read
@@ -31,7 +40,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,12 +48,13 @@ jobs:
       - name: deploy/kata-check/run.sh
         env:
           HYPERVISOR: ${{ inputs.hypervisor }}
+          DOCKER_DISK: ${{ inputs.docker_disk }}
           OUT_DIR: ${{ runner.temp }}/kata-check
         run: deploy/kata-check/run.sh
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: kata-check-${{ inputs.hypervisor }}
+          name: kata-check-${{ inputs.hypervisor }}-${{ inputs.docker_disk }}
           path: ${{ runner.temp }}/kata-check
           if-no-files-found: ignore
           retention-days: 14
