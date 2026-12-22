@@ -4118,7 +4118,7 @@ describe("a turn its worker's lost lease cut off", () => {
     expect(
       await screen.findByText(/지금 턴이 끝나면 다음 턴으로 이어집니다/),
     ).toBeTruthy();
-    expect(screen.queryByText(/답하면 하던 곳에서/)).toBeNull();
+    expect(screen.queryByText(/답하면 하던 곳에서/) === null).toBe(true);
   });
 });
 
