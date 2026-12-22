@@ -37,6 +37,7 @@ const ADMIN_GROUPS = [
       ["로그인", "/settings/workspace/login"],
       ["실행 설정", "/settings/workspace/limits"],
       ["조직 관리 키", "/settings/workspace/api-keys"],
+      ["역할과 권한", "/settings/workspace/permissions"],
       ["관리자 지정 필요", "/settings/workspace/ownerless-agents"],
       ["감사 기록", "/settings/workspace/audit-log"],
     ],

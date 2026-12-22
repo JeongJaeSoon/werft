@@ -3512,15 +3512,15 @@
     {
       "idx": 676,
       "version": "7",
-      "when": 1797919485690,
-      "tag": "0676_routine_proposals",
+      "when": 1797919887961,
+      "tag": "0676_workspace_permissions",
       "breakpoints": true
     },
     {
       "idx": 677,
       "version": "7",
-      "when": 1797919537401,
-      "tag": "0677_routine_proposal_card_settle",
+      "when": 1797943971176,
+      "tag": "0677_routine_proposals",
       "breakpoints": true
     }
   ]

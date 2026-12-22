@@ -14,6 +14,7 @@ import {
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
+  interruptRevokedTurns,
   parkDueRequests,
   projectToolCalls,
   pruneChannelSummaryHistory,
@@ -186,6 +187,8 @@ export async function reconcilerPass(
       };
     },
   });
+  // Recover a permission notification missed while an API replica was down.
+  if (!dryRun) await interruptRevokedTurns(db);
   await runSharedTakeoverRelease({
     logger,
     dryRun,
