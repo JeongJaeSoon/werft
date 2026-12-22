@@ -7,6 +7,8 @@ audience: "First-time installers"
 outcome: "An agent on a newly installed server answers a Slack mention"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 First-time installers install a new Werft server, configure the first admin, a model connection, an agent, and a Slack app in order, and receive the first reply to a Slack channel mention. This page covers only the overall sequence and what to prepare for each step; detailed commands and screens live on each linked page. Because you install from the release bundle or the published chart, no repository checkout is required.

@@ -268,6 +268,10 @@ describe("the refusal code tables", () => {
   });
 
   test("by and retryable are fixed per code (catalog 5.5 to 5.7)", () => {
+    expect(githubMcpRefusalSpec("request_push", "session_stopped")).toEqual({
+      by: "platform",
+      retryable: false,
+    });
     expect(githubMcpRefusalSpec("request_push", "no_repository")).toEqual({
       by: "policy",
       retryable: false,
