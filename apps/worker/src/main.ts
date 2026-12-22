@@ -6,7 +6,10 @@ import { imageVersion } from "@werft-ai/observability";
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
-import { denySameUserInspection } from "./process-hardening.ts";
+import {
+  denySameUserInspection,
+  requireEnginePtraceProtection,
+} from "./process-hardening.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
 import type { WorkspaceLimitEvidence } from "./workspace-limit-mode.ts";
 import { WorkspaceObserver } from "./workspace-observer.ts";
@@ -115,6 +118,7 @@ export function exitCodeFor(summary: WorkerRunSummary): number {
 if (import.meta.main) {
   // First: before the launch environment is read and long before anything
   // that could read this process back is started.
+  requireEnginePtraceProtection();
   denySameUserInspection();
   // Exits rather than waiting for the event loop to drain: a request the
   // shutdown stopped waiting for inside the stop grace would otherwise keep

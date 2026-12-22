@@ -83,6 +83,7 @@ export function gitIdentityConfig(author: ClaimGitAuthor | null | undefined) {
 export function gitEnvironmentFor(
   claim: Pick<ClaimCommits, "git_author">,
   hooksPath: string | undefined,
+  repositoryHeader?: { key: GitEnvironmentKey; value: string },
 ): GitEnvironment | undefined {
   const entries: { key: GitEnvironmentKey; value: string }[] = [];
   if (hooksPath !== undefined && hooksPath !== "") {
@@ -98,6 +99,7 @@ export function gitEnvironmentFor(
       { key: "user.email", value: author.email },
     );
   }
+  if (repositoryHeader !== undefined) entries.push(repositoryHeader);
   return gitEnvironment(entries);
 }
 

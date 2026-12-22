@@ -1,4 +1,5 @@
 import { dlopen, FFIType } from "bun:ffi";
+import { readFileSync } from "node:fs";
 import { messageOf } from "./message-of.ts";
 
 // <linux/prctl.h>
@@ -71,6 +72,27 @@ export function denySameUserInspection(
   if (dumpable !== 0) {
     throw new Error(
       `The worker cannot make itself unreadable to the engine: it is still dumpable (${dumpable}) after prctl(PR_SET_DUMPABLE, 0)`,
+    );
+  }
+}
+
+/** Check the kernel the engine actually runs on, before receiving credentials. */
+export function requireEnginePtraceProtection(
+  platform: NodeJS.Platform = process.platform,
+  read = () => readFileSync("/proc/sys/kernel/yama/ptrace_scope", "utf8"),
+): void {
+  if (platform !== "linux") return;
+  let scope: string;
+  try {
+    scope = read().trim();
+  } catch {
+    throw new Error(
+      "Engine startup requires Linux kernel.yama.ptrace_scope >= 1",
+    );
+  }
+  if (!/^[123]$/.test(scope)) {
+    throw new Error(
+      "Engine startup requires Linux kernel.yama.ptrace_scope >= 1",
     );
   }
 }

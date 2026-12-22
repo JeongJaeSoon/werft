@@ -1,11 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
+import { gitEnvironment } from "@werft-ai/runtime-core";
 import {
   goPrivateModules,
   REPOSITORY_ROUTES_FILE,
+  repositoryRouteHeader,
   repositoryRoutesConfig,
   writeRepositoryRoutes,
 } from "./repository-routes.ts";
@@ -49,8 +58,8 @@ const workspace: WorkspaceDescriptor = {
 };
 
 describe("repositoryRoutesConfig", () => {
-  test("maps each routed repository's .git and bare URL to its id, with the token for the route alone", () => {
-    expect(repositoryRoutesConfig(ROUTE, TOKEN, workspace)).toBe(
+  test("maps each routed repository's .git and bare URL without credentials", () => {
+    expect(repositoryRoutesConfig(ROUTE, workspace)).toBe(
       [
         '[url "http://egress-proxy:3129/repository/app/.git"]',
         '\tinsteadOf = "https://github.com/o/app.git"',
@@ -72,18 +81,13 @@ describe("repositoryRoutesConfig", () => {
         '[url "http://egress-proxy:3129/repository/v1.git/.git/"]',
         '\tinsteadOf = "https://github.com/o/v1"',
         '\tinsteadOf = "https://github.com/o/v1/"',
-        '[http "http://egress-proxy:3129/repository/"]',
-        `\textraHeader = "Authorization: Bearer ${TOKEN}"`,
         "",
       ].join("\n"),
     );
   });
 
   test("nothing to route is no configuration", () => {
-    expect(
-      repositoryRoutesConfig(ROUTE, TOKEN, { repository: null }),
-    ).toBeNull();
-    expect(repositoryRoutesConfig(ROUTE, "a\nb", workspace)).toBeNull();
+    expect(repositoryRoutesConfig(ROUTE, { repository: null })).toBeNull();
   });
 });
 
@@ -106,10 +110,15 @@ describe("writeRepositoryRoutes", () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  test("writes the engine's git configuration, readable by the worker alone", async () => {
-    expect(await writeRepositoryRoutes(home, ROUTE, workspace)).toBe(true);
+  test("replaces old git configuration without storing its token", async () => {
     const path = join(home, REPOSITORY_ROUTES_FILE);
-    expect(await readFile(path, "utf8")).toContain(TOKEN);
+    await mkdir(join(home, ".config/git"), { recursive: true });
+    await writeFile(
+      path,
+      `[http]\nextraHeader = Authorization: Bearer ${TOKEN}\n`,
+    );
+    expect(await writeRepositoryRoutes(home, ROUTE, workspace)).toBe(true);
+    expect(await readFile(path, "utf8")).not.toContain(TOKEN);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
 
@@ -139,7 +148,7 @@ describe("writeRepositoryRoutes", () => {
     const written = await readFile(join(home, REPOSITORY_ROUTES_FILE), "utf8");
     expect(written).toContain('insteadOf = "https://github.com/o/docs"');
     expect(written).not.toContain("o/app");
-    expect(written).toContain(`Bearer ${TOKEN}`);
+    expect(written).not.toContain(TOKEN);
   });
 
   describe("with the git on this machine", () => {
@@ -172,6 +181,12 @@ describe("writeRepositoryRoutes", () => {
     });
 
     async function git(...args: string[]): Promise<number> {
+      const header = repositoryRouteHeader(`http://127.0.0.1:${server.port}`, {
+        repository_access: access,
+        workspace: { repository: null },
+      });
+      if (header === undefined)
+        throw new Error("the claim has a repository token");
       const run = Bun.spawn(["git", ...args], {
         cwd: home,
         env: {
@@ -179,6 +194,7 @@ describe("writeRepositoryRoutes", () => {
           HOME: home,
           GIT_CONFIG_NOSYSTEM: "1",
           GIT_TERMINAL_PROMPT: "0",
+          ...gitEnvironment([header]),
         },
         stdout: "ignore",
         stderr: "ignore",

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { denySameUserInspection, type Prctl } from "./process-hardening.ts";
+import {
+  denySameUserInspection,
+  type Prctl,
+  requireEnginePtraceProtection,
+} from "./process-hardening.ts";
 
 const PR_GET_DUMPABLE = 3;
 const PR_SET_DUMPABLE = 4;
@@ -13,6 +17,28 @@ function recording(answers: Record<number, number>) {
   };
   return { calls, load: () => prctl };
 }
+
+describe("requireEnginePtraceProtection", () => {
+  test.each(["0", "unknown", ""])("refuses kernel policy %j", (scope) => {
+    expect(() => requireEnginePtraceProtection("linux", () => scope)).toThrow(
+      "ptrace_scope >= 1",
+    );
+  });
+
+  test("refuses a kernel where Yama cannot be read", () => {
+    expect(() =>
+      requireEnginePtraceProtection("linux", () => {
+        throw new Error("unavailable");
+      }),
+    ).toThrow("ptrace_scope >= 1");
+  });
+
+  test.each(["1\n", "2", "3"])("accepts kernel policy %j", (scope) => {
+    expect(() =>
+      requireEnginePtraceProtection("linux", () => scope),
+    ).not.toThrow();
+  });
+});
 
 describe("denySameUserInspection", () => {
   test("on Linux it clears the dumpable flag and reads it back", () => {

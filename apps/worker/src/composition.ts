@@ -54,7 +54,10 @@ import {
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
-import { writeRepositoryRoutes } from "./repository-routes.ts";
+import {
+  repositoryRouteHeader,
+  writeRepositoryRoutes,
+} from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import {
@@ -215,7 +218,12 @@ export function createWorkerHost(
     },
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
-    gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
+    gitEnvironment: (claim) =>
+      gitEnvironmentFor(
+        claim,
+        imageHooks,
+        repositoryRouteHeader(config.egressCredentialUrl, claim),
+      ),
     egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>
       publishExtensionBundles({

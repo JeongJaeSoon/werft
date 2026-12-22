@@ -14,7 +14,10 @@ import {
   type WorkerLogger,
 } from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
-import { denySameUserInspection } from "../process-hardening.ts";
+import {
+  denySameUserInspection,
+  requireEnginePtraceProtection,
+} from "../process-hardening.ts";
 import {
   type ConversationRuntimeEnvironment,
   conversationRuntimeConfigFromEnv,
@@ -163,6 +166,7 @@ if (import.meta.main) {
   }
   // First: before the launch environment is read and long before the engine,
   // which shares this uid, is started.
+  requireEnginePtraceProtection();
   denySameUserInspection();
   process.exit(
     await exitCodeOf(
