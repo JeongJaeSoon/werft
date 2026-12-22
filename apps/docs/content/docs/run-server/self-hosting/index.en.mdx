@@ -56,6 +56,48 @@ The monthly budget in an agent's settings (`/agents/<agent-id>?tab=settings`) ap
 
 Work a person starts on the web, via a linked Slack account, or with an API key, and mentions from other bots, count against the same agent budget, and with a budget it stops at 100%. When a budget account rejects a model call, Slack posts a single notice line and does not retry automatically.
 
+## Validation install checklist [#validation-checklist]
+
+Before you put company data in, check the following on a validation install. The commands assume a [Kubernetes install](/run-server/self-hosting/kubernetes). If even one line differs, do not start using the install.
+
+| What to check | How to check | Expected |
+| --- | --- | --- |
+| The only model connection is the in-house LiteLLM. The achievement judge connection (`openai_decisions`) is [below](#decisions-connection) | Read `connections` in the result of `bun run settings:k8s export` ([Model providers](/run-server/self-hosting/model-connections)) | One agent connection whose `kind` is `litellm`. No `openai_decisions` connection, or a disabled one, or its `endpoint` is the in-house LiteLLM |
+| Claude sessions through LiteLLM get an auto mode verdict | [Below](#auto-mode-check) | Verified (measured by the owner) |
+| The allowed addresses include no LLM service address and no GitHub API address | The **External addresses** screen in settings, or `GET /v1/workspace/egress-destinations` ([Allowed addresses](/agents/network-access)) | No `api.anthropic.com`, `api.openai.com`, or `api.github.com` |
+| The WebFetch domain pre-check is off | `workspace.settings.web_fetch_preflight` in `GET /v1/auth/me`. On screen, **WebFetch domain pre-check (Anthropic)** | `false` (the default) |
+| No GitHub App for personal connections (role `personal`) is registered | The App list at `/settings/workspace/integrations/github` ([GitHub](/integrations/github)) | No App for personal connections. The App roles in this version are only `author` and `reviewer` |
+| Verdict of the worker isolation check Job | `kubectl -n werft-workers logs job/werft-isolation-check` ([Verify](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
+| Worker node check | [Worker node check](/run-server/self-hosting/worker-nodes#node-check) | Every item is fine |
+
+The row for personal MCP connections waits for an owner decision (security question 2), and is added to this table once it is made.
+
+The app does not block an LLM service address that is added to the allowed addresses. Those calls do not go through the in-house LiteLLM and do not show up in usage or cost, so this checklist checks that none is there.
+
+### Achievement judge connection [#decisions-connection]
+
+The `openai_decisions` connection of the achievement judge Luna is not shown on the **Model providers** screen, and its default address is `https://api.openai.com`. Manage it under **Set up decision model** in [Achievement rules](/achievements).
+
+- **Point it at the in-house LiteLLM**: set `connections.<id>.endpoint` of the connection to the in-house LiteLLM address. Judge calls go to `/v1/decisions` of that address. Whether the in-house LiteLLM serves that path is not verified. Add an internal network address through [settings document import](/run-server/self-hosting/model-connections), not the screen.
+- **Turn it off**: do not create the connection, or **Disable** it. With no enabled connection no judgment is queued and achievement rules are read only. With the workspace setting `achievement_judge.connection_id` at `null` (the default), Luna rules are not judged.
+
+### Check the auto mode verdict [#auto-mode-check]
+
+A Claude session on a `litellm` connection with a Claude model ID runs in `auto`. The classifier that judges is also a Claude model called over the same connection, so LiteLLM has to pass the engine's review request (beta) and its result. When a gateway returns `403` with no cause code, the engine reads it as a refusal of the review beta, and that process stops asking for server verdicts.
+
+LiteLLM has to pass the `anthropic-beta` header and `safeguards` body of the request and the `safeguard_results` of the response. The egress proxy does not remove or change these three (checked in the code). That auto mode works in Claude model sessions through the in-house LiteLLM is **verified (measured by the owner)**. After changing or upgrading LiteLLM, check again as follows.
+
+1. A person who holds a LiteLLM key connects Claude Code `2.1.345` or later to the in-house LiteLLM and starts `claude --permission-mode auto`.
+2. Ask for one shell command, and after the response check that `Auto mode server` in `/status` is `Enabled`.
+
+The Werft engine runs with nonessential traffic turned off, so when a verdict is missing there may be no fallback to the engine's own classifier. Then the calls the classifier handles in `auto` become permission requests to a person (`classifier.verdict` `unavailable`) or are denied with no verdict. A run with nobody to answer stops there.
+
+- **Engine version deadline**: the engine Werft pins is Claude Code `2.1.334`. After `2027-02-16` `18:00` UTC, `2.1.345` or later is required.
+
+Werft has no Codex runtime, so there is no Codex session to check. On a machine where someone uses Codex outside Werft with `auto_review` turned on, a separate reviewer judges the requests that need approval.
+
+For the data that remains and who can read it, see [What is kept where](/run-server/self-hosting/data-locations).
+
 ## Operations and reference [#운영과-레퍼런스]
 
 - [Backup and restore](/run-server/self-hosting/backup-and-restore) · [Stop and remove](/run-server/self-hosting/stop-and-remove)

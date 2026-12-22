@@ -1,5 +1,6 @@
 import {
   type AuditReadResponse,
+  type AuthorizationSubject,
   type CountSessionsQuery,
   type CountSessionsResponse,
   type ListSessionsQuery,
@@ -10,6 +11,7 @@ import {
   type ReceiptRead,
   type SessionDetail,
   type SessionRuntimeView,
+  type SessionSummary,
   type SpecSource,
   type TurnDetail,
 } from "@werft-ai/contracts";
@@ -18,6 +20,7 @@ import {
   NOT_FOUND,
   requirePermitted,
   requireSessionRead,
+  wouldAllow,
 } from "../access-control/index.ts";
 import { claimCatalogOf, placementRefusal } from "../catalog/index.ts";
 import {
@@ -33,11 +36,13 @@ import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
+import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
 import type {
   EventPage,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionReader,
+  StartingRoutine,
 } from "./ports/session-unit-of-work.ts";
 import {
   agentRefsOf,
@@ -51,6 +56,24 @@ import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
+
+async function routineSource(
+  startingRoutine: StartingRoutine | null | undefined,
+  canReadAgent: (id: string) => Promise<boolean>,
+): Promise<NonNullable<SessionSummary["routine_source"]> | null> {
+  if (startingRoutine === undefined) return null;
+  if (
+    startingRoutine === null ||
+    !(await canReadAgent(startingRoutine.agentId))
+  ) {
+    return { withheld: true };
+  }
+  return {
+    id: startingRoutine.id,
+    name: startingRoutine.name,
+    schedule_text: startingRoutine.scheduleText,
+  };
+}
 
 /** A session's detail as its reader is shown it, attention included. */
 export function sessionDetails(
@@ -150,6 +173,7 @@ export function sessionDetails(
     }
     const {
       spec,
+      startingRoutine,
       spent_usd,
       provider_tokens,
       repo_url,
@@ -160,6 +184,7 @@ export function sessionDetails(
       budget_account_refused,
       session_limit_refused,
       slackPlace,
+      running_runtime,
       ...detail
     } = record;
     const spend = { costUsd: spent_usd, providerTokens: provider_tokens };
@@ -179,10 +204,15 @@ export function sessionDetails(
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      routine_source: await routineSource(startingRoutine, (id) =>
+        wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
+      ),
       slack_channel: await startChannelOf(actor, slackPlace),
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
+      ...(await launchRecordsAccess(authorization, actor, detail)),
+      isolation_level: running_runtime ? levelOfRuntime(running_runtime) : null,
       ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
@@ -253,22 +283,41 @@ export function sessionReads(
         actor,
         page.items.map((item) => item.slackPlace),
       );
+      const routineVisibility = new Map<string, Promise<boolean>>();
+      const canReadAgent = (id: string) => {
+        const known = routineVisibility.get(id);
+        if (known !== undefined) return known;
+        const readable = wouldAllow(authorization, actor, "agent.read", {
+          kind: "agent",
+          id,
+        });
+        routineVisibility.set(id, readable);
+        return readable;
+      };
       return {
         ...pendingField(pending),
-        items: page.items.map(({ spec, slackPlace, ...item }, index) => {
-          const attached = attachedRepositoriesOf(
-            item.attached_repository_ids,
-            catalog.repositories,
-          );
-          return {
-            ...item,
-            slack_channel: channels[index] ?? null,
-            ...(attached === undefined
-              ? {}
-              : { attached_repositories: attached }),
-            runtime: runtimeFor(spec),
-          };
-        }),
+        items: await Promise.all(
+          page.items.map(
+            async ({ spec, slackPlace, startingRoutine, ...item }, index) => {
+              const attached = attachedRepositoriesOf(
+                item.attached_repository_ids,
+                catalog.repositories,
+              );
+              return {
+                ...item,
+                routine_source: await routineSource(
+                  startingRoutine,
+                  canReadAgent,
+                ),
+                slack_channel: channels[index] ?? null,
+                ...(attached === undefined
+                  ? {}
+                  : { attached_repositories: attached }),
+                runtime: runtimeFor(spec),
+              };
+            },
+          ),
+        ),
         next_cursor: page.next_cursor,
       };
     },
@@ -303,18 +352,24 @@ export function sessionReads(
     async auditRead(
       actor: Caller,
       sessionId: string,
-      input: { justification: string } & ListTurnsQuery,
+      input: Pick<
+        AuthorizationSubject,
+        "justification" | "justification_category" | "justification_reference"
+      > &
+        ListTurnsQuery,
     ): Promise<AuditReadResponse> {
-      const { justification, ...query } = input;
+      const { cursor, limit, ...reason } = input;
       await requirePermitted(
         authorization,
-        actor,
+        { ...actor, subject: { ...actor.subject, ...reason } },
         "session.audit_read",
         { kind: "session", id: sessionId },
-        justification,
       );
       const session = await detailOf(actor, sessionId);
-      const turns = await reader.listTurns(actor.ownerId, sessionId, query);
+      const turns = await reader.listTurns(actor.ownerId, sessionId, {
+        cursor,
+        limit,
+      });
       if (!turns) {
         throw NOT_FOUND();
       }

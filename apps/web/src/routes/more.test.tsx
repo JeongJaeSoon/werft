@@ -36,6 +36,7 @@ describe("More", () => {
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
     expect(rows(section("내 계정"))).toEqual([
       ["OOwnerowner@example.com어드민", null],
+      ["내 팀", "/teams"],
       ["언어·테마", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
       ["로그인 세션", "/settings/login-sessions"],
@@ -72,6 +73,29 @@ describe("More", () => {
     await waitFor(() =>
       expect(history.location.pathname).toBe("/achievements"),
     );
+  });
+
+  test("the teams row opens the teams page, whose phone line says it and leads back to More", async () => {
+    setViewport({ width: 390, height: 844 });
+    const { history } = renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const account = await waitFor(() => section("내 계정"));
+    const user = await setupUser();
+    await user.click(within(account).getByRole("link", { name: "내 팀" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/teams"));
+    const line = await waitFor(() => {
+      const header = document.querySelector("[data-slot=phone-header]");
+      if (!header) throw new Error("no phone header");
+      return header as HTMLElement;
+    });
+    await waitFor(() =>
+      expect(
+        line.querySelector("[data-slot=phone-header-title]")?.textContent,
+      ).toBe("팀"),
+    );
+    await user.click(within(line).getByRole("link", { name: "뒤로" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/more"));
   });
 
   test("logout signs out through the shell's one logout", async () => {

@@ -36,9 +36,10 @@ import { OFF_QUOTA, testDockerHost } from "./testing.ts";
  * a route off it, and two HTTP servers on the outer network — one
  * allowlisted, one not. Opt in with `DOCKER_BACKEND_TEST=1`.
  *
- * The proxy runs from `apps/egress-proxy`, mounted read-only into a stock
- * Bun image. The released image (apps/egress-proxy/Dockerfile) is that same
- * base with the same source copied in and nothing installed, so the fixture
+ * The proxy runs from `apps/egress-proxy` and `packages/system`, mounted
+ * read-only into a stock Bun image. The released image
+ * (apps/egress-proxy/Dockerfile) is that same base with the same source
+ * copied in and nothing installed, so the fixture
  * boots what compose runs without a build step here; image-smoke.sh checks
  * the built image itself.
  */
@@ -610,7 +611,10 @@ console.log("TLS " + response.status + " " + (await response.text()));
         "EGRESS_CREDENTIAL_PORT=3129",
       ],
       HostConfig: {
-        Binds: [`${PROXY_SOURCE}:/app:ro`],
+        Binds: [
+          `${PROXY_SOURCE}:/app:ro`,
+          `${REPOSITORY}/packages/system:/node_modules/@werft-ai/system:ro`,
+        ],
         NetworkMode: outerNetwork,
       },
       Image: PROXY_IMAGE,

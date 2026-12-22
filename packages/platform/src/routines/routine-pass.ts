@@ -1,6 +1,7 @@
 import {
   type AuthorizationSubject,
   formatSurfaceRef,
+  type RoutineRunOutcome,
   type RoutineSkipReason,
   SCHEDULED_TURN_GRACE_MS,
   type SurfaceCeiling,
@@ -123,6 +124,17 @@ export function routineRunEnd(
   return last === "failed" || last === "cancelled" ? "failed" : "open";
 }
 
+/**
+ * What a run's line says once the run is over: one that failed because its
+ * last turn was cancelled was stopped.
+ */
+export function routineRunOutcome(
+  state: "ended" | "failed" | "skipped",
+  lastTurn?: TurnStatus,
+): RoutineRunOutcome {
+  return state === "failed" && lastTurn === "cancelled" ? "stopped" : state;
+}
+
 /** The first line of every run's input, before the routine's own words. */
 export const ROUTINE_RUN_FIRST_LINE =
   "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread.";
@@ -137,6 +149,9 @@ const SKIP_WORDS = {
   membership_unconfirmed: "Slack could not say who was in the channel",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
+  unchanged: "nothing it watches had changed",
+  source_unreadable: "a place it watches could not be read",
+  awaited_input: "the run waited for a person",
 } as const satisfies Record<RoutineSkipReason, string>;
 
 /**
@@ -221,6 +236,11 @@ export type RoutinePassDeps = {
     place: RoutineRunPlace,
     ts: string,
   ): Promise<void>;
+  /**
+   * Takes [Pause] off the line of a run that is over and says how it came
+   * out; nothing for a run whose line never went up.
+   */
+  closeNotice(runId: string, outcome: RoutineRunOutcome): Promise<void>;
   /** Asked once of a routine not asked for its maker when it was turned on. */
   members: Pick<ChannelMemberCheckable, "answerMembership">;
   /**
@@ -363,6 +383,17 @@ export async function runRoutinePass(
           });
     return answer === "member" ? "in" : "unseen";
   };
+  // The run is over whether or not Slack takes the edit.
+  const closeNotice = async (runId: string, outcome: RoutineRunOutcome) => {
+    try {
+      await deps.closeNotice(runId, outcome);
+    } catch (error) {
+      deps.logger.warn("Routine run's line not closed", {
+        run_id: runId,
+        error: error instanceof Error ? error.message : "error",
+      });
+    }
+  };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
     run: RoutineRunRecord,
@@ -377,6 +408,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    await closeNotice(run.id, routineRunOutcome("failed"));
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -485,6 +517,7 @@ export async function runRoutinePass(
         run_id: run.id,
         reason: "server_down",
       });
+      await closeNotice(run.id, routineRunOutcome("skipped"));
     };
     let next = routineRunNext(
       last,
@@ -690,6 +723,7 @@ export async function runRoutinePass(
                   : "failed",
               );
         result[end] += 1;
+        await closeNotice(run.id, routineRunOutcome(end, open.turns.at(-1)));
         await paused(stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.

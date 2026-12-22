@@ -1,17 +1,18 @@
 # Contract fixtures
 
-One response per endpoint, for `packages/testkit/src/fakes/contracts.test.ts`.
-The test compares keys and types, not values. It lists what each fake leaves
-out, so a field the fake drops turns it red.
+One fixed fake response per endpoint, for
+`packages/testkit/src/fakes/contracts.test.ts`. The test compares keys and
+types, not values. It lists what each fake leaves out, so a field the fake drops
+turns it red.
 
-The `contract-record` workflow (run by hand) records new shapes with every
-string and number blanked, except the `type` and `kind` names. A person copies
-the shapes here in a pull request.
+External services are tested only with fake values written in test code. These
+files are not recordings of real calls. Edit them by hand when the documented
+shape changes.
 
-The first versions come from public documentation. Tokens and the message,
-tool use, request, node and container ids are replaced with `redacted`. Other
-example values from the documentation stay, such as the Slack team, user, bot
-and channel ids and the GitHub repository id.
+The shapes follow public documentation. Tokens and the message, tool use,
+request, node and container ids are replaced with `redacted`. Other example
+values from the documentation stay, such as the Slack team, user, bot and channel
+ids and the GitHub repository id.
 
 | File | Source |
 | --- | --- |

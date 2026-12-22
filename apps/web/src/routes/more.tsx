@@ -8,7 +8,7 @@ import {
   PhoneMenuTile,
   Section,
 } from "@werft-ai/ui";
-import { LogOut } from "lucide-react";
+import { LogOut, Users } from "lucide-react";
 import { useMe, useRole } from "../auth/guard.tsx";
 import {
   type NavItem,
@@ -18,6 +18,13 @@ import {
 } from "../components/app-sidebar.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useShellLogout } from "./layout.tsx";
+
+// The phone's way to the teams page, in the account menu's words for it.
+const TEAMS_ITEM: NavItem = {
+  to: "/teams",
+  label: "teams.menu.mine",
+  icon: Users,
+};
 
 // What each admin row holds, under its name.
 const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
@@ -82,6 +89,9 @@ export function MoreScreen() {
           <PhoneMenu>
             <li>
               <Person />
+            </li>
+            <li>
+              <MenuLink item={TEAMS_ITEM} />
             </li>
             {PERSONAL_SETTINGS_GROUP.items.map((item) => (
               <li key={item.to}>

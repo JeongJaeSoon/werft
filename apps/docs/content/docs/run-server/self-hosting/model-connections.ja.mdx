@@ -96,7 +96,7 @@ docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts im
 <a id="과금-없는-profile-billing-none" />
 <a id="과금-없는-연결-billing-none" />
 
-Ollama やプライベートネットワークの LiteLLM などのセルフホストモデルにはトークン単価がありません。プライベートネットワーク接続で価格表にも LiteLLM 単価 snapshot にも載っていないモデルは、既定で費用 0（`priced_by=unmetered`）として記録されトークンだけを数えます。一方、リクエスト名または応答名のどちらかが表にあればその単価で課金し（両方あれば高い方）、公開アドレス接続で表にないモデルは単価不明として呼び出し前に拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。
+Ollama やプライベートネットワークの LiteLLM などのセルフホストモデルにはトークン単価がありません。プライベートネットワーク接続で価格表になく運用者単価もないモデルは、既定で費用 0（`priced_by=unmetered`）として記録されトークンだけを数えます。一方、リクエスト名または応答名のどちらかが表にあればその単価で課金し（両方あれば高い方）、公開アドレス接続で表にないモデルは単価不明として呼び出し前に拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。
 
 価格表にあるモデルも含めて接続全体を 0 円にする場合のみ、プライベートネットワーク接続に `billing: none` を宣言します（省略時は `per_token`）。有効化する前に[アップグレードのゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)を満たしてください。
 
@@ -125,23 +125,60 @@ models:
 接続定義（`billing`）を変えずに、個別のモデルごとに課金を上書きできます。
 
 1. Webコンソールの**設定 > 接続・ツール > モデルプロバイダー**で、対象接続行の ⋯ メニューから**モデルごとの費用**を開きます。
-2. 単価表にあるモデルの課金設定を変更して保存します。有料モデルを 0 円にすると保存前に警告が 1 行表示されます。Claude・OpenAI の価格表と長さ区間の価格表にないモデル（LiteLLM 単価 snapshot のモデルを含む）と、すでに単価を入れたモデルには単価の欄（入力・出力・キャッシュ読み取り・キャッシュ書き込み・長期キャッシュ書き込み、百万トークンあたりの USD）があり、入力と出力を入れるとそのモデルはトークン単位になります。単価を消すボタンはありません。単価を入れたモデルを再び止めるには、接続のモデル一覧から外します。そのモデルで実行中の turn は最後まで進み、その後は新しい turn と会話呼び出しは行われません。
+2. 単価表にあるモデルの課金設定を変更して保存します。有料モデルを 0 円にすると保存前に警告が 1 行表示されます。Claude・OpenAI の価格表、長さ区間の価格表、経路の価格表にないモデルと、すでに単価を入れたモデルには単価の欄（入力・出力・キャッシュ読み取り・キャッシュ書き込み・長期キャッシュ書き込み、百万トークンあたりの USD）があり、入力と出力を入れるとそのモデルはトークン単位になります。単価を消すボタンはありません。単価を入れたモデルを再び止めるには、接続のモデル一覧から外します。そのモデルで実行中の turn は最後まで進み、その後は新しい turn と会話呼び出しは行われません。
 3. コンソールの**モデルプロバイダー**画面でモデルごとの課金を `none` または `per_token` に変えます。設定文書では `connections.<id>.model_billing` に `{"<モデル>": "none"}` と書きます。
 
-モデル別課金は接続のモデル一覧にあるモデルにだけ設定できます。`none` はプライベートネットワーク接続でのみ許可され（公開アドレス接続では 400 `invalid_entry`、インポートでは `invalid_document`）、`per_token` は価格表または LiteLLM 単価 snapshot にあるモデル、または運用者単価を一緒に入れたモデルのみ指定可能です。接続定義と同じ値を指定すると個別設定は削除され、`openai_decisions` 接続では指定できません。
+モデル別課金は接続のモデル一覧にあるモデルにだけ設定できます。`none` はプライベートネットワーク接続でのみ許可され（公開アドレス接続では 400 `invalid_entry`、インポートでは `invalid_document`）、`per_token` は価格表にあるモデル、または運用者単価を一緒に入れたモデルのみ指定可能です。接続定義と同じ値を指定すると個別設定は削除され、`openai_decisions` 接続では指定できません。
 
 長さ区間の価格表は、Bedrock のリージョン、Azure のデータゾーン、再販事業者のように、プロンプトの長さで単価が変わる経路ごとに、その経路の公式価格ページで確かめた区間の単価を持ちます。行ごとに出典のアドレスと確認日があり、販促価格は終わる日までだけ使います。
 
-Claude・OpenAI の価格表と長さ区間の価格表にないモデルには、管理者が単価を直接入れられます。コンソールでは**モデルごとの費用**の単価の欄に、API では `per_token` と一緒に `rates` を、設定ドキュメントでは `connections.<id>.model_rates` に `{"<モデル>": {"input": "0.5", "output": "2"}}` の形式で書きます。値は百万トークンあたりの USD を文字列で書きます（`0` から `10000` まで、小数 6 桁まで）。空のキャッシュ欄は `input` から埋めます（`cache_read` は `input` と同じ、`cache_write` は 1.25 倍、`cache_write_long` は 2.5 倍）。呼び出しは次に開くときからこの単価で予約・精算し、台帳に `priced_by=admin`、`price_version=admin@<単価を入れた時刻>` として記録されます。リクエストしたモデルに運用者単価があれば、応答名が単価不明でもその単価で数え、応答名が価格表にあれば両者の高い方で数えます。単価のない未登録モデルは上記のとおりです（プライベートネットワークでは 0、公開アドレスでは拒否）。
+価格表はモデル名を届いたとおりに引きます。前の経路名を外すのは 2 つだけです。`anthropic/<Claude 価格表のモデル>` は Claude 価格表のそのモデルとして、`openai/<OpenAI 価格表のモデル>` は OpenAI 価格表のそのモデルとして数えます。そのほかの経路（`azure/`、`snowflake/`、`github_copilot/` など）は、長さ区間の価格表か経路の価格表にその経路名の行があるときだけ単価があり、なければ Claude・OpenAI の価格表に同じ名前があっても単価不明です。審査モデルも名前どおりに引きます。
+
+経路の価格表は、Azure のデプロイ、Vertex AI、再販事業者のように、プロンプトの長さに関係なく単価が 1 つの経路のモデルを、`azure/gpt-5.6-sol`、`kyma/claude-opus-5` のように経路の名前のまま持ちます。同じモデルでも経路ごとに値が違うので、行は名前が完全に同じ場合にだけ使い。Azure の行は Global デプロイの値です（Data Zone と Regional は値が違います）。キャッシュ書き込みは 5 分と 1 時間を分けて数えます。1 時間の書き込みは、行に値があれば（Vertex AI・`azure_ai/`・AIHubMix の Claude、`hostinger_router/`）その値で、なければ入力単価の 2.5 倍です。行ごとに出典のアドレスと確認日があります。この表か長さ区間の価格表にあるモデルは運用者単価を受け付けず、表の値で数えます。
+
+次の経路名は、公式価格ページで単価を確かめられなかったため価格表にありません。これらのモデルを使う接続は、運用者単価を入れないと公開アドレスでは呼び出せず、プライベートネットワークでは単価を入れるまで 0 として記録されます。
+
+| 経路 | モデル | 確かめられなかった理由 |
+| --- | --- | --- |
+| `snowflake/` | `claude-haiku-4-5`, `claude-haiku-5-5`, `claude-opus-4-5`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-sonnet-4-5`, `claude-sonnet-4-6`, `claude-sonnet-5`, `claude-sonnet-5-5` | USD ではなくクレジットで課金し、クレジットの値がリージョンと契約で異なる |
+| `github_copilot/` | `claude-fable-5`, `claude-opus-5`, `claude-sonnet-5`, `gpt-5.3-codex`, `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5.5`, `gpt-5.6-terra` | サブスクリプション商品で、含まれる利用量を超えた分だけトークン単価で課金 |
+| `azure/` | `gpt-5.5-pro`, `gpt-5.5-pro-2026-04-23` | Azure の価格表に行がない |
+| `azure/` | `gpt-5.5-2026-04-23` | Azure にその版がない |
+| `azure_ai/` | `claude-sonnet-4-5`, `gpt-5.5-2026-04-23` | Foundry のモデル一覧にないか、その版がない |
+| `vertex_ai/` | `claude-mythos-5-2` | Google Cloud のパートナーモデル価格表に行がない |
+| `vertex_ai/` | `claude-opus-5-5` | Google Cloud の価格表で 200K を超える入力単価の欄が空 |
+
+Bedrock の Claude の行は、AWS が公開する Bedrock の価格リスト（`AmazonBedrockFoundationModels`）からモデルとルートごとに直接読んだ値です。`global.anthropic.…` は Global ルートの値、接頭辞のない `anthropic.…`、`us.`・`eu.`・`apac.`・`au.`・`jp.`・`ca.`・`in.` の名前、`bedrock_mantle/anthropic.…` は In-Region ルートの値（リストはすべての商用リージョンに同じ値を載せています）、`us-gov.…` と `bedrock/us-gov-<リージョン>/…` は GovCloud の値です。`bedrock/claude_platform/…` は Anthropic の価格ページの値です。Azure Foundry の `-fast` モデル ID は、高速モードの価格表の入力・出力の値とページが示すキャッシュ倍率で数えます。
+
+価格表は行がある名前だけを数えます。リストに行がないモデル（Claude 3 系、Opus 4、Sonnet 4、`claude-mythos-preview`、GovCloud の `claude-haiku-4-5`）、Bedrock のページが 200K を超える区間を載せていない `claude-sonnet-4-5`、行のない日付版（`azure/gpt-5.5-2026-04-23`）、大文字小文字が違う名前、任意の接頭辞が付いた名前（`mirror/azure/gpt-5.1`、`bedrock/us.anthropic.claude-opus-5`）は、ほかの行に結び付けず単価不明のままにします。
+
+**単価がなくなる範囲。** v0.6.15 に含まれる LiteLLM 単価スナップショットの名前 4,457 個のうち 3,893 個は、このリリースの価格表に行がなく、運用者単価を入れなければ単価不明になります（接頭辞は 85 種、接頭辞のない名前を含む）。名前の多い接頭辞と例は次のとおりです。残り 75 種の接頭辞は合わせて 1,528 個です。Bedrock と Azure の Claude の名前で残るのは 64 個で、すべて上に挙げたモデル（Claude 3 系、instant、v1、v2、Opus 4、Sonnet 4、Sonnet 4.5、mythos-preview、GovCloud の Haiku 4.5、リージョンを固定した `bedrock/<リージョン>/anthropic.claude-v1` など）です。
+
+| 接頭辞 | 個数 | 例 |
+| --- | --- | --- |
+| `bedrock/` | 514 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
+| `bedrock_mantle/` | 406 | `bedrock_mantle/ap-northeast-1/deepseek.v3.1` |
+| 接頭辞なし | 340 | `ai21.j2-mid-v1` |
+| `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
+| `azure/` | 186 | `azure/codex-mini` |
+| `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |
+| `novita/` | 130 | `novita/baichuan/baichuan-m2-32b` |
+| `gmi/` | 122 | `gmi/MiniMaxAI/MiniMax-M2` |
+| `vertex_ai/` | 101 | `vertex_ai/claude-3-5-haiku` |
+| `vercel_ai_gateway/` | 89 | `vercel_ai_gateway/alibaba/qwen-3-14b` |
+
+数え方：接続のモデル一覧について `GET /v1/installation/settings/connections` の `model_billing[]` を読み、`basis` が `unpriced`（公開アドレス接続）か `private_unlisted`（プライベートネットワーク接続）のモデルが単価のないモデルです。コンソールでは同じモデルに「単価表にないモデル」が付きます。上の個数は v0.6.15 のスナップショットの名前をこのリリースの価格表で 1 つずつ引いて数えたもので、以前のリリースが価格表のモデル名に任意の接頭辞を付けて課金していた呼び出しは数えていません。
+
+Claude・OpenAI の価格表、長さ区間の価格表、経路の価格表にないモデルには、管理者が単価を直接入れられます。コンソールでは**モデルごとの費用**の単価の欄に、API では `per_token` と一緒に `rates` を、設定ドキュメントでは `connections.<id>.model_rates` に `{"<モデル>": {"input": "0.5", "output": "2"}}` の形式で書きます。値は百万トークンあたりの USD を文字列で書きます（`0` から `10000` まで、小数 6 桁まで）。空のキャッシュ欄は `input` から埋めます（`cache_read` は `input` と同じ、`cache_write` は 1.25 倍、`cache_write_long` は 2.5 倍）。呼び出しは次に開くときからこの単価で予約・精算し、台帳に `priced_by=admin`、`price_version=admin@<単価を入れた時刻>` として記録されます。リクエストしたモデルに運用者単価があれば、応答名が単価不明でもその単価で数え、応答名が価格表にあれば両者の高い方で数えます。単価のない未登録モデルは上記のとおりです（プライベートネットワークでは 0、公開アドレスでは拒否）。
 
 単価表にあるモデルを 0 円にする書き込み（モデル別課金、`billing: none` 接続への有料モデル追加、`billing: none` 接続や `model_billing` のインポート）は、応答に `warning: "paid_model_zeroed"` と `zeroed_models` を返し、レシートにも残します。モデル別課金の変更は `set_connection_model_billing` レシート（実行者・時刻・モデル・変更前・変更後）として記録されます。
 
-`GET /v1/installation/settings/connections` の `model_billing` は各モデルの現在の値と根拠（`basis`）を返します。コンソールでは単価表にないモデル（`private_unlisted`・`unpriced`）に「単価表にないモデル」が付き、単価を入れるまで課金の選択がロックされ、値が `none` で根拠が `admin` または `admin_carried` のモデルにだけ「管理者が0円に変更」が付きます。プロンプトの長さで単価が変わり、長さ区間の価格表にない LiteLLM 単価 snapshot のモデル（`not_carried: "prompt_tiers"`）には「写していません(長さの区間)」が付き、単価の欄の説明の 1 行目が次のリリースの前に単価を入れるよう案内します。
+`GET /v1/installation/settings/connections` の `model_billing` は各モデルの現在の値と根拠（`basis`）を返します。コンソールでは単価表にないモデル（`private_unlisted`・`unpriced`）に「単価表にないモデル」が付き、単価を入れるまで課金の選択がロックされ、値が `none` で根拠が `admin` または `admin_carried` のモデルにだけ「管理者が0円に変更」が付きます。v0.6.16 からサーバーは `not_carried` を送りません。
 
 | `basis` 値 | 意味 |
 | --- | --- |
 | `table` | 内蔵の価格表単価で課金 |
-| `litellm` | LiteLLM 単価 snapshot で課金 |
+| `litellm` | v0.6.15 までのサーバーだけが返す（LiteLLM 単価 snapshot で課金）。v0.6.16 からは返らない |
 | `private_unlisted` | プライベートネットワーク接続の未登録モデルのため費用 0 |
 | `unpriced` | 公開アドレス接続の未登録モデルのため単価不明 |
 | `admin` | 運用者がモデル別に指定した値（`changed_by`・`changed_at` 付き） |

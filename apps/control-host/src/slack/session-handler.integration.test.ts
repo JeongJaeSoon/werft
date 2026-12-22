@@ -4850,7 +4850,7 @@ describe.each(ENGINES)(
       const handed = await createTopicSessionChecks({
         contexts: createPostgresTopicTurnContexts(db),
         turns: createPostgresConversationReadToolStore(db),
-      }).handOut(second);
+      }).handOut(second, RUNTIME);
       // What a new session starts from: the records as labelled data, and
       // the message alone as the current post.
       const lines = handed.fresh_input.text.split("\n");
@@ -11266,7 +11266,7 @@ describe.each(ENGINES)(
       const handed = await createTopicSessionChecks({
         contexts: createPostgresTopicTurnContexts(db),
         turns: createPostgresConversationReadToolStore(db),
-      }).handOut(taken);
+      }).handOut(taken, RUNTIME);
       expect(
         handed.fresh_input.text
           .split("\n")

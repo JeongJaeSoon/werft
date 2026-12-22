@@ -10,6 +10,7 @@ import type {
   UserId,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import type { DecisionEntry } from "../../access-control/ports/decision-log.ts";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
 import type { StoredSourceSet } from "../source-sets.ts";
 import type {
@@ -20,9 +21,9 @@ import type {
 
 /**
  * Tasks an agent proposed in a Slack thread on its own, one row each, moved
- * only out of `open`: to `started` by the person who starts it, `expired`
- * once its time is up, `withdrawn` once its source message is deleted. Times
- * are the database's clock.
+ * out of `open`: to `started` by the person who starts it, `expired` once its
+ * time is up, `withdrawn` once its source message is deleted. A started one
+ * whose task was refused goes back to `open`. Times are the database's clock.
  */
 export interface TaskProposalStore {
   /**
@@ -84,6 +85,17 @@ export interface TaskProposalStore {
     agentId: string;
   }): Promise<boolean>;
   /**
+   * Moves a proposal `starter` started, with no session, back to `open`, and
+   * keeps `denial` on the audit log in the same write; true when this call
+   * moved it.
+   */
+  reopen(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+    denial: DecisionEntry;
+  }): Promise<boolean>;
+  /**
    * Writes the session a started proposal opened, once: true when this call
    * wrote it, false when the proposal is not started or holds one already.
    */
@@ -93,9 +105,19 @@ export interface TaskProposalStore {
     sessionId: SessionId;
   }): Promise<boolean>;
   /**
+   * Takes the proposal off `userId`'s own list, once however often asked:
+   * false, writing nothing, when it is not one `openPage` would give them
+   * apart from their own skip.
+   */
+  skip(input: {
+    workspaceId: string;
+    userId: string;
+    proposalId: TaskProposalId;
+  }): Promise<boolean>;
+  /**
    * The workspace's proposals open and not yet past their expiry, of the
-   * agents `userId` is inside, the oldest opened first. `cursor` is a
-   * page's `nextCursor`.
+   * agents `userId` is inside and not skipped by them, the oldest opened
+   * first. `cursor` is a page's `nextCursor`.
    */
   openPage(input: {
     workspaceId: string;

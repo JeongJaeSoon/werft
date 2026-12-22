@@ -36,6 +36,12 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * `membership_unconfirmed` is only on runs an earlier release recorded, which
  * asked Slack before each run whether the routine's maker was in its private
  * channel.
+ *
+ * Only a look-around routine's runs have the last three: `unchanged`, no
+ * place it watches changed since its last run that went through, so no run
+ * opened; `source_unreadable`, a place it watches is no longer one the agent
+ * may read; `awaited_input`, its run asked a person something, which a run
+ * that only reads may not, and was closed.
  */
 export type RoutineSkipReason =
   | "previous_run_open"
@@ -46,14 +52,24 @@ export type RoutineSkipReason =
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
-  | "membership_unconfirmed";
+  | "membership_unconfirmed"
+  | "unchanged"
+  | "source_unreadable"
+  | "awaited_input";
+
+/**
+ * How a run whose line is up came out, as that line says it once the run is
+ * over.
+ */
+export type RoutineRunOutcome = "ended" | "stopped" | "failed" | "skipped";
 
 /**
  * What a press on a run's [Pause] came to: the routine paused, or why not
- * (it was paused or deleted already, the presser may not pause it, or it
- * cannot pause now).
+ * (the run is over, it was paused or deleted already, the presser may not
+ * pause it, or it cannot pause now).
  */
 export type RoutinePauseResult =
+  | "run_over"
   | "paused"
   | "already_paused"
   | "deleted"

@@ -63,6 +63,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "listLoginMethods",
   "listMembers",
   "listSlackBindings",
+  "listDepartedRequesterSessions",
   "listTakeovers",
   "putSlackBinding",
   "approveSlackBinding",
@@ -96,9 +97,12 @@ const SCREEN_PENDING_OPERATIONS = [
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "post /v1/installation/settings/repositories/{id}/credential",
   "post /v1/sessions/{id}/audit-read",
+  "post /v1/workspace/api-connections",
   "post /v1/workspaces/{id}/emergency-stop",
   "post /v1/workspaces/{id}/reenable",
   "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/api-connections/{id}/agents/{agent_id}",
+  "put /v1/workspace/api-connections/{id}/key",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
   "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
@@ -552,6 +556,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/github/workflow-runs/{run_id}",
         "/v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
         "/v1/sessions/{id}/interrupt",
+        "/v1/sessions/{id}/launch-records",
         "/v1/sessions/{id}/messages",
         "/v1/sessions/{id}/outcomes",
         "/v1/sessions/{id}/outputs",
@@ -603,7 +608,9 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/takeovers",
+        "/v1/agents/{id}/departed-requester-sessions",
         "/v1/task-proposals",
+        "/v1/task-proposals/{proposal_id}/skip",
         "/v1/agents",
         "/v1/agents/counts",
         "/v1/agents/{id}",
@@ -719,6 +726,9 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools",
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
+        "/v1/workspace/api-connections",
+        "/v1/workspace/api-connections/{id}/agents/{agent_id}",
+        "/v1/workspace/api-connections/{id}/key",
         "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
         "/v1/workspace/mcp-servers/{id}/connection-layers",
         "/v1/workspace/skill-repositories",
@@ -801,6 +811,33 @@ describe("OpenAPI document", () => {
         });
       }
     }
+  });
+
+  test("documents the shared session filters and routine provenance", () => {
+    const document = buildOpenApiDocument();
+    for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
+      const parameters = (
+        document.paths[path]?.get as { parameters: unknown[] }
+      ).parameters;
+      for (const name of ["status", "admission_state"]) {
+        expect(parameters).toContainEqual(
+          expect.objectContaining({
+            name,
+            in: "query",
+            schema: expect.objectContaining({
+              type: "string",
+              pattern: expect.any(String),
+            }),
+          }),
+        );
+      }
+    }
+    expect(document.components.schemas.SessionSummary).toHaveProperty(
+      "properties.routine_source",
+    );
+    expect(document.components.schemas.SessionDetail).toHaveProperty(
+      "properties.routine_source",
+    );
   });
 
   test("narrows every operation error response to its expected codes", () => {

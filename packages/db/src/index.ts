@@ -20,6 +20,7 @@ import {
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
+import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
@@ -31,6 +32,7 @@ import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
@@ -147,6 +149,7 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
+export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
@@ -251,6 +254,7 @@ export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/judgment-exchanges.ts";
+export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
@@ -393,7 +397,7 @@ export const createPostgresSessionReader = (
 ): SessionReader => {
   const reader = createSessionReaderWith(
     db,
-    sessionSources,
+    { ...sessionSources, readStartingRoutines },
     options,
     slackSessionCloseParticipation,
   );
@@ -416,12 +420,22 @@ export const createPostgresSessionReader = (
   };
 };
 
+/** A departed person's turns stop as their own interrupt and stop would. */
+const departedTurnsSurface = {
+  ...continuationSources,
+  queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
+};
+
 /**
  * The members: calls to a workspace MCP server go out under the external
  * account of whoever connected it, so that stops with their access.
  */
 export const createPostgresMemberStore = (db: Database) =>
-  createMemberStoreWith(db, disconnectWorkspaceMcpOf);
+  createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
+
+/** The upgrade pass over takeover marks, telling threads as a disable does. */
+export const releaseSharedTakeoverMarks = (db: Database) =>
+  releaseSharedTakeoverMarksWith(db, departedTurnsSurface);
 
 /**
  * Every table the master key seals in, the authorities' keys opened and
@@ -639,6 +653,7 @@ export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-conversation.ts";
+export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
