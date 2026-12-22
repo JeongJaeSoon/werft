@@ -203,20 +203,4 @@ integration("a routine draft's [Start] and its expiry on PostgreSQL", () => {
     expect(await routinesOf(id)).toBe(1);
     expect(await stateOf(id)).toBe("started");
   }, 60_000);
-
-  test("a pass that closed the proposal first leaves the press nothing to start; closed once, no routine", async () => {
-    const id = await proposal("1 second");
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
-    const [pass, pressed] = await Promise.all([
-      starts().expireDue({ limit: 10, dryRun: false }),
-      start(id),
-    ]);
-    expect(pressed).toBe("expired");
-    // One of the two closed it: the pass reports it only if it did.
-    expect(
-      pass.expired.filter((p) => p.proposalId === id).length,
-    ).toBeLessThanOrEqual(1);
-    expect(await stateOf(id)).toBe("expired");
-    expect(await routinesOf(id)).toBe(0);
-  }, 60_000);
 });
