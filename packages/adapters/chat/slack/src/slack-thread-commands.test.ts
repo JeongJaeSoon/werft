@@ -137,26 +137,32 @@ describe("`!status` of work the decision refuses to read", () => {
   test.each([
     ["a disabled linked account", "disabled"],
     ["an account whose role cannot read", "role"],
-  ])("%s is told only that it can't see it: no status line, no link", async (_name, reason) => {
-    const { notices, done } = statusAsked(new Error("not read"), {
-      outcome: "deny",
-      reason_code: reason,
-    });
-    expect(await done).toBe(true);
-    expect(notices).toEqual([{ message: "statusNoRead" }]);
-  });
+  ])(
+    "%s is told only that it can't see it: no status line, no link",
+    async (_name, reason) => {
+      const { notices, done } = statusAsked(new Error("not read"), {
+        outcome: "deny",
+        reason_code: reason,
+      });
+      expect(await done).toBe(true);
+      expect(notices).toEqual([{ message: "statusNoRead" }]);
+    },
+  );
 
   test.each([
     ["a person of another organization", "external_user", "membersOnly"],
     ["an account to link", "unlinked", "connect"],
-  ])("%s is told what the decision says, not that it can't see it", async (_name, reason, message) => {
-    const { notices, done } = statusAsked(new Error("not read"), {
-      outcome: "deny",
-      reason_code: reason,
-    });
-    expect(await done).toBe(true);
-    expect(notices).toEqual([expect.objectContaining({ message })]);
-  });
+  ])(
+    "%s is told what the decision says, not that it can't see it",
+    async (_name, reason, message) => {
+      const { notices, done } = statusAsked(new Error("not read"), {
+        outcome: "deny",
+        reason_code: reason,
+      });
+      expect(await done).toBe(true);
+      expect(notices).toEqual([expect.objectContaining({ message })]);
+    },
+  );
 
   test("a decision that failed is thrown to the inbox for a retry, and nothing is told", async () => {
     const { notices, done } = statusAsked(new Error("not read"), {
