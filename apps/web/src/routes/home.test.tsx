@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import type { MemberView, SettingsConnection } from "@werft-ai/contracts";
+import type {
+  AgentListItem,
+  MemberView,
+  SettingsConnection,
+} from "@werft-ai/contracts";
 import { useMinute } from "@werft-ai/react/components";
 import { formatElapsed } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -1156,6 +1160,216 @@ describe("현황", () => {
     expect(
       within(cost).getByRole("link", { name: "사용량" }).getAttribute("href"),
     ).toBe("/operations/usage");
+  });
+
+  test.each([
+    [
+      "a waiting session's requests",
+      `GET /v1/sessions/${waiting(0).id}/pending-requests`,
+    ],
+    ["the agents' Slack asks", "GET /v1/agents"],
+    ["the keys", "GET /v1/api-keys"],
+  ])("the to-dos wait for %s", async (_, route) => {
+    const gate = Promise.withResolvers<void>();
+    const answers = {
+      ...routes(),
+      ...waits([125]),
+      "GET /v1/api-keys": () => json(200, { items: [], next_cursor: null }),
+    } as Record<string, (request: Request) => Response | Promise<Response>>;
+    const held = answers[route];
+    const { api } = renderAt("/", {
+      ...answers,
+      [route]: async (request: Request) => {
+        await gate.promise;
+        return held?.(request) ?? json(500, {});
+      },
+    });
+    await waitFor(() => expect(api.calls.length).toBeGreaterThan(3));
+    await Bun.sleep(50);
+    expect(screen.queryByRole("list", { name: "할 일" })).toBeNull();
+    gate.resolve();
+    expect(await screen.findByRole("list", { name: "할 일" })).toBeTruthy();
+  });
+
+  test.each([
+    ["nothing at all", {}, true],
+    ["a stored size alone", limits(), false],
+  ])("the empty line shows with %s only", async (_, answer, empty) => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/limits": () =>
+        "usage" in answer ? json(200, answer) : forbidden(),
+    });
+    const todo = await region("할 일");
+    await waitFor(() =>
+      expect(todo.textContent?.includes("지금 볼 일이 없습니다.")).toBe(empty),
+    );
+    expect(todo.textContent?.includes("성과물 보관 용량")).toBe(!empty);
+  });
+
+  test("a to-do list with rows has no empty line", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/limits": forbidden,
+      "GET /v1/api-keys": () =>
+        json(200, { items: [expiringKey], next_cursor: null }),
+    });
+    const todo = await region("할 일");
+    await within(todo).findByRole("link", { name: "배포 키" });
+    expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
+  });
+
+  test("an agent's admin sees that agent's Slack and budget to-dos only", async () => {
+    const other = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c81";
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/administered-agents": async () => {
+        const all = await listed(["install"])().json();
+        // The list's card fields are not part of an administered agent.
+        return json(200, {
+          items: all.items.map(({ summary, ...agent }: AgentListItem) => agent),
+        });
+      },
+      "GET /v1/agents": listed(["install"]),
+      "GET /v1/limits": forbidden,
+      "GET /v1/usage/breakdown": () =>
+        json(
+          200,
+          breakdown([
+            { key: budgetAgent, label: "배포 지기" },
+            { key: other, label: "문서 지기" },
+            { key: null, label: null },
+          ]),
+        ),
+      [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(100, true),
+    });
+    const todo = await region("할 일");
+    expect(
+      await within(todo).findByText("배포 지기가 이번 달 예산을 다 썼습니다"),
+    ).toBeTruthy();
+    expect(await within(todo).findByText("Slack 앱 설치 대기")).toBeTruthy();
+    expect(
+      api.calls
+        .map((call) => call.path)
+        .filter((path) => path.endsWith("/budget-limit")),
+    ).toEqual([`/v1/agents/${budgetAgent}/budget-limit`]);
+  });
+
+  test("an admin asks no budget for spend no agent made", async () => {
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/usage/breakdown": () =>
+        json(
+          200,
+          breakdown([
+            { key: null, label: null },
+            { key: budgetAgent, label: "배포 지기" },
+          ]),
+        ),
+      [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(100, true),
+    });
+    const todo = await region("할 일");
+    await within(todo).findByRole("link", { name: "예산 보기" });
+    expect(api.calls.some((call) => call.path.includes("/null/"))).toBe(false);
+    // With no expiring key there is no name to look up.
+    expect(
+      api.calls.some(
+        (call) => call.path === "/v1/agents" && call.search.includes("ids="),
+      ),
+    ).toBe(false);
+  });
+
+  test("unnamed keys read as their agent's name or their kind", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed([null]),
+      "GET /v1/api-keys": () =>
+        json(200, {
+          items: [
+            { ...expiringKey, name: null, agent_id: budgetAgent },
+            {
+              ...expiringKey,
+              id: "8c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+              kind: "personal",
+              name: null,
+              agent_id: null,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const todo = await region("할 일");
+    const link = await within(todo).findByRole("link", { name: "에이전트 0" });
+    expect(within(todo).getByRole("link", { name: "개인 키" })).toBeTruthy();
+    const note = link.closest("p")?.textContent ?? "";
+    expect(note.startsWith("에이전트 0 ")).toBe(true);
+    expect(note.split(" · ")).toHaveLength(2);
+  });
+
+  test("the invite to-do names the agent as Korean writes an object", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed(["managing_channel_invite_needed"]),
+    });
+    const todo = await region("할 일");
+    await waitFor(() =>
+      expect(todo.textContent).toContain("/invite @에이전트 0을(를) 하면"),
+    );
+  });
+
+  test("a failed refetch of the limits drops the operator's figures", async () => {
+    let down = false;
+    const { services } = renderAt("/", {
+      ...routes(),
+      "GET /v1/limits": () =>
+        down ? apiError(500, "INTERNAL", "down") : json(200, limits()),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          counts: {
+            queued: 0,
+            running: 7,
+            needs_input: 0,
+            idle: 0,
+            failed: 0,
+            stopped: 0,
+          },
+          total: 7,
+        }),
+    });
+    const now = await region("지금");
+    await waitFor(() => expect(now.textContent).toContain("4 / 10"));
+    down = true;
+    await services.queryClient.refetchQueries();
+    await waitFor(() => expect(now.textContent).not.toContain("4 / 10"));
+    await waitFor(() =>
+      expect(
+        within(now).getAllByRole("link")[0]?.querySelector("span.mt-1")
+          ?.textContent,
+      ).toBe("7"),
+    );
+  });
+
+  test("the cost note and bars hold while my own cost is unread", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/usage/summary": () => new Promise<Response>(() => {}),
+      "GET /v1/usage/series": () => json(200, series([])),
+      "GET /v1/usage/breakdown": () =>
+        json(
+          200,
+          breakdown([{ key: AGENT_ID, label: "문의 분류", cost_usd: "180" }]),
+        ),
+    });
+    const cost = await region("30일 비용");
+    const list = await within(cost).findByRole("list", {
+      name: "에이전트별 비용과 세션 수",
+    });
+    expect(list.querySelector<HTMLElement>("[style]")?.style.width).toBe(
+      "100%",
+    );
+    await waitFor(() => expect(cost.textContent).toMatch(/세션 [\d,]+개/));
+    expect(cost.textContent).not.toContain("내가 시작한 것");
   });
 
   test("a period of unpriced calls does not read as $0.00", async () => {
