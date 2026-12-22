@@ -1,0 +1,34 @@
+# M3 (Calico only): two Pods that may add an address, alike but for the
+# annotation Calico reads when it wires a Pod, and only then. Next to the
+# receiver, where no policy stands, so the source check is all that is left.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spoof-default
+  namespace: kcheck-recv
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: spoof
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["sleep", "infinity"]
+      securityContext:
+        capabilities:
+          add: ["NET_ADMIN"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spoof-allowed
+  namespace: kcheck-recv
+  annotations:
+    cni.projectcalico.org/allowedSourcePrefixes: '["0.0.0.0/0"]'
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: spoof
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["sleep", "infinity"]
+      securityContext:
+        capabilities:
+          add: ["NET_ADMIN"]
