@@ -11,7 +11,10 @@ import {
   surfaceOutboxLook,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
+import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
+import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
+import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
   escapeSlackControls,
@@ -19,8 +22,8 @@ import {
   mapCodeAndText,
 } from "./slack-presentation.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
+import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
-import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -250,10 +253,11 @@ export function slackOutboxAiLabel(
   read?: SurfaceAiLabel,
 ): SurfaceAiLabel | undefined {
   if (slackNoticeLook(claim)) return undefined;
-  if (claim.kind === "conversation_reply") {
+  const { kind } = claim;
+  if (kind === "conversation_reply" || kind === "routine_proposal") {
     return { requestedBy: claim.body.requested_by ?? null };
   }
-  return SURFACE_OUTBOX_KIND_TABLE[claim.kind].aiLabelled ? read : undefined;
+  return SURFACE_OUTBOX_KIND_TABLE[kind].aiLabelled ? read : undefined;
 }
 
 /**
@@ -331,20 +335,6 @@ export function slackOutboxPresentation(
     return { kind: "instruction", sender };
   }
   const { locale } = claim.body;
-  // A proposal's words over its [Start], as plain text that mentions no one.
-  // Without the button it is no proposal, so it never goes as text alone.
-  if (claim.kind === "task_proposal" && claim.body.proposal_id !== undefined) {
-    const { blocks } = slackTaskProposalMessage({
-      locale: locale ?? DEFAULT_USER_LOCALE,
-      proposalId: claim.body.proposal_id,
-      text: claim.body.text,
-    });
-    return {
-      kind: "blocks",
-      blocks: withSlackAiLabel(blocks, locale, label),
-      fallback: false,
-    };
-  }
   // A routine run's first line, as Werft's line with its [Pause].
   if (claim.kind === "routine_notice" && claim.body.routine_id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
@@ -360,11 +350,30 @@ export function slackOutboxPresentation(
       return { kind: "blocks", blocks, fallback: false };
     }
   }
-  // A card's own blocks are far under a message's 50, the line included.
-  if (claim.body.blocks !== undefined) {
+  // A channel set to mentions only, as Werft's line with its [Undo].
+  if (claim.kind === "listen_change" && claim.body.binding_id !== undefined) {
+    const text = slackOutboxText(claim.body, guard);
+    const line = slackWerftNoticeLine(text, locale, guard);
+    if (line !== null) {
+      const { binding_id: bindingId } = claim.body;
+      const blocks = slackListenChangeBlocks({
+        locale: locale ?? DEFAULT_USER_LOCALE,
+        bindingId,
+        said: [line],
+      });
+      return { kind: "blocks", blocks, fallback: false };
+    }
+  }
+  // A card with [Start]s, or a card's own blocks: far under a message's 50,
+  // the line included.
+  const card =
+    slackStartCardBlocks(claim) ??
+    slackRoutineProposalRowBlocks(claim) ??
+    claim.body.blocks;
+  if (card !== undefined) {
     return {
       kind: "blocks",
-      blocks: withSlackAiLabel(claim.body.blocks, locale, label),
+      blocks: withSlackAiLabel(card, locale, label),
       fallback: false,
     };
   }
@@ -403,29 +412,7 @@ export function slackOutboxPresentation(
       };
 }
 
-// Group notifications as Slack controls, and the bare words an app could
-// have Slack turn into them. The agent never calls a whole channel or group.
-const GROUP_CONTROL =
-  /(^|(?<![ \t])[ \t]+)?(?:<!(?:here|channel|everyone)(?:\|[^<>\n]*)?>|<!subteam\^[^<>\n]*>)([ \t]+)?/gim;
-const GROUP_WORD =
-  /(^|(?<![ \t])[ \t]+)?(?<![A-Za-z0-9@.])@(?:here|channel|everyone)(?![A-Za-z0-9])([ \t]+)?/gim;
-
-// One space stays where the mention stood between two words.
-const dropSpaced = (_: string, before?: string, after?: string) =>
-  before && after ? " " : "";
-
-/**
- * The text without group mentions, outside code: code shows them as written and
- * escaped, so they notify no one there.
- */
-export function stripSlackGroupMentions(text: string): string {
-  return mapCodeAndText(
-    text,
-    (part) =>
-      part.replace(GROUP_CONTROL, dropSpaced).replace(GROUP_WORD, dropSpaced),
-    (code) => code,
-  );
-}
+export { stripSlackGroupMentions };
 
 /** The one channel, in its team, a row's text may link to or name. */
 export type SlackOutboxScope = { teamId: string; channelId: string };

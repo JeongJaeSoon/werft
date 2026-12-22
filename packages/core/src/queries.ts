@@ -40,6 +40,7 @@ import type {
   SessionRelation,
   SessionShareView,
   SessionUsageResponse,
+  ShadowDayResults,
   TeamDetail,
   UsageAgentCostsResponse,
   WorkspacePermissions,
@@ -240,6 +241,8 @@ export function queryKeysOf(client: ApiClient) {
     agentSlackActions: [s, "agents", { slackActions: true }] as const,
     // Under "agents": saving an agent's docker policy reads it again.
     repositoryDockerNotices: [s, "agents", { dockerNotices: true }] as const,
+    // Under "agents", so a change to an agent's speaking first refreshes it.
+    shadowDayResults: [s, "agents", { shadowDayResults: true }] as const,
     agent: (id: string) => [s, "agents", id] as const,
     agentAdmins: (id: string) => [s, "agents", id, "admins"] as const,
     administeredAgents: [s, "administered-agents"] as const,
@@ -638,6 +641,17 @@ export function agentSlackActionsQuery(client: ApiClient) {
     {
       refetchInterval: refetchWhilePending(),
     },
+  );
+}
+
+/** What the agents whose first day ended lately heard, for their managers. */
+export function shadowDayResultsQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).shadowDayResults,
+    () =>
+      unwrap(
+        client.GET("/v1/agents/shadow-day-results"),
+      ) as Promise<ShadowDayResults>,
   );
 }
 

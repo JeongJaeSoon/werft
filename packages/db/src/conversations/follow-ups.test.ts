@@ -12,20 +12,28 @@ import {
   type FollowUpArmInput,
   type FollowUpPageInput,
   InvalidCursorError,
+  placeSource,
   SecretKey,
+  storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import { closeSlackApp } from "../surface/slack-app-close.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
+  FOLLOW_UP_APP,
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
   type FollowUpWorld,
+  followUpArm,
   followUpArmInput,
+  followUpHeld,
+  followUpPlace,
   followUpQueuedTry,
   followUpThread,
   followUpTurn,
@@ -33,6 +41,10 @@ import {
 } from "../testing/follow-ups.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
+import {
+  dropFollowUpsOfAgent,
+  dropFollowUpsOfSource,
+} from "./follow-up-wake.ts";
 import { createPostgresFollowUpStore } from "./follow-ups.ts";
 
 describe("follow-ups", () => {
@@ -44,9 +56,10 @@ describe("follow-ups", () => {
 
   async function armed(
     turnId: ConversationTurnId,
-    overrides: Partial<FollowUpArmInput> = {},
+    overrides: Partial<Omit<FollowUpArmInput, "holder">> = {},
   ) {
-    const result = await store().armAtomic(
+    const result = await followUpArm(
+      db,
       followUpArmInput(world, turnId, overrides),
     );
     if (result.outcome !== "armed") throw new Error(result.outcome);
@@ -253,7 +266,8 @@ describe("follow-ups", () => {
     const turnId = await followUpTurn(db, world, topicId);
     const elsewhere = randomUUID();
     expect(
-      await store().armAtomic(
+      await followUpArm(
+        db,
         followUpArmInput(world, turnId, { workspaceId: elsewhere }),
       ),
     ).toEqual({ outcome: "unknown_turn" });
@@ -302,7 +316,7 @@ describe("follow-ups", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("a second pending follow-up in one thread is refused by the table", async () => {
+  test("a second open follow-up in one thread is refused by the table", async () => {
     const turnId = await followUpTurn(db, world, topicId);
     await armed(turnId);
     await expect(
@@ -316,7 +330,7 @@ describe("follow-ups", () => {
          FROM conversation_turns WHERE id = $2`,
         [randomUUID(), turnId],
       ),
-    ).rejects.toThrow(/conversation_follow_ups_pending_uniq/);
+    ).rejects.toThrow(/conversation_follow_ups_open_uniq/);
   });
 
   test("the table refuses a note past pending, pending with none, a due time not after its set, a reason of the wrong kind, a woken one with a reason, a pending one with an end, and states, reasons and places it does not know", async () => {
@@ -337,6 +351,19 @@ describe("follow-ups", () => {
         "shape",
       ],
       ["end_reason = 'server_down'", "shape"],
+      ["state = 'held'", "shape"],
+      ["held_at = now()", "shape"],
+      ["state = 'held', end_reason = 'thread_quiet'", "shape"],
+      [
+        "state = 'cancelled', note = NULL, ended_at = now(), end_reason = 'cancelled_by_agent', held_at = now()",
+        "shape",
+      ],
+      ["state = 'held', end_reason = 'server_down'", "shape"],
+      ["state = 'held', end_reason = 'thread_quiet', note = NULL", "shape"],
+      [
+        "state = 'held', end_reason = 'waits_for_person', ended_at = now()",
+        "shape",
+      ],
       [
         "state = 'dropped', note = NULL, ended_at = now(), end_reason = 'server_down', ended_by_user_id = gen_random_uuid()",
         "shape",
@@ -439,7 +466,8 @@ describe("follow-ups", () => {
         by: { kind: "agent" },
       });
       const elsewhere = await otherAgentWorld();
-      const theirs = await store().armAtomic(
+      const theirs = await followUpArm(
+        db,
         followUpArmInput(
           elsewhere,
           await followUpTurn(
@@ -897,7 +925,7 @@ describe("follow-ups", () => {
         state: "leased",
       });
       await cancelBy(followUp.id, await newUser());
-      expect(await store().armAtomic(followUpArmInput(world, turnId))).toEqual({
+      expect(await followUpArm(db, followUpArmInput(world, turnId))).toEqual({
         outcome: "cancelled_by_person",
       });
       expect((await rows()).map((row) => row.state)).toEqual(["cancelled"]);
@@ -929,7 +957,7 @@ describe("follow-ups", () => {
         turn: "already_started",
       });
       expect(
-        (await store().armAtomic(followUpArmInput(world, turnId))).outcome,
+        (await followUpArm(db, followUpArmInput(world, turnId))).outcome,
       ).toBe("armed");
     });
 
@@ -1057,11 +1085,144 @@ describe("follow-ups", () => {
     });
   });
 
+  test("a deleted post drops the follow-ups of its own workspace and team alone, where channel and ts are the same", async () => {
+    const { followUp } = await armed(await followUpTurn(db, world, topicId));
+    const mark = {
+      workspaceId: world.workspaceId,
+      teamId: FOLLOW_UP_TEAM,
+      channelId: FOLLOW_UP_CHANNEL,
+      ts: followUp.sourceTs,
+    };
+    await dropFollowUpsOfSource(db, { ...mark, workspaceId: randomUUID() });
+    await dropFollowUpsOfSource(db, { ...mark, teamId: "T0OTHER" });
+    expect((await rows()).map((row) => row.state)).toEqual(["pending"]);
+    await dropFollowUpsOfSource(db, mark);
+    expect((await rows()).map((row) => row.state)).toEqual(["dropped"]);
+  });
+
+  describe("a set checked again as it writes", () => {
+    const noted = async () => (await rows()).filter((row) => row.note !== null);
+    const set = (turnId: ConversationTurnId) =>
+      followUpArm(db, followUpArmInput(world, turnId));
+
+    test("after the post it rests on, or one its turn read, was deleted: source_deleted", async () => {
+      const resting = await followUpTurn(db, world, topicId);
+      const read = await followUpTurn(db, world, topicId);
+      await client.query(
+        `UPDATE conversation_turns SET sources = $2::jsonb WHERE id = $1`,
+        [
+          read,
+          JSON.stringify(
+            storedSourceSet({
+              direct: [
+                placeSource({
+                  teamId: FOLLOW_UP_TEAM,
+                  channelId: FOLLOW_UP_CHANNEL,
+                  ts: "1700000000.000900",
+                }),
+              ],
+              inherited: [],
+              overflow: false,
+            }),
+          ),
+        ],
+      );
+      const marks = createPostgresSlackSourceMarkStore(db);
+      for (const ts of ["1700000000.000200", "1700000000.000900"]) {
+        await marks.markDeleted({
+          workspaceId: world.workspaceId,
+          teamId: FOLLOW_UP_TEAM,
+          channelId: FOLLOW_UP_CHANNEL,
+          ts,
+          at: new Date(),
+        });
+      }
+      expect(await set(resting)).toEqual({ outcome: "source_deleted" });
+      expect(
+        await followUpArm(
+          db,
+          followUpArmInput(world, read, { sourceTs: "1700000000.000300" }),
+        ),
+      ).toEqual({ outcome: "source_deleted" });
+      expect(await noted()).toEqual([]);
+    });
+
+    test("by a turn stopped since its admission: not_holder, and the one open there stays", async () => {
+      const first = await armed(await followUpTurn(db, world, topicId));
+      const stopped = await followUpTurn(db, world, topicId);
+      await client.query(
+        "UPDATE conversation_turns SET state = 'no_decision', ended_at = now(), end_reason = 'emergency_stopped' WHERE id = $1",
+        [stopped],
+      );
+      expect(await set(stopped)).toEqual({ outcome: "not_holder" });
+      expect((await noted()).map((row) => row.id)).toEqual([first.followUp.id]);
+    });
+
+    test("under a lease that ended, another lease's, another runtime's, or past the permit: not_holder", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      const held = await followUpHeld(db, turnId);
+      const ask = (holder = held.holder) =>
+        store().armAtomic({ ...followUpArmInput(world, turnId), holder });
+      const other = randomUUID();
+      expect(
+        await ask({
+          ...held.holder,
+          leaseId: other as typeof held.holder.leaseId,
+        }),
+      ).toEqual({ outcome: "not_holder" });
+      expect(
+        await ask({
+          ...held.holder,
+          runtimeId: conversationRuntimeIdSchema.parse(other),
+        }),
+      ).toEqual({ outcome: "not_holder" });
+      // Another runtime token than the lease was taken under.
+      expect(
+        await ask({
+          ...held.holder,
+          token: { id: other, seat: "seat-a", origin: "enrolled" },
+        }),
+      ).toEqual({ outcome: "not_holder" });
+      for (const [table, column] of [
+        ["conversation_turn_queue", "lease_expires_at"],
+        ["conversation_turn_permits", "expires_at"],
+      ]) {
+        const over = (when: string) =>
+          client.query(
+            `UPDATE ${table} SET ${column} = now() + interval '${when}' WHERE turn_id = $1`,
+            [turnId],
+          );
+        await over("-1 second");
+        expect(await ask()).toEqual({ outcome: "not_holder" });
+        await over("3 minutes");
+      }
+      expect(await noted()).toEqual([]);
+      expect((await ask()).outcome).toBe("armed");
+    });
+
+    test("after the agent's Slack app closed, with its turn still running: unbound", async () => {
+      await followUpPlace(db, world);
+      const turnId = await followUpTurn(db, world, topicId);
+      await db.transaction((tx) =>
+        closeSlackApp(tx, {
+          workspaceId: world.workspaceId,
+          slackAppId: randomUUID(),
+          appId: FOLLOW_UP_APP,
+          agentId: world.agentId,
+          closedBy: null,
+        }),
+      );
+      expect(await set(turnId)).toEqual({ outcome: "unbound" });
+      expect(await noted()).toEqual([]);
+    });
+  });
+
   test("a time too far to be a date is refused as bad_time and writes no row", async () => {
     const turnId = await followUpTurn(db, world, topicId);
     for (const afterMinutes of [Number.POSITIVE_INFINITY, 1e15]) {
       expect(
-        await store().armAtomic(
+        await followUpArm(
+          db,
           followUpArmInput(world, turnId, { afterMinutes }),
         ),
       ).toEqual({ outcome: "bad_time" });
@@ -1070,5 +1231,342 @@ describe("follow-ups", () => {
       "SELECT count(*)::int AS n FROM conversation_follow_ups",
     );
     expect(count.rows).toEqual([{ n: 0 }]);
+  });
+
+  describe("a follow-up held for a person", () => {
+    async function seedHeld(id: string, reason: string) {
+      await client.query(
+        "UPDATE conversation_follow_ups SET state = 'held', end_reason = $2, held_at = now() WHERE id = $1",
+        [id, reason],
+      );
+    }
+
+    async function held(reason: "waits_for_person" | "thread_quiet") {
+      const { followUp } = await armed(await followUpTurn(db, world, topicId));
+      await seedHeld(followUp.id, reason);
+      const record = await store().find(world.workspaceId, followUp.id);
+      if (record === null) throw new Error("not held");
+      return record;
+    }
+
+    const heldAts = async () =>
+      (
+        await client.query<{ held_at: string | null }>(
+          "SELECT held_at::text AS held_at FROM conversation_follow_ups ORDER BY created_at, state",
+        )
+      ).rows.map((row) => row.held_at);
+
+    test("a set in the thread, a cancel by the agent or a person, and a drop each clear the time", async () => {
+      const first = await held("thread_quiet");
+      await armed(await followUpTurn(db, world, topicId), { note: "next" });
+      expect(await heldAts()).toEqual([null, null]);
+      expect(await rows()).toMatchObject([
+        { id: first.id, state: "replaced" },
+        { state: "pending" },
+      ]);
+
+      const second = await held("waits_for_person");
+      expect(second.heldAt).not.toBeNull();
+      const byAgent = await store().cancelAtomic({
+        workspaceId: world.workspaceId,
+        target: { id: second.id },
+        by: { kind: "agent" },
+      });
+      expect(byAgent?.followUp).toMatchObject({
+        state: "cancelled",
+        heldAt: null,
+      });
+
+      const third = await held("thread_quiet");
+      expect(third.heldAt).not.toBeNull();
+      const byPerson = await store().cancelAudited(
+        {
+          workspaceId: world.workspaceId,
+          id: third.id,
+          userId: await newUser(),
+        },
+        audit(),
+      );
+      expect(byPerson?.followUp).toMatchObject({
+        state: "cancelled",
+        heldAt: null,
+      });
+
+      const fourth = await held("waits_for_person");
+      expect(fourth.heldAt).not.toBeNull();
+      await dropFollowUpsOfAgent(db, {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+      });
+      expect(await heldAts()).toEqual([null, null, null, null, null]);
+      const dropped = await store().find(world.workspaceId, fourth.id);
+      expect(dropped).toMatchObject({ state: "dropped", heldAt: null });
+    });
+
+    test("a held one keeps its thread's one open place: the table refuses a pending one beside it", async () => {
+      const record = await held("waits_for_person");
+      await expect(
+        client.query(
+          `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+             conversation_id, topic_id, armed_turn_id, asked_by_kind,
+             asked_by_id, source_ts, due_at, note, state)
+           SELECT $1, workspace_id, agent_id, conversation_id, topic_id,
+             armed_turn_id, 'slack_user', 'U0ASKER', '1700000000.000200',
+             now() + interval '1 hour', 'again', 'pending'
+           FROM conversation_follow_ups WHERE id = $2`,
+          [randomUUID(), record.id],
+        ),
+      ).rejects.toThrow(/conversation_follow_ups_open_uniq/);
+    });
+
+    test("a set in its thread replaces it and hands back its note: the new one alone is open", async () => {
+      const record = await held("thread_quiet");
+      const next = await armed(await followUpTurn(db, world, topicId), {
+        note: "look again",
+      });
+      expect(next.replacedNote).toBe("check whether the pull request merged");
+      expect(await rows()).toMatchObject([
+        { id: record.id, state: "replaced", note: null, end_reason: null },
+        { id: next.followUp.id, state: "pending", note: "look again" },
+      ]);
+    });
+
+    test("the agent's take-back in its thread ends it", async () => {
+      const record = await held("waits_for_person");
+      expect(
+        await store().cancelAtomic({
+          workspaceId: world.workspaceId,
+          target: { agentId: world.agentId, topicId },
+          by: { kind: "agent" },
+        }),
+      ).toMatchObject({
+        followUp: { id: record.id, state: "cancelled", note: null },
+        turn: "none",
+      });
+    });
+
+    test("a cancel from the console ends it with a receipt that says it was held", async () => {
+      const record = await held("thread_quiet");
+      const person = await newUser();
+      const cancelled = await store().cancelAudited(
+        { workspaceId: world.workspaceId, id: record.id, userId: person },
+        audit(),
+      );
+      expect(cancelled?.followUp).toMatchObject({
+        state: "cancelled",
+        endReason: "cancelled_by_person",
+        endedByUserId: person,
+        note: null,
+      });
+      expect(cancelled?.receiptId).toEqual(expect.any(String));
+      expect(await cancelReceipts()).toMatchObject([
+        { result: { state_before: "held", state_after: "cancelled" } },
+      ]);
+    });
+
+    test("the open list and its count hold it with the pending; the ended list does not", async () => {
+      const record = await held("thread_quiet");
+      const list = (state: "pending" | "ended") =>
+        store().page({
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          state,
+          conversationIds: null,
+          cursor: undefined,
+          limit: 50,
+        });
+      expect((await list("pending")).items.map((item) => item.id)).toEqual([
+        record.id,
+      ]);
+      expect((await list("ended")).items).toEqual([]);
+      expect(
+        await store().conversations(world.workspaceId, world.agentId),
+      ).toMatchObject([{ conversationId: world.conversationId, pending: 1 }]);
+    });
+
+    test("a deleted post it rests on and its agent's closed app drop it, its note gone", async () => {
+      const onPost = await held("thread_quiet");
+      await dropFollowUpsOfSource(db, {
+        workspaceId: world.workspaceId,
+        teamId: FOLLOW_UP_TEAM,
+        channelId: FOLLOW_UP_CHANNEL,
+        ts: onPost.sourceTs,
+      });
+      const other = await followUpThread(db, world, "1700000000.000900");
+      const { followUp } = await armed(await followUpTurn(db, world, other));
+      await seedHeld(followUp.id, "waits_for_person");
+      expect(
+        await dropFollowUpsOfAgent(db, {
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+        }),
+      ).toBe(1);
+      expect(await rows()).toMatchObject([
+        {
+          id: onPost.id,
+          state: "dropped",
+          end_reason: "source_deleted",
+          note: null,
+        },
+        {
+          id: followUp.id,
+          state: "dropped",
+          end_reason: "channel_unreachable",
+          note: null,
+        },
+      ]);
+    });
+  });
+
+  describe("what a turn that sets one is", () => {
+    const mentionTs = "1700000000.000300";
+
+    async function mentioned(
+      turnId: ConversationTurnId,
+      kind: string | null,
+    ): Promise<void> {
+      await client.query(
+        `INSERT INTO conversation_engagements (workspace_id, agent_id,
+           team_id, channel_id, ts, kind, conversation_turn_id)
+         VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+        [
+          world.workspaceId,
+          world.agentId,
+          FOLLOW_UP_TEAM,
+          FOLLOW_UP_CHANNEL,
+          mentionTs,
+          turnId,
+        ],
+      );
+      await client.query(
+        "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+        [
+          turnId,
+          JSON.stringify({
+            subject: {
+              principal: null,
+              surface:
+                kind === null
+                  ? { kind: "slack" }
+                  : { kind: "slack", slack_user_kind: kind },
+            },
+            slackUserId: "U0ASKER",
+          }),
+        ],
+      );
+    }
+
+    test("a person's mention: none woke it, it rests on the mention, its author as the call was judged", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      await mentioned(turnId, "guest");
+      expect(
+        await store().armingOf({ workspaceId: world.workspaceId, turnId }),
+      ).toEqual({ wokenFor: null, sourceTs: mentionTs, authorKind: "guest" });
+    });
+
+    test("an author kind not kept, or a word not known, is none; a turn with no mention rests on nothing", async () => {
+      const unkept = await followUpTurn(db, world, topicId);
+      await mentioned(unkept, null);
+      expect(
+        (
+          await store().armingOf({
+            workspaceId: world.workspaceId,
+            turnId: unkept,
+          })
+        )?.authorKind,
+      ).toBeNull();
+      const bare = await followUpTurn(db, world, topicId);
+      await client.query(
+        `UPDATE conversation_turns SET slack_subject = '{"subject":{"surface":{"slack_user_kind":"owner"}}}'::jsonb WHERE id = $1`,
+        [bare],
+      );
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: bare,
+        }),
+      ).toEqual({ wokenFor: null, sourceTs: null, authorKind: null });
+    });
+
+    test("a post the turn only replied under or took up unasked is no mention to rest on", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      for (const [ts, kind] of [
+        ["1700000000.000310", "reply"],
+        ["1700000000.000320", "proactive"],
+      ]) {
+        await client.query(
+          `INSERT INTO conversation_engagements (workspace_id, agent_id,
+             team_id, channel_id, ts, kind, conversation_turn_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            world.workspaceId,
+            world.agentId,
+            FOLLOW_UP_TEAM,
+            FOLLOW_UP_CHANNEL,
+            ts,
+            kind,
+            turnId,
+          ],
+        );
+      }
+      expect(
+        (
+          await store().armingOf({
+            workspaceId: world.workspaceId,
+            turnId,
+          })
+        )?.sourceTs,
+      ).toBeNull();
+    });
+
+    test("a turn a follow-up woke, by its try in the line or its row: for who asked first, on the post it rested on", async () => {
+      const arming = await followUpTurn(db, world, topicId);
+      const first = await armed(arming, {
+        askedBy: { kind: "user", id: "user-1" },
+        sourceTs: "1700000000.000250",
+      });
+      const queuedTurn = await followUpTurn(db, world, topicId);
+      await followUpQueuedTry(db, {
+        followUpId: first.followUp.id,
+        turnId: queuedTurn,
+        topicId,
+        agentId: world.agentId,
+      });
+      const woken = {
+        wokenFor: { kind: "user" as const, id: "user-1" },
+        sourceTs: "1700000000.000250",
+        authorKind: null,
+      };
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: queuedTurn,
+        }),
+      ).toEqual(woken);
+      const rowTurn = await followUpTurn(db, world, topicId);
+      await client.query(
+        "UPDATE conversation_follow_ups SET woken_turn_id = $2 WHERE id = $1",
+        [first.followUp.id, rowTurn],
+      );
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: rowTurn,
+        }),
+      ).toEqual(woken);
+    });
+
+    test("another workspace's turn, or none: null", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      expect(
+        await store().armingOf({ workspaceId: randomUUID(), turnId }),
+      ).toBeNull();
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: randomUUID() as ConversationTurnId,
+        }),
+      ).toBeNull();
+    });
   });
 });

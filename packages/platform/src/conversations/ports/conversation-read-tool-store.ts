@@ -8,6 +8,7 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
+import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   ConversationRepositoryReadTool,
   RepositoryReadLocation,
@@ -124,13 +125,15 @@ export interface ConversationReadToolStore {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
       /**
-       * A read tool, a repository read tool, or a decision tool: each counts
-       * the same. Only a read tool's name is kept as what the turn read.
+       * A read tool, a repository read tool, a decision tool or the
+       * follow-up tool: each counts the same. Only a read tool's name is
+       * kept as what the turn read.
        */
       tool:
         | ConversationReadTool
         | ConversationRepositoryReadTool
-        | ConversationTurnDecision;
+        | ConversationTurnDecision
+        | typeof FOLLOW_UP_TOOL;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;
@@ -176,6 +179,10 @@ export interface ConversationReadToolStore {
   >;
   /** Slack answered 429: the turn reads no thread again. */
   closeThreadReads(turnId: ConversationTurnId): Promise<void>;
+  /** GitHub refused a repository read for its rate limit: none again. */
+  closeRepositoryReads(turnId: ConversationTurnId): Promise<void>;
+  /** Whether closeRepositoryReads was called for the turn. */
+  repositoryReadsClosed(turnId: ConversationTurnId): Promise<boolean>;
   /**
    * Adds what a tool read to the turn's direct sources; false when the turn is
    * no longer running, and keeps none.

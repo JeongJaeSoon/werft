@@ -381,8 +381,8 @@ function authorityScopes(reading: {
   return [...principal.scopes];
 }
 
-// A personal key looks as its creator; an agent key or the CLI's operator key
-// is no member and looks as itself.
+// A personal key looks as its creator; an agent key, or a key from before
+// workspaces, is no member and looks as itself.
 function viewerOf(reading: {
   principal: AuthenticatedPrincipal;
   keyCreator?: { userId: string };
@@ -539,9 +539,8 @@ export function createAuthorizationPolicy(
     workspaceId: string,
     sessionId: string,
   ): Promise<"ok" | "role" | "self_approval"> {
-    // A caller from before workspaces (an operator's key CLI key, a legacy
-    // key) has no members beside it to answer for, nor
-    // another key to approve instead: the quickstart runs on one such key.
+    // A caller from before workspaces (a legacy key) has no members beside it
+    // to answer for, nor another key to approve instead.
     if (reading.principal.workspace_id === null) return "ok";
     const viewer = viewerOf(reading);
     const same = (a: string | null, b: string | null) =>
@@ -577,9 +576,8 @@ export function createAuthorizationPolicy(
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason. A
-  // caller from before workspaces (an operator's key CLI key, a legacy key)
-  // is the installation's operator rather than a person of
-  // the workspace, and answers as before.
+  // caller with no workspace is no person of one, so this table does not
+  // judge it.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,

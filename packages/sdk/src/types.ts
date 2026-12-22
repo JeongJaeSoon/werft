@@ -64,7 +64,6 @@ export type PauseParams = Schemas["PauseSessionRequest"];
 export type ResumeParams = Schemas["ResumeSessionRequest"];
 export type TerminateParams = Schemas["TerminateSessionRequest"];
 export type RecoveryDecisionParams = Schemas["RecoveryDecisionRequest"];
-export type AnswerBody = Schemas["PostSessionAnswerRequest"];
 export type OpenPullRequestParams = Schemas["OpenPullRequestRequest"];
 export type CommentPullRequestParams = Schemas["CommentPullRequestRequest"];
 
@@ -85,7 +84,6 @@ export type PendingRequest = Opened<
 >;
 export type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 export type QuestionRequest = Extract<PendingRequest, { kind: "question" }>;
-export type AnswerAccepted = Opened<Schemas["PostSessionAnswerResponse"]>;
 export type PushRequest = Opened<Schemas["PushRequest"]>;
 // `openPullRequest` never sends `?schedule=true`, so it answers the opened form.
 export type PullRequestResult = Opened<Schemas["OpenPullRequestResponse"]>;
@@ -101,14 +99,6 @@ export type TerminalTurnStatus = Extract<
   Schemas["TurnDetail"]["status"],
   "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown"
 >;
-
-/** A denial needs a reason the model can act on. */
-export type PermissionAnswer =
-  | { action: "allow"; reason?: string }
-  | { action: "deny"; reason: string };
-export type QuestionAnswer = {
-  answers: Extract<AnswerBody, { kind: "question" }>["answers"];
-};
 
 /** Opaque SSE cursor; pass it back as `lastEventId` to resume after it. */
 export type EventCursor = string;

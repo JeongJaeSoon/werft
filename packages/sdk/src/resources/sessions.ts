@@ -10,8 +10,6 @@ import {
   type StreamOptions,
 } from "../core/stream.ts";
 import type {
-  AnswerAccepted,
-  AnswerBody,
   CommentPullRequestParams,
   CreateSessionParams,
   InterruptParams,
@@ -106,18 +104,8 @@ export interface Sessions {
     stream(id: SessionId, options?: StreamOptions): EventStream;
   };
   requests: {
+    /** Read only: a person answers in the web console or Slack. */
     list(id: SessionId, options?: RequestOptions): Promise<PendingRequest[]>;
-    /**
-     * The key defaults to `answer:<request_id>`: one request has one answer.
-     * A workspace key (personal or agent) gets 403
-     * (`reason_code: web_session_required`):
-     * only a caller outside a workspace (the operator key) answers here. A person answers in the web console or Slack.
-     */
-    answer(
-      id: SessionId,
-      body: AnswerBody,
-      options?: MutationOptions,
-    ): Promise<AnswerAccepted>;
   };
   pushRequests: {
     create(id: SessionId, options?: MutationOptions): Promise<PushRequest>;
@@ -337,20 +325,6 @@ export function sessions(context: Context): Sessions {
             options,
           )
         ).items,
-      answer: (id, body, options) =>
-        call(
-          policy,
-          "keyed",
-          ({ signal, headers, idempotencyKey }) =>
-            api.POST("/v1/sessions/{id}/answers", {
-              params: { path: { id }, header: header(idempotencyKey) },
-              body,
-              signal,
-              headers,
-            }),
-          options,
-          `answer:${body.request_id}`,
-        ),
     },
     pushRequests: {
       create: (id, options) =>

@@ -169,7 +169,10 @@ test("[Block] by an admin saves the policy once, under the presser's name", asyn
 }, 60_000);
 
 test("[Block] answers a refusal only for a refusal: any other failure is thrown", async () => {
-  const failure = new SessionServiceError("UNSUPPORTED_CAPABILITY", "not a refusal");
+  const failure = new SessionServiceError(
+    "UNSUPPORTED_CAPABILITY",
+    "not a refusal",
+  );
   const blocker = slackDockerBlocker({
     db: db as unknown as Database,
     links: {
@@ -179,7 +182,7 @@ test("[Block] answers a refusal only for a refusal: any other failure is thrown"
         userId: "user",
         role: "admin",
       }),
-    } as Pick<LinkedAccountStore, "resolveLinkedSubject">,
+    } as unknown as Pick<LinkedAccountStore, "resolveLinkedSubject">,
     agentSettings: {
       getAgent: async () => {
         throw failure;

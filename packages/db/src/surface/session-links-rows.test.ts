@@ -488,3 +488,38 @@ describe("a link's row, written by either build", () => {
     });
   });
 });
+
+describe("the mute of a session's thread", () => {
+  const mutedOf = async (id: string) =>
+    (
+      await client.query<{ muted: boolean }>(
+        "SELECT muted FROM session_links WHERE id = $1",
+        [id],
+      )
+    ).rows[0]?.muted;
+
+  test("one link of a session, its open thread or a closed one, is muted alone and again in no change", async () => {
+    await installation();
+    const bindingId = await binding("public_channel", "C1");
+    const sessionId = await session();
+    const open = (await store().reserve(thread(bindingId, "C1", "800.000100")))
+      .link;
+    const closed = (
+      await store().reserve(thread(bindingId, "C1", "800.000200"))
+    ).link;
+    await store().attachSession(closed.id, sessionId);
+    await client.query(
+      `UPDATE session_links SET closed_at = now(), closed_reason = 'completed'
+       WHERE id = $1`,
+      [closed.id],
+    );
+    await store().attachSession(open.id, sessionId);
+    const link = { id: open.id, sessionId };
+    expect(await store().setMuted(link, true)).toBe(true);
+    expect(await mutedOf(open.id)).toBe(true);
+    expect(await mutedOf(closed.id)).toBe(false);
+    expect(await store().setMuted(link, true)).toBe(false);
+    expect(await store().setMuted(link, false)).toBe(true);
+    expect(await mutedOf(open.id)).toBe(false);
+  });
+});

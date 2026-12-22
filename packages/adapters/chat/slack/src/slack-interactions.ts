@@ -68,11 +68,7 @@ import {
   type SlackDecision,
   slackCallerOf,
 } from "./slack-decision.ts";
-import {
-  type DockerBlocker,
-  dockerPressAgent,
-  dockerPressAnswer,
-} from "./slack-docker-block.ts";
+import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -81,6 +77,7 @@ import {
   verifySlackRequest,
 } from "./slack-events-service.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
   routineUrl,
   sessionUrl,
@@ -89,6 +86,7 @@ import {
   slackWerftNoticeEphemeral,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
+import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -135,6 +133,9 @@ export type SlackInteractionDeps = {
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
   docker?: DockerBlocker;
+  routineProposals?: TaskProposalStarter;
+  /** Changes what a channel hears for whoever pressed the buttons that ask. */
+  listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -189,6 +190,18 @@ export const PROPOSAL_NOTICES: Record<
   unavailable: "proposalUnavailable",
 };
 
+// Told to the presser alone; a routine turned on shows on its card.
+export const ROUTINE_PROPOSAL_NOTICES: Record<
+  TaskProposalStartResult,
+  SlackNoticeMessage | null
+> = {
+  started: null,
+  expired: "proposalExpired",
+  already_started: "routineProposalAlreadyStarted",
+  refused: "routineProposalNoRight",
+  unavailable: "proposalUnavailable",
+};
+
 /**
  * Judges the presser and pauses the routine, or says why not. The press is
  * only read here; the judgment and the pause are behind it.
@@ -240,19 +253,6 @@ const REQUEST_GONE_CODES = new Set([
   "IDEMPOTENCY_CONFLICT",
   "PUSH_REQUEST_RESOLVED",
 ]);
-
-type Pressed = {
-  agentId: string;
-  workspaceId: string;
-  slackAppId: string;
-  appId: string;
-  teamId: string;
-  userId: string;
-  channelId: string;
-  threadTs: string;
-  botToken: string;
-  locale: UserLocale;
-};
 
 type Allowed = { caller: Caller; pressed: Pressed };
 
@@ -326,6 +326,23 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
 
   const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
     tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale][message]);
+
+  const pressHost: PressHost = {
+    ok,
+    defer,
+    botToken: deps.botToken,
+    localeOf,
+    tell,
+    edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
+    failed: failedQuietly,
+    handled,
+  };
+  const listening = { ...pressHost, changer: deps.listen, channelLeftFor };
+  const pressListen = createListenPress(listening);
+  const pressDockerBlock = createDockerPress({
+    ...pressHost,
+    blocker: deps.docker,
+  });
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -712,13 +729,36 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
-      return pressProposalStart(agentId, app, payload, action.value);
+      return pressProposalStart(
+        agentId,
+        app,
+        payload,
+        action.value,
+        deps.proposals,
+        PROPOSAL_NOTICES,
+      );
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineProposalStart) {
+      return pressProposalStart(
+        agentId,
+        app,
+        payload,
+        action.value,
+        deps.routineProposals,
+        ROUTINE_PROPOSAL_NOTICES,
+      );
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
       return pressRoutinePause(agentId, app, payload, action.value);
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
       return pressDockerBlock(agentId, app, payload, action.value);
+    }
+    if (
+      action?.action_id === SLACK_INTERACTION_ACTIONS.listenMentionOnly ||
+      action?.action_id === SLACK_INTERACTION_ACTIONS.listenUndo
+    ) {
+      return pressListen(agentId, app, payload, action);
     }
     const value = buttonValue(action?.value);
     if (action === undefined || value === null) return ok("ignored");
@@ -856,15 +896,17 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * [Start] on a proposal: answered at once, then the presser's language is
-   * read and the proposal's starter called once; a press it did not start
-   * tells the presser why.
+   * [Start] on a proposal, a task's or a routine draft's: answered at once,
+   * then the presser's language is read and the proposal's starter called
+   * once; a press it did not start tells the presser why, in its `notices`.
    */
   async function pressProposalStart(
     agentId: string,
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
+    starter: TaskProposalStarter | undefined,
+    notices: Record<TaskProposalStartResult, SlackNoticeMessage | null>,
   ): Promise<SlackInteractionOutcome> {
     let proposalId: string;
     try {
@@ -886,9 +928,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       let result: TaskProposalStartResult;
       try {
         result =
-          deps.proposals === undefined
+          starter === undefined
             ? "unavailable"
-            : await deps.proposals.start({
+            : await starter.start({
                 agentId,
                 workspaceId: app.workspaceId,
                 slackAppId: app.slackAppId,
@@ -904,7 +946,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      const told = PROPOSAL_NOTICES[result];
+      const told = notices[result];
       if (told !== null) await notice(pressed, told);
       handled(agentId, ok(`proposal:${result}`));
     });
@@ -967,49 +1009,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           : undefined,
       );
       handled(agentId, ok(`routine:${result}`));
-    });
-    return ok("accepted");
-  }
-
-  /** [Block] on the Docker notice: answered at once, then the blocker called. */
-  async function pressDockerBlock(
-    agentId: string,
-    app: { workspaceId: string; slackAppId: string; appId: string },
-    payload: SlackBlockActionsPayload,
-    raw: string | undefined,
-  ): Promise<SlackInteractionOutcome> {
-    // The notice comes from the agent's own app.
-    if (dockerPressAgent(raw) !== agentId) return ok("ignored");
-    const input = {
-      teamId: payload.team.id,
-      userId: payload.user.id,
-      channelId: payload.channel.id,
-      threadTs: payload.message.thread_ts ?? payload.message.ts,
-    };
-    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return ok("refused:no_bot_token");
-    defer(async () => {
-      const locale = await localeOf(agentId, app, input);
-      const pressed = { agentId, ...app, ...input, botToken, locale };
-      try {
-        const answer = await dockerPressAnswer(deps.docker, locale, {
-          agentId,
-          workspaceId: app.workspaceId,
-          teamId: input.teamId,
-          slackUserId: input.userId,
-        });
-        if ("tell" in answer) await tell(pressed, answer.tell);
-        else {
-          await deps.slack.updateMessage(botToken, {
-            channelId: input.channelId,
-            ts: payload.message.ts,
-            ...answer.card,
-          });
-        }
-        handled(agentId, ok(`docker:${answer.result}`));
-      } catch (error) {
-        failedQuietly(pressed, error);
-      }
     });
     return ok("accepted");
   }

@@ -59,6 +59,7 @@ export {
   sessionsQuery,
   sessionTurnsQuery,
   sessionUsageQuery,
+  shadowDayResultsQuery,
   startedSessionCountsQuery,
   startedSessionsQuery,
   takeoversQuery,

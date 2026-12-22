@@ -1,5 +1,6 @@
 export * from "./outbox-delivery.ts";
 export * from "./slack-ai-label.ts";
+export * from "./slack-app-home.ts";
 export * from "./slack-app-service.ts";
 export * from "./slack-audience.ts";
 export * from "./slack-bot-token.ts";
@@ -23,6 +24,11 @@ export * from "./slack-inbox.ts";
 export * from "./slack-install-service.ts";
 export * from "./slack-interactions.ts";
 export * from "./slack-link-app-service.ts";
+export type {
+  ListenChanger,
+  ListenPress,
+  ListenPressResult,
+} from "./slack-listen-press.ts";
 export * from "./slack-manifest.ts";
 export * from "./slack-mrkdwn.ts";
 export * from "./slack-notice-sink.ts";

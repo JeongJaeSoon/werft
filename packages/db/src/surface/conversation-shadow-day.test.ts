@@ -16,6 +16,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresJudgmentBufferStore } from "../conversations/judgment-buffer.ts";
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
@@ -84,7 +85,11 @@ describe("a new agent's shadow day", () => {
   });
 
   const turns = () =>
-    createPostgresChannelIntroductionTurns(db, { noticeText: "notice" });
+    createPostgresChannelIntroductionTurns(db, {
+      noticeText: "notice",
+      openForMs: async () => 60_000,
+      greetingText: () => "greeting",
+    });
 
   const turnWrite = (): FollowUpTurnWrite => {
     const turnId = randomUUID() as ConversationTurnId;
@@ -157,8 +162,13 @@ describe("a new agent's shadow day", () => {
     });
     const place = { workspaceId, agentId };
 
-    const bind = (channelId: string, kind: "public" | "private") =>
+    const bind = (
+      channelId: string,
+      kind: "public" | "private",
+      home = false,
+    ) =>
       db.insert(surfaceBindings).values({
+        home,
         id: randomUUID(),
         workspaceId,
         agentId,
@@ -182,8 +192,8 @@ describe("a new agent's shadow day", () => {
     const ofChannel = (channelId: string) =>
       sql`installation_id = ${installationId}::uuid AND channel_id = ${channelId}`;
     /** A person's invite to a bound public channel, at `at`: heard at once. */
-    const invite = async (channelId: string, at: Date) => {
-      await bind(channelId, "public");
+    const invite = async (channelId: string, at: Date, home = false) => {
+      await bind(channelId, "public", home);
       const claimed = await claim(channelId);
       await db.execute(sql`
         UPDATE channel_introductions
@@ -390,6 +400,44 @@ describe("a new agent's shadow day", () => {
     ]);
   });
 
+  test("a new agent with only a home channel is introduced there as in any other, so its day begins and it is on a day later", async () => {
+    const w = await world();
+    expect(await w.invite("C0HOME", INVITED_AT, true)).toBe("queued");
+    expect((await w.woken("C0HOME")).outcome).toBe("issued");
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
+      awaitsInvite: false,
+      since: INVITED_AT,
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    expect((await w.agent())?.rollout).toBe("on");
+  });
+
+  test("a new agent that does not speak first is greeted, not offered tasks, so its day begins and it is on a day later", async () => {
+    const w = await world();
+    await db
+      .update(agents)
+      .set({ proactiveEnabled: false })
+      .where(eq(agents.id, w.place.agentId));
+    expect(await w.invite("C0QUIET", INVITED_AT)).toBe("queued");
+    const intro = await w.due("C0QUIET");
+    expect(intro.quiet).toBe(true);
+    expect(await turns().greetAtomic(intro)).toBe("greeted");
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
+      awaitsInvite: false,
+      since: INVITED_AT,
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    expect((await w.agent())?.rollout).toBe("on");
+    const [offered] = rowsOf<{ count: number }>(
+      await db.execute(sql`
+        SELECT count(*)::int AS count FROM task_proposals
+        WHERE agent_id = ${w.place.agentId}::uuid`),
+    );
+    expect(offered?.count).toBe(0);
+  });
+
   test("no conversation runtime has ever asked a turn: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt", async () => {
     const w = await world();
     await runtime(false);
@@ -478,6 +526,55 @@ describe("a new agent's shadow day", () => {
       { by: "shadow_day", before: "off", after: "shadow", actor: null },
       { by: "shadow_day", before: "shadow", after: "on", actor: null },
     ]);
+  });
+
+  const dayRecord = async (agentId: string) =>
+    (
+      await db
+        .select({
+          startedAt: agents.shadowDayStartedAt,
+          endedAt: agents.shadowDayEndedAt,
+        })
+        .from(agents)
+        .where(eq(agents.id, agentId))
+    )[0];
+
+  test("the pass that turns an agent on after its day keeps when the day began and the pass's own time, and nothing before", async () => {
+    const w = await listening();
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: null,
+      endedAt: null,
+    });
+    await endShadowDays(db, DAY_NOT_OVER, 1_000);
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: null,
+      endedAt: null,
+    });
+    const late = new Date(DAY_OVER.getTime() + 90_000);
+    await endShadowDays(db, late, 1_000);
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: INVITED_AT,
+      endedAt: late,
+    });
+  });
+
+  test("a switch a person chose during the day keeps no record of it, and raising it by hand later writes none", async () => {
+    const w = await listening();
+    await setConversationRollout(db, {
+      ...w.place,
+      rollout: "shadow",
+      by: "operator_cli",
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    await setConversationRollout(db, {
+      ...w.place,
+      rollout: "on",
+      by: "operator_cli",
+    });
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: null,
+      endedAt: null,
+    });
   });
 
   test("no conversation runtime has ever asked a turn: a day past its end turns nothing on, and the agent is on once one has", async () => {
@@ -723,6 +820,26 @@ describe("a new agent's shadow day", () => {
     expect(
       (await off.receipts()).filter((receipt) => receipt.after === "on"),
     ).toEqual([]);
+  });
+
+  test("a channel's place says shadowListening on the agent's own day alone, not for a shadow a person chose", async () => {
+    const w = await listening();
+    const read = () =>
+      createPostgresJudgmentBufferStore(db).place({
+        kind: "channel",
+        workspaceId: w.place.workspaceId,
+        agentId: w.place.agentId,
+        teamId: "T0SHADOW",
+        channelId: "C0FIRST",
+      });
+    expect(await read()).toMatchObject({
+      rollout: "shadow",
+      shadowListening: true,
+    });
+    await w.leaveAs("shadow", false, null);
+    expect(await read()).not.toHaveProperty("shadowListening");
+    await w.leaveAs("on", false, INVITED_AT);
+    expect(await read()).not.toHaveProperty("shadowListening");
   });
 
   test("beginShadowDay says whether it began the day: not for a deleted agent, not without a runtime report, once with one, never twice", async () => {

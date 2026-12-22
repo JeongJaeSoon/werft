@@ -44,12 +44,13 @@ const GUARDED = DECLARATIONS.filter(
 
 // The key kinds each route is open to, written out here and not read from the
 // table under test: a row changed in key-routes.ts differs from this list.
-const ALL: readonly ApiKeyKind[] = ["personal", "agent", "operator"];
+// An operator key is in no row: it is refused everywhere.
+const ALL: readonly ApiKeyKind[] = ["personal", "agent"];
 const EXPECTED = {
   getApiRoot: ALL,
   getAuthMe: ALL,
   createSession: ALL,
-  listSessions: ["personal", "operator"],
+  listSessions: ["personal"],
   getSession: ALL,
   getSessionUsage: ALL,
   listSessionOutputs: ALL,
@@ -60,7 +61,6 @@ const EXPECTED = {
   continueSessionTurn: ALL,
   streamSessionEvents: ALL,
   listPendingRequests: ALL,
-  answerPendingRequest: ["operator"],
   createPushRequest: ALL,
   listPushRequests: ALL,
   getPushRequest: ALL,

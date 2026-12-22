@@ -86,13 +86,6 @@ const CASES: readonly Case[] = [
     stderr: "DATABASE_URL is required\n",
   },
   {
-    command: "keys",
-    argv: ["revoke", uuid()],
-    exit: 1,
-    stdout: "",
-    stderr: "DATABASE_URL is required\n",
-  },
-  {
     command: "settings",
     argv: ["export"],
     exit: 1,

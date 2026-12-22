@@ -2,11 +2,14 @@ import {
   DEFAULT_USER_LOCALE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  type SlackBlockActionsPayload,
   type SlackDockerValue,
   slackDockerValueSchema,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { repositoryDockerBlockedText } from "@werft-ai/platform";
+import type { SlackInteractionOutcome } from "./slack-interactions.ts";
+import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button } from "./slack-prompts.ts";
 import { slackContextLine } from "./slack-sections.ts";
 
@@ -50,7 +53,7 @@ export function withDockerActions(
 }
 
 /** The agent a [Block] value names; null for a value that is not one. */
-export function dockerPressAgent(raw: string | undefined) {
+function dockerPressAgent(raw: string | undefined) {
   try {
     return slackDockerValueSchema.parse(JSON.parse(raw ?? "")).a;
   } catch {
@@ -59,26 +62,56 @@ export function dockerPressAgent(raw: string | undefined) {
 }
 
 /**
- * Calls the blocker once. A blocked agent's card says who did it and drops the
- * button; otherwise the presser alone is told why nothing happened.
+ * [Block] on the Docker notice: answered at once, then the blocker called
+ * once. A blocked agent's card says who did it and drops the button;
+ * otherwise the presser alone is told why nothing happened.
  */
-export async function dockerPressAnswer(
-  blocker: DockerBlocker | undefined,
-  locale: UserLocale,
-  press: Parameters<DockerBlocker["block"]>[0],
+export function createDockerPress(
+  host: PressHost & { blocker: DockerBlocker | undefined },
 ) {
-  const outcome = (await blocker?.block(press)) ?? {
-    result: "unavailable" as const,
-  };
-  if (outcome.result !== "blocked") {
-    return {
-      result: outcome.result,
-      tell: SLACK_NOTICE_MESSAGES[locale][DOCKER_BLOCK_NOTICES[outcome.result]],
+  return async function pressDockerBlock(
+    agentId: string,
+    app: PressApp,
+    payload: SlackBlockActionsPayload,
+    raw: string | undefined,
+  ): Promise<SlackInteractionOutcome> {
+    // The notice comes from the agent's own app.
+    if (dockerPressAgent(raw) !== agentId) return host.ok("ignored");
+    const input = {
+      teamId: payload.team.id,
+      userId: payload.user.id,
+      channelId: payload.channel.id,
+      threadTs: payload.message.thread_ts ?? payload.message.ts,
     };
-  }
-  const text = repositoryDockerBlockedText(locale, outcome.name);
-  return {
-    result: outcome.result,
-    card: { text, blocks: [slackContextLine(text)] },
+    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return host.ok("refused:no_bot_token");
+    host.defer(async () => {
+      const locale = await host.localeOf(agentId, app, input);
+      const pressed = { agentId, ...app, ...input, botToken, locale };
+      try {
+        const outcome = (await host.blocker?.block({
+          agentId,
+          workspaceId: app.workspaceId,
+          teamId: input.teamId,
+          slackUserId: input.userId,
+        })) ?? { result: "unavailable" as const };
+        if (outcome.result !== "blocked") {
+          const message = DOCKER_BLOCK_NOTICES[outcome.result];
+          await host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][message]);
+        } else {
+          const text = repositoryDockerBlockedText(locale, outcome.name);
+          await host.edit(botToken, {
+            channelId: input.channelId,
+            ts: payload.message.ts,
+            text,
+            blocks: [slackContextLine(text)],
+          });
+        }
+        host.handled(agentId, host.ok(`docker:${outcome.result}`));
+      } catch (error) {
+        host.failed(pressed, error);
+      }
+    });
+    return host.ok("accepted");
   };
 }
