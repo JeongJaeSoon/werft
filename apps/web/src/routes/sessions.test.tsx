@@ -6268,19 +6268,30 @@ describe("세션 상세 레이아웃", () => {
   );
 
   test.each([
-    [2, "ko", "함께 보는 사람 2명", /함께 보는 사람/g],
-    [1, "ko", "함께 보는 사람 1명", /함께 보는 사람/g],
-    [2, "en", "Seen by 2 people", /Seen by/g],
-    [1, "en", "Seen by 1 person", /Seen by/g],
+    [2, "ko", "함께 보는 사람 2명", /함께 보는 사람/g, "지정한 사람"],
+    [1, "ko", "함께 보는 사람 1명", /함께 보는 사람/g, "지정한 사람"],
+    [2, "en", "Seen by 2 people", /Seen by/g, "Named people"],
+    [1, "en", "Seen by 1 person", /Seen by/g, "Named people"],
   ] as const)(
     "the head counts the people who see the session (%d, %s)",
-    async (audience_count, locale, words, once) => {
-      renderAt(
+    async (audience_count, locale, words, once, shareWords) => {
+      const { api } = renderAt(
         `/sessions/${SESSION_ID}`,
         {
           ...detailRoutes,
           [`GET /v1/sessions/${SESSION_ID}`]: () =>
             json(200, { ...detail, audience_count }),
+          [`GET /v1/sessions/${SESSION_ID}/share`]: () =>
+            json(200, {
+              session_id: SESSION_ID,
+              scope: "people",
+              user_ids: [USER_ID],
+              team_ids: [],
+              revision: 0,
+              updated_by: null,
+              updated_at: null,
+              audience_limited: false,
+            }),
         },
         locale,
       );
@@ -6293,6 +6304,15 @@ describe("세션 상세 레이아웃", () => {
       });
       // The count stands for who sees it; the share's words are the details tab's.
       expect(meta.textContent?.match(once)).toHaveLength(1);
+      await waitFor(() =>
+        expect(
+          api.calls.some(
+            (call) => call.path === `/v1/sessions/${SESSION_ID}/share`,
+          ),
+        ).toBe(true),
+      );
+      await act(async () => {});
+      expect(meta.textContent).not.toContain(shareWords);
     },
   );
 
@@ -6304,7 +6324,7 @@ describe("세션 상세 레이아웃", () => {
         schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
       },
       "루틴 · every Wednesday at 14:00 (Asia/Tokyo)에서 시작",
-      '루틴 "주간 문의 요약"이 시작했습니다',
+      "루틴 “주간 문의 요약”이 시작했습니다",
     ],
     [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다"],
   ] as const)(
@@ -6332,7 +6352,8 @@ describe("세션 상세 레이아웃", () => {
           json(200, {
             ...detail,
             channel: "api",
-            created_by: null,
+            // Named or not, the routine is who asked.
+            created_by: { user_id: USER_ID, display_name: "정서윤" },
             routine_source,
           }),
         [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -6373,10 +6394,57 @@ describe("세션 상세 레이아웃", () => {
         "[data-slot='session-meta']",
       ) as HTMLElement;
       expect(meta.textContent).toContain("요청 루틴");
+      expect(meta.textContent).not.toContain("정서윤");
       expect(meta.textContent).toContain(from);
       expect(meta.textContent).not.toContain("API에서 시작");
+      // Centred, and a long name wraps inside the line.
+      expect(line.className).toContain("text-center");
+      expect(line.className).toContain("[overflow-wrap:anywhere]");
     },
   );
+
+  test("a routine session whose first message a person wrote shows it as theirs, with no routine line", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          routine_source: {
+            id: "0a000000-0000-4000-8000-0000000000c1",
+            name: "주간 문의 요약",
+            schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: SESSION_ID,
+              status: "completed",
+              message: "사람이 먼저 쓴 지시",
+              channel: "web",
+              created_by: { user_id: USER_ID, display_name: "정서윤" },
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: AT,
+              started_at: AT,
+              ended_at: AT,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    const list = screen.getByRole("list", { name: "이벤트" });
+    const said = await within(list).findByText("사람이 먼저 쓴 지시");
+    expect(said.closest("[data-slot='chat-message']")).not.toBeNull();
+    expect(
+      list.querySelector("[data-slot='session-routine-started']"),
+    ).toBeNull();
+  });
 
   test.each([
     ["결과물", ""],

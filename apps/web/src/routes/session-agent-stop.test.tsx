@@ -308,6 +308,38 @@ describe("세션 화면의 긴급 정지 띠", () => {
     },
   );
 
+  test("다시 켠 뒤 띠의 [다시 시작]은 보내는 동안 꺼지고, 거절되면 그 까닭을 오류로 보인다", async () => {
+    const user = await setupUser();
+    let answer: (response: Response) => void = () => {};
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(
+        agentServer().routes,
+        session({ agent_emergency_stop: STOPPED }),
+      ),
+      [`POST /v1/sessions/${SESSION_ID}/resume`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const band = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-status=agent-on-again]",
+      );
+      if (!found) throw new Error("no band yet");
+      return found;
+    });
+    const resume = within(band).getByRole("button", { name: "다시 시작" });
+    await user.click(resume);
+    await waitFor(() => expect(resume.hasAttribute("disabled")).toBe(true));
+    answer(apiError(409, "REVISION_CONFLICT", "revision moved", false));
+    expect(
+      await within(band).findByText(
+        "다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
+      ),
+    ).toBeTruthy();
+    expect(resume.hasAttribute("disabled")).toBe(false);
+  });
+
   test("다시 켠 뒤 띠의 [다시 시작]은 sessions:control이 없으면 꺼지고 까닭을 말한다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...routes(

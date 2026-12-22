@@ -826,19 +826,20 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   agent_emergency_stop: z
     .object({
       stopped_at: timestampSchema,
-      /** Null when no person is recorded, and to an API key. */
+      /** Null when no person is recorded, and to a reader of the session who may not read its agent. */
       stopped_by: z
         .object({ user_id: userIdSchema, name: z.string() })
         .strict()
         .nullable(),
-      reason: z.string(),
+      /** Null to a reader of the session who may not read its agent. */
+      reason: z.string().nullable(),
     })
     .strict()
     .nullable()
     .optional()
     .meta({
       description:
-        "The emergency stop of the session's agent that paused it, while `pause_reason` is `emergency_stopped`: who stopped it, when and why. It stays after the agent is turned on again (POST /v1/agents/{id}/reenable), until the session is resumed. Null otherwise, and for a stop of the agent in a Slack channel. `stopped_by` is null to an API key. Absent from a server older than the field.",
+        "The emergency stop of the session's agent that paused it, while `pause_reason` is `emergency_stopped`: who stopped it, when and why. It stays after the agent is turned on again (POST /v1/agents/{id}/reenable), until the session is resumed. Null otherwise, and for a stop of the agent in a Slack channel. Who and why are for those who may read the agent (GET /v1/agents/{id}): a workspace admin or a member inside the agent; any other reader of the session, an API key too, gets `stopped_at` alone, `stopped_by` and `reason` null. Absent from a server older than the field.",
     }),
   audience_count: z.number().int().nonnegative().nullable().optional().meta({
     description:

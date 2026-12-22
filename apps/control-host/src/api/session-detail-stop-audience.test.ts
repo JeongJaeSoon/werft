@@ -103,7 +103,7 @@ afterAll(async () => {
   await client?.close();
 });
 
-test("a session's read says how many members read it and the agent stop that paused it, without who to a key", async () => {
+test("a session's read says how many members read it and the agent stop that paused it", async () => {
   const started = await app.request("/v1/sessions", {
     method: "POST",
     headers: {
@@ -166,11 +166,15 @@ test("a session's read says how many members read it and the agent stop that pau
     .update(sessions)
     .set({ admissionState: "paused", pauseReason: "emergency_stopped" })
     .where(eq(sessions.id, session_id));
-  expect((await read()).agent_emergency_stop).toEqual({
+  // The key is not let use the agent, so the read hides the agent and the
+  // stop says when alone; who reads who and why under the real policy is
+  // session-agent-stop-read.test.ts's (platform).
+  const hidden = await read();
+  expect(hidden.agent).toBeNull();
+  expect(hidden.agent_emergency_stop).toEqual({
     stopped_at: stoppedAt.toISOString(),
-    // A key is not told who stopped it.
     stopped_by: null,
-    reason: "a leak",
+    reason: null,
   });
 
   // A private channel's members decide who reads it: no count.

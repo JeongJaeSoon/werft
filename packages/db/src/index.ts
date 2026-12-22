@@ -417,9 +417,7 @@ export const createPostgresSessionReader = (
         ...session,
         emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
         emergency_stopped: held,
-        // Who stopped it is a person's to read, as the agent's own read keeps.
-        agent_emergency_stop:
-          stop && viewer?.apiKeyId ? { ...stop, stopped_by: null } : stop,
+        agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),
         ...(held && session.start_fresh_available !== undefined
           ? { start_fresh_available: false }

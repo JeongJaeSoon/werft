@@ -44,11 +44,13 @@ export function agentStopOnSession(
 type Translate = ReturnType<typeof useI18n>["t"];
 type StopRecord = {
   readonly stopped_by: { readonly name: string } | null;
-  readonly reason: string;
+  readonly reason: string | null;
 };
 
 /** "Emergency stop · who · when · Reason: why", without who when none is named. */
 function stopLine(t: Translate, stop: StopRecord, at: string) {
+  // Withheld from a reader who may not read the agent: when alone.
+  if (stop.reason === null) return t("agent.estop.sessionLineAt", { at });
   return stop.stopped_by
     ? isolatedLine(t("agent.estop.sessionLine", { at }), {
         who: stop.stopped_by.name,

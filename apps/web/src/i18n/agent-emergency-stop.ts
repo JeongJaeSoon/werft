@@ -41,6 +41,7 @@ export const agentEmergencyStopKo = {
     "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
   "agent.estop.sessionLine": "긴급 정지 · {who} · {at} · 이유: {reason}",
   "agent.estop.sessionLineUnknown": "긴급 정지 · {at} · 이유: {reason}",
+  "agent.estop.sessionLineAt": "긴급 정지 · {at}",
   "agent.estop.newSessionBlocked":
     "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 관리자가 다시 켜면 시작할 수 있습니다.",
   "agent.estop.stepNotRunnable":
@@ -97,6 +98,7 @@ export const agentEmergencyStopEn: Record<
     "The agent is on again. This session does not go on by itself: press Resume to write here again.",
   "agent.estop.sessionLine": "Emergency stop · {who} · {at} · Reason: {reason}",
   "agent.estop.sessionLineUnknown": "Emergency stop · {at} · Reason: {reason}",
+  "agent.estop.sessionLineAt": "Emergency stop · {at}",
   "agent.estop.newSessionBlocked":
     "This agent is emergency-stopped, so no session can start. It can once an admin turns it on.",
   "agent.estop.stepNotRunnable":
@@ -152,6 +154,7 @@ export const agentEmergencyStopJa: Record<
     "エージェントは再びオンになりました。このセッションは自動では続かないため、[再開] を押すと続けて書けます。",
   "agent.estop.sessionLine": "緊急停止 · {who} · {at} · 理由: {reason}",
   "agent.estop.sessionLineUnknown": "緊急停止 · {at} · 理由: {reason}",
+  "agent.estop.sessionLineAt": "緊急停止 · {at}",
   "agent.estop.newSessionBlocked":
     "緊急停止中のエージェントのため、セッションを開始できません。管理者がオンにすると開始できます。",
   "agent.estop.stepNotRunnable":

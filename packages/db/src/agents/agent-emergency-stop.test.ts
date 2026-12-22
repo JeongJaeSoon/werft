@@ -497,18 +497,21 @@ describe("an admin of the agent stops it", () => {
     });
   });
 
-  test("the session it paused says who stopped it, when and why, after the agent is on again and to a person only", async () => {
+  test("the session it paused says who stopped it, when and why, after the agent is on again, until it is resumed", async () => {
     const s = await stage();
-    const read = (apiKeyId: string | null = null) =>
+    const id = s.worker.sessionId;
+    const read = () =>
       createPostgresSessionReader(db)
-        .getSession(OWNER.ownerId, s.worker.sessionId, {
-          userId: apiKeyId === null ? s.member.userId : null,
-          apiKeyId,
+        .getSession(OWNER.ownerId, id, {
+          userId: s.member.userId,
+          apiKeyId: null,
         })
         .then((detail) => {
           if (!detail) throw new Error("session not read");
           return detail.agent_emergency_stop;
         });
+    const set = (patch: Partial<typeof sessions.$inferInsert>) =>
+      db.update(sessions).set(patch).where(eq(sessions.id, id));
     expect(await read()).toBeNull();
     const stopped = await stop(s, s.agentAdmin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
@@ -520,25 +523,90 @@ describe("an admin of the agent stops it", () => {
       reason: "a leak suspected",
     };
     expect(await read()).toEqual(held);
-    expect(await read(randomUUID())).toEqual({ ...held, stopped_by: null });
-    // A session that began after the stop was not paused by it.
-    const begunAt = async (at: Date) => {
-      await db
-        .update(sessions)
-        .set({ createdAt: at })
-        .where(eq(sessions.id, s.worker.sessionId));
-    };
-    const [{ createdAt } = { createdAt: new Date(0) }] = await db
-      .select({ createdAt: sessions.createdAt })
-      .from(sessions)
-      .where(eq(sessions.id, s.worker.sessionId));
-    await begunAt(new Date(stoppedAt.getTime() + 1));
+    // Paused for another reason, it was not this stop's.
+    await set({ pauseReason: "awaiting_input" });
     expect(await read()).toBeNull();
-    await begunAt(createdAt);
-    // The agent's row forgets the stop; the re-enable's receipt keeps it.
-    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    await set({ pauseReason: "emergency_stopped" });
+    // Its cut turn ended: the session is paused, from now on.
+    await set({ admissionState: "paused" });
     expect(await read()).toEqual(held);
-    await begunAt(new Date(Date.now() + 60_000));
+    // The agent's row forgets the stop; the re-enable's receipt keeps it.
+    const on = await reenable(s, s.agentAdmin);
+    if (on.outcome !== "reenabled" || on.receiptId === null) {
+      throw new Error("not turned on");
+    }
+    expect(await read()).toEqual(held);
+    const [{ onAt } = { onAt: new Date(0) }] = await db
+      .select({ onAt: receipts.createdAt })
+      .from(receipts)
+      .where(eq(receipts.id, on.receiptId));
+    // Newer receipts that are not this agent's re-enable do not stand for it.
+    const ended = (reason: string) => ({
+      reason: "on",
+      emergency_stop_ended: {
+        stopped_at: stoppedAt.toISOString(),
+        stopped_by_user_id: s.agentAdmin.userId,
+        reason,
+      },
+    });
+    const later = (ms: number) => new Date(onAt.getTime() + ms);
+    const others = [randomUUID(), randomUUID()];
+    await db.insert(receipts).values([
+      {
+        id: others[0] as string,
+        ownerId: s.workspaceId,
+        operation: "reenable_agent",
+        status: "succeeded",
+        targetRef: {
+          resource: { kind: "agent", id: randomUUID() },
+          workspace_id: s.workspaceId,
+        },
+        result: ended("another agent's"),
+        createdAt: later(1),
+      },
+      {
+        id: others[1] as string,
+        ownerId: s.workspaceId,
+        operation: "emergency_stop_agent",
+        status: "succeeded",
+        targetRef: {
+          resource: { kind: "agent", id: s.agentId },
+          workspace_id: s.workspaceId,
+        },
+        result: ended("not a re-enable"),
+        createdAt: later(2),
+      },
+    ]);
+    expect(await read()).toEqual(held);
+    // Of two re-enables of this pause's stop, the later one says it.
+    await db.insert(receipts).values({
+      id: randomUUID(),
+      ownerId: s.workspaceId,
+      operation: "reenable_agent",
+      status: "succeeded",
+      targetRef: {
+        resource: { kind: "agent", id: s.agentId },
+        workspace_id: s.workspaceId,
+      },
+      result: ended("the later re-enable"),
+      createdAt: later(4),
+    });
+    expect(await read()).toEqual({ ...held, reason: "the later re-enable" });
+    await db
+      .delete(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, s.workspaceId),
+          sql`${receipts.createdAt} > ${onAt}`,
+        ),
+      );
+
+    // Resumed, then paused by the workspace's stop: the agent's old stop
+    // is not that pause's. (Its worker still holds it, so the resume is
+    // the state it leaves.)
+    await set({ admissionState: "active" });
+    expect(await read()).toBeNull();
+    await set({ admissionState: "paused", pauseReason: "emergency_stopped" });
     expect(await read()).toBeNull();
   });
 

@@ -206,6 +206,50 @@ describe("how many people read a session", () => {
     expect(await sessionAudienceCount(db, id)).toBe(2);
   });
 
+  test("counts no member of another workspace, and no one another session is shared with", async () => {
+    // A member of another workspace only.
+    const other = randomUUID();
+    const outsider = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: other, slug: `ws-${other.slice(0, 8)}`, name: "other" });
+    await db.insert(users).values({
+      id: outsider,
+      email: `${outsider}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "outsider",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: other, userId: outsider, role: "member" });
+    const id = await session();
+    expect(await sessionAudienceCount(db, id)).toBe(4);
+
+    // Another session shared with someone else does not share this one.
+    const elsewhere = await session();
+    await share(elsewhere, { scope: "people", userIds: [member] as string[] });
+    await share(id, { scope: "people", userIds: [teammate] as string[] });
+    expect(await sessionAudienceCount(db, id)).toBe(2);
+    const [mine, theirs] = [randomUUID(), randomUUID()];
+    for (const [teamId, userId] of [
+      [mine, member],
+      [theirs, teammate2],
+    ] as const) {
+      await db
+        .insert(memberTeams)
+        .values({ id: teamId, workspaceId: ws, name: `team ${teamId}` });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        teamId,
+        userId: userId as string,
+      });
+    }
+    await share(elsewhere, { scope: "team", teamIds: [theirs] });
+    await share(id, { scope: "team", teamIds: [mine] });
+    expect(await sessionAudienceCount(db, id)).toBe(2);
+  });
+
   test("a private channel's session and one of no workspace have no count", async () => {
     const channel = await session();
     await db.insert(sessionShares).values({

@@ -195,11 +195,14 @@ export type SessionAgentStop = {
 };
 
 /**
- * The stop of the session's agent that paused it, while the session is still
+ * The stop of the session's agent that holds it, while the session is still
  * paused by a stop: the agent's own while it holds, else the one the latest
- * re-enable ended, which its receipt keeps. A stop from before the session
- * began did not pause it. Null otherwise, and for a channel's stop, which
- * names no agent stop.
+ * re-enable since the session paused ended, which its receipt keeps. A
+ * re-enable from before an earlier pause that was resumed is not this
+ * pause's. The pause is not compared with the stop's own time: the stop
+ * pauses its sessions before it writes that time. A session still pausing
+ * has no pause time yet, so only a stop that holds names it. Null otherwise,
+ * and for a channel's or the workspace's stop, which names no agent stop.
  */
 export async function sessionAgentStopOf(
   db: Database,
@@ -208,7 +211,7 @@ export async function sessionAgentStopOf(
   if (!UUID.test(sessionId)) return null;
   const result = await db.execute(sql`
     WITH s AS (
-      SELECT s.owner_id, s.workspace_id, s.created_at, ar.agent_id
+      SELECT s.owner_id, s.workspace_id, s.paused_at, ar.agent_id
       FROM sessions s JOIN agent_releases ar ON ar.id = s.agent_release_id
       WHERE s.id = ${sessionId}::uuid AND s.pause_reason = 'emergency_stopped'
     ), held AS (
@@ -222,7 +225,7 @@ export async function sessionAgentStopOf(
       -- A person's receipt is owned by the workspace (ownerScopeOf), which
       -- reaches receipts_owner_created_at_idx.
       FROM s JOIN receipts r ON r.owner_id = s.workspace_id::text
-        AND r.created_at >= s.created_at
+        AND r.created_at >= s.paused_at
         AND r.operation = 'reenable_agent' AND r.status = 'succeeded'
         AND r.target_ref->'resource'->>'id' = s.agent_id::text
       WHERE NOT EXISTS (SELECT 1 FROM held)
@@ -230,7 +233,6 @@ export async function sessionAgentStopOf(
     )
     SELECT stop.at, stop.by::text AS by, stop.reason, u.display_name AS name
     FROM (SELECT * FROM held UNION ALL SELECT * FROM ended) stop
-    JOIN s ON stop.at >= s.created_at
     LEFT JOIN users u ON u.id = stop.by
     WHERE stop.reason IS NOT NULL
     LIMIT 1`);
