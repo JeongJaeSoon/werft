@@ -431,7 +431,7 @@ kubectl -n werft logs job/werft-isolation-check
 
 4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
 
-- **`kernel.yama.ptrace_scope` is `1` or higher**: at 0, or without Yama, a tool command in a worker can read the engine's memory in the same worker, model token included. Read it on the node with `cat /proc/sys/kernel/yama/ptrace_scope`.
+- **`kernel.yama.ptrace_scope` is `1` or higher**: Workers check this requirement on their execution kernel at startup. Read it on the node with `cat /proc/sys/kernel/yama/ptrace_scope`.
 - **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
 
 For the IMDS, worker-only node pool, and node-local-dns checks, and for finding connections that bypass the egress proxy, see [Check worker nodes and find bypass connections](/run-server/self-hosting/worker-nodes).

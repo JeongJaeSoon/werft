@@ -70,7 +70,7 @@ worker는 claim 응답을 받은 뒤 가장 먼저 heartbeat를 보내 API가 �
 
 worker 프로세스는 시작 즉시 `prctl(PR_SET_DUMPABLE, 0)`으로 자신을 non-dumpable로 설정한다(`prctl` 실패 시 기동 거부, core dump 미생성). 같은 사용자로 실행되는 engine과 도구 명령이 `/proc`에서 worker 프로세스의 환경, 메모리, 열린 descriptor, 메모리 지도를 읽지 못하게 해 session credential, object store token, MCP upstream token을 보호한다. 단, 같은 사용자의 시그널 전송, `HOME`·`/tmp`·`/workspace` 파일 수정, `cmdline`·프로세스 이름 조회는 막지 않는다. worker 프로세스를 디버깅하려면 root와 `CAP_SYS_PTRACE`가 모두 필요하다(Docker: `docker exec --privileged -u 0`, Kubernetes: `kubectl debug --target=<container>`).
 
-engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델 token 포함)를 읽지 못하게 막는 것은 호스트 커널의 `kernel.yama.ptrace_scope`다. 1 이상으로 둘 것을 권장한다. 0이거나 Yama가 없으면 Docker backend scheduler가 시작할 때 로그에 warn을 남긴다.
+Linux worker는 실제 실행 커널의 `kernel.yama.ptrace_scope`가 1 이상일 때 기동한다. 값이 0이거나 확인할 수 없으면 엔진에 모델 자격을 건네기 전에 기동을 멈춘다.
 
 ### 에이전트의 보안 수준
 
@@ -153,7 +153,7 @@ worker 환경 변수와 claim 응답에는 provider 키와 저장소 로그인�
 - **credential route(`EGRESS_CREDENTIAL_PORT`, 기본 `3129`)**: provider API(Messages API), 저장소 clone(`git-upload-pack`)과 Git LFS, 세션 prefix object store, 원격 MCP 서버, 패키지 registry 읽기(`GET`·`HEAD`), 성과 판정 경로만 받고 그 밖은 `404`다. proxy는 요청마다 API authorizer(`EGRESS_AUTHORIZER_PORT` 기본 `3100`, `EGRESS_AUTHORIZER_TOKEN` bearer; compose는 `3100` 미노출, 기본 토큰은 로컬 전용, `EGRESS_AUTHORIZER_PORT`/`EGRESS_AUTHORIZER_URL`과 토큰 둘 중 하나만 설정되면 기동 거부)에 검증을 요청하고 worker token을 제거한 뒤 카탈로그 자격 증명을 붙여 upstream으로 보낸다.
 - **원격 MCP 서버**: 워크스페이스 등록 행이 허용 근거다. HTTPS 공개 호스트는 `allow: public_https`(3xx는 `502`), 사설로 등록된 서버(HTTP 가능)는 `allow: private`를 받는다(metadata와 설치 자신의 주소 차단). 열린 스트림은 `30`초마다 재확인해 삭제·거절 시 즉시 끊고, authorizer 미응답이 마지막 허용 후 `90`초를 넘기면 끊는다. 각 route는 자기 credential만 붙인다.
 - **fail-closed와 재시도**: 허용은 캐시하지 않는다. authorizer 장애나 DB 읽기 실패 시 `503`과 `Retry-After`를 반환하며(attempt를 잃은 token은 `401`·`409`), provider 호출만 proxy가 `1`·`2`·`4`초 간격 최대 `20`초(동시 `64`건) 동안 재문의한다. 허용 주소(`/forward`)·저장소 읽기·공개 패키지 레지스트리는 허용이나 grant를 답하기 전에 그 턴의 접속 기록 첫 줄(`egress_accesses`, host·포트·네트워크만 적고 경로·헤더·본문은 적지 않음)을 쓰며, 쓰지 못하면 허용 없이 `503`을 반환한다. 요청 본문이 `20`초간 오지 않으면 `503`으로 닫고, upstream 3xx redirect는 패키지·LFS 예외 외 `502`다. 본문 상한은 provider·저장소 `32` MiB, object store `512` MiB(초과 `413`, object store chunked는 `411`)다.
-- **engine과 git 전달**: Claude 엔진은 `ANTHROPIC_BASE_URL`을 `<route>/provider`로 두고 token을 env 대신 fd `3` 소켓(`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`)으로 읽어 첫 요청 전 닫는다(ptrace는 호스트 `kernel.yama.ptrace_scope >= 1`로 차단; LiteLLM `bearer`의 `ANTHROPIC_AUTH_TOKEN` 경로는 worker가 egress token을 쓰므로 미사용). git clone은 `<route>/repository`로 가며, 그 route token은 worker 안 `~/.config/git/config`에 `extraHeader`로 평문 저장되어 같은 사용자로 도는 도구 명령이 읽을 수 있고([알려진 빈틈](/run-server/self-hosting/stop-test-record#gaps)), 세션 안 `git push`는 `git push does not reach GitHub here`로 끝난다(실제 push는 [GitHub 연동](/integrations/github) 도구 사용).
+- **engine과 git 전달**: Claude 엔진은 `ANTHROPIC_BASE_URL`을 `<route>/provider`로 두고 token을 env 대신 fd `3` 소켓(`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`)으로 읽어 첫 요청 전 닫는다(ptrace는 호스트 `kernel.yama.ptrace_scope >= 1`로 차단; LiteLLM `bearer`의 `ANTHROPIC_AUTH_TOKEN` 경로는 worker가 egress token을 쓰므로 미사용). git clone은 `<route>/repository`로 가며, route token은 Git 프로세스 환경의 `extraHeader`로 전달한다. `~/.config/git/config`에는 URL 매핑을 쓰고, 세션 안 `git push`는 `git push does not reach GitHub here`로 끝난다(실제 push는 [GitHub 연동](/integrations/github) 도구 사용).
 
 #### 혼잡 제어와 proxy 메모리 바닥
 

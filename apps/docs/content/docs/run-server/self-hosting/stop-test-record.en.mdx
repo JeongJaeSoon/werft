@@ -127,13 +127,13 @@ Where the repository route token is stored is described under "Engine and git de
 
 ## Known gaps [#gaps]
 
-These are the 4 gaps found in testing and not yet fixed. All four are waiting for a decision on whether to fix them (Backlog).
+This table describes the changes made in response to the gaps. The timelines above record the original test.
 
-| No. | Gap | Impact | What operators can do meanwhile |
-| --- | --- | --- | --- |
-| 1 | Push requests have no stop check | Even after termination, emergency stop, or execution revocation, a push request made with the personal key of the member who started the session is approved and reaches GitHub | Along with the stop, turn off the agent's repository switch or set the push policy to `deny` ([Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic)) |
-| 2 | A disabled member's worker credentials are not revoked | The attempt and the 7 kinds of credentials remain until the worker's idle time (120 seconds on this installation) runs out, and a program left in the worker can call the proxy with that egress credential (an actual call was not tested) | Along with disabling, stop that member's open sessions with [session termination and execution revocation](/run-server/self-hosting/incident-response) |
-| 3 | Tokens are readable in plain text through ptrace and the git config file | A tool command running as the same user reads the provider token in engine memory and the repository route token in `~/.config/git/config` | Set the host `kernel.yama.ptrace_scope` to `1` or higher. There is no way to block the git config file |
-| 4 | A GitHub App suspend event does not stop anything in Werft | Even after the App is suspended, Werft has no path that stops sessions, turns, or cached installation tokens (webhooks other than push are ignored, and the gate has no suspend check). Whether GitHub itself rejects the token was not tested with a real suspend | When suspending the App, also use an [agent emergency stop](/agents/create#emergency-stop), and do what gap 1 says (turn off the repository GitHub switch or set the push policy to `deny`) |
+| Area | Current behavior |
+| --- | --- |
+| Push after a stop | Push requests during session termination, an emergency stop, or execution revocation fail with `SESSION_STOPPED` and leave a receipt. Previously approved requests are also denied a GitHub push credential while the stop holds. |
+| Member deactivation | Deactivation ends any active worker attempt that ran a turn requested by the member and revokes all seven credential types for that attempt in the same transaction. The scheduler removes the worker. |
+| Engine memory and Git configuration | Linux workers require `kernel.yama.ptrace_scope` of 1 or higher at startup. The repository route token is passed as a header in Git's process environment. The Git configuration file holds the URL rewrites. |
+| GitHub App installation stop | Signed `installation` events clear the token cache for the affected installation. Werft checks the current installation before issuing or reusing a GitHub credential and refuses GitHub writes for a suspended or deleted installation. |
 
 The test tooling has limits too. The fake GitHub returns a placeholder for the PR head, so the platform could not adopt the PR and the PR comment side was not seen, and the fake model server does not record dropped connections.

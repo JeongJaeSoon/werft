@@ -431,7 +431,7 @@ kubectl -n werft logs job/werft-isolation-check
 
 4. worker ノードを点検します。次の二つはノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
 
-- **`kernel.yama.ptrace_scope` が `1` 以上**: 0 または Yama がない場合、worker 内のツールコマンドが同じ worker のエンジンのメモリ（モデル token を含む）を読めます。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` で確認します。
+- **`kernel.yama.ptrace_scope` が `1` 以上**: worker 起動時に実行先のカーネルで確認する必須条件です。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` を実行して確認します。
 - **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
 
 IMDS、worker 専用ノードプール、node-local-dns の点検と、egress proxy を経由しない接続の調査は[worker ノードの点検と迂回接続の調査](/run-server/self-hosting/worker-nodes)を参照してください。
