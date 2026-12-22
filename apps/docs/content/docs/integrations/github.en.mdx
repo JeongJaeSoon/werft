@@ -142,6 +142,18 @@ Titles, bodies, and comments redact secret-looking lines and neutralize `@mentio
 
 Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
 
+<a id="approved-tool-calls" />
+### Tool calls a person approved
+
+For tools that need a person's approval, such as a merge, a review approval or a workflow run, the server checks the approval record again just before it runs the call, even when a worker skips the engine's approval step and calls the server directly. The person who approved must still be able to approve in that session at that moment. Someone removed as an agent manager, gone from the workspace or out of the private channel can no longer approve. The Slack channel they clicked in does not stand in for this check. On a refusal the agent gets `forbidden` and a reason code as the tool result.
+
+| Reason code | Meaning | What to do |
+| --- | --- | --- |
+| `approval_missing` | No approval matches this call. An approval a person gave for the session also gives this code when the person who gave it can no longer approve | The agent asks for the same call again, and someone who can approve now answers the card |
+| `approval_changed` | The call had a one-time allow, but the person who gave it can no longer approve. That allow counts as used | The same. Once approved again, the call runs |
+
+A call that already ran is not undone. A permission check that ends in an error counts as "cannot approve", and the call is refused. The server logs one warning line so operators can tell it apart from a storage fault (it carries only the session id and request id).
+
 <a id="push가-거절되는-경우" />
 ## When a push is refused
 
