@@ -72,6 +72,15 @@ export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
 const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
 export const CONVERSATION_NEXT_TURN_MAX_WAIT_MS = 20_000;
+/**
+ * How long after its last poll a runtime is still taken to be there. No poll
+ * is made while as many turns run as the runtime runs at once, each of which
+ * its lease bounds, and the poll after one ends is held for up to the wait and
+ * its request timeout. Staler than all of that is a loop that no longer
+ * reaches the control host.
+ */
+export const CONVERSATION_RUNTIME_STALE_MS =
+  CONVERSATION_TURN_LEASE_MS + CONVERSATION_NEXT_TURN_MAX_WAIT_MS + 30_000;
 /** How many provider calls one conversation turn may make. */
 export const CONVERSATION_TURN_MODEL_CALL_LIMIT = 8;
 /** How many tool calls one conversation turn may make, whatever their outcome. */

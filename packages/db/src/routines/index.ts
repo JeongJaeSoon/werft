@@ -4,7 +4,10 @@ import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
 export { createPostgresRoutineProposalStarts } from "./routine-proposal-starts.ts";
-export { createPostgresRoutineStore } from "./routine-store.ts";
+export {
+  createPostgresLookAroundStops,
+  createPostgresRoutineStore,
+} from "./routine-store.ts";
 
 export async function readStartingRoutines(
   db: Database,

@@ -104,6 +104,14 @@ import type {
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
  * person and run of lowered launches (`isolationLoweredDmKey`).
+ * `look_around_post`: the one post at the top of a look-around routine's
+ * channel (`threadTs` "") listing what its run proposed, when it proposed
+ * more than one, with no session; keyed once per run. Each proposal's card
+ * then goes in its thread. Ends with the AI line.
+ * `look_around_proposal`: one proposal of a look-around run, its words over
+ * its [Start] (`body.proposal_id`), with no session: in the run's post's
+ * thread, or, when the run proposed it alone, at the top of the channel
+ * (`threadTs` ""). Keyed once per proposal. Ends with the AI line.
  * `publish_dm`: the card telling the person who first published an agent that
  * it is published, in their direct message with the agent (`channelId` is
  * their Slack user id, `threadTs` ""), with no session. Keyed once per agent
@@ -134,6 +142,8 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "agent_admin_dm",
   "listen_change",
   "publish_dm",
+  "look_around_post",
+  "look_around_proposal",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -173,6 +183,8 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
   listen_change: { send: "direct", aiLabelled: false, look: "notice" },
   publish_dm: { send: "direct", aiLabelled: true, look: "answer" },
+  look_around_post: { send: "direct", aiLabelled: true, look: "answer" },
+  look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -327,7 +339,7 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
-  /** On a `task_proposal`: the proposal its [Start] names. */
+  /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
@@ -357,6 +369,11 @@ export type SurfaceOutboxBody = {
   routine_id?: string;
   /** On a `listen_change`: the binding its [Undo] names. */
   binding_id?: string;
+  /**
+   * On the `routine_notice` line of a look-around routine that paused itself
+   * for runs ignored in a row: the routine its [Turn back on] names.
+   */
+  resume_routine_id?: string;
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.

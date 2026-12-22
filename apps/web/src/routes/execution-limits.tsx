@@ -36,9 +36,15 @@ import {
   useState,
 } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
-import { FormRow } from "../components/form-row.tsx";
+import {
+  refusalText,
+  useHasPermission,
+  useRole,
+  useWithheldReason,
+} from "../auth/guard.tsx";
+import { FormRow, Notes } from "../components/form-row.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -561,6 +567,7 @@ function Limits({
             ) : null}
             {limit.name === "longTurn" ? (
               <TurnsRow
+                runtimes={config.conversation_runtimes ?? 1}
                 turns={config.conversation_turns_at_once ?? null}
                 reportedAt={config.conversation_turns_reported_at ?? null}
               />
@@ -858,16 +865,20 @@ function SwitchRow({
 
 /** How many turns the conversation runtime runs at once; nothing to change. */
 function TurnsRow({
+  runtimes,
   turns,
   reportedAt,
 }: {
-  /** Null while the runtime has not said, or the API is older than it. */
+  /** How many runtimes are there; one when the API is older than the field. */
+  readonly runtimes: number;
+  /** Null while no runtime has said, or the API is older than it. */
   readonly turns: number | null;
-  /** When the runtime last said it; null when it never asked. */
+  /** When a runtime last asked; null when none is there. */
   readonly reportedAt: string | null;
 }) {
   const { t, locale } = useI18n();
   const id = useId();
+  const number = new Intl.NumberFormat(locale);
   return (
     <FormRow
       label={t("limits.conversationTurns.title")}
@@ -879,9 +890,14 @@ function TurnsRow({
           turns === null
             ? [t("limits.conversationTurns.unknown")]
             : [
-                t("limits.conversationTurns.value", {
-                  turns: new Intl.NumberFormat(locale).format(turns),
-                }),
+                runtimes > 1
+                  ? t("limits.conversationTurns.valueOfRuntimes", {
+                      runtimes: number.format(runtimes),
+                      turns: number.format(turns),
+                    })
+                  : t("limits.conversationTurns.value", {
+                      turns: number.format(turns),
+                    }),
                 ...(reportedAt === null
                   ? []
                   : [
@@ -893,25 +909,6 @@ function TurnsRow({
         }
       />
     </FormRow>
-  );
-}
-
-/** A row's small print under its controls, read as one description. */
-function Notes({
-  id,
-  lines,
-}: {
-  readonly id: string;
-  readonly lines: readonly string[];
-}) {
-  return (
-    <div id={id} className="flex min-w-0 flex-col gap-2">
-      {lines.map((line) => (
-        <Text key={line} variant="meta">
-          {line}
-        </Text>
-      ))}
-    </div>
   );
 }
 
@@ -1192,6 +1189,7 @@ function CleanupRow({
 }) {
   const { t, locale } = useI18n();
   const id = useId();
+  const withheld = useWithheldReason("session_cleanup.manage");
   const daysText = (value: number) =>
     value === 0
       ? t("limits.cleanup.off")
@@ -1225,8 +1223,10 @@ function CleanupRow({
           max={CLEANUP_DAYS.max}
           step={1}
           value={typed}
+          disabled={withheld !== undefined}
           aria-invalid={error !== undefined || undefined}
           aria-describedby={describedBy(
+            withheld !== undefined && `${id}-withheld`,
             entry.blocked && `${id}-blocked`,
             turningOff && `${id}-off`,
             `${id}-notes`,
@@ -1238,7 +1238,8 @@ function CleanupRow({
         <Text as="span" variant="sub" aria-hidden="true">
           {t("limits.cleanup.daysUnit")}
         </Text>
-        {cleanupDaysOf(typed) === entry.default ? null : (
+        {withheld !== undefined ||
+        cleanupDaysOf(typed) === entry.default ? null : (
           <Button
             type="button"
             variant="ghost"
@@ -1248,6 +1249,7 @@ function CleanupRow({
           </Button>
         )}
       </div>
+      <LockedNote id={`${id}-withheld`} reason={withheld} />
       <Notes
         id={`${id}-notes`}
         lines={[

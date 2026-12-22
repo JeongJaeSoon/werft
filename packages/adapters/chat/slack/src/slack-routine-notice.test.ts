@@ -113,6 +113,67 @@ describe("a routine run's first line", () => {
   });
 });
 
+describe("a look-around's line once it paused for ignored runs", () => {
+  test.each([
+    ["ko", "다시 켜기"],
+    ["ja", "再開"],
+    ["en", "Turn back on"],
+  ] as const)(
+    "in %s calls its people and carries [Turn back on] for that routine, not [Pause]",
+    (locale, label) => {
+      const routineId = crypto.randomUUID();
+      const claim = routineRow({
+        threadTs: "",
+        text: routineNoticeText(locale, {
+          kind: "paused_itself",
+          name: "Look around",
+          cause: "ignored",
+          count: 3,
+          mentionUserIds: ["U0MAKER"],
+        }),
+        locale,
+      });
+      claim.body = {
+        ...claim.body,
+        mention_user_ids: ["U0MAKER"],
+        resume_routine_id: routineId,
+      };
+      const shown = slackOutboxPresentation(claim);
+      expect(shown.kind).toBe("blocks");
+      const blocks = (shown as { blocks: unknown[] }).blocks;
+      expect(blocks.at(-1)).toEqual({
+        type: "actions",
+        elements: [
+          {
+            type: "button",
+            action_id: "routine.resume",
+            text: { type: "plain_text", text: label, emoji: false },
+            value: JSON.stringify({ t: routineId }),
+          },
+        ],
+      });
+      expect(JSON.stringify(blocks)).toContain("<@U0MAKER>");
+      expect(JSON.stringify(blocks)).not.toContain("routine.pause");
+    },
+  );
+
+  test("a paused line with no routine to turn on carries no button", () => {
+    const claim = routineRow({
+      threadTs: "",
+      text: routineNoticeText("en", {
+        kind: "paused_itself",
+        name: "Nightly",
+        cause: "missed",
+        count: 3,
+        mentionUserIds: [],
+      }),
+    });
+    expect(JSON.stringify(slackOutboxPresentation(claim))).not.toContain(
+      "routine.",
+    );
+  });
+});
+
 describe("a run's first line once the run is over", () => {
   const lines = {
     ko: [

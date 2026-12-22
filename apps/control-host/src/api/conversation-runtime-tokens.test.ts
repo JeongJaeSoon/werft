@@ -161,6 +161,30 @@ describe("the runtime routes take the bearer's token from the table", () => {
     expect((await routes.poll(current)).status).toBe(200);
   });
 
+  test("with no bearer set only an enrolled one opens the routes, and a bearer set before is refused", async () => {
+    const earlier = bearer();
+    const enrolled = bearer();
+    const tokens = envRuntimeTokens([earlier]);
+    await adoptEnvRuntimeTokens(
+      tokens.store,
+      configOf([]),
+      new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+    );
+    await tokens.store.enroll({
+      tokenHash: hashToken(enrolled),
+      seat: "runtime-0",
+      runtimeId: randomUUID(),
+      via: { kind: "socket" },
+      now: new Date(),
+    });
+    const routes = runtimeRoutes(tokens.tokenOf);
+    for (const refused of [earlier, bearer()]) {
+      expect((await routes.poll(refused)).status).toBe(403);
+    }
+    expect((await routes.poll("")).status).toBe(401);
+    expect((await routes.poll(enrolled)).status).toBe(200);
+  });
+
   test("a request's lines carry its token's id, and no line carries the bearer or its hash", async () => {
     const current = bearer();
     const tokens = envRuntimeTokens([current]);

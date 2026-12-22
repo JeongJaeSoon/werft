@@ -4,10 +4,11 @@ import {
   addedRedirectHostOverlaps,
   installationConfigActions,
   MANAGEMENT_ROLES,
+  PRIMARY_OWNER_ACTIONS,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
-import { lockManager } from "../access-control/index.ts";
+import { lockManager, lockPrimaryOwner } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
   BUDGET_TIME_ZONE_KEY,
@@ -136,7 +137,9 @@ export function createPostgresInstallationConfigStore(
               audit.workspaceId,
               audit.userId,
               MANAGEMENT_ROLES[action] ?? [],
-            ))
+            )) ||
+            (PRIMARY_OWNER_ACTIONS.has(action) &&
+              !(await lockPrimaryOwner(tx, audit.workspaceId, audit.userId)))
           ) {
             throw new SessionServiceError(
               "FORBIDDEN",

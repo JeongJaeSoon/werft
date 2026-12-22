@@ -18,6 +18,7 @@ import {
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
+import { primaryOwnerIs } from "./test-support/primary-owner.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
@@ -34,6 +35,12 @@ function caller(who: keyof typeof USERS): Caller {
     crypto.randomUUID(),
   );
 }
+
+const otherAdmin = callerFor(
+  userPrincipal("019a0000-0000-7000-8000-0000000000c2", WORKSPACE, "admin"),
+  { kind: "web" },
+  crypto.randomUUID(),
+);
 
 const apiKey = callerFor(
   {
@@ -118,6 +125,7 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
   } as unknown as LoginSettingsStore;
   const admin = createLoginSettingsAdmin({
     authorization: createAuthorizationPolicy({
+      identity: primaryOwnerIs(USERS.admin),
       agents: { agentOf: async () => null, isAdmin: async () => false },
       decisions: { record: async () => {} },
     }),
@@ -141,6 +149,19 @@ describe("sign-in settings service", () => {
       ]) {
         expect((await refusal(attempt)).code).toBe("FORBIDDEN");
       }
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("an admin who is not the primary owner changes no sign-in method, and reaches no store", async () => {
+    const { admin, asked } = service();
+    for (const change of [
+      { password_login: "emergency_only" as const },
+      { emergency_admin_user_id: USERS.admin },
+    ]) {
+      expect((await refusal(admin.change(otherAdmin, change))).code).toBe(
+        "FORBIDDEN",
+      );
     }
     expect(asked).toEqual([]);
   });

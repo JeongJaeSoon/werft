@@ -25,6 +25,7 @@ import {
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { adminIsPrimaryOwner } from "../../test-support/primary-owner.ts";
 import { registerWorkspaceRoutes } from "./workspaces.ts";
 
 const createApiApp = recordRouteErrors(
@@ -147,7 +148,10 @@ const app = createApiApp({
   keyStore,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {
-      authorization: createAuthorizationPolicy({ decisions }),
+      authorization: createAuthorizationPolicy({
+        identity: adminIsPrimaryOwner,
+        decisions,
+      }),
       retention,
       slackGuests,
       webFetchPreflight,
