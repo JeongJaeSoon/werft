@@ -4,7 +4,10 @@ on:
   # Branches without a PR can be checked through workflow_dispatch.
   push:
     branches: [main]
+  # A pull request into a feature branch runs none of this; retargeting it to
+  # main starts nothing by itself, so it takes a new push or a reopen.
   pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       only:

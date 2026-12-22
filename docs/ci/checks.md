@@ -45,8 +45,9 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
+- PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`와 `pr-ticket-ref`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 더하지 않는다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`가 돈다.
-- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
+- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르거나 기록이 없으면 재사용하지 않고 전부 돈다. 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 경로마다 어느 `is_*_path`가 받는지는 `tests/ci-plan.paths.test.ts`의 표가 지킨다. `ci-plan.sh`의 `is_*` 함수를 git 없이 bash 한 번으로 부르고, 표에 없는 함수가 있거나 경로가 표에 적은 것과 다른 함수에 받히면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
@@ -110,15 +111,15 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 | domain | job 수 | 서비스 |
 | --- | --- | --- |
-| `db` | 7 | postgres |
-| `sessions` | 6 | postgres |
-| `api` | 4 | postgres, localstack |
-| `surface` | 4 | postgres |
-| `storage` | 2 | localstack |
+| `db` | 4 | postgres |
+| `sessions` | 3 | postgres |
+| `api` | 2 | postgres, localstack |
+| `surface` | 2 | postgres |
+| `storage` | 1 | localstack |
 | `docker` | 1 | postgres, docker |
 | `egress` | 1 | docker |
-| `worker` | 4 | 없음 |
-| `policy` | 2 | 없음 |
+| `worker` | 2 | 없음 |
+| `policy` | 1 | 없음 |
 
 **옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스까지의 migration으로 만든 DB에 되돌리고, 그 뒤의 migration을 적용한다. 표마다 행 수가 줄지 않는지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그의 마지막 migration까지 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
 
