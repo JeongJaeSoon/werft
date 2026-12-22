@@ -127,6 +127,11 @@ export {
   type UsageReadAtProps,
 } from "./operations/usage-basis.tsx";
 export {
+  USAGE_BREAKDOWN_LIMIT,
+  UsageBreakdown,
+  type UsageBreakdownProps,
+} from "./operations/usage-breakdown.tsx";
+export {
   UsageCard,
   type UsageCardId,
   type UsageCardProps,
