@@ -21,7 +21,7 @@
           "id": "00000000-0000-4000-8000-000000000002",
           "slug": "hanbit",
           "name": "한빛랩",
-          "settings": {"dispatch_model":null,"kill_switch":false,"daily_cost_limit_usd":null,"idle_pause_minutes":30,"audit_retention_days":90,"slack_guest_enabled":false,"web_fetch_preflight":true,"personal_mcp_review_all":false,"achievement_judge":{"connection_id":"anthropic","threshold":0.9,"on_evidence":true,"every_n_turns":null,"on_idle":false,"transcript":"recent","daily_budget_usd":1,"max_per_session":20}},
+          "settings": {"dispatch_model":null,"kill_switch":false,"daily_cost_limit_usd":null,"idle_pause_minutes":30,"audit_retention_days":90,"slack_guest_enabled":false,"web_fetch_preflight":false,"personal_mcp_review_all":false,"achievement_judge":{"connection_id":"anthropic","threshold":0.9,"on_evidence":true,"every_n_turns":null,"on_idle":false,"transcript":"recent","daily_budget_usd":1,"max_per_session":20}},
           "created_at": "2026-10-01T00:00:00.000Z"
         },
         "scopes": ["sessions:read","sessions:write","sessions:approve","sessions:control","sessions:recover"],
@@ -779,9 +779,9 @@
       "status": 200,
       "json": {
         "items": [
-          {"session_id":"3bb67940-0000-4000-8000-000000000000","session_title":"결제 웹훅 재시도 고치기","agent_name":"배포 지기","request":{"request_id":"req-1","turn_id":"3bb67940-turn","attempt_id":"3bb67940-attempt","created_at":"2026-12-16T04:53:30.000Z","expires_at":"2026-12-16T09:00:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"git push origin fix/webhook-retry"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"git push origin fix/webhook-retry","excerpt":null}}},
+          {"session_id":"3bb67940-0000-4000-8000-000000000000","session_title":"결제 웹훅 재시도 고치기","agent_name":"배포 지기","request":{"request_id":"req-1","turn_id":"3bb67940-turn","attempt_id":"3bb67940-attempt","created_at":"2026-12-16T04:53:30.000Z","expires_at":"2026-12-16T09:00:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"git push origin fix/webhook-retry"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"git push origin fix/webhook-retry","excerpt":null,"details":[{"name":"branch","value":"fix/webhook-retry"},{"name":"reason","value":"재시도 고침을 브랜치에 올립니다."}]}}},
           {"session_id":"3c54b0b9-0000-4000-8000-000000000000","session_title":"12월 릴리스 노트 초안","agent_name":"문서 지기","request":{"request_id":"req-2","turn_id":"3c54b0b9-turn","attempt_id":"3c54b0b9-attempt","created_at":"2026-12-16T04:31:30.000Z","expires_at":"2026-12-17T04:32:00.000Z","state":"waiting","kind":"question","questions":[{"question_id":"q1","prompt":"내부 지표 이름이 바뀐 것도 릴리스 노트에 넣을까요? 고객에게는 보이지 않는 변경입니다.","options":[{"option_id":"o1","label":"넣기"},{"option_id":"o2","label":"빼기"}],"multi_select":false,"allow_free_text":true}]}},
-          {"session_id":"3cf2e832-0000-4000-8000-000000000000","session_title":"주문 테이블에 환불 사유 칸 추가","agent_name":"배포 지기","request":{"request_id":"req-3","turn_id":"3cf2e832-turn","attempt_id":"3cf2e832-attempt","created_at":"2026-12-16T04:00:30.000Z","expires_at":"2026-12-16T08:30:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"bun run db:migrate --env staging"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"bun run db:migrate --env staging","excerpt":null}}},
+          {"session_id":"3cf2e832-0000-4000-8000-000000000000","session_title":"주문 테이블에 환불 사유 칸 추가","agent_name":"배포 지기","request":{"request_id":"req-3","turn_id":"3cf2e832-turn","attempt_id":"3cf2e832-attempt","created_at":"2026-12-16T04:00:30.000Z","expires_at":"2026-12-16T08:30:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"bun run db:migrate --env staging"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"bun run db:migrate --env staging","excerpt":null,"details":[{"name":"change","value":"orders 표에 refund_reason 칸 하나 (스테이징)"},{"name":"reason","value":"칸을 더한 뒤 통합 시험을 돌립니다."}]}}},
           {"session_id":"3e2f5724-0000-4000-8000-000000000000","session_title":"온보딩 문서 정리","agent_name":"문서 지기","request":{"request_id":"req-4","turn_id":"3e2f5724-turn","attempt_id":"3e2f5724-attempt","created_at":"2026-12-16T03:05:30.000Z","expires_at":"2026-12-17T03:06:00.000Z","state":"waiting","kind":"question","questions":[{"question_id":"q1","prompt":"옛 설치 안내(2025년 판)는 지울까요, 보관 폴더로 옮길까요?","options":[{"option_id":"o1","label":"보관"},{"option_id":"o2","label":"지우기"}],"multi_select":false,"allow_free_text":true}]}}
         ],
         "more": false,
@@ -1673,7 +1673,7 @@
       "status": 200,
       "json": {
         "items": [
-          {"request_id":"req-1","turn_id":"3bb67940-turn","attempt_id":"3bb67940-attempt","created_at":"2026-12-16T04:53:30.000Z","expires_at":"2026-12-16T09:00:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"git push origin fix/webhook-retry"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"git push origin fix/webhook-retry","excerpt":null}}
+          {"request_id":"req-1","turn_id":"3bb67940-turn","attempt_id":"3bb67940-attempt","created_at":"2026-12-16T04:53:30.000Z","expires_at":"2026-12-16T09:00:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"git push origin fix/webhook-retry"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"git push origin fix/webhook-retry","excerpt":null,"details":[{"name":"branch","value":"fix/webhook-retry"},{"name":"reason","value":"재시도 고침을 브랜치에 올립니다."}]}}
         ],
         "answerable": true
       }
@@ -1691,7 +1691,7 @@
       "status": 200,
       "json": {
         "items": [
-          {"request_id":"req-3","turn_id":"3cf2e832-turn","attempt_id":"3cf2e832-attempt","created_at":"2026-12-16T04:00:30.000Z","expires_at":"2026-12-16T08:30:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"bun run db:migrate --env staging"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"bun run db:migrate --env staging","excerpt":null}}
+          {"request_id":"req-3","turn_id":"3cf2e832-turn","attempt_id":"3cf2e832-attempt","created_at":"2026-12-16T04:00:30.000Z","expires_at":"2026-12-16T08:30:00.000Z","state":"waiting","kind":"permission","tool":"Bash","input":{"command":"bun run db:migrate --env staging"},"summary":{"verb":{"key":"action.tool.runCommand"},"target":"bun run db:migrate --env staging","excerpt":null,"details":[{"name":"change","value":"orders 표에 refund_reason 칸 하나 (스테이징)"},{"name":"reason","value":"칸을 더한 뒤 통합 시험을 돌립니다."}]}}
         ],
         "answerable": true
       }

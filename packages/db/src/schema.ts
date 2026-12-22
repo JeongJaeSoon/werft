@@ -41,3 +41,4 @@ export * from "./surface/schema.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./usage/schema.ts";
+export * from "./waits/schema.ts";

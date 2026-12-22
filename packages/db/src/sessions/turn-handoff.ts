@@ -2,6 +2,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
+import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
 import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
 import {
@@ -44,6 +45,7 @@ export async function prepareTurnHandoff(
   const memoryAccess = redelivery
     ? null
     : await memoryAccessAtHandOut(tx, { session, turn }, sources);
+  const preface = await agentsMdAtHandOut(tx, session, turn);
   const revoked =
     !redelivery &&
     session.workspaceId !== null &&
@@ -51,7 +53,7 @@ export async function prepareTurnHandoff(
     !(await requesterStands(tx, session, turn, sources));
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
-  if (!revoked) return { delivered, memoryAccess };
+  if (!revoked) return { delivered, memoryAccess, preface };
   await cancelQueuedInput(tx, session.id, {
     by: "permission revocation",
     turnId: turn.id,

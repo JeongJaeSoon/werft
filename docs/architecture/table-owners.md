@@ -241,4 +241,5 @@
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
+| `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션, 또는 대화 스레드와 건 턴)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
 <!-- table-owners:end -->

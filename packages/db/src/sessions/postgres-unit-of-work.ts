@@ -180,6 +180,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
+import { runningRuntimeOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -195,6 +196,7 @@ import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import { resultParts } from "./result-parts.ts";
 import {
   lockedNotRunnable,
   workspaceStopRefusesInput,
@@ -222,7 +224,7 @@ import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
-import { usageRecord } from "./usage-record.ts";
+import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
@@ -1265,29 +1267,14 @@ const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id =
 type ReaderSources = Pick<
   SessionSourceParticipation,
   "directSourceDeletedAt" | "firstTurnDeletedAt" | "titleDeletedAt"
->;
+> &
+  Parameters<typeof startingRoutinesOf>[2];
 
 /** When Slack deleted the turn's instruction (directSourceDeletedAt). */
 const turnSourceDeletedAt = (sources: ReaderSources) =>
   sql<Date | null>`${sources.directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
-
-// result_json holds the SDK result message: its `result` and `usage` when
-// present, otherwise the whole document is the result.
-function resultParts(resultJson: unknown): {
-  result: unknown;
-  usage: unknown;
-} {
-  if (resultJson && typeof resultJson === "object") {
-    const record = resultJson as Record<string, unknown>;
-    return {
-      result: "result" in record ? record.result : resultJson,
-      usage: record.usage ?? null,
-    };
-  }
-  return { result: resultJson ?? null, usage: null };
-}
 
 /** A title cut or made from a deleted first message reads as none. */
 function withheldTitle(
@@ -1498,12 +1485,11 @@ export function createPostgresSessionReader(
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
+    const startingRoutineOf = await startingRoutinesOf(executor, rows, sources);
     const releaseIds = [
       ...new Set(rows.flatMap(({ session }) => session.agentReleaseId ?? [])),
     ];
-    // Turn 1's actor started the session; a takeover rewrites
-    // created_by_user_id but leaves it. A session whose turn 1 names no actor
-    // falls back to created_by_user_id.
+    // Turn 1 preserves the original actor across a takeover.
     const firstTurns = await executor
       .select({
         sessionId: turns.sessionId,
@@ -1612,6 +1598,7 @@ export function createPostgresSessionReader(
       );
       return {
         id: row.id,
+        ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
         preview: row.preview,
         agent_hidden:
@@ -1754,7 +1741,6 @@ export function createPostgresSessionReader(
             .where(
               and(
                 sessionFilter(db, sources, ownerId, query, viewer),
-                query.status ? publicStatusIs(query.status) : undefined,
                 query.last_turn_cut_off === undefined
                   ? undefined
                   : query.last_turn_cut_off === "true"
@@ -1931,6 +1917,7 @@ export function createPostgresSessionReader(
                   .limit(1);
           return {
             ...summary,
+            running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
             session_limit_refused: await sessionLimitRefused(tx, sessionId),

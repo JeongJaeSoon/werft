@@ -3449,8 +3449,57 @@
     {
       "idx": 667,
       "version": "7",
-      "when": 1797876123579,
-      "tag": "0667_workspace_permissions",
+      "when": 1797877231768,
+      "tag": "0667_agent_waits",
+      "breakpoints": true
+    },
+    {
+      "idx": 668,
+      "version": "7",
+      "when": 1797880431180,
+      "tag": "0668_audit_read_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 669,
+      "version": "7",
+      "when": 1797885749962,
+      "tag": "0669_turn_agents_md_digest",
+      "breakpoints": true
+    },
+    {
+      "idx": 670,
+      "version": "7",
+      "when": 1797887915932,
+      "tag": "0670_launch_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 671,
+      "version": "7",
+      "when": 1797896480897,
+      "tag": "0671_workspace_primary_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 672,
+      "version": "7",
+      "when": 1797899508965,
+      "tag": "0672_launch_plans_installed_lowest",
+      "breakpoints": true
+    },
+    {
+      "idx": 673,
+      "version": "7",
+      "when": 1797910631047,
+      "tag": "0673_routine_run_marks",
+      "breakpoints": true
+    },
+    {
+      "idx": 674,
+      "version": "7",
+      "when": 1797913600646,
+      "tag": "0674_egress_wildcard_hosts",
       "breakpoints": true
     }
   ]

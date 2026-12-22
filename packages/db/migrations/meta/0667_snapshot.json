@@ -1,6 +1,11 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0667_snapshot.json
   "id": "273ee6bd-f897-443e-991d-2045274b9c17",
   "prevId": "fbf5c4c8-47eb-444e-9999-ac29b9891c11",
+========
+  "id": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "prevId": "23f55b4e-6166-4ba5-8c49-b16e4afe0f3a",
+>>>>>>>> origin/main:packages/db/migrations/meta/0674_snapshot.json
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1094,6 +1099,18 @@
         },
         "justification": {
           "name": "justification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_category": {
+          "name": "justification_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_reference": {
+          "name": "justification_reference",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -3759,10 +3776,26 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "primary_owner_user_id": {
+          "name": "primary_owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "workspaces_primary_owner_user_id_users_id_fk": {
+          "name": "workspaces_primary_owner_user_id_users_id_fk",
+          "tableFrom": "workspaces",
+          "tableTo": "users",
+          "columnsFrom": ["primary_owner_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "workspaces_slug_unique": {
@@ -16436,6 +16469,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "marks": {
+          "name": "marks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -16508,7 +16547,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -20655,6 +20694,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "agents_md_digest": {
+          "name": "agents_md_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "prepended_turn": {
           "name": "prepended_turn",
           "type": "integer",
@@ -23318,6 +23363,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "allowed_by": {
+          "name": "allowed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "first_allowed_at": {
           "name": "first_allowed_at",
           "type": "timestamp with time zone",
@@ -23904,7 +23955,7 @@
       "checkConstraints": {
         "egress_bundle_entries_value_check": {
           "name": "egress_bundle_entries_value_check",
-          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[*/ ]' AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
+          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[/ ]' AND (\"egress_bundle_entries\".\"host\" !~ '[*]' OR (\"egress_bundle_entries\".\"host\" ~ '^[*][.][^*]+[.][^*]+$' AND \"egress_bundle_entries\".\"network\" = 'public')) AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
         }
       },
       "isRLSEnabled": false
@@ -26455,6 +26506,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "installed_lowest": {
+          "name": "installed_lowest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reduced'"
+        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -26463,6 +26521,42 @@
         },
         "superseded_at": {
           "name": "superseded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runtime_class_name": {
+          "name": "runtime_class_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disk": {
+          "name": "disk",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extensions": {
+          "name": "extensions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "launched_at": {
+          "name": "launched_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -26522,6 +26616,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "launch_plans_session_launched_idx": {
+          "name": "launch_plans_session_launched_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "generation",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"launch_plans\".\"launched_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -26539,6 +26655,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "launch_plans_disk_check": {
+          "name": "launch_plans_disk_check",
+          "value": "\"launch_plans\".\"disk\" IS NULL OR \"launch_plans\".\"disk\" IN ('restored', 'fresh', 'none')"
+        },
         "launch_plans_outcome_check": {
           "name": "launch_plans_outcome_check",
           "value": "\"launch_plans\".\"outcome\" IN ('launch', 'hold')"
@@ -26558,6 +26678,10 @@
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
           "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+        },
+        "launch_plans_installed_lowest_check": {
+          "name": "launch_plans_installed_lowest_check",
+          "value": "\"launch_plans\".\"installed_lowest\" IN ('reduced', 'standard', 'highest')"
         },
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",
@@ -31047,6 +31171,418 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_waits": {
+      "name": "agent_waits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "armed_turn_id": {
+          "name": "armed_turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_kind": {
+          "name": "target_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request_number": {
+          "name": "pull_request_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "slack_thread_key": {
+          "name": "slack_thread_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "baseline": {
+          "name": "baseline",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_by_kind": {
+          "name": "asked_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_by_id": {
+          "name": "asked_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "told_at": {
+          "name": "told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure_shapes": {
+          "name": "failure_shapes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "held_reason": {
+          "name": "held_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_at": {
+          "name": "held_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wake_count": {
+          "name": "wake_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "woken_at": {
+          "name": "woken_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_check_at": {
+          "name": "next_check_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "agent_waits_open_pull_request_uniq": {
+          "name": "agent_waits_open_pull_request_uniq",
+          "columns": [
+            {
+              "expression": "coalesce(\"session_id\", \"topic_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "repository_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "pull_request_number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agent_waits\".\"state\" <> 'ended' AND \"agent_waits\".\"repository_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_open_thread_uniq": {
+          "name": "agent_waits_open_thread_uniq",
+          "columns": [
+            {
+              "expression": "coalesce(\"session_id\", \"topic_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slack_thread_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agent_waits\".\"state\" <> 'ended' AND \"agent_waits\".\"slack_thread_key\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_next_check_idx": {
+          "name": "agent_waits_next_check_idx",
+          "columns": [
+            {
+              "expression": "next_check_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_waits\".\"state\" <> 'ended'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_session_idx": {
+          "name": "agent_waits_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_topic_idx": {
+          "name": "agent_waits_topic_idx",
+          "columns": [
+            {
+              "expression": "topic_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_armed_turn_idx": {
+          "name": "agent_waits_armed_turn_idx",
+          "columns": [
+            {
+              "expression": "armed_turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_agent_idx": {
+          "name": "agent_waits_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_waits_session_id_sessions_id_fk": {
+          "name": "agent_waits_session_id_sessions_id_fk",
+          "tableFrom": "agent_waits",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_waits_agent_fk": {
+          "name": "agent_waits_agent_fk",
+          "tableFrom": "agent_waits",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "agent_waits_topic_fk": {
+          "name": "agent_waits_topic_fk",
+          "tableFrom": "agent_waits",
+          "tableTo": "conversation_topics",
+          "columnsFrom": ["topic_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "agent_waits_armed_turn_fk": {
+          "name": "agent_waits_armed_turn_fk",
+          "tableFrom": "agent_waits",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["armed_turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_waits_state_check": {
+          "name": "agent_waits_state_check",
+          "value": "\"agent_waits\".\"state\" IN ('waiting','waking','held','ended')"
+        },
+        "agent_waits_target_kind_check": {
+          "name": "agent_waits_target_kind_check",
+          "value": "\"agent_waits\".\"target_kind\" IN ('pr_checks','pr_review','pr_merged','slack_reply')"
+        },
+        "agent_waits_held_reason_check": {
+          "name": "agent_waits_held_reason_check",
+          "value": "\"agent_waits\".\"held_reason\" IS NULL OR \"agent_waits\".\"held_reason\" IN ('same_failure','budget','work_stopped')"
+        },
+        "agent_waits_end_reason_check": {
+          "name": "agent_waits_end_reason_check",
+          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone')"
+        },
+        "agent_waits_place_check": {
+          "name": "agent_waits_place_check",
+          "value": "(\"agent_waits\".\"session_id\" IS NOT NULL AND \"agent_waits\".\"topic_id\" IS NULL AND \"agent_waits\".\"armed_turn_id\" IS NULL)\n        OR (\"agent_waits\".\"session_id\" IS NULL AND \"agent_waits\".\"topic_id\" IS NOT NULL AND \"agent_waits\".\"armed_turn_id\" IS NOT NULL)"
+        },
+        "agent_waits_target_check": {
+          "name": "agent_waits_target_check",
+          "value": "CASE\n        WHEN \"agent_waits\".\"target_kind\" IN ('pr_checks', 'pr_review', 'pr_merged')\n          THEN \"agent_waits\".\"repository_id\" IS NOT NULL AND char_length(\"agent_waits\".\"repository_id\") BETWEEN 1 AND 256\n            AND \"agent_waits\".\"pull_request_number\" IS NOT NULL AND \"agent_waits\".\"pull_request_number\" > 0\n            AND \"agent_waits\".\"slack_thread_key\" IS NULL\n        WHEN \"agent_waits\".\"target_kind\" = 'slack_reply'\n          THEN \"agent_waits\".\"slack_thread_key\" IS NOT NULL AND char_length(\"agent_waits\".\"slack_thread_key\") BETWEEN 1 AND 256\n            AND \"agent_waits\".\"repository_id\" IS NULL AND \"agent_waits\".\"pull_request_number\" IS NULL\n      END"
+        },
+        "agent_waits_baseline_check": {
+          "name": "agent_waits_baseline_check",
+          "value": "jsonb_typeof(\"agent_waits\".\"baseline\") = 'object'"
+        },
+        "agent_waits_note_check": {
+          "name": "agent_waits_note_check",
+          "value": "\"agent_waits\".\"note\" IS NULL OR char_length(\"agent_waits\".\"note\") BETWEEN 1 AND 4000"
+        },
+        "agent_waits_asked_by_check": {
+          "name": "agent_waits_asked_by_check",
+          "value": "\"agent_waits\".\"asked_by_kind\" IN ('user', 'slack_user') AND char_length(\"agent_waits\".\"asked_by_id\") BETWEEN 1 AND 128"
+        },
+        "agent_waits_failure_shapes_check": {
+          "name": "agent_waits_failure_shapes_check",
+          "value": "cardinality(\"agent_waits\".\"failure_shapes\") <= 5\n        AND (cardinality(\"agent_waits\".\"failure_shapes\") = 0 OR array_to_string(\"agent_waits\".\"failure_shapes\", ',') ~ '^[0-9a-f]{64}(,[0-9a-f]{64})*$')"
+        },
+        "agent_waits_wake_count_check": {
+          "name": "agent_waits_wake_count_check",
+          "value": "\"agent_waits\".\"wake_count\" >= 0"
+        },
+        "agent_waits_expiry_check": {
+          "name": "agent_waits_expiry_check",
+          "value": "\"agent_waits\".\"expires_at\" > \"agent_waits\".\"created_at\""
+        },
+        "agent_waits_held_check": {
+          "name": "agent_waits_held_check",
+          "value": "(\"agent_waits\".\"held_reason\" IS NULL) = (\"agent_waits\".\"held_at\" IS NULL)\n        AND (\"agent_waits\".\"state\" <> 'held' OR \"agent_waits\".\"held_reason\" IS NOT NULL)"
+        },
+        "agent_waits_ended_check": {
+          "name": "agent_waits_ended_check",
+          "value": "CASE \"agent_waits\".\"state\"\n        WHEN 'ended' THEN \"agent_waits\".\"end_reason\" IS NOT NULL AND \"agent_waits\".\"ended_at\" IS NOT NULL AND \"agent_waits\".\"note\" IS NULL\n        ELSE \"agent_waits\".\"end_reason\" IS NULL AND \"agent_waits\".\"ended_at\" IS NULL\n      END"
+        }
+      },
       "isRLSEnabled": false
     }
   },
