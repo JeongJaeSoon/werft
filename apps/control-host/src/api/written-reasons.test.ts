@@ -286,6 +286,10 @@ describe("a key pasted into a field a person writes why in", () => {
     ).toEqual(documentedFields());
   });
 
+  test("a body that is `null` is refused as any other wrong body", async () => {
+    expect((await send(0, null)).status).toBe(400);
+  });
+
   for (const [index, one] of CASES.entries()) {
     const name = `${one.routes[0]} ${one.field}`;
 
