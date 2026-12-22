@@ -460,6 +460,18 @@ describe("[Undo]", () => {
     expect((await binding())?.listen).toBe("mention");
   });
 
+  test("an undo pressed in another channel than its binding's tells nothing of the binding", async () => {
+    const ts = await sendLine();
+    await undo(admin, { messageTs: ts });
+
+    const result = await undo(admin, {
+      messageTs: ts,
+      channelId: "C0ELSEWHERE",
+    });
+
+    expect(result).toEqual({ outcome: "unavailable" });
+  });
+
   test("a value the console set is not the line's to undo", async () => {
     const ts = await sendLine();
     await client.query(
