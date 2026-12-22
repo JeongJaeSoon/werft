@@ -108,6 +108,18 @@ test("past five addresses the line counts the rest, and with no console it names
   ]);
 });
 
+test("a turn whose worker was lost says so on its card, without blocked addresses", async () => {
+  const [row] = await textsFor([
+    turn(1, {
+      state: "failed",
+      events: [],
+      terminalReason: "storage_unavailable",
+      egressDenied: [{ host: "api.example.com", port: 443 }],
+    }),
+  ]);
+  expect(row?.text).not.toContain("api.example.com");
+});
+
 test("a line said to the person who asked alone carries no blocked addresses", async () => {
   expect(
     await textsFor([
