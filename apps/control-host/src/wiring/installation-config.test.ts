@@ -1,16 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { PGlite } from "@electric-sql/pglite";
 import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import type { InstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
 import {
   createTelemetryPolicy,
   parseTracingSettings,
 } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   carryInstallationConfig,
   createInstallationConfigSource,
 } from "./installation-config.ts";
-import { carrySnapshotRates } from "./installation-config-carry.ts";
+import {
+  migrateStep,
+  requireSnapshotCarry,
+} from "./installation-config-carry.ts";
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -985,37 +992,68 @@ describe("createInstallationConfigSource", () => {
   });
 });
 
-describe("carrySnapshotRates", () => {
-  test("a carry says what it carried and, by count alone, what it left out", async () => {
-    expect(
-      await carrySnapshotRates(async () => ({
-        outcome: "carried",
-        connections: 2,
-        models: 5,
-        notCarried: 3,
-        unlinked: 7,
-      })),
-    ).toEqual([
-      "The LiteLLM snapshot's rates were carried into the operator's rates of 5 models on 2 connections; the next release no longer has the snapshot",
-      "3 models the LiteLLM snapshot prices by prompt length were not carried; set their rates in the console before the next release, or their calls are refused on a public endpoint and cost nothing inside the operator's network",
-      "7 calls the LiteLLM snapshot priced name no connection or no model asked for, and were not read for names to carry",
-    ]);
+describe("requireSnapshotCarry", () => {
+  test("an installation that skipped v0.6.15 stops migrate, naming v0.6.15", async () => {
+    await expect(requireSnapshotCarry(async () => "skipped")).rejects.toThrow(
+      /^Upgrade to v0\.6\.15 first: .*Apply v0\.6\.15, then this release$/,
+    );
   });
 
-  test("nothing left out says nothing of it, and a carry done before says nothing at all", async () => {
-    expect(
-      await carrySnapshotRates(async () => ({
-        outcome: "carried",
-        connections: 0,
-        models: 0,
-        notCarried: 0,
-        unlinked: 0,
-      })),
-    ).toEqual([
-      "The LiteLLM snapshot's rates were carried into the operator's rates of 0 models on 0 connections; the next release no longer has the snapshot",
-    ]);
-    expect(
-      await carrySnapshotRates(async () => ({ outcome: "already_carried" })),
-    ).toEqual([]);
+  test("a carried one or one with nothing to carry goes on", async () => {
+    for (const state of ["carried", "nothing_to_carry"] as const) {
+      expect(await requireSnapshotCarry(async () => state)).toBeUndefined();
+    }
+  });
+});
+
+describe("migrateStep", () => {
+  const litellm: typeof schema.providerConnections.$inferInsert = {
+    id: "lite",
+    definition: {
+      kind: "litellm",
+      endpoint: "https://models.example.invalid",
+      auth: { kind: "api_key", stored: "connection:lite" },
+    },
+    credentialSource: "stored",
+    origin: "import",
+    models: ["acme/flat-1"],
+  };
+
+  test("before the migration it only checks: a database without the tables goes on, which the carries after it cannot", async () => {
+    const client = new PGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      expect(await migrateStep(db, {}, true)).toEqual([]);
+      await expect(migrateStep(db, {}, false)).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("after the migration it marks an installation with nothing to carry, so a connection added later passes the next check", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      await migrateStep(db, {}, false);
+      await db.insert(schema.providerConnections).values(litellm);
+      expect(await migrateStep(db, {}, true)).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("an installation with a priced connection that v0.6.15 never carried stops both before and after the migration", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      await db.insert(schema.providerConnections).values(litellm);
+      for (const beforeMigrate of [true, false]) {
+        await expect(migrateStep(db, {}, beforeMigrate)).rejects.toThrow(
+          /^Upgrade to v0\.6\.15 first: /,
+        );
+      }
+    } finally {
+      await client.close();
+    }
   });
 });
