@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isIP } from "node:net";
 import {
   createEgressDestinationRequestSchema,
   EGRESS_PRESETS,
@@ -308,6 +309,23 @@ describe("the address sets the console brings in", () => {
           }).success,
           entry.host,
         ).toBe(true);
+      }
+    }
+  });
+
+  test("every address in every set is read-only and a name, never an IP address", () => {
+    for (const preset of EGRESS_PRESETS) {
+      for (const entry of preset.entries) {
+        expect([entry.host, [...entry.methods].sort()]).toEqual([
+          entry.host,
+          ["GET", "HEAD", "OPTIONS"],
+        ]);
+        // A literal passes the refusal above as written and is judged only
+        // by the save's network lookup, which the set must not lean on.
+        expect([entry.host, isIP(entry.host.replace(/^\*\./, ""))]).toEqual([
+          entry.host,
+          0,
+        ]);
       }
     }
   });

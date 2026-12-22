@@ -10,6 +10,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { presetRows, savedTwin } from "./network-access-presets.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -212,7 +213,7 @@ describe("허용 주소 [묶음 가져오기]", () => {
     );
   });
 
-  test("Werft가 이미 여는 레지스트리 줄은 저장되고, 표의 그 줄에 '이미 열려 있음' 안내가 보인다", async () => {
+  test("Werft가 이미 연다는 안내가 붙은 201도 저장으로 세고, 그 줄을 저장 전 목록에서 뺀다", async () => {
     const saved: EgressDestination[] = [];
     renderAt(PAGE, {
       ...routes([]),
@@ -233,11 +234,7 @@ describe("허용 주소 [묶음 가져오기]", () => {
       "1줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
     );
     expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
-    expect(
-      await screen.findByText(
-        "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
-      ),
-    ).toBeDefined();
+    expect(screen.queryByText(/저장하지 못했습니다/)).toBe(null);
   });
 
   test("표에 이미 있는 같은 줄은 '이미 있음'으로 보이고 저장하지 않는다", async () => {
@@ -275,5 +272,36 @@ describe("허용 주소 [묶음 가져오기]", () => {
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "묶음 가져오기" })).toBe(null);
+  });
+});
+
+describe("저장 전 줄의 '이미 있음'은 범위·주소·규칙이 모두 같은 저장된 줄만", () => {
+  const pypi = (agentId: string | null) => {
+    const row = presetRows(["pypi"], agentId)[0];
+    if (row === undefined) throw new Error("the PyPI set has no rows");
+    return row;
+  };
+  const saved = destination({ host: "pypi.org" });
+
+  test("같은 범위·주소·메서드·경로면 이미 있음이고, 고친 host의 대소문자·공백은 따지지 않는다", () => {
+    expect(savedTwin(pypi(null), [saved])).toBe(saved);
+    expect(savedTwin({ ...pypi(null), host: " PyPI.ORG " }, [saved])).toBe(
+      saved,
+    );
+  });
+
+  test("[보안] 워크스페이스 줄이 있어도 에이전트 범위로 가져온 같은 주소는 이미 있음이 아니다", () => {
+    expect(savedTwin(pypi(AGENT), [saved])).toBe(undefined);
+  });
+
+  test("[보안] 메서드·포트·경로가 하나라도 다르면 이미 있음이 아니다", () => {
+    for (const other of [
+      destination({ host: "pypi.org", methods: ["GET"] }),
+      destination({ host: "pypi.org", methods: null }),
+      destination({ host: "pypi.org", port: 8443 }),
+      destination({ host: "pypi.org", path_patterns: ["/simple/**"] }),
+    ]) {
+      expect(savedTwin(pypi(null), [other])).toBe(undefined);
+    }
   });
 });

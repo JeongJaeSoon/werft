@@ -27,6 +27,7 @@ import {
   RowLines,
   RowList,
   RowListItem,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
@@ -72,19 +73,10 @@ const presetName = (id: EgressPresetId) =>
 const address = (row: { host: string; port: number }) =>
   `${row.host}:${row.port}`;
 
-function draftOf(methods: readonly EgressEntryMethod[]): RulesDraft {
-  const read = ["GET", "HEAD", "OPTIONS"];
-  if (
-    methods.length === read.length &&
-    read.every((method) => methods.includes(method as EgressEntryMethod))
-  )
-    return NEW_ENTRY_RULES;
-  if (ENTRY_METHODS.every((method) => methods.includes(method)))
-    return { choice: "all", custom: [], patterns: "" };
-  return { choice: "custom", custom: [...methods], patterns: "" };
-}
-
-/** The rows of the sets picked, for one scope, in the sets' order. */
+/**
+ * The rows of the sets picked, for one scope, in the sets' order. Every set
+ * entry is read-only (the platform address-set test holds it), so each row starts there.
+ */
 export function presetRows(
   ids: readonly EgressPresetId[],
   agentId: string | null,
@@ -97,7 +89,7 @@ export function presetRows(
         host: entry.host,
         port: entry.port,
         agentId,
-        rules: draftOf(entry.methods),
+        rules: NEW_ENTRY_RULES,
         error: null,
       })),
   );
@@ -322,11 +314,11 @@ export function PendingRows({
                   <Text as="span" weight="medium" className="wrap-anywhere">
                     <Code size="inherit">{address(row)}</Code>
                   </Text>
-                  <Badge variant="amber">
+                  <StatusText status={twin ? "done" : "wait"}>
                     {twin
                       ? t("networkAccess.pending.existing")
                       : t("networkAccess.pending.badge")}
-                  </Badge>
+                  </StatusText>
                   <Badge>
                     {row.agentId === null
                       ? t("networkAccess.scope.workspace")
