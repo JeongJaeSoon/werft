@@ -1036,13 +1036,14 @@ test.each(heavyConsumers)(
       "otel-ingest": { result: "skipped" },
       "web-e2e": { result: "skipped" },
       "web-snapshots": { result: "skipped" },
-      // web-e2e and web-snapshots share one plan flag: the other job runs too.
+      // web-e2e and web-snapshots share one plan flag: the other job ends
+      // as this one does.
       ...Object.fromEntries(
         heavyConsumers
           .filter((other) => other !== job && planKey[other] === flag)
           .map((other) => [
             other,
-            { result: plan === "true" ? "success" : "skipped" },
+            result === undefined ? undefined : { result },
           ]),
       ),
       [job]: result === undefined ? undefined : { result },
