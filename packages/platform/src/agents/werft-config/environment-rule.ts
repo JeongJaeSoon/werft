@@ -137,10 +137,12 @@ function repositoryPart(repository: RepositoryCommands): string | null {
 /**
  * The line a turn's input starts with, or null when no repository has
  * anything to say: a repository whose commands are not due at its moment and
- * that has none to run on request is left out.
+ * that has none to run on request is left out. With `attached` it is the
+ * answer to attaching a repository, which no request follows.
  */
 export function environmentLine(
   repositories: readonly RepositoryCommands[],
+  attached = false,
 ): string | null {
   const parts = repositories.flatMap((repository) => {
     const part = repositoryPart(repository);
@@ -148,11 +150,13 @@ export function environmentLine(
   });
   if (parts.length === 0) return null;
   return [
-    "Before the request below:",
+    attached
+      ? "Before you work in this repository:"
+      : "Before the request below:",
     ...parts,
     ...(repositories.length > 1
       ? ["Switch the working tree to a repository before running its commands."]
       : []),
-    "Say what happened with each command, then carry on with the request.",
+    `Say what happened with each command, then carry on with the ${attached ? "task" : "request"}.`,
   ].join("\n");
 }
