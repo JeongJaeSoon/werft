@@ -37,7 +37,7 @@ export type ApiConnectionCaller = {
   requesterId: string | null;
   requesterSlackKind: WorkspaceMcpSessionState["requesterSlackKind"];
   place: WorkspaceMcpSessionState["place"];
-  /** A look-around run: its keys read only. */
+  /** A look-around run: no connection's key is used in it. */
   readOnly: boolean;
 };
 
@@ -68,6 +68,12 @@ export type ApiConnectionRequestStore = {
     connectionId: string;
     level: ApiConnectionKeyLevel;
   }): Promise<{ version: number; values: Map<number, string> } | null>;
+  /** Whether an allowed address opens `host:port` without any connection. */
+  allowedApart(of: {
+    tokenHash: Uint8Array;
+    host: string;
+    port: number;
+  }): Promise<boolean>;
   /** Throws when the row cannot be written. */
   record(row: ApiConnectionRequestRecord): Promise<void>;
 };
@@ -76,6 +82,8 @@ export type ApiConnectionRefusal =
   | "stale"
   | "not_connected"
   | "foreign_key"
+  | "keyless"
+  | "look_around"
   | "two_connections"
   | "method"
   | "path"
@@ -110,7 +118,6 @@ export function apiConnectionKeyLevels(
 }
 
 const BEARER = /^bearer /i;
-const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The header a field's stand-in travels in; null where none is swapped yet. */
 export const apiConnectionHeaderOf = (field: {
@@ -198,6 +205,13 @@ export function createApiConnectionRequestService(deps: {
     }
     const named = new Set([...matched.values()].map((f) => f.connectionId));
     if (named.size > 1) return deny("two_connections");
+    // A connection opens its address to its own key only.
+    if (
+      named.size === 0 &&
+      !(await deps.store.allowedApart({ tokenHash, host, port }))
+    ) {
+      return deny("keyless");
+    }
 
     // A request that names no connection goes out keyless as the first one
     // whose methods and paths take it.
@@ -226,12 +240,7 @@ export function createApiConnectionRequestService(deps: {
     const headers: Record<string, string> = {};
     let key: ApiConnectionRequestRecord["key"] = null;
     if (matched.size > 0) {
-      if (
-        caller.readOnly &&
-        methods.some((method) => !READ_METHODS.has(method.toUpperCase()))
-      ) {
-        return deny("method");
-      }
+      if (caller.readOnly) return deny("look_around");
       const levels = apiConnectionKeyLevels(caller, chosen.subjectKinds);
       if (levels.length === 0) return deny("place");
       for (const level of levels) {

@@ -53,6 +53,8 @@ function setUp(options: {
   caller?: Partial<ApiConnectionCaller> | null;
   holds?: string;
   record?: () => Promise<void>;
+  /** Whether an allowed address opens the host by itself. */
+  allowed?: boolean;
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
   const read: string[] = [];
@@ -60,6 +62,7 @@ function setUp(options: {
     caller: async () =>
       options.caller === null ? null : { ...caller, ...options.caller },
     fields: async () => options.fields,
+    allowedApart: async () => options.allowed ?? false,
     key: async ({ level }) => {
       read.push(level);
       const values = options.keys?.[level];
@@ -143,8 +146,16 @@ test("a named header is swapped, and its stand-in is masked out of the recorded 
   expect(rows[0]?.path).toBe("/a/***?q=***");
 });
 
-test("an empty key header goes out as sent, recorded with no key", async () => {
-  const { ask, rows, read } = setUp({ fields: [field()] });
+test("[보안] an empty key header goes out only where the address is allowed apart from the connection, recorded with no key", async () => {
+  const closed = setUp({ fields: [field()] });
+  for (const headers of [{}, { authorization: "" }]) {
+    expect(await closed.ask(headers)).toEqual({
+      decision: "deny",
+      reason: "keyless",
+    });
+  }
+  expect(closed.rows).toEqual([]);
+  const { ask, rows, read } = setUp({ fields: [field()], allowed: true });
   expect(await ask({ authorization: "" })).toEqual({
     decision: "allow",
     headers: {},
@@ -237,18 +248,19 @@ test("a connection takes only its own levels' keys, methods and paths", async ()
   expect(read).toEqual(["workspace"]);
 });
 
-test("a look-around run's key reads only", async () => {
+test("[보안] a look-around run gets no key, not even to read", async () => {
   const bearer = field();
   const sent = { authorization: `Bearer ${standInOf(bearer)}` };
-  const { ask } = setUp({
+  const { ask, rows, read } = setUp({
     fields: [bearer],
     keys: { workspace: new Map([[1, realValue()]]) },
     caller: { readOnly: true },
   });
-  expect(await ask(sent)).toEqual({ decision: "deny", reason: "method" });
-  expect(await ask(sent, { methods: ["GET"] })).toMatchObject({
-    decision: "allow",
+  expect(await ask(sent, { methods: ["GET"] })).toEqual({
+    decision: "deny",
+    reason: "look_around",
   });
+  expect([rows, read]).toEqual([[], []]);
 });
 
 test("a token not held to the asking address, a lost attempt and a connection turned off get nothing", async () => {

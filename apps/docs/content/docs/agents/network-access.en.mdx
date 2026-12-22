@@ -275,11 +275,11 @@ Each change leaves one receipt:
 
 The key is added only to requests whose [HTTPS the egress proxy inspects](#https-inspection). Plain HTTP and connections that are not inspected never get it.
 
-- **Address**: An agent with the connection switched on can reach its address without an allowed address entry. If an entry blocks or narrows that host and port, the entry applies.
+- **Address**: An agent with the connection switched on can send requests that carry the stand-in to its address without an allowed address entry. A request with an empty key header leaves only when the address is also an allowed address. If an entry blocks or narrows that host and port, the entry applies.
 - **Place**: Only the stand-in in the place the connection names (after `Authorization: Bearer`, or in a named header) is swapped. A request with any other value there is refused. Credential headers the client adds itself, such as `Cookie`, are not sent.
 - **Which key**: The agent's key wins over the workspace key. If the agent's key exists but cannot be used, the request is refused. The workspace key is not used instead.
 - **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a channel shared with another organization, and wherever Werft cannot confirm who takes part.
-- **Look-around runs**: In the runs an agent starts on its own to look around, the key is added to `GET`, `HEAD`, and `OPTIONS` only.
+- **Look-around runs**: Connections are not used in look-around runs, not even to read. They are used in a session you open from a proposal with **Start**.
 - **Responses**: If the real key comes back in a response, the proxy drops that header or cuts the response off. A compressed response cannot be checked, so it is not passed on.
 
 Each request leaves one row with the time, session, connection, method, path, and which level's key was used. Query values are masked as `***`, and so are webhook paths that contain a secret. If the row cannot be written, the request is not sent.

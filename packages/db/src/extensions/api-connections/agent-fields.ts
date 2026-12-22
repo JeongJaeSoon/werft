@@ -18,8 +18,7 @@ export function agentApiConnectionFields(
   of: {
     workspaceId: string;
     agentId: string;
-    host?: string;
-    port?: number;
+    address?: { host: string; port: number };
   },
 ) {
   return db
@@ -49,7 +48,7 @@ export function agentApiConnectionFields(
       and(
         eq(agentApiConnections.workspaceId, of.workspaceId),
         eq(agentApiConnections.agentId, of.agentId),
-        of.host === undefined || of.port === undefined
+        of.address === undefined
           ? undefined
           : exists(
               db
@@ -58,8 +57,8 @@ export function agentApiConnectionFields(
                 .where(
                   and(
                     eq(apiConnectionHosts.connectionId, apiConnections.id),
-                    eq(apiConnectionHosts.host, of.host),
-                    eq(apiConnectionHosts.port, of.port),
+                    eq(apiConnectionHosts.host, of.address.host),
+                    eq(apiConnectionHosts.port, of.address.port),
                   ),
                 ),
             ),

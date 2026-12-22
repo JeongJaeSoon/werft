@@ -144,8 +144,9 @@ async function findForEntryRules(
     where.apiConnections && where.agentId !== null
       ? (
           await agentApiConnectionFields(db, {
-            ...where,
+            workspaceId: where.workspaceId,
             agentId: where.agentId,
+            address: where,
           })
         ).flatMap((field) => apiConnectionHeaderOf(field) ?? [])
       : [];

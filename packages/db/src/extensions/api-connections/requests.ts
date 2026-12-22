@@ -91,7 +91,16 @@ export function createPostgresApiConnectionRequestStore(
       };
     },
 
-    fields: (of) => agentApiConnectionFields(db, of),
+    fields: (of) => agentApiConnectionFields(db, { ...of, address: of }),
+
+    async allowedApart(of) {
+      const found = await read.find({
+        ...of,
+        entryRules: true,
+        apiConnections: false,
+      });
+      return found.outcome === "listed";
+    },
 
     async key({ workspaceId, agentId, connectionId, level }) {
       return readApiConnectionKey(

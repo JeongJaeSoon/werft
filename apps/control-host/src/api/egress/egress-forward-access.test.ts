@@ -159,7 +159,7 @@ const listener = (logger = recordingLogger().logger, secretKey?: SecretKey) =>
     async () => new Response("rest", { status: 418 }),
   );
 
-const ask = (host: string) =>
+const ask = (host: string, features?: string[]) =>
   new Request("http://authorizer.internal/forward", {
     method: "POST",
     headers: {
@@ -171,6 +171,7 @@ const ask = (host: string) =>
       host,
       port: 443,
       client: "10.0.3.2",
+      features,
     }),
   });
 
@@ -325,6 +326,20 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       expect(refused.status).toBe(400);
     }
 
+    // With no key on it, only an allowed address of its own lets it out.
+    const bare = { ...request, headers: {} };
+    const closed = await serve(post("/connection-request", bare));
+    expect(await closed.json()).toEqual({
+      decision: "deny",
+      reason: "keyless",
+    });
+    await fixtureEgressEntry(db, {
+      workspaceId: TEST_OWNER,
+      host: "keys.example.com",
+    });
+    const apart = await serve(post("/connection-request", bare));
+    expect(await apart.json()).toEqual({ decision: "allow", headers: {} });
+
     // Between turns the session's connections still answer, on no turn's row.
     await db
       .update(turns)
@@ -342,6 +357,37 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       decision: "deny",
       reason: "stale",
     });
+  });
+
+  test("entries for the address still decide it: an allow keeps its network, a block keeps it closed", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    await connected(sessionId, secretKey);
+    const serve = listener(recordingLogger().logger, secretKey);
+    const open = async () => {
+      const response = await serve(
+        ask("keys.example.com", ["entry-rules", "api-connections"]),
+      );
+      return response.json();
+    };
+    const entry = { workspaceId: TEST_OWNER, host: "keys.example.com" };
+    const elsewhere = await serve(
+      ask("other.example.com", ["entry-rules", "api-connections"]),
+    );
+    expect(await elsewhere.json()).toMatchObject({ decision: "deny" });
+
+    await fixtureEgressEntry(db, { ...entry, network: "private" });
+    expect(await open()).toMatchObject({
+      decision: "allow",
+      network: "private",
+      connection: { headers: ["authorization"] },
+    });
+
+    await fixtureEgressEntry(db, { ...entry, kind: "block" });
+    expect(await open()).toMatchObject({ decision: "deny" });
   });
 
   test("a row that cannot be written answers 503 and no key", async () => {

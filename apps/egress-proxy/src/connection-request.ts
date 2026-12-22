@@ -26,6 +26,9 @@ const REFUSALS: Record<string, string> = {
   stale: "this session can no longer use its connections",
   not_connected: "no API connection is on for this address",
   foreign_key: "this address takes only the key Werft gave the session",
+  keyless:
+    "this address is open only to requests that carry the key Werft gave the session",
+  look_around: "no key is used in a look-around run",
   two_connections: "the request names the keys of two connections",
   method: "the connection does not allow this method",
   path: "the connection does not allow this path",
