@@ -224,13 +224,14 @@ test("a failed read again leaves the draft on screen under an alert; a failed fi
   focusManager.setFocused(false);
   focusManager.setFocused(true);
   await screen.findByText("불러오지 못했습니다");
+  expect(screen.queryByText(/DEPENDENCY_UNAVAILABLE/)).toBeNull();
   focusManager.setFocused(undefined);
   expect((await submitChoice()).value).toBe("deny");
   screen.getByText("저장하지 않은 변경이 있습니다.");
   cleanup();
 
   renderAt(page, { ...routes, [`GET ${endpoint}`]: read });
-  await screen.findByRole("button", { name: "다시 시도" });
+  await screen.findByText(/DEPENDENCY_UNAVAILABLE/);
   expect(screen.queryByRole("tab", { name: "할당" })).toBeNull();
 });
 

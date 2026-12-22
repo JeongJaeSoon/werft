@@ -347,6 +347,17 @@ describe("the permission matrix", () => {
     }
   });
 
+  test("an agent's admin or team holds nothing on what no agent owns", async () => {
+    const agents = {
+      agentOf: async () => null,
+      isAdmin: async () => true,
+      isInside: async () => true,
+    };
+    for (const action of ["agent.manage", "usage.agent_read"] as const) {
+      expect(await reason("team", action, onAgent, { agents })).toBe("role");
+    }
+  });
+
   test("a denial of sending also stops a start from a conversation", async () => {
     expect(await cells("task.spawn", [rule("session.submit", "deny")])).toBe(
       NOBODY,
