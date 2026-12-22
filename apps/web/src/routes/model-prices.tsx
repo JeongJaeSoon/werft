@@ -37,13 +37,10 @@ const PAGE_SIZE = 25;
 
 const COLUMNS = "minmax(0,5fr) repeat(5,minmax(0,1fr))";
 // A phone's card: the name across, the rates three to a line under labels.
-const CARD_ROW =
-  "[@container(max-width:640px)]:grid [@container(max-width:640px)]:grid-cols-3";
-const CARD_NAME = "[@container(max-width:640px)]:col-span-3";
-const CARD_RATE =
-  "[@container(max-width:640px)]:flex-col [@container(max-width:640px)]:items-start [@container(max-width:640px)]:gap-0";
-const CARD_LABEL =
-  "hidden text-caption text-subtle-foreground [@container(max-width:640px)]:block";
+const CARD_ROW = "@max-2xl:grid @max-2xl:grid-cols-3";
+const CARD_NAME = "@max-2xl:col-span-3";
+const CARD_RATE = "@max-2xl:flex-col @max-2xl:items-start @max-2xl:gap-0";
+const CARD_LABEL = "hidden text-caption text-subtle-foreground @max-2xl:block";
 
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],

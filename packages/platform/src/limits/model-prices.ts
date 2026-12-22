@@ -42,11 +42,7 @@ import {
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
-import {
-  ROUTE_ROWS,
-  routeNames,
-  routeRatesFor,
-} from "./model-prices-route.ts";
+import { ROUTE_ROWS, routeNames, routeRatesFor } from "./model-prices-route.ts";
 import {
   TIERED_CARDS,
   type TieredRates,

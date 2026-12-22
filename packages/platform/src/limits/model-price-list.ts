@@ -9,7 +9,6 @@ import {
   BEFORE_4_6_CONTEXT_TOKENS,
   claudeSpeedMultiplier,
   filledRates,
-  JUDGE_MODEL_PRICES,
   type ModelRateBook,
   namedByTables,
 } from "./model-prices.ts";
@@ -169,26 +168,9 @@ export function listModelPrices(
     long_context: [],
     ...unnamed(),
   }));
-  const priced = [...claude, ...openAi, ...tiered, ...routes];
-  const names = new Set(priced.map(({ model }) => model));
-  const judgeOnly = Object.entries(JUDGE_MODEL_PRICES)
-    .filter(([model]) => !names.has(model))
-    .map(([model, { short }]) => ({
-      model,
-      input: short.inputUsdPerMtok,
-      output: short.outputUsdPerMtok,
-      cache_read: null,
-      cache_write: null,
-      cache_write_long: null,
-      judge_only: true,
-      long_context: [],
-      speeds: {},
-      us_multiplier: null,
-      max_prompt_tokens: null,
-    }));
   return [
     ...operator,
-    ...[...priced, ...judgeOnly].map((row) => ({
+    ...[...claude, ...openAi, ...tiered, ...routes].map((row) => ({
       ...row,
       operator_connection: null,
     })),
