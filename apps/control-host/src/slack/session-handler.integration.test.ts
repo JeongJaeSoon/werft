@@ -109,6 +109,8 @@ import {
   conversationCallReserve,
   createAgentService,
   createAuthorizationPolicy,
+  createConversationReadTools,
+  createConversationRuntimeTurns,
   createSurfaceBindingService,
   createTopicSessionChecks,
   createWorkerGateway,
@@ -134,6 +136,7 @@ import {
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
+import { textReply, toolReply } from "@werft-ai/testkit/fake-anthropic";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -144,12 +147,14 @@ import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
+import { until } from "../../../../tests/until.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import {
   seedSettings,
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { conversationResumeRuntime } from "./conversation-resume.testing.ts";
 import {
   slackCatalog,
   slackConversationTasks,
@@ -7781,6 +7786,246 @@ describe.each(ENGINES)(
       await endings();
       await endings(new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1));
     };
+
+    test.skipIf(engine !== "PostgreSQL").each([
+      [
+        "T-C",
+        "the retry starts with what it read and uses fewer model requests",
+      ],
+      ["T-D2", "a recorded decision survives the runtime being killed"],
+      ["T-D3", "a reply lost before the decision route is retried"],
+      ["T-E", "the third attempt starts with what the first two read"],
+      ["T-F", "deleting a post the first attempt read prevents retry"],
+      ["T-G", "the v0.6.13 runtime reads the thread itself"],
+    ])(
+      "%s: %s",
+      async (scene) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const mentionTs = "100.000100";
+        const readTs = "100.000200";
+        const threadText = "THREAD-FROM-READ-TOOL";
+        const answer = "The runtime answered.";
+        const readStore = createPostgresConversationReadToolStore(db);
+        const contexts = createPostgresTopicTurnContexts(db);
+        const calls = createPostgresConversationCalls(db);
+        const turns = createConversationRuntimeTurns({
+          queue: queue(),
+          earlierReads: readStore.earlierReads,
+          topicSessions: createTopicSessionChecks({
+            contexts,
+            turns: readStore,
+          }),
+          leased: (turn) =>
+            calls.boundTurnPermitAtomic({
+              turnId: turn.turn_id,
+              until: new Date(turn.lease_expires_at),
+            }),
+        });
+        const readTools = createConversationReadTools({
+          store: readStore,
+          contexts,
+          threads: {
+            read: async () => ({
+              outcome: "read",
+              withheld: 0,
+              messages: [
+                {
+                  ts: readTs,
+                  author: { kind: "person", slackUserId: PERSON },
+                  text: threadText,
+                },
+              ],
+            }),
+          },
+          door: {
+            membership: async () => "member",
+            slackMembership: async () => "member",
+          },
+          events: createPostgresSessionReader(db),
+        });
+        let attempt = 1;
+        let modelCalls = 0;
+        let modelBlocked = Promise.withResolvers<void>();
+        let unblockModel = Promise.withResolvers<Response>();
+        const decisionScene = scene === "T-D2" || scene === "T-D3";
+        const runtime = await conversationResumeRuntime({
+          turns,
+          readTools,
+          ...(decisionScene
+            ? { stopAtDecision: scene === "T-D2" ? "after" : "before" }
+            : {}),
+          model: () => {
+            modelCalls += 1;
+            if (attempt === 1 && !decisionScene) {
+              if (modelCalls === 1)
+                return toolReply("mcp__conversation__read_turns", {});
+              if (modelCalls === 2)
+                return toolReply("mcp__conversation__read_thread", {});
+            }
+            if (
+              (attempt === 1 && !decisionScene) ||
+              (attempt === 2 && scene === "T-E")
+            ) {
+              modelBlocked.resolve();
+              return unblockModel.promise;
+            }
+            const legacy = attempt === 2 && scene === "T-G";
+            if (legacy && modelCalls === 1)
+              return toolReply("mcp__conversation__read_thread", {});
+            return modelCalls === (legacy ? 2 : 1)
+              ? toolReply("mcp__conversation__reply", {
+                  body: answer,
+                  reason: "asked",
+                })
+              : textReply("Done.");
+          },
+        });
+        const lastTurn = () => runtime.polls.at(-1)?.turn;
+        const expire = async () => {
+          const turn = lastTurn();
+          if (turn === undefined)
+            throw new Error("No leased conversation turn");
+          // Advance just the lost lease so the real queue settles it immediately.
+          const expired = new Date(Date.now() - 1_000);
+          await db
+            .update(schema.conversationTurnQueue)
+            .set({ leaseExpiresAt: expired })
+            .where(eq(schema.conversationTurnQueue.turnId, turn.turn_id));
+          expect(await queue().outcome(turn.turn_id, new Date())).toEqual({
+            outcome: "failed",
+            reason: "lease_expired",
+          });
+          await endings();
+          await endings(
+            new Date(
+              Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[1] + 1_000,
+            ),
+          );
+        };
+        const crash = async (reached: Promise<void>) => {
+          await Promise.race([
+            reached,
+            Bun.sleep(20_000).then(() => {
+              throw new Error(
+                `${scene} did not reach the crash barrier on attempt ${attempt}`,
+              );
+            }),
+          ]);
+          expect(await runtime.crash()).toBe("SIGKILL");
+          unblockModel.resolve(new Response(null, { status: 503 }));
+          runtime.releaseDecision();
+        };
+        const assertReread = (index: number) => {
+          const firstRequest = runtime.model.requests[index];
+          const messages = firstRequest?.body.messages;
+          expect(JSON.stringify(messages)).toContain(threadText);
+          expect(JSON.stringify(messages)).toContain(
+            "read_thread — read again",
+          );
+        };
+
+        try {
+          await deliver(fixture, mention(mentionTs));
+          await drain(handler().handle);
+          runtime.start();
+          await crash(
+            decisionScene ? runtime.decisionReached : modelBlocked.promise,
+          );
+          const firstCalls = runtime.model.requests.length;
+          expect((await mentionTurnsOf(fixture))[0]?.state).toBe(
+            scene === "T-D2" ? "decided" : "running",
+          );
+          if (!decisionScene) {
+            expect(
+              JSON.stringify(runtime.model.requests.at(-1)?.body.messages),
+            ).toContain(threadText);
+          }
+          if (scene === "T-F") {
+            await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+              workspaceId: fixture.workspaceId,
+              teamId: TEAM,
+              channelId: CHANNEL,
+              ts: readTs,
+              at: new Date(),
+            });
+          }
+          await expire();
+          const retries =
+            scene === "T-D2" || scene === "T-F" ? 0 : scene === "T-E" ? 2 : 1;
+          for (let retry = 1; retry <= retries; retry += 1) {
+            attempt += 1;
+            modelCalls = 0;
+            modelBlocked = Promise.withResolvers<void>();
+            unblockModel = Promise.withResolvers<Response>();
+            const requestIndex = runtime.model.requests.length;
+            runtime.start(scene === "T-G");
+            if (retry < retries) {
+              await crash(modelBlocked.promise);
+              assertReread(requestIndex);
+              await expire();
+              continue;
+            }
+            await until(
+              async () => {
+                const turn = lastTurn();
+                if (runtime.polls.length !== attempt || turn === undefined)
+                  return;
+                const outcome = await queue().outcome(turn.turn_id, new Date());
+                if (
+                  outcome &&
+                  outcome !== "pending" &&
+                  outcome.outcome === "completed"
+                )
+                  return outcome;
+              },
+              `${scene} final runtime result`,
+              60_000,
+            );
+            await endings();
+            if (scene === "T-G") {
+              expect(runtime.polls.at(-1)?.takes ?? []).not.toContain(
+                "reads_first",
+              );
+              expect(lastTurn()).not.toHaveProperty("reads_first");
+              expect(
+                JSON.stringify(
+                  runtime.model.requests[requestIndex]?.body.messages,
+                ),
+              ).not.toContain(threadText);
+              expect(
+                JSON.stringify(
+                  runtime.model.requests[requestIndex + 1]?.body.messages,
+                ),
+              ).toContain(threadText);
+            }
+            if (scene === "T-C" || scene === "T-E") assertReread(requestIndex);
+            if (scene === "T-C")
+              expect(runtime.model.requests.length - requestIndex).toBeLessThan(
+                firstCalls,
+              );
+          }
+          await endings();
+          const tries = await triesOf(fixture);
+          expect(tries.map(({ attempt }) => attempt)).toEqual(
+            Array.from({ length: retries + 1 }, (_, index) => index + 1),
+          );
+          expect(new Set(tries.map(({ inputId }) => inputId)).size).toBe(1);
+          slack.messages.length = 0;
+          await sendOutbox();
+          await sendOutbox();
+          expect(postsIn(mentionTs).map(({ text }) => text)).toEqual([
+            ...(retries === 0
+              ? []
+              : [SLACK_NOTICE_MESSAGES.en.mentionRetrying]),
+            ...(scene === "T-F" ? [] : [`${answer}\n\nAI agent · Werft`]),
+          ]);
+        } finally {
+          unblockModel.resolve(new Response(null, { status: 503 }));
+          await runtime.close();
+        }
+      },
+      120_000,
+    );
     const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
