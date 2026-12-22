@@ -630,6 +630,73 @@ describe("images.yml supply-chain", () => {
     }
     expect(decide("push", ["README.md"], "true")).toBe("images=skip");
     expect(decide("pull_request", source, "")).toBe("exit 1");
+    // The docker slot's files build only the docker slot (docker-slot step).
+    expect(
+      decide("pull_request", [...source, "deploy/docker-slot/Dockerfile"]),
+    ).toBe("images=skip");
+  });
+
+  test("a pull request builds the docker slot image only when it changes its files, and pushes it nowhere", () => {
+    const plan = workflow.jobs.plan;
+    const step = (plan?.steps ?? []).find(
+      (s) => (s as { id?: string }).id === "docker-slot",
+    );
+    const command = step?.run;
+    if (!command) throw new Error("no docker-slot plan step");
+    expect(plan?.outputs?.docker_slot).toBe(
+      "${{ steps.docker-slot.outputs.docker_slot }}",
+    );
+    const decide = (event: string, paths: string[] | null) => {
+      const dir = mkdtempSync(join(tmpdir(), "docker-slot-plan-"));
+      try {
+        if (paths) {
+          writeFileSync(
+            join(dir, "ci-paths"),
+            paths.map((path) => `${path}\0`).join(""),
+          );
+        }
+        const output = join(dir, "output");
+        writeFileSync(output, "");
+        const run = Bun.spawnSync(["bash", "-e", "-c", command], {
+          env: {
+            PATH: Bun.env.PATH ?? "",
+            RUNNER_TEMP: dir,
+            GITHUB_OUTPUT: output,
+            EVENT: event,
+          },
+        });
+        if (run.exitCode !== 0) return `exit ${run.exitCode}`;
+        return readFileSync(output, "utf8").trim();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const others = ["apps/worker/Dockerfile", ".github/workflows/images.yml"];
+    expect(decide("pull_request", others)).toBe("docker_slot=skip");
+    for (const own of [
+      "deploy/docker-slot/Dockerfile",
+      "deploy/docker-slot/start.sh",
+    ]) {
+      expect(decide("pull_request", [...others, own])).toBe(
+        "docker_slot=build",
+      );
+    }
+    expect(decide("pull_request", null)).toBe("docker_slot=build");
+    for (const event of ["push", "schedule", "workflow_dispatch"]) {
+      expect(decide(event, ["deploy/docker-slot/start.sh"])).toBe(
+        "docker_slot=skip",
+      );
+    }
+    const job = workflow.jobs["docker-slot"] as unknown as {
+      if?: string;
+      permissions?: unknown;
+      steps: Array<{ with?: Record<string, unknown> }>;
+    };
+    expect(job.if).toBe("needs.plan.outputs.docker_slot == 'build'");
+    expect(job.permissions).toBeUndefined();
+    const build = job.steps.find((s) => s.with?.file !== undefined);
+    expect(build?.with?.file).toBe("deploy/docker-slot/Dockerfile");
+    expect(build?.with?.push).toBe(false);
   });
 
   test("a publish waits for it and judges its own digest the same way", () => {

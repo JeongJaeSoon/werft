@@ -73,6 +73,7 @@ jobs:
       # (ci-plan.sh on this push's own range; ci.yml's k8s-smoke also takes in
       # the changes since main's last passed CI push run).
       chart: ${{ steps.plan.outputs.k8s }}
+      docker_slot: ${{ steps.docker-slot.outputs.docker_slot }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,6 +112,8 @@ jobs:
             images=skip
             while IFS= read -r -d '' path; do
               case "$path" in
+                # The docker slot's own: the docker-slot step's.
+                deploy/docker-slot/*) ;;
                 Dockerfile* | */Dockerfile* | .dockerignore | \
                   package.json | */package.json | bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
                   THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | scripts/image-prune.sh | \
@@ -128,6 +131,26 @@ jobs:
             done <"$paths"
           fi
           echo "images=$images" >>"$GITHUB_OUTPUT"
+      # The docker slot image is built only by a pull request that changes
+      # its files (or keeps the full plan), and pushed nowhere yet.
+      - id: docker-slot
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          slot=skip
+          paths="$RUNNER_TEMP/ci-paths"
+          if [ "$EVENT" = pull_request ]; then
+            if [ ! -s "$paths" ]; then
+              slot=build
+            else
+              while IFS= read -r -d '' path; do
+                case "$path" in
+                  deploy/docker-slot/*) slot=build; break ;;
+                esac
+              done <"$paths"
+            fi
+          fi
+          echo "docker_slot=$slot" >>"$GITHUB_OUTPUT"
       - id: bundle
         name: Plan the single-server bundle
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.images.outputs.images == 'build'
@@ -349,6 +372,26 @@ jobs:
           name: image-digest-${{ matrix.app }}-${{ matrix.arch }}
           path: digests/${{ matrix.app }}-${{ matrix.arch }}.json
           if-no-files-found: error
+
+  docker-slot:
+    needs: plan
+    if: needs.plan.outputs.docker_slot == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker-slot/Dockerfile
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          build-args: |
+            BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
 
   # The required check. One job name whatever the event, so branch protection
   # can hold on to it. `always()`, not `!cancelled()`: a skipped required check
