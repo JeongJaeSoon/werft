@@ -11,6 +11,7 @@ import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
   ENDED_SESSION_STATUSES,
   isCutOffTurnReason,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
   Avatar,
@@ -502,6 +503,11 @@ export function SessionDetail({
           refusal={refusal}
           draft={draft}
           onDraftChange={setDraft}
+          waitsAfterDrain={
+            detail.status === "idle" &&
+            last?.status === "interrupted" &&
+            last.terminal_reason === TURN_WORKER_DRAINED_REASON
+          }
         />
       </div>
     </div>

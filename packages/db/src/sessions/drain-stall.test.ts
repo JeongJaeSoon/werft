@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";

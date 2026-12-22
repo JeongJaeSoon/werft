@@ -16,7 +16,10 @@ import {
 import { modelCutDedupeKey } from "./model-cut-notice.ts";
 import { releaseUnappliedDedupeKey } from "./release-unapplied-notice.ts";
 import { runtimeRetiredDedupeKey } from "./runtime-retired-notice.ts";
-import { unsavedDrainDedupeKey } from "./unsaved-drain-notice.ts";
+import {
+  drainHeldDedupeKey,
+  unsavedDrainDedupeKey,
+} from "./unsaved-drain-notice.ts";
 import { workerImageReplacedDedupeKey } from "./worker-image-replaced-notice.ts";
 
 // Outbox rows already written carry these keys; a new spelling would tell
@@ -38,6 +41,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     releaseUnappliedDedupeKey("w-1", "s-1", "r-1", "l-1"),
     seatStopDedupeKey("w-1", "s-1", "a-1", "l-1"),
     unsavedDrainDedupeKey("w-1", "s-1", 2, "l-1"),
+    drainHeldDedupeKey("w-1", "s-1", 4, "l-1"),
   ]).toEqual([
     "action:p-1:opened",
     "action:p-1:pushed",
@@ -54,5 +58,6 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "release-unapplied:w-1:s-1:r-1:l-1",
     "seat-stop:w-1:s-1:a-1:l-1",
     "unsaved-drain:w-1:s-1:2:l-1",
+    "drain-held:w-1:s-1:4:l-1",
   ]);
 });

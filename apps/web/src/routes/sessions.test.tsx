@@ -4098,6 +4098,28 @@ describe("a turn its worker's lost lease cut off", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", CONTINUE)).toBeTruthy();
   });
+
+  test("a turn server shutdowns held says by the input that a reply goes on from there", async () => {
+    render(() => [
+      { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+    ]);
+
+    expect(
+      await screen.findByText(/답하면 하던 곳에서 이어 갑니다/),
+    ).toBeTruthy();
+  });
+
+  test("a drained turn the next one carries on says nothing of a reply", async () => {
+    render(() => [
+      { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+      { ...lost, turn_id: "2", status: "queued", terminal_reason: null },
+    ]);
+
+    expect(
+      await screen.findByText(/지금 턴이 끝나면 다음 턴으로 이어집니다/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/답하면 하던 곳에서/)).toBeNull();
+  });
 });
 
 describe("a session waiting on a recovery decision", () => {

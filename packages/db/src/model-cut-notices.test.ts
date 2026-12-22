@@ -1388,12 +1388,12 @@ describe("a session held after repeated drains", () => {
     return (await w.outbox()).map((row) => (row.body as { text: string }).text);
   };
 
-  test.each([
-    {},
-    { reportMode: "none" as const },
-  ])("tells the thread once, one that reports no turns too (%p)", async (flags) => {
-    expect(await held(flags)).toEqual([drainHeldNoticeText("en")]);
-  });
+  test.each([{}, { reportMode: "none" as const }])(
+    "tells the thread once, one that reports no turns too (%p)",
+    async (flags) => {
+      expect(await held(flags)).toEqual([drainHeldNoticeText("en")]);
+    },
+  );
 
   test("says nothing in a muted thread", async () => {
     expect(await held({ muted: true })).toEqual([]);

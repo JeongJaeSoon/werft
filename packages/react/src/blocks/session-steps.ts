@@ -94,6 +94,7 @@ function stateOf(
   turn: TurnSummary,
   requests: readonly PendingRequest[],
   heldOpen: boolean,
+  followed: boolean,
 ): SessionStepState {
   // The list holds only requests still open, whatever the turn's status
   // says: a parked turn waits on them too.
@@ -118,7 +119,8 @@ function stateOf(
     case "interrupted":
       return turn.terminal_reason === TURN_RAN_LONG_REASON
         ? "went_on"
-        : turn.terminal_reason === TURN_WORKER_DRAINED_REASON
+        : // One nothing follows was held: it waits for a person.
+          turn.terminal_reason === TURN_WORKER_DRAINED_REASON && followed
           ? "moved_on"
           : "stopped";
     case "cancelled":
@@ -202,7 +204,7 @@ export function readSessionSteps({
       state:
         ended && asked.length === 0
           ? "unknown"
-          : stateOf(turn, asked, heldOpen),
+          : stateOf(turn, asked, heldOpen, index < turns.length - 1),
       requests: asked,
       toolCalls: calls.get(turn.turn_id)?.size ?? 0,
       toolCallsPartial: windowFull && oldest === turn.turn_id,
