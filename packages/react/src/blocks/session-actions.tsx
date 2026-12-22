@@ -1097,13 +1097,13 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
   "stopping",
 ]);
 
+/** Off the button row, behind its ⋯ menu. */
+const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
+
 /**
  * The commands an admission state takes. Recovery decisions are their own
  * screen; a closed or stopping session takes nothing here.
  */
-/** Off the button row, behind its ⋯ menu. */
-const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
-
 export function actionsFor(
   session: SessionDetailData,
 ): readonly ControlAction[] {
@@ -1309,8 +1309,7 @@ export function SessionControls({
             action === "terminate" && "text-destructive hover:text-destructive",
           )}
           onClick={() => {
-            if (why !== undefined || control.isPending) return;
-            choose(action);
+            if (why === undefined && !control.isPending) choose(action);
           }}
         >
           {label}
