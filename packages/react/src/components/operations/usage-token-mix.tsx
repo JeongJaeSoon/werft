@@ -124,9 +124,7 @@ export function UsageTokenMix({
           nested && "text-caption",
         )}
       >
-        <Value loading={loading} width="2rem">
-          {share}
-        </Value>
+        <Value loading={loading}>{share}</Value>
       </GridTableCell>
     </GridTableRow>
   );
@@ -163,7 +161,7 @@ export function UsageTokenMix({
       <div className="flex min-w-0 flex-col gap-1 px-4">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <StatValue className="text-title">
-            <Value loading={loading} width="4rem">
+            <Value loading={loading}>
               {hit === null ? "—" : format.percent(hit, 1)}
             </Value>
           </StatValue>
@@ -173,7 +171,7 @@ export function UsageTokenMix({
         </div>
         {loading || output > 0 ? (
           <p className="m-0 text-caption text-subtle-foreground leading-4">
-            <Value loading={loading} width="8rem">
+            <Value loading={loading}>
               {messages.ioRatio(
                 ((totals?.input_tokens ?? 0) / (output || 1)).toFixed(1),
               )}

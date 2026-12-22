@@ -12,7 +12,12 @@ import type { StructuredLogger } from "@werft-ai/observability";
 export function runStartPasses(
   db: Database,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  passes: {
+    moveSummaryLinks: (db: Database) => Promise<number>;
+    fillCacheHourWrites: (db: Database) => Promise<number>;
+  } = { moveSummaryLinks, fillCacheHourWrites },
 ): void {
+  const { moveSummaryLinks, fillCacheHourWrites } = passes;
   // Links from before the posting columns: each start moves the `summary` ones
   // left, so a failed start tries again on the next.
   moveSummaryLinks(db).then(

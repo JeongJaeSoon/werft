@@ -1,8 +1,25 @@
 import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
-import type { UsageSplit } from "./usage-filters.tsx";
+import {
+  USAGE_FILTERS_MESSAGES,
+  type UsageFiltersMessages,
+} from "./usage-filters-messages.ts";
+import {
+  USAGE_INITIATOR_SPLIT_MESSAGES,
+  type UsageInitiatorSplitMessages,
+} from "./usage-initiator-split-messages.ts";
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
+import {
+  USAGE_TOOL_CALLS_MESSAGES,
+  type UsageToolCallsMessages,
+} from "./usage-tool-calls-messages.ts";
+
+export type {
+  UsageFiltersMessages,
+  UsageInitiatorSplitMessages,
+  UsageToolCallsMessages,
+};
 
 /*
  * The operations parts' own wording and number formats, one set per locale,
@@ -37,23 +54,6 @@ export interface OperationsHeadMessages {
   readonly tab: Readonly<Record<OperationsTab, string>>;
   /** Why a tab that is shown cannot be opened yet. */
   readonly soon: string;
-}
-
-export interface UsageFiltersMessages {
-  readonly scope: string;
-  readonly me: string;
-  readonly installation: string;
-  readonly period: string;
-  readonly days: (days: number) => string;
-  readonly team: string;
-  readonly allTeams: string;
-  readonly agent: string;
-  readonly allAgents: string;
-  readonly unlistedTeam: string;
-  readonly unlistedAgent: string;
-  readonly clear: string;
-  readonly split: string;
-  readonly splits: Readonly<Record<UsageSplit, string>>;
 }
 
 export interface UsageKpisMessages {
@@ -169,31 +169,6 @@ export interface UsageCostTableMessages {
   readonly agent: string;
 }
 
-export interface UsageInitiatorSplitMessages {
-  readonly title: string;
-  /** The two parts, sessions and conversation calls alike. */
-  readonly description: string;
-  readonly personStarted: string;
-  readonly agentItself: string;
-  /** Over each person's line, which counts their conversation calls alone. */
-  readonly peopleCaption: string;
-  /** An API from before the sessions' split: the three parts below. */
-  readonly descriptionThree: string;
-  readonly person: string;
-  readonly agent: string;
-  readonly session: string;
-  /** A person's calls made on a key nobody owns. */
-  readonly noPerson: string;
-  readonly share: (label: string) => string;
-  /** The conversation cost by kind, below the parts. */
-  readonly kinds: string;
-  readonly turn: string;
-  readonly judgment: string;
-  readonly summary: string;
-  /** Calls from before the kind was recorded; shown only when not zero. */
-  readonly other: string;
-}
-
 export interface UsageOutcomesMessages {
   readonly title: string;
   readonly description: string;
@@ -287,27 +262,6 @@ export interface UsageTrendMessages {
   readonly days: string;
   readonly dayCount: (days: number) => string;
   readonly empty: string;
-}
-
-/** The tools tab's first card: every tool's calls per day. */
-export interface UsageToolCallsMessages {
-  readonly title: string;
-  /** Beside the period's calls: "실패 536". */
-  readonly failed: (failed: string) => string;
-  /** Names the chart and table switch. */
-  readonly view: string;
-  readonly chartView: string;
-  readonly tableView: string;
-  readonly day: string;
-  /** The table's first column when its rows are weeks. */
-  readonly week: string;
-  /** The table's column of the days in each week. */
-  readonly days: string;
-  readonly dayCount: (days: number) => string;
-  readonly calls: string;
-  /** The chart's name: per day or week, over how many days. */
-  readonly chart: (days: number, week: boolean) => string;
-  readonly tip: (day: string, calls: string, failed: string) => string;
 }
 
 export interface UsageBasisMessages {
@@ -698,22 +652,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         soon: "아직 준비 중인 화면입니다.",
       },
-      usageFilters: {
-        scope: "집계 범위",
-        me: "내 사용량",
-        installation: "설치 전체",
-        period: "기간",
-        days: (days) => `${days}일`,
-        team: "팀",
-        allTeams: "모든 팀",
-        agent: "에이전트",
-        allAgents: "모든 에이전트",
-        unlistedTeam: "목록에 없는 팀",
-        unlistedAgent: "목록에 없는 에이전트",
-        clear: "필터 지우기",
-        split: "나눠 보기",
-        splits: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
-      },
+      usageFilters: USAGE_FILTERS_MESSAGES.ko,
       usageKpis: {
         sessions: "세션",
         sessionsNote: "이 기간에 시작한 세션",
@@ -798,24 +737,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         person: "사람",
         agent: "에이전트",
       },
-      usageInitiatorSplit: {
-        title: "누가 시작했나",
-        description: "두 줄을 더하면 이 기간의 비용입니다",
-        personStarted: "사람이 시작",
-        agentItself: "에이전트 스스로 (루틴, 타이머)",
-        peopleCaption: "그 가운데 대화 호출, 사람별",
-        descriptionThree: "세 칸을 더하면 이 기간의 비용입니다",
-        person: "사람",
-        agent: "에이전트",
-        session: "작업 세션",
-        noPerson: "사람 없는 key",
-        share: (label) => `${label} 비용 비율`,
-        kinds: "대화 호출 비용의 종류",
-        turn: "대화 턴",
-        judgment: "끼어들지 판단",
-        summary: "채널 요약",
-        other: "기타",
-      },
+      usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ko,
       usageOutcomes: {
         title: "성과당 비용",
         description:
@@ -872,21 +794,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}일`,
         empty: "이 기간의 기록이 없습니다.",
       },
-      usageToolCalls: {
-        title: "도구 호출",
-        failed: (failed) => `실패 ${failed}`,
-        view: "보기",
-        chartView: "그래프와 숫자",
-        tableView: "표",
-        day: "날짜",
-        week: "기간",
-        days: "일수",
-        dayCount: (days) => `${days}일`,
-        calls: "도구 호출",
-        chart: (days, week) =>
-          `${week ? "주별" : "일자별"} 도구 호출, ${days}일`,
-        tip: (day, calls, failed) => `${day} · 호출 ${calls} · 실패 ${failed}`,
-      },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
@@ -1027,27 +935,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         soon: "この画面はまだ準備中です。",
       },
-      usageFilters: {
-        scope: "集計範囲",
-        me: "自分の使用量",
-        installation: "インストール全体",
-        period: "期間",
-        days: (days) => `${days}日`,
-        team: "チーム",
-        allTeams: "すべてのチーム",
-        agent: "エージェント",
-        allAgents: "すべてのエージェント",
-        unlistedTeam: "一覧にないチーム",
-        unlistedAgent: "一覧にないエージェント",
-        clear: "フィルターを解除",
-        split: "内訳",
-        splits: {
-          agent: "エージェント",
-          model: "モデル",
-          user: "人",
-          team: "チーム",
-        },
-      },
+      usageFilters: USAGE_FILTERS_MESSAGES.ja,
       usageKpis: {
         sessions: "セッション",
         sessionsNote: "この期間に開始したセッション",
@@ -1134,24 +1022,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         person: "人",
         agent: "エージェント",
       },
-      usageInitiatorSplit: {
-        title: "誰が始めたか",
-        description: "2行を足すとこの期間のコストです",
-        personStarted: "人が開始",
-        agentItself: "エージェント自身(ルーティン・タイマー)",
-        peopleCaption: "そのうち会話呼び出し、人別",
-        descriptionThree: "3つを足すとこの期間のコストです",
-        person: "人",
-        agent: "エージェント",
-        session: "作業セッション",
-        noPerson: "人のいないキー",
-        share: (label) => `${label}のコスト比率`,
-        kinds: "会話呼び出し費用の種類",
-        turn: "会話ターン",
-        judgment: "判断",
-        summary: "チャンネル要約",
-        other: "その他",
-      },
+      usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ja,
       usageOutcomes: {
         title: "成果あたりのコスト",
         description:
@@ -1209,22 +1080,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}日間`,
         empty: "この期間の記録はありません。",
       },
-      usageToolCalls: {
-        title: "ツール呼び出し",
-        failed: (failed) => `失敗 ${failed}`,
-        view: "表示",
-        chartView: "グラフと数値",
-        tableView: "表",
-        day: "日付",
-        week: "期間",
-        days: "日数",
-        dayCount: (days) => `${days}日間`,
-        calls: "ツール呼び出し",
-        chart: (days, week) =>
-          `${week ? "週別" : "日別"}ツール呼び出し、${days}日`,
-        tip: (day, calls, failed) =>
-          `${day} · 呼び出し ${calls} · 失敗 ${failed}`,
-      },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
@@ -1366,27 +1222,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         soon: "This screen is not ready yet.",
       },
-      usageFilters: {
-        scope: "Scope",
-        me: "My usage",
-        installation: "Whole installation",
-        period: "Period",
-        days: (days) => `${days} days`,
-        team: "Team",
-        allTeams: "All teams",
-        agent: "Agent",
-        allAgents: "All agents",
-        unlistedTeam: "Team not in the list",
-        unlistedAgent: "Agent not in the list",
-        clear: "Clear filters",
-        split: "Split by",
-        splits: {
-          agent: "Agent",
-          model: "Model",
-          user: "Person",
-          team: "Team",
-        },
-      },
+      usageFilters: USAGE_FILTERS_MESSAGES.en,
       usageKpis: {
         sessions: "Sessions",
         sessionsNote: "Sessions started in this period",
@@ -1474,24 +1310,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         person: "People",
         agent: "Agent",
       },
-      usageInitiatorSplit: {
-        title: "Who started it",
-        description: "The two add up to this period's cost",
-        personStarted: "Started by a person",
-        agentItself: "The agent itself (routines, timers)",
-        peopleCaption: "Conversation calls among them, by person",
-        descriptionThree: "The three add up to this period's cost",
-        person: "People",
-        agent: "Agent",
-        session: "Task sessions",
-        noPerson: "Key with no person",
-        share: (label) => `${label} cost share`,
-        kinds: "Conversation call cost by kind",
-        turn: "Conversation turns",
-        judgment: "Judgments",
-        summary: "Channel summaries",
-        other: "Other",
-      },
+      usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.en,
       usageOutcomes: {
         title: "Cost per outcome",
         description:
@@ -1549,22 +1368,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         empty: "Nothing was recorded in this period.",
       },
-      usageToolCalls: {
-        title: "Tool calls",
-        failed: (failed) => `${failed} failed`,
-        view: "View",
-        chartView: "Chart and figure",
-        tableView: "Table",
-        day: "Date",
-        week: "Period",
-        days: "Days",
-        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
-        calls: "Tool calls",
-        chart: (days, week) =>
-          `Tool calls per ${week ? "week" : "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
-        tip: (day, calls, failed) =>
-          `${day} · Calls ${calls} · Failed ${failed}`,
-      },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",

@@ -24,9 +24,9 @@ type Day = NonNullable<UsageToolsResponse["per_day"]>[number];
 
 export type UsageToolCallsView = "chart" | "table";
 
-// A BarChart's height with its x labels. The table's box (13.75rem) is this
+// A BarChart's height with its x labels. The table's box (max-h-55) is this
 // plus the figure's line, so switching views keeps the card's height.
-const CHART_HEIGHT = "11.25rem";
+const CHART_HEIGHT = "calc(var(--spacing) * 45)";
 
 const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
@@ -152,7 +152,7 @@ export function UsageToolCallsCard({
             className="flex min-w-0 flex-wrap items-baseline gap-x-2"
           >
             <StatValue className="text-title">
-              <Value loading={perDay === undefined} width="5rem">
+              <Value loading={perDay === undefined}>
                 {format.count(calls)}
               </Value>
             </StatValue>
@@ -193,7 +193,7 @@ export function UsageToolCallsCard({
           aria-label={label}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box takes focus so a keyboard can scroll it
           tabIndex={0}
-          className="max-h-[13.75rem] min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+          className="max-h-55 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
         >
           <GridTable
             aria-label={label}

@@ -1599,10 +1599,13 @@ integration("installation figures over HTTP on PostgreSQL", () => {
         role,
       );
       expect(myTools.status, role).toBe(200);
-      expect(usageToolsResponseSchema.parse(await myTools.json())).toEqual({
-        tools: [],
-        findings: [],
-      });
+      const none = usageToolsResponseSchema.parse(await myTools.json());
+      expect(none).toMatchObject({ tools: [], findings: [] });
+      // A day with no calls is still a day: every one is zero, none missing.
+      expect(none.per_day.length).toBeGreaterThan(0);
+      expect(none.per_day.every((d) => d.calls === 0 && d.failed === 0)).toBe(
+        true,
+      );
     }
   });
 
