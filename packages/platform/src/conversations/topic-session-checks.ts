@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
   type ConversationTurnId,
+  conversationFreshTextExcess,
+  conversationInstructions,
 } from "@werft-ai/contracts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
 import type { ConversationReadToolStore } from "./ports/conversation-read-tool-store.ts";
@@ -29,7 +32,28 @@ type Seen = {
    * could not be told.
    */
   repositoryReads: string | null;
+  /** The digest of the instructions the topic's session holds; "" for none. */
+  instructions: string;
 };
+
+/** Logged when a new session could not be given its agent's instructions. */
+export const INSTRUCTIONS_LEFT_OUT_EVENT =
+  "Conversation turn started without its agent's instructions";
+
+const digestOf = (instructions: string) =>
+  instructions === ""
+    ? ""
+    : createHash("sha256").update(instructions).digest("hex");
+
+/** What a session given `told` is told of the instructions now. */
+function instructionsNotice(told: string, instructions: string): string {
+  if (instructions === "") {
+    return "Your instructions as this agent were removed. Disregard the ones you were given before.";
+  }
+  return told === ""
+    ? conversationInstructions(instructions)
+    : `Your instructions as this agent changed. These replace the ones you were given before:\n\n${instructions}`;
+}
 
 /**
  * The control host's half of a topic session's lifetime, in this process's
@@ -41,8 +65,10 @@ type Seen = {
  * row, as another API process may have served them. A turn given repository
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
- * taken from the agent is not gone on in. Whatever cannot be told
- * is `drop`. A runtime that holds no session of the
+ * taken from the agent is not gone on in. A session whose agent's
+ * instructions changed since is told the new ones in the turn; it starts
+ * anew only for a runtime that takes no such notice, or for one too long to
+ * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
  * topic starts anew either way, so this errs only towards a new session.
  */
 export function createTopicSessionChecks(deps: {
@@ -51,8 +77,9 @@ export function createTopicSessionChecks(deps: {
     "assemble" | "recordsDeletedAt" | "anyDeleted"
   >;
   turns: Pick<ConversationReadToolStore, "previousTurn">;
-  /** The agent's instructions a new session starts from. */
-  instructions?: (turn: ConversationRuntimeTurn) => string;
+  /** The agent's instructions now; "" when it has none. */
+  instructions: (turn: ConversationRuntimeTurn) => Promise<string>;
+  logger?: { warn(message: string, fields: Record<string, unknown>): void };
   /**
    * What the agent of a turn given repository read tools may read now, as
    * one string. Absent, such a turn always starts anew.
@@ -129,6 +156,8 @@ export function createTopicSessionChecks(deps: {
     async handOut(
       turn: ConversationRuntimeTurn,
       runtimeId: ConversationRuntimeId,
+      /** The runtime reads `instructions_notice` in a turn. */
+      takesInstructionsNotice: boolean,
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
       sweep(at);
@@ -156,13 +185,25 @@ export function createTopicSessionChecks(deps: {
         recordsDeletedAt,
         repositoryReads,
       );
-      const keep = held !== null;
+      const instructions = await deps.instructions(turn).catch(() => null);
+      const notice =
+        instructions === null ||
+        entry === undefined ||
+        entry.instructions === digestOf(instructions)
+          ? undefined
+          : instructionsNotice(entry.instructions, instructions);
+      const keep =
+        held !== null &&
+        instructions !== null &&
+        (notice === undefined ||
+          (takesInstructionsNotice &&
+            conversationFreshTextExcess(notice) <= 0));
       for (const [turnId, topic] of out)
         if (topic === topicId) out.delete(turnId);
       out.set(turn.turn_id, topicId);
       const assembled = await deps.contexts
         .assemble(topic, {
-          instructions: deps.instructions?.(turn) ?? "",
+          instructions: instructions ?? "",
           current: {
             inputId: null,
             body: turn.input.text,
@@ -171,6 +212,28 @@ export function createTopicSessionChecks(deps: {
           },
         })
         .catch(() => null);
+      const without =
+        instructions === null
+          ? "unread"
+          : instructions === ""
+            ? null
+            : conversationFreshTextExcess(
+                  conversationInstructions(instructions),
+                ) > 0
+              ? "too_long"
+              : assembled?.outcome !== "assembled"
+                ? "no_context"
+                : assembled.instructionsLeftOut
+                  ? "no_room"
+                  : null;
+      if (without !== null && !keep) {
+        deps.logger?.warn(INSTRUCTIONS_LEFT_OUT_EVENT, {
+          workspace_id: topic.workspaceId,
+          agent_id: topic.agentId,
+          turn_id: turn.turn_id,
+          reason: without,
+        });
+      }
       if (assembled === null || assembled.outcome !== "assembled") {
         // Nothing read now is safe to start from but the turn's own input.
         seen.set(topicId, {
@@ -183,6 +246,7 @@ export function createTopicSessionChecks(deps: {
           overflow: false,
           endedAt: null,
           repositoryReads,
+          instructions: "",
         });
         return {
           ...turn,
@@ -190,8 +254,9 @@ export function createTopicSessionChecks(deps: {
           topic_session: "drop",
         };
       }
-      const merged = mergeSources([held ?? [], assembled.sources.keys]);
+      const merged = mergeSources([keep ? held : [], assembled.sources.keys]);
       const overflow = merged.overflow || assembled.sources.overflow;
+      const goesOn = keep && !overflow;
       seen.set(topicId, {
         topic,
         turnId: turn.turn_id,
@@ -202,11 +267,20 @@ export function createTopicSessionChecks(deps: {
         overflow,
         endedAt: null,
         repositoryReads,
+        // Left out for this turn's input alone, they are told in the next
+        // turn; too long for any turn, they never are.
+        instructions:
+          instructions === null || without === "no_room"
+            ? ""
+            : digestOf(instructions),
       });
       return {
         ...turn,
         fresh_input: { ...turn.fresh_input, text: assembled.text },
-        topic_session: keep && !overflow ? "keep" : "drop",
+        topic_session: goesOn ? "keep" : "drop",
+        ...(goesOn && notice !== undefined
+          ? { instructions_notice: notice }
+          : {}),
       };
     },
 

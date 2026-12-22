@@ -4878,14 +4878,15 @@ describe.each(ENGINES)(
       const handed = await createTopicSessionChecks({
         contexts: createPostgresTopicTurnContexts(db),
         turns: createPostgresConversationReadToolStore(db),
-      }).handOut(second, RUNTIME);
+        instructions: () => Promise.resolve(""),
+      }).handOut(second, RUNTIME, true);
       // What a new session starts from: the records as labelled data, and
       // the message alone as the current post.
       const lines = handed.fresh_input.text.split("\n");
       expect(lines.filter((line) => line.startsWith("[now] "))).toEqual([
         "[now] and now the risks",
       ]);
-      expect(lines).toContain("[your earlier answer] EARLIER-ANSWER");
+      expect(lines).toContain("| [your earlier answer] EARLIER-ANSWER");
       expect(
         lines.filter((line) => line.includes("EARLIER-ANSWER")).length,
       ).toBe(1);
@@ -11297,7 +11298,8 @@ describe.each(ENGINES)(
       const handed = await createTopicSessionChecks({
         contexts: createPostgresTopicTurnContexts(db),
         turns: createPostgresConversationReadToolStore(db),
-      }).handOut(taken, RUNTIME);
+        instructions: () => Promise.resolve(""),
+      }).handOut(taken, RUNTIME, true);
       expect(
         handed.fresh_input.text
           .split("\n")

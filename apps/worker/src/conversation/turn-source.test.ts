@@ -115,7 +115,7 @@ describe("HttpConversationTurnSource", () => {
         // By name too: a retry's earlier reads, and the repository read
         // tools of the agent's own turn, go only to a runtime that says it
         // takes them.
-        takes: ["reads_first", "repository_read_tools"],
+        takes: ["reads_first", "repository_read_tools", "instructions_notice"],
       },
     });
   });

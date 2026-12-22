@@ -435,7 +435,11 @@ describe("claimFingerprint", () => {
       expect(digest).toBe(claude.fingerprint(profile, 1).profileSha256);
       expect(digest).not.toBe(onMain[id as keyof typeof shipped]);
     }
-    expect(OUT_DIRECTORY_PROMPT).toContain("`out/`");
+    // Word for word: checkpoints already stored were stamped with it, and a
+    // session whose text differs does not resume from them.
+    expect(OUT_DIRECTORY_PROMPT).toBe(
+      "`out/` at the workspace root is the directory whose files a checkpoint collects as outputs.",
+    );
   });
 
   test("which instruction file is read, and its name, stay out of the digest an older session was stamped with", () => {
