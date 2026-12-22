@@ -106,10 +106,15 @@ describe("listModelPrices", () => {
   });
 
   test("an operator's rates for a model a table has since named are left out", () => {
+    const own = { input: 1, output: 1, setAt: "" };
     const listed = listModelPrices([
       {
         connection: "relay",
-        rates: { "claude-opus-5-5": { input: 1, output: 1, setAt: "" } },
+        rates: {
+          "claude-opus-5-5": own,
+          "anthropic/claude-opus-5-5": own,
+          "zerogpu/gpt-5.6-luna": own,
+        },
       },
     ]);
     expect(listed).toEqual(rows);
