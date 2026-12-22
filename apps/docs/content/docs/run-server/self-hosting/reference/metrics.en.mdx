@@ -168,7 +168,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 - `tool` and `model` come from data. MCP tools `mcp__<server>__<tool>` collapse to `mcp__<server>`. The first 100 tool names and 50 model names keep their names in order of appearance; the rest become `other`. Rows are not deleted, so named values usually remain. However, once the cap is full, a late projection row (`tool`) or late-committed row (`model`, where `recorded_at` is transaction start time) with an earlier timestamp can swap a name with `other`. The displaced series stops, the newly named series starts, and `other` may jump or look like a reset.
 - Tests: the cardinality test checks label names, absence of id-shaped values, and caps.
 
-<a id="compose-지표와의-대응" />
+<a id="로그로-세는-지표" />
 ## Metrics counted from logs
 
 These values are in the logs, not in Prometheus. A log line carries the name in `metric` and the number in `value`. Filter on `metric` in the tool that collects the worker and control-host logs.
@@ -182,6 +182,7 @@ These values are in the logs, not in Prometheus. A log line carries the name in 
 | `session_reattach_seconds` | control-host | Seconds from a worker giving a session back to the next claim | none |
 | `storage_unavailable_total` | control-host | `1`, when an API request answers 503 because of the object store | `path` |
 
+<a id="compose-지표와의-대응" />
 ## Mapping to Compose metrics
 
 The Compose Datadog overlay produces similar values through PostgreSQL custom queries ([Datadog guidance](/run-server/self-hosting/observability#3-datadog-agent-감시-구성), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes installations can use the metrics here.
