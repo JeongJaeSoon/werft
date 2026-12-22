@@ -256,6 +256,7 @@ import {
   proxyReads,
   publicRegistry,
 } from "./private-upstream.ts";
+import { readyLeftOut } from "./ready-left-out.ts";
 import {
   type RestorePlanInput,
   restorableOnWire,
@@ -3587,10 +3588,7 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         restoredRevision: request.restored_revision,
-        ...(request.unrestored_paths === undefined ||
-        request.restored_revision === null
-          ? {}
-          : { unrestoredPaths: request.unrestored_paths }),
+        ...readyLeftOut(request),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(

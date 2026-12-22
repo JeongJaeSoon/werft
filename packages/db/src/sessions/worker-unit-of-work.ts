@@ -247,7 +247,7 @@ import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   boundedReason,
   RESTORE_FAILURES_CLEARED,
-  recordUnrestoredPaths,
+  recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
@@ -3594,18 +3594,12 @@ export function createPostgresWorkerUnitOfWork(
         })();
         // Told only of a restore the session goes on from: one refused as
         // the wrong revision fails the resume instead.
-        if (
-          result.outcome === "ok" &&
-          input.unrestoredPaths !== undefined &&
-          input.unrestoredPaths.count > 0 &&
-          input.restoredRevision !== null
-        ) {
-          await recordUnrestoredPaths(tx, notices, {
+        if (result.outcome === "ok" && input.restoredRevision !== null) {
+          await recordRestoreLeftOut(tx, notices, {
+            ...input,
             sessionId: session.id,
             attemptId: fence.attemptId,
             restoredRevision: input.restoredRevision,
-            unrestored: input.unrestoredPaths,
-            now,
           });
         }
         return result;
