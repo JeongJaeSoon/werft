@@ -202,7 +202,7 @@ export function selectByReach(input: {
   declaration: string;
   domains: Map<string, string[]>;
   changed: string[];
-}): Selection & { files?: string[] } {
+}): Selection & { files: string[] | undefined } {
   const { product } = selectDomains(input.declaration, input.changed);
   const list = changedList(input);
   const every = [...input.domains.values()].flat().length;
