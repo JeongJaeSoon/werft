@@ -51,10 +51,13 @@ export function passwordResetVerdict(
   target: {
     /** A live admin of another workspace: accounts are global, this power is not. */
     adminElsewhere: boolean;
+    /** Of any workspace. A link would let an admin sign in as them. */
+    primaryOwner: boolean;
   },
-): "issuer" | "target" | null {
+): "issuer" | "target" | "primary_owner" | null {
   if (issuerRole === null || !managesMembers(issuerRole)) return "issuer";
-  return target.adminElsewhere ? "target" : null;
+  if (target.adminElsewhere) return "target";
+  return target.primaryOwner ? "primary_owner" : null;
 }
 
 export type MemberTarget = {
@@ -63,6 +66,8 @@ export type MemberTarget = {
   membershipDisabled: boolean;
   /** Suspended account-wide; a membership change cannot bring them back. */
   accountDisabled: boolean;
+  /** The stores leave it out: they ask under their own locks. */
+  primaryOwner?: boolean;
 };
 
 export type MemberAction =
@@ -86,9 +91,12 @@ export function memberVerdict(
     case "change_role":
       if (target.accountDisabled) return refused("account_disabled");
       if (target.membershipDisabled) return refused("member_disabled");
-      return target.role === action.role ? refused("unchanged") : ALLOWED;
+      if (target.role === action.role) return refused("unchanged");
+      // They are an admin, so another role is a demotion.
+      return target.primaryOwner ? refused("primary_owner") : ALLOWED;
     case "disable":
-      return target.membershipDisabled ? refused("unchanged") : ALLOWED;
+      if (target.membershipDisabled) return refused("unchanged");
+      return target.primaryOwner ? refused("primary_owner") : ALLOWED;
     case "enable":
       if (target.accountDisabled) return refused("account_disabled");
       return target.membershipDisabled ? ALLOWED : refused("unchanged");

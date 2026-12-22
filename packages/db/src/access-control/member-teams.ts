@@ -46,6 +46,7 @@ import {
   memberTeamMembers,
   memberTeams,
   users,
+  workspaces,
 } from "../schema.ts";
 import { insertPrincipalReceipt, usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -654,6 +655,26 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         .orderBy(asc(memberTeams.name), asc(memberTeams.id))
         .limit(query.limit + 1);
       return pageOf(rows, query.limit);
+    },
+
+    async workspaceAdmins(workspaceId) {
+      return db
+        .select({
+          displayName: users.displayName,
+          primaryOwner: sql<boolean>`coalesce(${workspaces.primaryOwnerUserId} = ${users.id}, false)`,
+        })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.role, "admin"),
+            isNull(memberships.disabledAt),
+            isNull(users.disabledAt),
+          ),
+        )
+        .orderBy(asc(users.displayName), asc(users.id));
     },
 
     async isMember(workspaceId, teamId, userId) {

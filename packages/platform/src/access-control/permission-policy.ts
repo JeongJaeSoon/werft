@@ -306,9 +306,17 @@ export function holdsWorkspacePermission(
   return effect === null ? roles.includes(role) : effect === "allow";
 }
 
-/** What a store asks of the role it holds locked; null is no live member. */
-export function roleHolds(role: string | null | undefined, action: RoleAction) {
+/**
+ * What a store asks of the role it holds locked; null is no live member. An
+ * action of the primary owner's needs `primaryOwner`, read under a lock too.
+ */
+export function roleHolds(
+  role: string | null | undefined,
+  action: RoleAction,
+  primaryOwner = false,
+) {
   return (
-    role != null && holdsWorkspacePermission(role as WorkspaceRole, action, [])
+    role != null &&
+    holdsWorkspacePermission(role as WorkspaceRole, action, [], primaryOwner)
   );
 }

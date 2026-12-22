@@ -445,6 +445,7 @@ describe("a person's post in a proposal's thread", () => {
       "source_kind",
       "routine_run_id",
       "target_key",
+      "seq",
     ]);
     const { rows } = await client.query<{ row: string }>(
       "SELECT row_to_json(p)::text AS row FROM task_proposals p WHERE id = $1",

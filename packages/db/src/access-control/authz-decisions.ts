@@ -320,16 +320,19 @@ export function createPostgresAuditRetention(
       // cannot still write the setting.
       return db.transaction(async (tx) => {
         const role = await lockedRole(tx, workspaceId, adminUserId);
-        if (!roleHolds(role, "audit_retention.manage")) return false;
         // The row is held so the value before is the one this replaces.
         const [before] = await tx
           .select({
             days: sql<unknown>`${workspaces.settings} -> 'audit_retention_days'`,
+            primaryOwnerUserId: workspaces.primaryOwnerUserId,
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
           .for("update");
-        if (!before) return false;
+        // The same row lock a transfer of the primary owner waits for.
+        const primaryOwner = before?.primaryOwnerUserId === adminUserId;
+        if (!before || !roleHolds(role, "audit_retention.manage", primaryOwner))
+          return false;
         await tx
           .update(workspaces)
           .set({

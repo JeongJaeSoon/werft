@@ -22,7 +22,7 @@ const configActions = {
   session_archive_dry_run: manage,
   checkpoint_gc_dry_run: manage,
   reconciler_dry_run: manage,
-  session_cleanup_after_days: manage,
+  session_cleanup_after_days: "session_cleanup.manage",
   workspace_stopped_ttl_sec: manage,
   workspace_paused_ttl_sec: manage,
   workspace_detached_ttl_sec: manage,
@@ -103,4 +103,16 @@ export async function requireSignInAdmin(
     receiptId: randomUUID(),
     requestId: caller.requestId,
   };
+}
+
+/** `requireSignInAdmin` for a change to how people sign in: the primary owner's. */
+export async function requireLoginMethodOwner(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+): Promise<LoginProviderAudit> {
+  await requirePermitted(authorization, caller, "login_method.manage", {
+    kind: "workspace",
+    id: caller.ownerId,
+  });
+  return requireSignInAdmin(authorization, caller);
 }

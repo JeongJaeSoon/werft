@@ -121,6 +121,8 @@ export type ManagedPermission = Extract<
   | "api_key.manage"
   | "api_key.manage_own"
   | "audit_retention.manage"
+  | "login_method.manage"
+  | "session_cleanup.manage"
   | "workspace.manage"
   | "installation.settings.manage"
   | "achievement_rule.manage"
@@ -149,11 +151,30 @@ export function usePermissionReason(
   return t("guard.checking");
 }
 
+/** Powers no role holds by itself: only the workspace's primary owner. */
+const PRIMARY_OWNERS_OWN: ReadonlySet<ManagedPermission> = new Set([
+  "audit_retention.manage",
+  "login_method.manage",
+  "session_cleanup.manage",
+]);
+
+/** Why a control is locked for this person, from what /v1/auth/me says. */
+export function useWithheldReason(
+  permission: ManagedPermission,
+): string | undefined {
+  const { t } = useI18n();
+  const role = useRole();
+  return useHasPermission(permission)
+    ? undefined
+    : permissionReason(t, permission, role);
+}
+
 export function permissionReason(
   t: Translate,
   permission: ManagedPermission,
   role: string | undefined,
 ): string {
+  if (PRIMARY_OWNERS_OWN.has(permission)) return t("guard.primaryOwnerOnly");
   const named = t(`permission.${permission}`);
   return role === undefined
     ? t("guard.missingPermission", { permission: named })

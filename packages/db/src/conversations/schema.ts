@@ -8,6 +8,7 @@ import {
   CONVERSATION_KIND_VALUES,
   CONVERSATION_PROPOSAL_EFFECT_VALUES,
   CONVERSATION_ROUTE_EFFECT_VALUES,
+  CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES,
   CONVERSATION_TASK_EFFECT_VALUES,
   CONVERSATION_TURN_CALL_REFUSAL_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
@@ -28,6 +29,7 @@ import {
   type ConversationKind,
   type ConversationProposalEffect,
   type ConversationRouteEffect,
+  type ConversationRoutineProposalEffect,
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnCallRefusal,
@@ -52,6 +54,7 @@ import {
   type RepositoryReadKind,
 } from "@werft-ai/contracts/repository-reads";
 import type {
+  ConversationRoutineDraft,
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
   StoredSourceSet,
@@ -247,6 +250,8 @@ export const conversationTopics = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** Since when `!mute` keeps the agent's answers out of its thread; null: they go. */
+    mutedAt: timestamp("muted_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -325,17 +330,21 @@ export const conversationTurns = pgTable(
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.
     taskDraft: jsonb("task_draft").$type<ConversationTaskDraft>(),
+    // A propose_routine decision's routine, as the model read the request:
+    // with that decision always, and with no other.
+    routineDraft: jsonb("routine_draft").$type<ConversationRoutineDraft>(),
     // A mention turn's Slack decision subject as its message was judged,
     // which its new task is judged on again.
     slackSubject:
       jsonb("slack_subject").$type<ConversationTurnSurfaceSubject>(),
     // What became of a spawn_task decision's task, of a route_to_task
-    // decision's hand-off, or of a propose_task decision's proposal, once
-    // its effect ran.
+    // decision's hand-off, or of a propose_task or propose_routine
+    // decision's proposal, once its effect ran.
     taskEffect: text("task_effect").$type<
       | ConversationTaskEffect
       | ConversationRouteEffect
       | ConversationProposalEffect
+      | ConversationRoutineProposalEffect
     >(),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
@@ -462,7 +471,11 @@ export const conversationTurns = pgTable(
     ),
     check(
       "conversation_turns_task_check",
-      sql`(${table.taskDraft} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'spawn_task' OR ${table.decision} IS NOT DISTINCT FROM 'propose_task') AND (${table.routedSessionId} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'route_to_task') AND (${table.taskEffect} IS NULL OR (${table.decision} IS NOT DISTINCT FROM 'spawn_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_TASK_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'route_to_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTE_EFFECT_VALUES))}) AND (${table.taskEffect} <> 'routed' OR ${table.routedSessionId} IS NOT NULL)) OR (${table.decision} IS NOT DISTINCT FROM 'propose_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_PROPOSAL_EFFECT_VALUES))})))`,
+      sql`(${table.taskDraft} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'spawn_task' OR ${table.decision} IS NOT DISTINCT FROM 'propose_task') AND (${table.routedSessionId} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'route_to_task') AND (${table.taskEffect} IS NULL OR (${table.decision} IS NOT DISTINCT FROM 'spawn_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_TASK_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'route_to_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTE_EFFECT_VALUES))}) AND (${table.taskEffect} <> 'routed' OR ${table.routedSessionId} IS NOT NULL)) OR (${table.decision} IS NOT DISTINCT FROM 'propose_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_PROPOSAL_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'propose_routine' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES))})))`,
+    ),
+    check(
+      "conversation_turns_routine_check",
+      sql`(${table.routineDraft} IS NOT NULL) = (${table.decision} IS NOT DISTINCT FROM 'propose_routine')`,
     ),
     check(
       "conversation_turns_text_check",
@@ -545,6 +558,11 @@ export const conversationTurnPermits = pgTable(
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
     readTools: text("read_tools").array().default(sql`'{}'::text[]`),
+    // When GitHub refused one of its repository reads for its rate limit:
+    // GitHub is not asked again in the turn. Null: not refused so.
+    repositoryReadsClosedAt: timestamp("repository_reads_closed_at", {
+      withTimezone: true,
+    }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),

@@ -31,11 +31,13 @@ import {
   startProviderInviteRequestSchema,
   startProviderLoginResponseSchema,
   storedWorkspaceSettingsSchema,
+  transferPrimaryOwnerRequestSchema,
   unlinkMyLoginMethodResponseSchema,
   updateAuthMeRequestSchema,
   type WebSessionId,
   type Workspace,
   type WorkspaceRole,
+  workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -50,13 +52,16 @@ import {
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
+  messageOf,
   NOT_FOUND,
   PasswordSignIn,
   type PermissionReader,
+  PRIMARY_OWNER,
   passwordLoginAccepted,
   passwordResetIssueDenial,
   permissionEffect,
   type ResolvedWebSession,
+  requirePermitted,
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
@@ -127,10 +132,10 @@ export interface AuthRouteDeps {
 }
 
 /**
- * Whether the policy lets this web session manage the installation's
- * settings now. The decision is recorded like any other.
+ * Whether the policy lets this web session change how people sign in now.
+ * The decision is recorded like any other.
  */
-async function sessionManagesSettings(
+async function sessionManagesSignIn(
   authorization: AuthorizationPolicy | undefined,
   session: ResolvedWebSession,
   requestId: string,
@@ -151,7 +156,7 @@ async function sessionManagesSettings(
   );
   const decision = await authorization.authorize({
     subject: caller.subject,
-    action: "installation.settings.manage",
+    action: "login_method.manage",
     resource: {
       kind: "workspace",
       id: session.workspaceId,
@@ -216,6 +221,9 @@ export function passwordClosedTo(
 ): Promise<boolean> {
   return closedToPassword(loginSettings, userId, storageMapped);
 }
+
+/** How long the console tells a person they were named primary owner. */
+const PRIMARY_OWNER_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
 export function workspaceView(
@@ -568,7 +576,7 @@ export function registerPublicAuthRoutes(
         purpose === "test" &&
         session &&
         (await storageMapped(() =>
-          sessionManagesSettings(
+          sessionManagesSignIn(
             deps.authorization,
             session,
             context.get("requestId"),
@@ -1109,6 +1117,80 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     });
   });
 
+  apiRoute(router, "transferPrimaryOwner", async (context) => {
+    const principal = context.get("principal");
+    const session = context.get("webSession");
+    const params = requireParams(context, workspaceParamsSchema);
+    // The route already takes a signed-in person alone: this narrows the types.
+    if (!session || !deps.authorization) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "The primary owner role is transferred from its holder's session",
+      );
+    }
+    if (principal.workspace_id !== params.id) {
+      throw NOT_FOUND();
+    }
+    await requirePermitted(
+      deps.authorization,
+      context.get("caller"),
+      "primary_owner.transfer",
+      { kind: "workspace", id: params.id },
+    );
+    const body = await parseJsonBody(
+      context,
+      transferPrimaryOwnerRequestSchema,
+    );
+    const fromPasswordHash = await reauthenticate(
+      {
+        passwords: deps.passwords,
+        identity: deps.identity,
+        logger: deps.logger,
+      },
+      { userId: principal.id, email: session.email },
+      body.current_password,
+      deps.passwords.clientOf(context),
+    );
+    const { outcome } = await storageMapped(() =>
+      deps.identity.transferPrimaryOwner({
+        workspaceId: params.id,
+        fromUserId: principal.id,
+        toUserId: body.user_id,
+        fromPasswordHash,
+        receiptId: randomUUID(),
+        requestId: context.get("requestId"),
+      }),
+    );
+    switch (outcome) {
+      case "transferred":
+        break;
+      case "not_primary_owner":
+        // Another transfer, or the operator, moved the name since the check.
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only the primary owner can transfer the role",
+        );
+      case "sender_changed":
+        throw new SessionServiceError(
+          "UNAUTHORIZED",
+          "Session is no longer valid",
+        );
+      case "not_live_admin":
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          "Only an active admin of this workspace can become the primary owner",
+          undefined,
+          { reason_code: "not_eligible" },
+        );
+    }
+    deps.logger?.info("Primary owner transferred", {
+      workspace_id: params.id,
+      user_id: body.user_id,
+      previous_user_id: principal.id,
+    });
+    return context.body(null, 204);
+  });
+
   apiRoute(router, "issuePasswordReset", async (context) => {
     const principal = context.get("principal");
     const session = context.get("webSession");
@@ -1180,6 +1262,8 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           "FORBIDDEN",
           "The member administers another workspace; only that workspace can reset them",
         );
+      case "primary_owner":
+        throw PRIMARY_OWNER();
       case "password_closed":
         throw new SessionServiceError(
           "REVISION_CONFLICT",
@@ -1238,6 +1322,21 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
+      // For the console's notice alone: a read that fails leaves it out.
+      const namedAt = primaryOwner
+        ? await deps.identity
+            .primaryOwnerNamedAt(
+              session.workspaceId,
+              session.userId,
+              new Date(Date.now() - PRIMARY_OWNER_NOTICE_MS),
+            )
+            .catch((error: unknown) => {
+              deps.logger?.warn("Primary owner notice not read", {
+                error: messageOf(error),
+              });
+              return null;
+            })
+        : null;
       return jsonWithSchema(context, authMeResponseSchema, {
         principal,
         user: {
@@ -1246,6 +1345,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           display_name: session.displayName,
           locale: session.locale,
           primary_owner: primaryOwner,
+          ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
         },
         workspace: workspaceView(workspace),
         scopes,

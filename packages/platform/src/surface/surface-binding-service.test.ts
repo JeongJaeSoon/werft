@@ -332,6 +332,82 @@ describe("a private channel waits for one of the agent's admins", () => {
     ).toBe("BAD_REQUEST");
   });
 
+  test.each([
+    [
+      "a person who changed it by name",
+      { userId: "user-1", name: "Ada" },
+      "slack",
+      "Ada",
+    ],
+    ["no name once the person is gone", null, "web", null],
+  ] as const)(
+    "a channel's listen change reads who, when and where: %s",
+    async (_name, by, via, byName) => {
+      const at = new Date("2026-12-20T03:04:05.000Z");
+      const { bindings } = service(async () => "private_channel", {
+        set: async () => ({
+          outcome: "set",
+          receiptId: "receipt-1",
+          droppedBuffered: 0,
+          binding: recordOf({ listenChanged: { at, by, via } }),
+        }),
+      });
+      const put = await bindings.putSlackBinding(caller, AGENT, {
+        channel_id: "G0PRIVATE",
+        mode: "on",
+        home: false,
+      });
+      expect(put.slack_binding.listen_changed).toEqual({
+        at: "2026-12-20T03:04:05.000Z",
+        by_name: byName,
+        via,
+      });
+    },
+  );
+
+  test.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])(
+    "a channel Slack said is shared: %p reads external_shared %p",
+    async (externalShared, shown) => {
+      const { bindings } = service(async () => "private_channel", {
+        set: async () => ({
+          outcome: "set",
+          receiptId: "receipt-1",
+          droppedBuffered: 0,
+          binding: recordOf(
+            externalShared === undefined ? {} : { externalShared },
+          ),
+        }),
+      });
+      const put = await bindings.putSlackBinding(caller, AGENT, {
+        channel_id: "G0PRIVATE",
+        mode: "on",
+        home: false,
+      });
+      expect(put.slack_binding.external_shared).toBe(shown);
+    },
+  );
+
+  test("a channel whose listen never changed reads null", async () => {
+    const { bindings } = service(async () => "private_channel", {
+      set: async () => ({
+        outcome: "set",
+        receiptId: "receipt-1",
+        droppedBuffered: 0,
+        binding: recordOf({ listenChanged: null }),
+      }),
+    });
+    const put = await bindings.putSlackBinding(caller, AGENT, {
+      channel_id: "G0PRIVATE",
+      mode: "on",
+      home: false,
+    });
+    expect(put.slack_binding.listen_changed).toBeNull();
+  });
+
   test("a binding that waits reads as pending_approval with no approval time", async () => {
     const { bindings } = service(async () => "private_channel", {
       set: async () => ({

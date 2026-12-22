@@ -6,12 +6,12 @@ import type {
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
 } from "@werft-ai/platform";
-import { roleHolds } from "@werft-ai/platform";
+import { PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { lockedRole } from "./people-locks.ts";
+import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -21,7 +21,11 @@ export async function lockManager(
   actorUserId: string,
   action: RoleAction = "workspace.manage",
 ): Promise<boolean> {
-  return roleHolds(await lockedRole(tx, workspaceId, actorUserId), action);
+  const role = await lockedRole(tx, workspaceId, actorUserId);
+  const primaryOwner =
+    PRIMARY_OWNER_ACTIONS.has(action) &&
+    (await lockPrimaryOwner(tx, workspaceId, actorUserId));
+  return roleHolds(role, action, primaryOwner);
 }
 
 export function createPostgresSlackGuestSetting(

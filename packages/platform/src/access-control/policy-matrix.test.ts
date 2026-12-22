@@ -172,6 +172,7 @@ const onWorkspace = on("workspace", WORKSPACE);
 const onAgent = on("agent", AGENT);
 const onSession = on("session", SESSION);
 
+const PRIMARY_OWNER = "o......";
 const MANAGERS = "oo.....";
 const AGENT_ADMINS = "ooo....";
 const INSIDE = "oooo...";
@@ -190,7 +191,7 @@ const MATRIX: Record<
   "workspace.read": [onWorkspace, PEOPLE_ONLY],
   "workspace.manage": [onWorkspace, MANAGERS],
   "workspace.emergency_stop": [onWorkspace, MANAGERS],
-  "audit_retention.manage": [onWorkspace, MANAGERS],
+  "audit_retention.manage": [onWorkspace, PRIMARY_OWNER],
   "audit_log.read": [onWorkspace, MANAGERS],
   "member.manage": [onWorkspace, MANAGERS],
   "team.manage": [onWorkspace, MANAGERS],
@@ -242,6 +243,9 @@ const MATRIX: Record<
   "egress_destination.read": [onAgent, AGENT_ADMINS],
   "egress_request.create": [onAgent, AGENT_ADMINS],
   "installation.settings.manage": [onWorkspace, MANAGERS],
+  "login_method.manage": [onWorkspace, PRIMARY_OWNER],
+  "session_cleanup.manage": [onWorkspace, PRIMARY_OWNER],
+  "primary_owner.transfer": [onWorkspace, PRIMARY_OWNER],
   "achievement_rule.manage": [onWorkspace, MANAGERS],
   "achievement.review": [onAgent, AGENT_ADMINS],
   "memory.read": [on("memory"), NOBODY],

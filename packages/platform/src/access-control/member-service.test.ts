@@ -202,15 +202,15 @@ describe("member access", () => {
     }
   });
 
-  test("the primary owner is turned off in neither scope: forbidden, and says why", async () => {
+  test("the primary owner is turned off in neither scope: a conflict that names why", async () => {
     const { service } = serviceAnswering({ outcome: "primary_owner" });
     for (const attempt of [
       () => service.disableMember(asAdmin(), MEMBER),
       () => service.disableUser(asAdmin(), MEMBER),
     ]) {
       await expect(attempt()).rejects.toMatchObject({
-        code: "FORBIDDEN",
-        message: "The primary owner stays an active admin",
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "primary_owner" },
       });
     }
   });
