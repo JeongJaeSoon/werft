@@ -1082,20 +1082,9 @@ test("manual and empty PR diffs use the full plan; main delegates the site", () 
   }
 });
 
-test("a stacked or unknown PR base is planned by everything that differs from main", () => {
+test("stacked or unknown PR bases keep full validation before retargeting", () => {
   for (const baseRef of ["feature/code", ""]) {
-    const f = fixture(undefined, ["packages/a.ts"]);
-    // main stays at the fixture's base; the PR below holds the code.
-    git(f.repo, "checkout", "--quiet", "-b", "stack");
-    git(f.repo, "branch", "--force", "main", f.base);
-    put(f.repo, "docs/prose.md", "prose\n");
-    commit(f.repo);
-    const result = plan(f, "pull_request", f.base, baseRef);
-    expect(result.base).toBe(f.base);
-    expect(result.output).toEqual(shared);
-
-    git(f.repo, "remote", "set-url", "origin", join(root, "missing"));
-    rmSync(f.output);
+    const f = fixture(undefined, ["docs/prose.md"]);
     expect(plan(f, "pull_request", f.base, baseRef).output).toEqual(full);
   }
 });
