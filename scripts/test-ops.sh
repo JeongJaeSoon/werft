@@ -426,13 +426,13 @@ conversation_runtime_wanted() {
 
 # The runtime is the worker image on its other entry point, and runs on a
 # Claude one alone. An image too old to print its engine is one.
-claude_worker() {
-  worker_images
-  [ -z "$WORKER_IMAGE_RUNTIME" ] \
-    || jq -e '(.engine // "claude") == "claude"' <<<"$WORKER_IMAGE_RUNTIME" >/dev/null
+claude_runtime() {
+  [ -z "$1" ] || jq -e '(.engine // "claude") == "claude"' <<<"$1" >/dev/null
 }
 
-conversation_runtime_on() { conversation_runtime_wanted && claude_worker; }
+conversation_runtime_on() {
+  conversation_runtime_wanted && claude_runtime "$(worker_runtime "$WORKER_IMAGE")"
+}
 
 # The choice this command was given, kept for the ones after it.
 keep_conversation_runtime_choice() {
@@ -465,11 +465,12 @@ runtime_memory() {
 # which compose would otherwise prefer to the env file.
 ops_compose() {
   local pass=(PATH="$PATH" HOME="$HOME") name overlay=()
-  ! conversation_runtime_on || overlay=(-f "${REPO_ROOT}/infra/compose.conversation-runtime.yml")
   for name in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
     [ -z "${!name:-}" ] || pass+=("${name}=${!name}")
   done
   worker_images
+  ! { conversation_runtime_wanted && claude_runtime "$WORKER_IMAGE_RUNTIME"; } \
+    || overlay=(-f "${REPO_ROOT}/infra/compose.conversation-runtime.yml")
   env -i "${pass[@]}" API_IMAGE="$API_IMAGE" WORKER_IMAGE="$WORKER_IMAGE" EGRESS_PROXY_IMAGE="$EGRESS_PROXY_IMAGE" \
     WORKER_IMAGE_RUNTIME="$WORKER_IMAGE_RUNTIME" WORKER_IMAGE_PREVIOUS="$WORKER_IMAGE_PREVIOUS" \
     WORKER_IMAGE_PREVIOUS_RUNTIME="$WORKER_IMAGE_PREVIOUS_RUNTIME" \

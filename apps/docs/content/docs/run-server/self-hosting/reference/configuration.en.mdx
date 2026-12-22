@@ -338,7 +338,7 @@ Sessions without an explicit title start with the first `80` characters of the i
 
 ## Conversation runtime [#대화-런타임]
 
-Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns (when rollout is `on`) and operator CLI (`conversation-turn.ts`) turns. On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. On Compose it is off by default, and `infra/compose.conversation-runtime.yml` turns it on (on a single-server installation, `--conversation-runtime` of `scripts/test-ops.sh`).
+Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns (when rollout is `on`) and operator CLI (`conversation-turn.ts`) turns. On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. A single-server installation (`scripts/test-ops.sh`) has it on by default too, and `--no-conversation-runtime` turns it off. On a Compose stack you run yourself it is off by default, and `infra/compose.conversation-runtime.yml` turns it on.
 
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |

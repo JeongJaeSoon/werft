@@ -1017,6 +1017,8 @@ exit 0
       world = join(dir, "world");
       carry = join(dir, "state", "upgrade-objects");
       await mkdir(world);
+      // These cases are about the bucket: no runtime among their steps.
+      await writeFile(join(dir, "state", "no-conversation-runtime"), "");
       const all: Record<string, string> = {
         count: "2",
         "df-kb": "1000",
@@ -1839,6 +1841,7 @@ exec "${bun}" "$@"
       expect.stringContaining(
         `--env-file ${env.TEST_OPS_ENV_FILE} --profile apps`,
       ),
+      expect.stringMatching(/--no-recreate conversation-runtime$/),
     ]);
     // slack reads CONSOLE_ORIGIN too, and maintenance runs nowhere else:
     // compose starts only the services named and their dependencies.
@@ -1888,7 +1891,10 @@ exec "${bun}" "$@"
     const up = (await dockerCalls())
       .split("\n")
       .filter((line) => line.includes(" up -d"));
-    expect(up).toEqual([expect.stringContaining("--no-recreate")]);
+    expect(up).toEqual([
+      expect.stringContaining("--no-recreate"),
+      expect.stringMatching(/--no-recreate conversation-runtime$/),
+    ]);
     expect(up[0]).toStartWith(`API_IMAGE=${manifest.images.control_host} `);
     expect(
       await readFile(join(dir, "state", "pending.json"), "utf8").catch(
@@ -1961,21 +1967,10 @@ exec "${bun}" "$@"
   const started = async () =>
     (await dockerCalls()).split("\n").filter((line) => line.includes(" up "));
 
-  test("without --conversation-runtime, deploy lays no overlay and starts no runtime", async () => {
-    await freshHost();
-    expect(
-      (await run(["deploy", join(dir, "release.json")], env)).exitCode,
-    ).toBe(0);
-    expect(await dockerCalls()).not.toContain("conversation-runtime");
-  });
-
-  test("deploy --conversation-runtime lays the overlay and starts the runtime, and the upgrade after it does too", async () => {
+  test("deploy lays the overlay and starts the runtime unasked, and the upgrade after it does too", async () => {
     await freshHost();
     const release = join(dir, "release.json");
-    const deployed = await run(
-      ["deploy", release, "--conversation-runtime"],
-      env,
-    );
+    const deployed = await run(["deploy", release], env);
     expect(deployed.exitCode).toBe(0);
     await writeFile(calls, "");
     expect((await run(["upgrade", release], env)).exitCode).toBe(0);
@@ -1986,8 +1981,46 @@ exec "${bun}" "$@"
     expect(runtime).toEndWith("--no-recreate conversation-runtime");
   });
 
-  test("start --conversation-runtime adds the runtime to a deployed installation, which keeps it", async () => {
+  test("deploy --no-conversation-runtime starts no runtime, and the upgrade after it starts none", async () => {
+    await freshHost();
+    const release = join(dir, "release.json");
+    const deployed = await run(
+      ["deploy", release, "--no-conversation-runtime"],
+      env,
+    );
+    expect(deployed.exitCode).toBe(0);
+    expect((await run(["upgrade", release], env)).exitCode).toBe(0);
+    for (const line of await started()) {
+      expect(line).not.toContain(OVERLAY);
+      expect(line).not.toEndWith("conversation-runtime");
+    }
+  });
+
+  test("start --no-conversation-runtime removes the running runtime, and the installation keeps that", async () => {
+    const docker = await deployedSameWorker();
+    await writeFile(
+      join(dir, "bin", "docker"),
+      docker.replace(
+        "esac\nexit 0",
+        'esac\ncase "$*" in *" ps -aq conversation-runtime") echo old1 ;; esac\nexit 0',
+      ),
+      { mode: 0o755 },
+    );
+    const off = await run(["start", "--no-conversation-runtime"], env);
+    expect(off.exitCode).toBe(0);
+    expect(await dockerCalls()).toContain(
+      "rm --stop --force --volumes conversation-runtime",
+    );
+    await writeFile(calls, "");
+    expect((await run(["start"], env)).exitCode).toBe(0);
+    expect(await started()).toHaveLength(1);
+  });
+
+  test("start --conversation-runtime turns it back on, and the installation keeps that", async () => {
     await deployedSameWorker();
+    expect(
+      (await run(["start", "--no-conversation-runtime"], env)).exitCode,
+    ).toBe(0);
     expect((await run(["start", "--conversation-runtime"], env)).exitCode).toBe(
       0,
     );
@@ -2037,6 +2070,57 @@ exit 0`,
       "up",
     ]);
   });
+
+  test("a worker image that is not a Claude one leaves only the runtime out, and says why", async () => {
+    await freshHost();
+    const docker = await readFile(join(dir, "bin", "docker"), "utf8");
+    await writeFile(
+      join(dir, "bin", "docker"),
+      docker.replace(
+        "esac\nexit 0",
+        `esac\ncase "$*" in *image-runtime.ts) echo '{"engine":"codex"}' ;; esac\nexit 0`,
+      ),
+      { mode: 0o755 },
+    );
+    const result = await run(["deploy", join(dir, "release.json")], env);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("is not a Claude one");
+    expect((await started()).join("\n")).not.toContain("conversation-runtime");
+  });
+
+  test.each([
+    ["8589934592", 1, "takes 2560 MiB of this daemon's 8192 MiB", false],
+    ["4294967296", 2, "takes 5120 MiB of this daemon's 4096 MiB", true],
+    ["", 1, "takes 2560 MiB; this daemon's memory could not be read", false],
+  ])(
+    "preflight shows the daemon memory %j against %d runtime(s) and refuses nothing",
+    async (total, replicas, line, warns) => {
+      const docker = await deployedSameWorker();
+      const render = JSON.stringify({
+        services: {
+          postgres: {
+            environment: { POSTGRES_DB: "sessions", POSTGRES_USER: "postgres" },
+          },
+          scheduler: { environment: { EXECUTION_INSTALLATION_ID: "t" } },
+          "conversation-runtime": { deploy: { replicas } },
+        },
+      });
+      await writeFile(
+        join(dir, "bin", "docker"),
+        docker
+          .replace(/echo '\{"services".*' ;;/, `echo '${render}' ;;`)
+          .replace(
+            "esac\nexit 0",
+            `esac\ncase "$*" in "info --format"*) echo '${total}' ;; esac\nexit 0`,
+          ),
+        { mode: 0o755 },
+      );
+      const result = await run(["preflight"], env);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain(line);
+      expect(result.stderr.includes("WARNING")).toBe(warns);
+    },
+  );
 
   // The console keeps the settings after deploy: what the document says
   // no longer has to be in the database, and a changed one is not imported.
