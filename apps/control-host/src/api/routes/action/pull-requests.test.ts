@@ -101,6 +101,15 @@ function app(
     readBlob: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRunJobs: async () => {
+      throw new Error("not used");
+    },
+    readJobLog: async () => {
+      throw new Error("not used");
+    },
     findPullRequestForBranch: async () => {
       fail("lookup");
       return null;
@@ -278,7 +287,7 @@ function app(
           id: `key-${key}`,
           ownerId: "owner-a",
           workspaceId: null,
-          kind: agent ? ("agent" as const) : ("operator" as const),
+          kind: agent ? ("agent" as const) : ("personal" as const),
           agentId: agent ? AGENT : null,
           createdByUserId: null,
           creatorRole: null,

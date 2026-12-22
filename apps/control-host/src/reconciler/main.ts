@@ -4,6 +4,8 @@ import {
   createPostgresConversationCalls,
   createPostgresLookAroundStops,
   createPostgresRoutinePausedLines,
+  createPostgresRoutineProposalMessages,
+  createPostgresRoutineProposalStarts,
   createPostgresSessionCleanup,
   createPostgresSlackOutboxStore,
   createPostgresSlackUninstallPurge,
@@ -171,12 +173,23 @@ export async function reconcilerPass(
     dryRun,
     closedPerPass: () =>
       installationConfigOf(db, logger).get("task_proposals_closed_per_pass"),
-    expire: (options) =>
-      expireTaskProposals({
+    expire: async (options) => {
+      const tasks = await expireTaskProposals({
         ...options,
         store: createPostgresTaskProposalStore(db),
         messages: createPostgresTaskProposalMessages(db),
-      }),
+      });
+      // A routine draft's proposal closes by the same pass, as many again.
+      const routines = await expireTaskProposals({
+        ...options,
+        store: createPostgresRoutineProposalStarts(db),
+        messages: createPostgresRoutineProposalMessages(db),
+      });
+      return {
+        expired: [...tasks.expired, ...routines.expired],
+        unclosed: [...tasks.unclosed, ...routines.unclosed],
+      };
+    },
     stopIgnored: (runIds) =>
       stopIgnoredLookArounds(
         {

@@ -44,7 +44,10 @@ export {
   sessionHidden,
 } from "./hidden-session.ts";
 export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
-export type { SessionInputParticipation } from "./input-participation.ts";
+export type {
+  SessionHoldParticipation,
+  SessionInputParticipation,
+} from "./input-participation.ts";
 export {
   lockSettingsGeneration,
   repositoryNetworkOf,
@@ -94,6 +97,7 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
+export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
   newTurnQueue,
@@ -118,6 +122,11 @@ export {
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
+export {
+  CONFIG_WAIT_MS,
+  mayHaveRepositories,
+  sessionRepositoryInputs,
+} from "./repository-inputs.ts";
 export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,

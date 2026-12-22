@@ -52,6 +52,8 @@
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |
 | `agents` | `agents` | Kollegium |
+| `repository_configs` | `agents` | Kollegium. 저장소 브랜치의 `.werft/config.yaml`을 마지막으로 읽은 결과와 판정을 지난 마지막 설정(last known good). api가 쓰고 scheduler가 읽는다. 워크스페이스를 지우면 행도 지워진다(`agents/repository-configs.ts`) |
+| `repository_docker_notices` | `agents` | 에이전트와 저장소별 Docker 관리자 알림을 보관한다. 파일에서 끄면 닫고 다시 켜면 새로 알린다. 에이전트나 저장소를 지우면 함께 지운다. |
 | `checkpoint_bundle_verdicts` | `checkpoints` | Kiel |
 | `checkpoint_restore_check` | `checkpoints` | Kiel. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `checkpoints` | `checkpoints` | Kiel |
@@ -132,6 +134,7 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
 | `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `secret_values` | `secrets` | Kiel |
@@ -189,6 +192,7 @@
 | `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_repository_attachments` | `sessions` | Kiel |
+| `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
 | `session_shares` | `sessions` | Kiel |
 | `session_stops` | `sessions` | Kiel |
@@ -213,7 +217,7 @@
 | `worker_startup_totals` | `sessions` | Kiel. 시작 종류마다 한 행(최대 여섯). worker가 엔진의 첫 반응 뒤 `/startup`으로 보낸 단계별 시간을 더하고, metrics 역할이 scrape 때 읽는다(`sessions/worker-startup-totals.ts`) |
 | `workers` | `sessions` | Kiel |
 | `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓴다. 이 판은 콘솔에서 항목을 뺄 때 같은 붙인 곳의 행을 지우기만 하고, 다음 릴리스가 표와 trigger를 지운다(`sessions/egress-destinations.ts`) |
-| `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
+| `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했거나 콘솔에서 채널을 골랐을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |

@@ -13,7 +13,7 @@ Agent permissions work in three layers:
 
 ## Tools
 
-A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). There is no setting to turn off individual built-in tools. Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
+A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/network-access#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
 
 Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its **Settings** tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
@@ -137,7 +137,7 @@ A shell write is refused too when the engine can tell its target path, such as a
 
 ## Approval: only a person answers
 
-Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
+Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`).
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |

@@ -104,7 +104,24 @@ describe("ConversationTools", () => {
       "no_reply",
       "propose_task",
     ]);
+    // A person's turn in a channel, from a control host that hands it the
+    // routine draft: the same reads, the draft last.
+    const drafting = t.server("key-4", [
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_routine",
+    ]);
+    expect(drafting.tools.map((tool) => tool.name).slice(5)).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_routine",
+    ]);
     // Sessions given other tools are not the same server.
+    expect(drafting.binding).not.toBe(server.binding);
     expect(agent.binding).not.toBe(server.binding);
     expect(proposing.binding).not.toBe(agent.binding);
     // The read tools take nothing; each decision tool its own input.
@@ -120,6 +137,10 @@ describe("ConversationTools", () => {
       goal: "write the report",
       done_when: "the report is in the thread",
       reason: "asked",
+      name: "Nightly report",
+      instructions: "Sum up the day's failed builds.",
+      schedule: { kind: "daily", time: "09:00" },
+      time_zone: "Asia/Seoul",
       proposals: [
         { title: "Write it", goal: "write the report", done_when: "it is out" },
       ],
@@ -129,6 +150,7 @@ describe("ConversationTools", () => {
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
       propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
+      propose_routine: ["run_token_max"],
     };
     for (const field of PROPOSAL_FOLDED_FIELDS) {
       expect(
@@ -576,14 +598,16 @@ describe("a session's repository read tools", () => {
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
       "reply",
       "no_reply",
       "propose_task",
     ]);
     expect(
       all.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
     const some = t.server("key-2", decisions, ["read_repository_file"]);
     expect(some.tools.map((tool) => tool.name)).toEqual([
       "read_thread",
@@ -603,7 +627,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-5:reply,no_reply,propose_task;",
+      "conversation-tools-6:reply,no_reply,propose_task;",
     );
   });
 
@@ -623,6 +647,10 @@ describe("a session's repository read tools", () => {
       number: 12,
       pull_request_number: 12,
       commit_sha: sha(),
+      page: 2,
+      run_id: 9,
+      job_id: 71,
+      before_line: 300,
     };
     // read_ci_status takes one of its two keys, the contract's union.
     const ONE_OF: Partial<Record<string, string[]>> = {

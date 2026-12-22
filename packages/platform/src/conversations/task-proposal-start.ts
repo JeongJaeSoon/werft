@@ -142,6 +142,7 @@ export type ProposalPressPlace = Pick<
   InboundContext,
   "rollout" | "mode" | "listen" | "lifecycleStop"
 > & {
+  shadowListening?: boolean | undefined;
   /** An admin emergency-stopped the agent in the channel. */
   emergencyStopped: boolean;
 };
@@ -173,7 +174,8 @@ function unheardLine(place: ProposalPressPlace | null): SlackNotice {
  * membership), and the proposal is started once, whoever else presses with
  * them. The task is opened by the way a mention's task is, its budget and
  * its line the presser's. Where the channel listens to nothing the press
- * expires the proposal instead.
+ * expires the proposal instead. The agent's own shadow day does not hold a
+ * press back; a switch a person chose does.
  *
  * A proposal started whose session did not open (a session refusal that
  * waiting may clear, of which its starter is told, or a stop in between) has
@@ -216,7 +218,10 @@ export async function startTaskProposal(
       proposal: StartableTaskProposal,
     ): Promise<LookAroundTargetVerdict>;
     links: Pick<SessionLinkStore, "find">;
-    threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "topicOf">;
+    threads: Pick<
+      ThreadSessionRouter,
+      "reserveLink" | "open" | "append" | "topicOf"
+    >;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
@@ -308,9 +313,15 @@ export async function startTaskProposal(
           engaged: true,
           input: "start_button",
           ...place,
-          // Its run put the card up whatever the agent's switch: a person
+          // A person's press on the shadow day calls the agent themselves, as
+          // with the switch `on`; a reply the agent overheard does not. A
+          // look-around run put its card up whatever the switch: a person
           // turned the routine on, and starts it here.
-          ...(lookAround === null ? {} : { rollout: "on" }),
+          rollout:
+            lookAround !== null ||
+            (place.shadowListening && words === undefined)
+              ? "on"
+              : place.rollout,
         });
   if (handling?.kind === "table" && handling.handling === "expire_start") {
     if (await deps.store.expireOnPress(key)) {
@@ -515,16 +526,49 @@ export async function startTaskProposal(
   }
   let sessionId =
     link.sessionId === null ? null : parseSessionId(link.sessionId);
+  const caller = callerOf(
+    judged.subject,
+    {
+      workspaceId: proposal.workspaceId,
+      requesterUserId: starter,
+      thread: { installationId: thread.installationId },
+    },
+    requestId,
+  );
+  const source = {
+    team_id: thread.teamId,
+    channel_id: thread.channelId,
+    ts: openerTs,
+    thread_ts: workTs === openerTs ? null : workTs,
+    permalink: null,
+  };
+  // The thread's session is another task of the same post's: this one goes
+  // into it as a message, keyed by its proposal so a press again adds it once.
+  if (sessionId !== null && proposal.siblingSessionId === sessionId) {
+    try {
+      await deps.threads.append(caller, sessionId, {
+        idempotencyKey: `proposal_start:${proposal.proposalId}`,
+        body: {
+          message: `${message}\n\nDone when: ${proposal.draft.doneWhen}`,
+          mode: "enqueue",
+        },
+        // No topic: the post is already the first task's input, and one
+        // message is taken by one turn.
+        origin: messageOrigin(source, { sources }),
+      });
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      return failed(
+        {
+          message: RETRYABLE_SESSION_CODES.has(error.code)
+            ? "proposalStartUnfinished"
+            : "taskFailed",
+        },
+        error.code,
+      );
+    }
+  }
   if (sessionId === null) {
-    const caller = callerOf(
-      judged.subject,
-      {
-        workspaceId: proposal.workspaceId,
-        requesterUserId: starter,
-        thread: { installationId: thread.installationId },
-      },
-      requestId,
-    );
     const opening: ThreadOpening = {
       message,
       ...(proposal.draft.repository === null
@@ -538,35 +582,26 @@ export async function startTaskProposal(
           }),
       shareScope: proposal.shareScope ?? undefined,
       parent: { conversationId: proposal.conversationId },
-      origin: messageOrigin(
-        {
-          team_id: thread.teamId,
-          channel_id: thread.channelId,
-          ts: openerTs,
-          thread_ts: workTs === openerTs ? null : workTs,
-          permalink: null,
+      origin: messageOrigin(source, {
+        topic: {
+          // A look-around proposal comes from no topic: its card's thread
+          // is its task's, and the task's request is taken there.
+          topicId:
+            proposal.topicId ??
+            (await deps.threads.topicOf(
+              {
+                dm: false,
+                personUserId: null,
+                channelId: thread.channelId,
+              },
+              thread.teamId,
+              workTs,
+              proposal,
+            )),
+          engagement: "proactive",
         },
-        {
-          topic: {
-            // A look-around proposal comes from no topic: its card's thread
-            // is its task's, and the task's request is taken there.
-            topicId:
-              proposal.topicId ??
-              (await deps.threads.topicOf(
-                {
-                  dm: false,
-                  personUserId: null,
-                  channelId: thread.channelId,
-                },
-                thread.teamId,
-                workTs,
-                proposal,
-              )),
-            engagement: "proactive",
-          },
-          sources,
-        },
-      ),
+        sources,
+      }),
       task: taskTerms(message, proposal.draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;

@@ -94,6 +94,8 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
     UPDATE ${sql.raw(table)} SET marked_at = clock_timestamp()
     WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`;
   return {
+    // The queue's lock before any outbox or buffer row, as a channel's
+    // emergency stop takes them.
     async markDeleted(mark) {
       const recorded = await db.transaction(async (tx) => {
         await tx.execute(lockSlackChannelMarks(mark, "shared"));
@@ -105,6 +107,9 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
             SET reason = 'slack_deleted', deleted_at = EXCLUDED.deleted_at
             WHERE deleted_sources.reason = 'admin_deleted'
           RETURNING ts`);
+        // A follow-up that rests on it wakes no turn, and keeps no note. Its
+        // try takes the queue's lock: before any buffer or outbox row below.
+        await dropFollowUpsOfSource(tx, mark);
         await tx.execute(sql`
           DELETE FROM edited_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`);
@@ -115,8 +120,6 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
         await dropUnansweredInputsOf(tx, mark);
         // A task proposed from it, still open, is no longer one to start.
         await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
-        // A follow-up that rests on it wakes no turn, and keeps no note.
-        await dropFollowUpsOfSource(tx, mark);
         if (rowsOf(inserted).length === 0) return "duplicate";
         await tx.execute(stampedLast("deleted_sources", mark));
         return "recorded";

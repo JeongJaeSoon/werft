@@ -412,6 +412,7 @@ export async function lookAroundStartable(
     startedByUserId: row.started_by_user_id,
     startedSessionId: row.started_session_id,
     startReplyTs: null,
+    siblingSessionId: null,
     sourceTs: row.card_ts,
     sources: null,
     sourcesOverflow: false,

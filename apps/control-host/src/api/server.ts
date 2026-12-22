@@ -31,7 +31,6 @@ import {
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
-  createPostgresGitHubGateStore,
   createPostgresGitHubInstallationStore,
   createPostgresGitHubMcpStore,
   createPostgresGitHubOAuthStore,
@@ -98,7 +97,6 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
@@ -141,8 +139,6 @@ import {
   createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
-  createGitHubConnectionResolver,
-  createGitHubGate,
   createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
@@ -200,6 +196,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
+import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
@@ -213,7 +210,7 @@ import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
-  wireGitHubConnections,
+  wireGitHubGate,
   wireGitHubManifestConverter,
   wireGitHubRegistry,
   wireGitHubSkillReader,
@@ -241,6 +238,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
   werftMcpStores,
   wireLookAroundTargetReader,
@@ -489,6 +487,7 @@ import {
   createSlackSettingsAdmin,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
+import { runStartPasses } from "./start-passes.ts";
 import { createStartupWait } from "./startup-wait.ts";
 import {
   runStorageCounterCheck,
@@ -670,19 +669,7 @@ scheduleStorageCounterCheck(() =>
     logger,
   ),
 );
-// Links from before the posting columns: each start moves the `summary` ones
-// left, so a failed start tries again on the next.
-moveSummaryLinks(db).then(
-  (moved) => {
-    if (moved > 0) logger.info("Summary session links moved", { links: moved });
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Summary session links could not be moved; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
+runStartPasses(db, logger);
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(
@@ -1527,26 +1514,19 @@ const githubApps = createGitHubAppService({
       logger.warn("GitHub installation state refused", { check }),
   },
 });
-// Every GitHub token (clone, push, pull requests, Actions) is issued here,
-// from one connection per repository and so one token cache.
-const githubGateStore = createPostgresGitHubGateStore(db);
-const githubConnections = wireGitHubConnections({
-  catalog,
-  registry: registeredGitHub,
-  logger,
-  ...outbound.github,
-});
-const githubResolver = createGitHubConnectionResolver({
-  connections: githubConnections,
-  pins: githubPins,
-});
-const github = createGitHubGate({
-  store: githubGateStore,
-  catalog,
-  connections: githubConnections,
-  resolver: githubResolver,
-  agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
-});
+const { github, githubGateStore, githubConnections, githubResolver } =
+  wireGitHubGate({
+    db,
+    catalog,
+    registry: registeredGitHub,
+    logger,
+    pins: githubPins,
+    agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
+    ...outbound.github,
+  });
+const installed = installedAgentDeps(process.env).installedIsolation();
+const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
+startConfigReads(repositoryConfigDeps);
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,
@@ -1607,6 +1587,7 @@ const pushRequestsFor = (authorization: AuthorizationPolicy) =>
     store: pushStore,
     intents: pushIntentStore,
     source: checkpoints.pushSource,
+    installations: githubResolver,
     catalog,
   });
 const pushRequests = pushRequestsFor(authorization);
@@ -1629,6 +1610,7 @@ const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
 const repositoryAttachments = createRepositoryAttachmentService({
+  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
@@ -2226,30 +2208,28 @@ const app = createApiApp({
       interactions: slackPresses.interactions,
       logger,
     });
-    // Signature checked, then 202; a push wakes the checks of the skill
-    // repositories it names.
-    if (skillRepositories !== undefined) {
-      registerGitHubWebhookRoutes(router, {
-        deliveries: createGitHubWebhookDeliveries({
-          webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-          gate: githubWebhookGateOf(),
-          pushed: async ({ deliveryId, connectionIds, ...push }) => {
-            const woken = await skillRepositories.pushed({
-              ...push,
-              connectionIds,
-            });
-            logger.info("A GitHub push woke skill repository checks", {
-              delivery_id: deliveryId,
-              installation_id: push.installationId,
-              repository_id: push.repositoryId,
-              ref: push.ref,
-              woken,
-            });
-          },
-        }),
-        logger,
-      });
-    }
+    registerGitHubWebhookRoutes(router, {
+      deliveries: createGitHubWebhookDeliveries({
+        webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+        gate: githubWebhookGateOf(),
+        installationChanged: registeredGitHub.installationChanged,
+        pushed: async ({ deliveryId, connectionIds, ...push }) => {
+          if (skillRepositories === undefined) return;
+          const woken = await skillRepositories.pushed({
+            ...push,
+            connectionIds,
+          });
+          logger.info("A GitHub push woke skill repository checks", {
+            delivery_id: deliveryId,
+            installation_id: push.installationId,
+            repository_id: push.repositoryId,
+            ref: push.ref,
+            woken,
+          });
+        },
+      }),
+      logger,
+    });
     registerPublicInviteRoutes(router, {
       invites: inviteStore,
       identity,
@@ -2356,6 +2336,7 @@ const app = createApiApp({
       logger,
     });
     registerMemberRoutes(router, members, invites);
+    agentSettings(router);
     registerAgentRoutes(router, agents);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
@@ -2367,7 +2348,6 @@ const app = createApiApp({
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
     slackPresses.proposalStartRoutes(router);
-    agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {

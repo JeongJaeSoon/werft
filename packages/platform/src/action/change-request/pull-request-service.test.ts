@@ -294,6 +294,9 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: async (number) => {
       calls.push(`read ${number}`);
       if (readStatus !== null) {

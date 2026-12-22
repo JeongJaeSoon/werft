@@ -31,6 +31,13 @@ const config: Pick<
 };
 
 describe("Claude profile fingerprint", () => {
+  test("changing a session variable does not invalidate a checkpoint", () => {
+    const before = { ...config, sessionEnvironment: { STAGE: "first" } };
+    const after = { ...config, sessionEnvironment: { STAGE: "second" } };
+    expect(claudeProfileFingerprint(before)).toEqual(
+      claudeProfileFingerprint(after),
+    );
+  });
   test("ignores a rotated credential", () => {
     const rotated = {
       ...config,

@@ -14,12 +14,11 @@ export type WerftMcpToolResult = {
 };
 
 /**
- * A tool of the built-in `werft` server. Every one reads only, but for a
- * look-around run's `propose_task`, which writes its proposal row in Werft
- * and nothing else. Each answers with no secret value: a token, a key or a
- * credential is never part of a result, only whether one is set. The server
- * masks what looks like one on the way out, as a second line and not as the
- * way to keep it out.
+ * A tool of the built-in `werft` server. Only reports and look-around
+ * proposals write to Werft. Every tool answers
+ * with no secret value: a token, a key or a credential is never part of a
+ * result, only whether one is set. The server masks what looks like one on
+ * the way out, as a second line and not as the way to keep it out.
  */
 export type WerftMcpTool = {
   name: string;

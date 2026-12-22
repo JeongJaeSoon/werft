@@ -14,7 +14,10 @@ import {
   manyRepositoriesCatalog,
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
-import { createRepositoryAttachmentService } from "./repository-attachment-service.ts";
+import {
+  type AttachmentConfiguration,
+  createRepositoryAttachmentService,
+} from "./repository-attachment-service.ts";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const FENCE = {
@@ -42,6 +45,7 @@ function service(
     onSleep?: () => Promise<void> | void;
     readMs?: number;
     active?: string[];
+    configuration?: AttachmentConfiguration;
   } = {},
 ) {
   const store = memoryAttachmentStore(options.attempts, options.attached);
@@ -61,6 +65,7 @@ function service(
   };
   const attachments = createRepositoryAttachmentService({
     store,
+    ...(options.configuration ? { configuration: options.configuration } : {}),
     context: { context: async () => attachmentContext(options.context) },
     catalog: attachCatalog,
     pollMs: 10,
@@ -87,6 +92,95 @@ function service(
     reads: () => reads,
   };
 }
+
+describe("attachment configuration", () => {
+  const key = { workspaceId: "owner-a", repositoryId: "docs", branch: "trunk" };
+  const settle = (store: ReturnType<typeof memoryAttachmentStore>) =>
+    store.settle(FENCE, [
+      {
+        repository_id: "docs",
+        receipt_id: "receipt-1",
+        status: "attached",
+        commit: COMMIT,
+      },
+    ]);
+  test("listing, denied, pending and preattached requests never read a file", async () => {
+    const seen: string[] = [];
+    const configuration: AttachmentConfiguration = {
+      async read(key) {
+        seen.push(key.repositoryId);
+        return { outcome: "ok" };
+      },
+      async deliver(input, refresh) {
+        seen.push(input.repositoryId);
+        return refresh(key);
+      },
+    };
+    const s = service({ configuration });
+    await s.list();
+    expect(await s.attach("docs")).not.toHaveProperty(
+      "repository_instructions",
+    );
+    expect(await s.attach("app")).not.toHaveProperty("repository_instructions");
+    await expect(s.attach("secret")).rejects.toThrow();
+    expect(seen).toEqual([]);
+  });
+  test("the fetch and config read share one deadline, and a slow read still delivers the saved commands", async () => {
+    let store: ReturnType<typeof memoryAttachmentStore>;
+    const reads: string[] = [];
+    const s = service({
+      waitMs: 3000,
+      readMs: 2980,
+      onSleep: async () => {
+        await settle(store);
+      },
+      configuration: {
+        async read(input) {
+          reads.push(input.repositoryId);
+          return new Promise(() => {});
+        },
+        async deliver(input, refresh) {
+          expect(input).toEqual({
+            sessionId: SESSION,
+            attemptId: "att_1",
+            repositoryId: "docs",
+            receiptId: "receipt-1",
+          });
+          return (await refresh(key)) === "unreachable"
+            ? "saved commands"
+            : "fresh";
+        },
+      },
+    });
+    store = s.store;
+    const start = performance.now();
+    expect(await s.attach("docs")).toMatchObject({
+      status: "attached",
+      repository_instructions: "saved commands",
+    });
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(reads).toEqual(["docs"]);
+    expect(JSON.stringify(store.receipts)).not.toContain("saved commands");
+  });
+  test("an unavailable configuration store cannot fail an attachment or leak the exception", async () => {
+    const s = service({
+      configuration: {
+        async read() {
+          return { outcome: "ok" };
+        },
+        async deliver() {
+          throw new Error("private");
+        },
+      },
+    });
+    await s.attach("docs");
+    await settle(s.store);
+    const result = await s.attach("docs");
+    expect(result.status).toBe("attached");
+    expect(result.repository_instructions).toContain("could not be read");
+    expect(JSON.stringify(result)).not.toContain("private");
+  });
+});
 
 describe("list", () => {
   test("names the session's own and every other one the release allows in one list; the unattached ones are not_attached", async () => {

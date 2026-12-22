@@ -445,6 +445,8 @@ describe("a person's post in a proposal's thread", () => {
       "source_kind",
       "routine_run_id",
       "target_key",
+      // Its place among its turn's proposals.
+      "seq",
       "importance",
       "start_post_ts",
       "start_post_claimed_at",

@@ -42,6 +42,7 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import { agentDockerEn, agentDockerJa, agentDockerKo } from "./agent-docker.ts";
 import {
   agentEmergencyStopEn,
   agentEmergencyStopJa,
@@ -66,6 +67,11 @@ import {
   agentOverviewJa,
   agentOverviewKo,
 } from "./agent-overview.ts";
+import {
+  agentProposalsEn,
+  agentProposalsJa,
+  agentProposalsKo,
+} from "./agent-proposals.ts";
 import {
   agentReleasesEn,
   agentReleasesJa,
@@ -759,6 +765,7 @@ describe("i18n", () => {
         agentSettingsKo,
         agentReleasesKo,
         agentCredentialsKo,
+        agentDockerKo,
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
@@ -801,6 +808,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
@@ -828,6 +836,7 @@ describe("i18n", () => {
         agentSettingsJa,
         agentReleasesJa,
         agentCredentialsJa,
+        agentDockerJa,
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
@@ -870,6 +879,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
@@ -897,6 +907,7 @@ describe("i18n", () => {
         agentSettingsEn,
         agentReleasesEn,
         agentCredentialsEn,
+        agentDockerEn,
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
@@ -939,6 +950,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,

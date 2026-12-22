@@ -128,9 +128,18 @@ export type SurfaceBindingRecord = {
   sharingObservedAt?: Date | null;
   /** The emergency stop the channel is under; null when there is none. */
   emergencyStop?: SurfaceEmergencyStop | null;
+  /** When, by whom and where `listen` last changed; null until it did. */
+  listenChanged?: SurfaceListenChange | null;
   revision: number;
   createdAt: Date;
   revokedAt: Date | null;
+};
+
+export type SurfaceListenChange = {
+  at: Date;
+  /** Null once the person is no longer a user. */
+  by: { userId: string; name: string } | null;
+  via: "slack" | "web";
 };
 
 export type SurfaceEmergencyStop = {

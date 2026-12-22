@@ -21,6 +21,7 @@ import {
   idempotencyKeys,
   queueMessages,
   receipts,
+  revokeApiKey,
   sessions,
   turns,
   unassignedSessions,
@@ -637,7 +638,6 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("a revoked API key ends the stream within one keepalive", async () => {
     const sessionId = await createdSession();
-    const store = new DatabaseApiKeyStore(db);
     // A member's own key: a key is a workspace's, like the session.
     const userId = crypto.randomUUID();
     await db.insert(schema.users).values({
@@ -669,7 +669,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       ": keepalive\n\n",
     );
     const revokedAt = Date.now();
-    expect((await store.revoke(keyId)).outcome).toBe("revoked");
+    expect((await revokeApiKey(db, keyId)).outcome).toBe("revoked");
     let done = false;
     while (!done) {
       const chunk = await Promise.race([

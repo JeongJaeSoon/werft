@@ -280,7 +280,7 @@ describe("conversationRead: allowed", () => {
     ]);
   });
 
-  test("each kind gets its own row: tree contents, pull_request pull_requests, ci_status actions and checks, issue issues", async () => {
+  test("each kind gets its own row: tree contents, pull_request pull_requests, ci_status actions and checks, ci_log actions, issue issues", async () => {
     const { read, author } = harness();
     for (const kind of KINDS) await read("app", kind);
     expect(author.issued.map(({ permissions }) => permissions)).toEqual([
@@ -288,8 +288,28 @@ describe("conversationRead: allowed", () => {
       { contents: "read" },
       { pull_requests: "read" },
       { actions: "read", checks: "read" },
+      { actions: "read" },
       { issues: "read" },
     ]);
+  });
+
+  test("a CI log read is granted actions read alone, and its receipt names the read", async () => {
+    const { read, author, receipts } = harness();
+    expect((await read("app", "ci_log"))?.permissions).toEqual({
+      actions: "read",
+    });
+    expect(author.issued).toEqual([
+      {
+        repo: { owner: "acme", name: "app" },
+        permissions: { actions: "read" },
+        use: "conversation_read",
+      },
+    ]);
+    expect(receipts.at(-1)?.result).toMatchObject({
+      purpose: "conversation_read",
+      read: "ci_log",
+      permissions: { actions: "read" },
+    });
   });
 
   test("an agent with no settings row reads what its active release pins", async () => {
@@ -373,6 +393,7 @@ describe("conversationRead: refused, each door alone", () => {
       context: { settings: row({ features: { ...GITHUB_FEATURES_NONE } }) },
     });
     expect(await refusal(read("app", "ci_status"))).toBe("feature_off");
+    expect(await refusal(read("app", "ci_log"))).toBe("feature_off");
     expect(author.issued).toEqual([]);
     expect((await read("app", "file"))?.permissions).toEqual({
       contents: "read",
@@ -386,6 +407,7 @@ describe("conversationRead: refused, each door alone", () => {
     expect(await refusal(read("app", "ci_status"))).toBe(
       "over_workspace_ceiling",
     );
+    expect(await refusal(read("app", "ci_log"))).toBe("over_workspace_ceiling");
     expect(author.issued).toEqual([]);
   });
 
@@ -438,7 +460,7 @@ describe("conversationRead: refused, each door alone", () => {
 
   test("a kind outside the table, an inherited key too, is unavailable before the agent is read or a token asked for", async () => {
     const { gate, author, receipts, agentReads } = harness();
-    for (const kind of ["toString", "constructor", "ci_log", "workflow_run"]) {
+    for (const kind of ["toString", "constructor", "ci_logs", "workflow_run"]) {
       const error = await gate
         .conversationRead({
           workspaceId: WORKSPACE,
@@ -644,12 +666,9 @@ describe("conversationRead: choosing among registered author Apps", () => {
 });
 
 describe("conversationRead: properties", () => {
-  test("every kind but CI logs has a row, a look-around target's issue one more, and every access in every row is read", () => {
+  test("every kind has a row, a look-around target's issue one more, and every access in every row is read", () => {
     expect([...KINDS].sort()).toEqual(
-      [
-        ...REPOSITORY_READ_KIND_VALUES.filter((kind) => kind !== "ci_log"),
-        "issue" as const,
-      ].sort(),
+      [...REPOSITORY_READ_KIND_VALUES, "issue" as const].sort(),
     );
     for (const kind of KINDS) {
       const levels = Object.values(CONVERSATION_READ_PERMISSIONS[kind]);

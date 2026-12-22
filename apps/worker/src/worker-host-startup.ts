@@ -21,6 +21,7 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
+import { engineSessionEnvironment } from "./session-environment.ts";
 import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import { firstInputLine, leftOutInputLine } from "./workspace-mcp-left-out.ts";
@@ -142,10 +143,19 @@ export class WorkerStartup {
    */
   async engineEnvironment(
     claim: BootstrapClaimResponse,
-  ): Promise<Pick<RuntimeStartConfig, "gitEnvironment" | "egressTrust">> {
+  ): Promise<
+    Pick<
+      RuntimeStartConfig,
+      "gitEnvironment" | "egressTrust" | "sessionEnvironment"
+    >
+  > {
     const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
+    const sessionEnvironment = engineSessionEnvironment(
+      claim.session_environment,
+    );
     const egressTrust = await this.deps.options.egressTrust?.(claim);
     return {
+      ...(sessionEnvironment === undefined ? {} : { sessionEnvironment }),
       ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
       ...(egressTrust === undefined ? {} : { egressTrust }),
     };
@@ -161,9 +171,15 @@ export class WorkerStartup {
     goingOn: () => boolean = () => true,
   ): Promise<void> {
     // Not a boundary: the gate judges every repository the route is asked for.
+    const token =
+      claim.repository_access?.token ??
+      [
+        claim.workspace.repository,
+        ...(claim.workspace.additional_repositories ?? []),
+      ].find((repository) => repository?.access !== undefined)?.access?.token;
     const routed =
       (await this.deps.options
-        .repositoryRoutes?.(claim.workspace)
+        .repositoryRoutes?.(claim.workspace, token)
         .catch((error: unknown) => {
           this.deps.logger.warn("worker.repository_routes.not_written", {
             reason: describe(error),

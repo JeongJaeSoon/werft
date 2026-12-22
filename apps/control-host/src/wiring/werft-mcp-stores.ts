@@ -1,9 +1,7 @@
 import {
   createPostgresLookAroundProposals,
-  createPostgresWerftStatusStore,
   type Database,
   lookAroundTaskSeen,
-  sessionResponseLanguage,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -12,6 +10,7 @@ import {
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
+import { wireWerftMcpStores } from "./werft-mcp.ts";
 
 /** How long one read of a look-around target may take before it is unknown. */
 const LOOK_AROUND_TARGET_READ_MS = 5_000;
@@ -37,8 +36,7 @@ export function werftMcpStores(
   logger: StructuredLogger,
 ): Omit<WerftMcpPartDeps, "authorization"> {
   return {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
+    ...wireWerftMcpStores(db),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>

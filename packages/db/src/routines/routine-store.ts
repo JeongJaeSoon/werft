@@ -118,7 +118,7 @@ const MOVE_OPERATIONS = {
   on: "resume_routine",
   deleted: "delete_routine",
 } as const satisfies Record<Exclude<RoutineState, "ended">, ReceiptOperation>;
-const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
+export const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
 
 const ms = (at: Instant) => new Date(at).getTime();
 const msOrNull = (at: Instant | null) => (at === null ? null : ms(at));
@@ -259,7 +259,7 @@ async function recordResult(
   };
 }
 
-async function insertRoutine(
+export async function insertRoutine(
   executor: Database,
   input: RoutineCreateInput,
 ): Promise<RoutineRecord> {

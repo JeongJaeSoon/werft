@@ -116,6 +116,9 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: unused,
     itemState: unused,
     setPullRequestState: unused,

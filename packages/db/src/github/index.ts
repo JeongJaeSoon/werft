@@ -4,6 +4,7 @@ export {
   agentGitHubSettingsRowOf,
   agentSettingsColumns,
   captureGitHubPolicyStart,
+  createPostgresGitHubGateStore,
   ensureInstalledRepositoryCeiling,
   githubPolicyColumns,
   githubPolicyOfRow,
