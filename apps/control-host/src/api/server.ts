@@ -1621,8 +1621,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     logger,
   });
 const pullRequests = pullRequestsFor(authorization);
-// The built-in `github` MCP server: the same services as the session API,
-// each made with the authorization of the one session a grant names.
+// The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
