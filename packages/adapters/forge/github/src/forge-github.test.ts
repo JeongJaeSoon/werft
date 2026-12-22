@@ -558,7 +558,9 @@ describe("a GitHub App connection", () => {
     const send = Object.assign(
       (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));
-        if (!url.pathname.startsWith("/repos/")) return fetch(input, init);
+        // The token's own requests go to the fake GitHub.
+        if (/^\/app\/|\/installation$/.test(url.pathname))
+          return fetch(input, init);
         asked.push({
           path: url.pathname,
           ...(init?.redirect === undefined ? {} : { redirect: init.redirect }),
@@ -572,7 +574,7 @@ describe("a GitHub App connection", () => {
     );
     const connection = createGitHubConnection({
       apiBase: github.origin,
-      credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+      credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
       paced: false,
       fetch: send,
       logger: { warn: (_message, fields) => warnings.push(fields) },

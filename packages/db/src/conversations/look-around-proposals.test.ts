@@ -344,6 +344,33 @@ describe("any other turn", () => {
     await refusedAndNothingWritten(attemptId);
   });
 
+  // The tool stays listed in a session a run opened, so only the refusal of
+  // the running turn keeps a person's words from writing a proposal there.
+  test("a person's later turn in a session a look-around run opened is refused, though the tool is listed", async () => {
+    const { routineId } = await routineRun();
+    await turn("completed", crypto.randomUUID(), {
+      kind: "routine",
+      id: routineId,
+    });
+    const [first] = await db
+      .select()
+      .from(turns)
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)));
+    if (first === undefined) throw new Error("no turn");
+    const { id: _id, ...copied } = first;
+    const attemptId = crypto.randomUUID();
+    await db.insert(turns).values({
+      ...copied,
+      sequence: 2,
+      status: "running",
+      attemptId,
+      requesterKind: "user",
+      requesterId: await person(),
+    });
+    expect(await proposeTask()?.availableTo?.(callOf(attemptId))).toBe(true);
+    await refusedAndNothingWritten(attemptId);
+  });
+
   // The run's own session still answers what its latest run was for these.
   test.each([
     ["an API key's", "api_key", crypto.randomUUID()],
