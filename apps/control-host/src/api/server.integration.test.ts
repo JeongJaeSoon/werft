@@ -44,7 +44,7 @@ let databaseUrl: string;
 
 // Thirty seconds leaves room for server startup under CI load while still
 // classifying a hang promptly. The test timeout is a separate total budget:
-// key CLI spawn + DB insert before the wait, the full startup allowance, then
+// database setup before the wait, the full startup allowance, then
 // the remaining requests and teardown.
 const SERVER_START_DEADLINE_MS = 30_000;
 const TEST_TIMEOUT_MS = 90_000;

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll } from "bun:test";
 import * as schema from "@werft-ai/db";
 import {
+  createDatabaseIdentityReader,
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -31,8 +32,10 @@ import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessi
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../apps/control-host/src/api/session-notifier.ts";
 import {
+  asPerson,
   bearerFor,
   storedKeys,
+  withTestPeople,
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import {
   allowingPolicy,
@@ -96,7 +99,10 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     const sessions = startingInWorkspace(
       createSessionService({
         place: { observe: async () => {} },
-        authorization: createAuthorizationPolicy(),
+        // A personal key is judged by the member who made it.
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+        }),
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
         reader: createPostgresSessionReader(db),
@@ -134,6 +140,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     });
     const app = createApiApp({
       keyStore: storedKeys(db),
+      identity: withTestPeople(),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);
@@ -176,15 +183,18 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
 
   const base = () => `http://127.0.0.1:${server.port}`;
 
+  // The owner's key, or the owner signed in where no key may call: answering.
   function call(path: string, init: RequestInit = {}) {
-    return fetch(`${base()}${path}`, {
-      ...init,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: bearerFor(owner),
-        ...init.headers,
-      },
-    });
+    return fetch(
+      ...asPerson(`${base()}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: bearerFor(owner),
+          ...init.headers,
+        },
+      }),
+    );
   }
 
   function post(path: string, body: unknown) {
