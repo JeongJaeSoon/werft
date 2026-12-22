@@ -82,6 +82,13 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    */
   responseLanguage?: "ko" | "en" | "ja";
   /**
+   * The agent's instructions, appended to the system prompt after
+   * `appendSystemPrompt` and before the repository's. Not part of the
+   * checkpoint fingerprint. A resumed run replays the system prompt it
+   * recorded, so a change reaches it as a turn's preface.
+   */
+  agentInstructions?: string;
+  /**
    * Sets the engine's `skipWebFetchPreflight`: WebFetch no longer asks
    * api.anthropic.com about a host first. Not part of the checkpoint
    * fingerprint.
@@ -195,4 +202,11 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * credential-bearing API traffic.
    */
   trustedCaBundle?: string;
+  /**
+   * PEM bundle of the system roots and the platform's authorities, for the
+   * TLS variables that replace a tool's roots rather than add to them
+   * (`SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`,
+   * `REQUESTS_CA_BUNDLE`). Named by the composer, as `trustedCaBundle` is.
+   */
+  combinedCaBundle?: string;
 };

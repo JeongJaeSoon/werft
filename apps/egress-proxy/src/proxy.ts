@@ -1,13 +1,19 @@
-import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
-import { interfaceAddresses } from "./address-report.ts";
+import type { AccessCounts } from "./access-report.ts";
+import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressLines, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
-import { addressKey } from "./host-key.ts";
-import { classifyAddress } from "./ip-address.ts";
+import {
+  absorbHello,
+  createHelloGate,
+  createInterceptor,
+  dialVerified,
+  INSPECTED_EXTRA_BYTES,
+} from "./intercept.ts";
+import type { LeafCerts } from "./leaf-certs.ts";
 import { createListedMark } from "./listed-mark.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -35,7 +41,13 @@ import {
   startReading,
   stopReading,
 } from "./proxy-sockets.ts";
-import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
+import type {
+  ClientState,
+  EgressProxyServer,
+  Lane,
+  UpstreamAttempt,
+  UpstreamDialer,
+} from "./proxy-state.ts";
 import {
   clearHeadTimer,
   clearHelloTimer,
@@ -43,10 +55,16 @@ import {
   owed,
   resendable,
 } from "./proxy-state.ts";
-import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
+import {
+  describe,
+  loggedHost,
+  plainReply,
+  refusalWords,
+  reportable,
+} from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
-import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
+import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
 import { createUnlisted, type UnlistedOpen } from "./unlisted.ts";
 import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
 
@@ -73,7 +91,7 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * itself would dial for it, never off anything the client says about it.
  */
 
-export type { Lane };
+export type { EgressProxyServer, Lane };
 export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
@@ -109,6 +127,8 @@ const DEFAULT_QUEUE_ROOM_BYTES = 2048 * 1024 * 1024;
 const DEFAULT_MAX_CONNECTIONS_PER_CLIENT = 32;
 /** A destination resolving to more addresses than this is not tried further. */
 const MAX_CONNECT_ATTEMPTS = 4;
+/** A request read inside TLS this proxy ended, let through: nothing is marked. */
+const OPEN = { kind: "open", mark: undefined } as const;
 /** Past this a request that meets a closed kept connection is answered 502. */
 const MAX_RESEND_BYTES = MAX_HEAD_BYTES;
 
@@ -174,8 +194,19 @@ export type EgressProxyOptions = {
   reportDenial?: (denial: EgressDenial) => void;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
+  /**
+   * The certificates a tunnel's TLS is ended with where an entry for its
+   * address names methods or paths (intercept.ts); unset, such a tunnel is
+   * refused.
+   */
+  leaves?: LeafCerts;
   /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
   who?: EgressWho;
+  /**
+   * Counts each exchange to an address the workspace allows, for the token
+   * it carried (access-report.ts); unset, none is.
+   */
+  access?: AccessCounts;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -188,48 +219,20 @@ export type EgressProxyOptions = {
   resolve?: EgressResolver;
 };
 
-export type EgressProxyServer = {
-  readonly port: number;
-  /** Bytes queued for slow peers on open connections; high when waits grow. */
-  queuedBytes(): number;
-  /**
-   * Connections that found their line full, stood in it and were served,
-   * by line, and the longest any of them stood.
-   */
-  stood(): Record<Lane, { connections: number; longestMs: number }>;
-  stop(): void;
-};
-
-/** The one thing a test needs to hold open: how an upstream is dialled. */
-type UpstreamDialer = (options: {
-  hostname: string;
-  port: number;
-  socket: NonNullable<Parameters<typeof Bun.connect<undefined>>[0]>["socket"];
-}) => Promise<Socket<undefined>>;
-
 export async function startEgressProxy(
   options: EgressProxyOptions,
 ): Promise<EgressProxyServer> {
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
-  const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
+  const judgeUnlisted = createUnlisted({
+    ...options,
+    logger,
+    resolve,
+    inspects: options.leaves !== undefined,
+  });
   const { allowedLine, bindToken } = createEgressLines(logger, options);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
-  const selfAddresses = options.selfAddresses ?? interfaceAddresses;
-  /**
-   * Whether `address` is this proxy's own right now. With a loopback
-   * interface every loopback address is: all of 127.0.0.0/8 arrives at the
-   * listeners, whichever of them the interface is given as.
-   */
-  const isOwn = (address: string): boolean => {
-    const own = selfAddresses();
-    const key = addressKey(address);
-    if (own.some((mine) => addressKey(mine) === key)) return true;
-    const loopback = (one: string) => classifyAddress(one) === "loopback";
-    return (
-      (loopback(address) || loopback(key ?? address)) && own.some(loopback)
-    );
-  };
+  const isOwn = ownAddress(options.selfAddresses ?? interfaceAddresses);
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -261,6 +264,7 @@ export async function startEgressProxy(
   const laneOf = (request: ProxyRequest): Lane =>
     gateway !== undefined &&
     request.kind === "forward" &&
+    request.inspected !== true &&
     request.host === gateway.host &&
     request.port === gateway.port
       ? "control"
@@ -289,47 +293,82 @@ export async function startEgressProxy(
     control: { connections: 0, longestMs: 0 },
   };
   const pool = createUpstreamPool(options.upstreamIdleMs);
+  const inspectTunnel = createHelloGate({ logger, drop, releaseEarly });
+
+  /** The client is gone, whether or not a close follows an error. */
+  const gone = (socket: Socket<ClientState>): void => {
+    socket.data.wait?.abort();
+    release(socket);
+    socket.data.phase = "closed";
+    forget(socket.data);
+    socket.data.upstream?.end();
+  };
+  /**
+   * How the client's socket is heard, and the socket inside the TLS this
+   * proxy ended on it (intercept.ts): from the handshake on that one is the
+   * client's socket.
+   */
+  const heard = {
+    close: gone,
+    data: onClientData,
+    drain(socket: Socket<ClientState>): void {
+      // This socket became writable, so what drains is what it is owed.
+      writeQueued(socket, socket.data.toClient);
+      if (socket.data.toClient.chunks.length > 0) return;
+      if (socket.data.closeWhenDrained) {
+        socket.data.phase = "closed";
+        socket.end();
+        return;
+      }
+      if (socket.data.reuseWhenDrained) {
+        nextRequest(socket);
+        return;
+      }
+      const upstream = socket.data.upstream;
+      if (upstream !== null) startReading(upstream);
+      unstall(socket);
+    },
+    error(socket: Socket<ClientState>, error: Error): void {
+      logger.warn("Client connection failed", { error: error.message });
+      gone(socket);
+    },
+  };
+  const intercept =
+    options.leaves &&
+    createInterceptor({
+      logger,
+      leaves: options.leaves,
+      handshakeTimeoutMs,
+      report: options.reportDenial,
+      room: (left) => lines.work.more(INSPECTED_EXTRA_BYTES, left),
+      reply,
+      drop,
+      heard,
+      ready(socket) {
+        socket.data.phase = "head";
+        armHeadTimer(socket);
+      },
+    });
 
   const listener: TCPSocketListener<ClientState> = Bun.listen<ClientState>({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_PROXY_PORT,
     socket: {
-      close(socket) {
-        socket.data.wait?.abort();
-        release(socket);
-        socket.data.phase = "closed";
-        forget(socket.data);
-        socket.data.upstream?.end();
-      },
+      close: heard.close,
+      // Once TLS was started on it (intercept.ts) the listener's socket hears
+      // the ciphertext: its ClientHello is read off it, and nothing is
+      // written to it. The socket inside the TLS is heard by `heard`.
       data(socket, chunk) {
-        onClientData(socket, chunk);
+        if (socket.data.inspect === null) onClientData(socket, chunk);
+        else if (socket.data.phase === "inspecting") {
+          absorbHello(socket, chunk);
+          inspectTunnel(socket);
+        }
       },
       drain(socket) {
-        // This socket became writable, so what drains is what it is owed.
-        writeQueued(socket, socket.data.toClient);
-        if (socket.data.toClient.chunks.length > 0) return;
-        if (socket.data.closeWhenDrained) {
-          socket.data.phase = "closed";
-          socket.end();
-          return;
-        }
-        if (socket.data.reuseWhenDrained) {
-          nextRequest(socket);
-          return;
-        }
-        const upstream = socket.data.upstream;
-        if (upstream !== null) startReading(upstream);
-        unstall(socket);
+        if (socket.data.inspect === null) heard.drain(socket);
       },
-      error(socket, error) {
-        logger.warn("Client connection failed", { error: error.message });
-        socket.data.wait?.abort();
-        release(socket);
-        // Nothing more is queued for it, whether or not a close follows.
-        socket.data.phase = "closed";
-        forget(socket.data);
-        socket.data.upstream?.end();
-      },
+      error: heard.error,
       open(socket) {
         const remote = socket.remoteAddress;
         socket.data = {
@@ -361,7 +400,9 @@ export async function startEgressProxy(
           toUpstream: { bytes: 0, chunks: [] },
           resend: null,
           tunnelHost: null,
+          inspect: null,
           upstream: null,
+          access: null,
           waitingSince: performance.now(),
         };
         // With all other work, until its head says otherwise.
@@ -545,6 +586,7 @@ export async function startEgressProxy(
     bytes: Uint8Array,
   ): boolean {
     const state = socket.data;
+    state.access?.sent(bytes.byteLength);
     if (state.resend !== null) {
       state.resend.bytes += bytes.byteLength;
       if (state.resend.bytes > MAX_RESEND_BYTES) state.resend = null;
@@ -622,7 +664,11 @@ export async function startEgressProxy(
 
   /** `takeRequest` off the connection's buffer, which a request empties. */
   function takeHead(state: ClientState): ReturnType<typeof takeRequest> {
-    const taken = takeRequest(state.buffer, MAX_HEAD_BYTES);
+    const taken = takeRequest(
+      state.buffer,
+      MAX_HEAD_BYTES,
+      state.inspect ?? undefined,
+    );
     if (taken !== null && taken !== "large") state.buffer = new Uint8Array(0);
     return taken;
   }
@@ -691,6 +737,7 @@ export async function startEgressProxy(
       return;
     }
     state.phase = "connecting";
+    state.access = null;
     if (request.kind === "forward") {
       state.body = createBodyFramer(request.body);
       state.keepAlive = request.keepAlive;
@@ -699,19 +746,25 @@ export async function startEgressProxy(
     if (!holdEarly(socket, rest)) return;
     let expiry = Date.now() + dispatchTimeoutMs;
     const left = (): number => expiry - Date.now();
+    // A request read inside TLS this proxy ended goes where its CONNECT was
+    // judged to go: no name is looked up and no list asked again.
+    const inspect =
+      request.kind === "forward" && request.inspected ? state.inspect : null;
     let decision: Awaited<ReturnType<typeof decideEgress>>;
     try {
       // `decideEgress` resolves the name, and a resolver has no deadline of
       // its own. Without this race a hung lookup holds the slot for ever.
-      decision = await withDeadline(
-        decideEgress(
-          options.policy,
-          { host: request.host, port: request.port },
-          resolve,
-        ),
-        left(),
-        `looking up ${request.host} timed out`,
-      );
+      decision =
+        inspect?.decision ??
+        (await withDeadline(
+          decideEgress(
+            options.policy,
+            { host: request.host, port: request.port },
+            resolve,
+          ),
+          left(),
+          `looking up ${request.host} timed out`,
+        ));
     } catch (error) {
       if (closed()) return;
       const reason = messageOf(error);
@@ -723,7 +776,10 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
-    const listed = await markListed(request, decision, state.remote, left);
+    const listed =
+      inspect === null
+        ? await markListed(request, decision, state.remote, left)
+        : (intercept?.refuse(inspect, request) ?? OPEN);
     if (closed()) return;
     if (listed.kind === "reply") {
       reply(socket, listed.status, listed.message, listed.head);
@@ -737,7 +793,7 @@ export async function startEgressProxy(
       // port 0; neither is echoed, reported or asked about.
       const unlisted =
         decision.reason === NOT_ALLOWLISTED &&
-        nameable(request.host) &&
+        reportable(request.host) &&
         request.port >= 1 &&
         request.port <= 65_535;
       const token = unlisted
@@ -796,6 +852,11 @@ export async function startEgressProxy(
       refuseOwn(self);
       return;
     }
+    // Rules on a tunnel's answer: its TLS is ended here, and nothing dialled.
+    if (request.kind === "connect" && opened?.rules !== undefined) {
+      await intercept?.begin(socket, request, opened, opened.rules, left);
+      return;
+    }
     // Every address in the decision passed the same policy, so a dead first
     // answer (dual stack, round robin) is a reason to try the next one, not
     // to fail the request.
@@ -838,6 +899,7 @@ export async function startEgressProxy(
                 })
               : null,
             resend,
+            inspect,
           );
         } catch (error) {
           lastError = messageOf(error);
@@ -907,19 +969,39 @@ export async function startEgressProxy(
       request.kind === "forward" ? sendAgain : null,
     );
     if (upstream === null) return;
-    if (opened !== null) {
+    // An inspected connection is watched once for each address it reaches.
+    const settling =
+      inspect === null
+        ? opened
+        : upstream.kept || inspect.settled.has(dialled)
+          ? null
+          : inspect.opened;
+    if (settling !== null) {
       const piped = upstream.socket;
-      const refusal = await opened.settle(
+      const refusal = await settling.settle(
         dialled,
         () => drop(socket),
-        () => !closed() && socket.data.upstream === piped,
+        () => !closed() && (inspect !== null || socket.data.upstream === piped),
       );
+      if (refusal === null) inspect?.settled.add(dialled);
       if (closed() || refusal !== null) upstream.abandon();
       if (closed()) return;
       if (refusal !== null) {
         reply(socket, refusal.status, refusal.message, refusal.head);
         return;
       }
+    }
+    // Only what the workspace's own addresses open, past their last check,
+    // and only for a request that says whose it is.
+    const whose = reportTokenOf(request.proxyAuthorization());
+    if (whose !== undefined && (inspect ?? opened) !== null) {
+      state.access =
+        options.access?.open({
+          token: whose,
+          host: request.host,
+          port: request.port,
+          network: decision.scope,
+        }) ?? null;
     }
     state.upstream = upstream.socket;
     if (request.kind === "connect") {
@@ -958,20 +1040,6 @@ export async function startEgressProxy(
     upstream.adopt();
     forward(socket, upstream.socket, new TextEncoder().encode(request.head));
     releaseEarly(socket, upstream.socket);
-  }
-
-  /**
-   * The lists' 403 text. The host and port are the client's own words back;
-   * the reason's text stays first for whoever matches it.
-   */
-  function refusalWords(
-    destination: EgressDestination,
-    reason: string,
-    unlisted: boolean,
-  ): string {
-    return unlisted
-      ? `egress denied: ${reason} (${describe(destination)})`
-      : `egress denied: ${reason}`;
   }
 
   /** Hands the client's early bytes to the upstream once it may have them. */
@@ -1044,79 +1112,6 @@ export async function startEgressProxy(
   }
 
   /**
-   * Copies a chunk into the hello buffer, up to the cap. What does not fit
-   * is still forwarded from `early` once the gate opens: a small hello
-   * followed by early data in the same segment is a hello that fits, and
-   * the verdict must not depend on how the socket cut the bytes. A hello
-   * still incomplete once the buffer is full is what `inspectTunnel` drops.
-   */
-  function absorbHello(socket: Socket<ClientState>, chunk: Uint8Array): void {
-    const state = socket.data;
-    if (state.hello === null) return;
-    const room = state.hello.byteLength - state.helloBytes;
-    const take = chunk.subarray(0, Math.min(room, chunk.byteLength));
-    state.hello.set(take, state.helloBytes);
-    state.helloBytes += take.byteLength;
-  }
-
-  /**
-   * The gate on a CONNECT tunnel: the client's first bytes have to be a
-   * ClientHello for the authority it asked for. Every other outcome is a
-   * drop, including a hello that never finishes — a check that lets the
-   * unparseable through is a check that can be routed around.
-   */
-  function inspectTunnel(socket: Socket<ClientState>): void {
-    const state = socket.data;
-    const upstream = state.upstream;
-    const host = state.tunnelHost;
-    if (upstream === null || host === null || state.hello === null) return;
-    const verdict = parseClientHelloSni(
-      state.hello.subarray(0, state.helloBytes),
-      state.helloCursor,
-    );
-    const refuse = (reason: string): void => {
-      logger.warn("Dropping a tunnel whose ClientHello failed the gate", {
-        host,
-        reason,
-      });
-      drop(socket);
-    };
-    if (verdict.kind === "incomplete") {
-      state.helloCursor = verdict.cursor;
-      if (state.helloBytes >= state.hello.byteLength) {
-        refuse(`no ClientHello within ${MAX_CLIENT_HELLO_BYTES} bytes`);
-      }
-      return;
-    }
-    if (verdict.kind === "reject") {
-      refuse(verdict.reason);
-      return;
-    }
-    // A TLS client does not send a server name for an IP literal (RFC 6066
-    // §3), and an allowlist entry that is an address already pins the
-    // address itself; there is nothing further for the name to bind. One
-    // that does send a name is asking for something we did not judge.
-    if (isIP(host) !== 0) {
-      if (verdict.kind === "sni") {
-        refuse(`server name ${verdict.host} sent to the address ${host}`);
-        return;
-      }
-    } else if (verdict.kind === "no-sni") {
-      refuse("ClientHello carries no server name");
-      return;
-    } else if (verdict.host.toLowerCase() !== host) {
-      refuse(
-        `server name ${verdict.host} is not the CONNECT authority ${host}`,
-      );
-      return;
-    }
-    clearHelloTimer(state);
-    state.hello = null;
-    state.phase = "piping";
-    releaseEarly(socket, upstream);
-  }
-
-  /**
    * `answer` reads a forwarded exchange's answer on its way to the client
    * (response.ts); a tunnel's bytes are TLS and pass untouched. Given
    * `resend`, a forwarded exchange takes a kept connection when there is
@@ -1130,6 +1125,7 @@ export async function startEgressProxy(
     timeoutMs: number,
     answer: ResponseRewriter | null,
     resend: (() => boolean) | null,
+    secure: { host: string; id: number } | null = null,
   ): Promise<UpstreamAttempt> {
     // The client socket lives in this closure rather than in `socket.data`:
     // a connection that fails before `open` never gets its data assigned,
@@ -1146,7 +1142,11 @@ export async function startEgressProxy(
     let closedEarly = false;
     let failedEarly: Error | null = null;
     let upstream: Socket<undefined> | null = null;
-    const key = `${address} ${port}`;
+    // A TLS upstream is kept for the client connection it was dialled for.
+    const key =
+      secure === null
+        ? `${address} ${port}`
+        : `tls ${secure.id} ${secure.host} ${address} ${port}`;
     /** The upstream has sent something since this exchange took it. */
     let heard = false;
     let kept = false;
@@ -1173,6 +1173,7 @@ export async function startEgressProxy(
     /** false once the client's queue is past its cap. */
     const deliver = (chunk: Uint8Array): boolean => {
       if (phase === "finished" || client.data.phase === "closed") return true;
+      client.data.access?.received(chunk.byteLength);
       if (answer === null) {
         return enqueue(client, client.data.toClient, chunk);
       }
@@ -1322,7 +1323,9 @@ export async function startEgressProxy(
       return Promise.resolve(attempt(idle));
     }
     const routed = pool.routed(handlers);
-    const pending = dial({ hostname: address, port, socket: routed.handlers });
+    const to = { hostname: address, port, socket: routed.handlers };
+    const pending =
+      secure === null ? dial(to) : dialVerified(dial, to, secure.host);
     // Bun.connect has no deadline of its own; a black-holed address would
     // otherwise hold the client socket open forever.
     let timer: ReturnType<typeof setTimeout> | undefined;

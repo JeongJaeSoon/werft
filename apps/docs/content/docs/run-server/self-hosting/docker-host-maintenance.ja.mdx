@@ -62,6 +62,10 @@ docker network ls --filter label=werft.worker-network=true \
 
 プール枯渇時、Werft は `LAUNCH_FAILED` にせず `wait_reason: waiting_for_capacity` で待機し scheduler ログに `Execution waiting for room; nothing was built` を記録します。ネットワーク回収は `terminate` と 5 秒ごとの scheduler pass の `reconcileNetworks` の二重で行われ、proxy が再作成されても次の pass で再接続されます。
 
+## worker コンテナを止めるとき [#worker-컨테이너를-멈출-때]
+
+worker コンテナは作成時に `StopTimeout` で停止シグナル後 120 秒を受け取ります。`docker stop`、`docker restart`、ホストのメンテナンスで止めても、worker は処理中のターンを最大 100 秒待って完了し、checkpoint を残してから解放します。`docker stop -t` でより短い値を渡すとその分早く SIGKILL が届き、ターンが途中で切れます。この値を設定する前に起動したコンテナは、次の launch まで Docker 既定の 10 秒のままです。
+
 ## 確認 [#확인]
 
 - **workspace 移行**: コマンドが manifest 一致と原本削除を報告したことを確認し、新しい worker で作業ツリーとセッション再開を確認します。

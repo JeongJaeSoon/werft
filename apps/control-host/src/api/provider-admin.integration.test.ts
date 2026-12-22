@@ -25,6 +25,7 @@ import {
   secretValues,
   users,
   webSessions,
+  workspaces,
 } from "@werft-ai/db";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -37,7 +38,7 @@ import {
   type MockOidcClaims,
   type MockOidcServer,
   startMockOidcServer,
-} from "@werft-ai/testkit/mock-oidc";
+} from "@werft-ai/testkit/fakes/oidc";
 import { eq, like } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -404,6 +405,13 @@ integration("sign-in provider settings on PostgreSQL", () => {
         .update(memberships)
         .set({ role })
         .where(eq(memberships.userId, ownerId));
+    // The primary owner cannot be demoted, so the keeper is it for now.
+    const namePrimaryOwner = (userId: string) =>
+      db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: userId })
+        .where(eq(workspaces.id, workspaceId));
+    await namePrimaryOwner(keeperId);
     await setRole("member");
     try {
       const late = await send("POST", "/v1/auth/oidc/callback", {
@@ -413,6 +421,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
       expect(late.status).toBe(401);
     } finally {
       await setRole("admin");
+      await namePrimaryOwner(ownerId);
     }
     expect(
       (await refusalOf(await send("POST", path("/enable"), { cookie: owner })))

@@ -1,4 +1,6 @@
 import { isIP } from "node:net";
+import { type EntryRule, entryRulesOf } from "@werft-ai/system/entry-rules";
+import { classifyAddress } from "@werft-ai/system/ip-address";
 import type {
   addressKeys,
   addressMemory,
@@ -8,7 +10,6 @@ import type {
   privateRefusal,
 } from "./credential.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
-import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import type { EgressResolver } from "./policy.ts";
@@ -38,7 +39,20 @@ export type ForwardGrant = {
   credentialHosts: string[];
   /** Ask the installation's hosts again once a private connection stands. */
   recheck: boolean;
+  /**
+   * Every entry for the address when one names methods or paths: each
+   * request is judged by them, and a tunnel, which this proxy does not
+   * open, cannot be.
+   */
+  rules?: EntryRule[];
 };
+
+/**
+ * What this proxy keeps to, told in every question. With "entry-rules" the
+ * API answers an address an entry narrows with its rules, rather than not
+ * at all.
+ */
+export const FORWARD_FEATURES = ["entry-rules"];
 
 export type ForwardAnswer =
   | { kind: "allow"; grant: ForwardGrant }
@@ -158,7 +172,7 @@ export function forwardAnswerOf(
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return null;
   }
-  const { decision, network, deny, credential_hosts, recheck, reason } =
+  const { decision, network, deny, credential_hosts, recheck, reason, rules } =
     body as Record<string, unknown>;
   if (decision === "deny") {
     return typeof reason === "string" && DENY_REASONS.has(reason)
@@ -173,6 +187,8 @@ export function forwardAnswerOf(
   if (denied === null || denied.length === 0) return null;
   const credentialHosts = denyOf(credential_hosts);
   if (credentialHosts === null) return null;
+  const entryRules = rules === undefined ? undefined : entryRulesOf(rules);
+  if (entryRules === null) return null;
   return {
     kind: "allow",
     grant: {
@@ -180,9 +196,14 @@ export function forwardAnswerOf(
       deny: denied,
       credentialHosts,
       recheck: network === "private" && recheck === true,
+      ...(entryRules === undefined ? {} : { rules: entryRules }),
     },
   };
 }
+
+/** The grant's entry rules as one string, to tell whether they changed. */
+const rulesKey = (grant: ForwardGrant): string =>
+  JSON.stringify(grant.rules ?? null);
 
 // The peer is part of the key: a question from another address shares no
 // answer in flight and no recheck, so the API sees every address that asks.
@@ -228,6 +249,7 @@ export function createForwardAllow(options: {
       question: ForwardQuestion;
       members: Set<{
         network: string;
+        rules: string;
         address: string;
         end: (r: string) => void;
         alive: () => boolean;
@@ -244,7 +266,7 @@ export function createForwardAllow(options: {
   /** One POST, tried again once only when it failed before any answer. */
   async function post(
     question:
-      | ForwardQuestion
+      | (ForwardQuestion & { features: string[] })
       | ((ForwardQuestion | ForwardAddressQuestion) & { mark: true })
       | (ForwardBindQuestion & { start: true }),
   ): Promise<Response> {
@@ -272,7 +294,7 @@ export function createForwardAllow(options: {
     let answer: ForwardAnswer;
     let status: number | null = null;
     try {
-      const response = await post(question);
+      const response = await post({ ...question, features: FORWARD_FEATURES });
       status = response.status;
       if (status === 404) {
         await response.body?.cancel();
@@ -502,13 +524,17 @@ export function createForwardAllow(options: {
     group.lastAllow = now();
     const judged = await judge(group.question, answer.grant);
     if (watched.get(key) !== group || !prune(key, group)) return;
+    const rules = rulesKey(answer.grant);
     for (const member of [...group.members]) {
       const reason =
         member.network !== answer.grant.network
           ? "its row's network changed"
-          : judged === null
-            ? "the authorizer's addresses are unknown"
-            : judged(member.address);
+          : // Opened under other rules, or under none: it is judged anew.
+            member.rules !== rules
+            ? "its entries' rules changed"
+            : judged === null
+              ? "the authorizer's addresses are unknown"
+              : judged(member.address);
       if (reason === null) continue;
       group.members.delete(member);
       member.end(reason);
@@ -539,7 +565,13 @@ export function createForwardAllow(options: {
       watched.set(key, group);
       schedule(key);
     }
-    const member = { network: grant.network, address, end, alive };
+    const member = {
+      network: grant.network,
+      rules: rulesKey(grant),
+      address,
+      end,
+      alive,
+    };
     group.members.add(member);
     const mine = group;
     return () => {

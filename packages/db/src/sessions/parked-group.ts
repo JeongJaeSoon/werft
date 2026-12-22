@@ -23,7 +23,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { enqueueEndedIntentNotices } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -47,6 +46,7 @@ import { carriedTurnQueue } from "./queue-keys.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
   callerLimitedReceiptError,
   carriedTurnRefusal,
@@ -55,11 +55,14 @@ import {
 type SessionRow = typeof sessions.$inferSelect;
 type GroupRow = typeof pendingRequests.$inferSelect;
 
-/** What a carried-on turn is stored with, from the surface's part. */
+/**
+ * What a carried-on turn is stored with, from the surface's part, and the
+ * thread that hears of what carrying it on ended.
+ */
 export type ContinuationSources = Pick<
   SessionSourceParticipation,
   "continuedSources"
->;
+> & { notices: SessionThreadNotices };
 
 /**
  * Who closes a parked group. `answer`, `input` (a person's new input),
@@ -531,6 +534,7 @@ async function continueParkedTurn(
   // would refuse an input from its requester: the group ends unused.
   const limited = await carriedTurnRefusal(
     tx,
+    sources.notices,
     session.id,
     group.turnRowId,
     group.rows[0]?.requestId ?? "",
@@ -610,7 +614,7 @@ async function continueParkedTurn(
   await tx
     .insert(turnContinuations)
     .values({ turnId: turn.id, parkedTurnId: group.turnRowId });
-  await carryPushIntents(tx, {
+  await carryPushIntents(tx, sources.notices, {
     parkedTurnRowId: group.turnRowId,
     continuationRowId: turn.id,
     // A turn between the park and this one may have left its own commits.
@@ -644,6 +648,7 @@ async function continueParkedTurn(
  */
 export async function carryPushIntents(
   tx: Database,
+  notices: SessionThreadNotices,
   input: {
     parkedTurnRowId: number;
     continuationRowId: number;
@@ -669,7 +674,7 @@ export async function carryPushIntents(
     .where(held)
     .returning({ id: pushIntents.id });
   if (input.intervened) {
-    await enqueueEndedIntentNotices(
+    await notices.enqueueEndedIntentNotices(
       tx,
       rows.map((row) => row.id),
     );

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
+import { inTimeZone } from "../test-support/time-zone.ts";
 import {
   formatElapsed,
   formatExactTime,
@@ -196,6 +196,33 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime(at, "ja", NOW, options)).toBe("明日 15:14");
   });
 
+  test("tableForm은 어제·내일·날짜를 표 칸의 말투와 시간제로 적는다", () => {
+    const form = { future: true, tableForm: true };
+    const yesterday = "2026-10-23T17:31:00+09:00";
+    expect(formatRelativeTime(yesterday, "en", NOW, form)).toBe(
+      "Yesterday 5:31 PM",
+    );
+    expect(formatRelativeTime(yesterday, "ko", NOW, form)).toBe("어제 17:31");
+    expect(
+      formatRelativeTime("2026-10-23T09:05:00+09:00", "ja", NOW, form),
+    ).toBe("昨日 9:05");
+    expect(
+      formatRelativeTime("2026-10-25T00:05:00+09:00", "en", NOW, form),
+    ).toBe("Tomorrow 12:05 AM");
+    const older = "2026-10-20T09:02:00+09:00";
+    expect(formatRelativeTime(older, "en", NOW, form)).toBe("Oct 20");
+    expect(formatRelativeTime(older, "ko", NOW, form)).toBe("10월 20일");
+    expect(formatRelativeTime(older, "ja", NOW, form)).toBe("10月20日");
+    expect(
+      formatRelativeTime("2025-12-09T09:02:00+09:00", "en", NOW, form),
+    ).toBe("Dec 9, 2025");
+    const lastYear = "2025-12-09T09:02:00+09:00";
+    expect(formatRelativeTime(lastYear, "ko", NOW, form)).toBe(
+      "2025년 12월 9일",
+    );
+    expect(formatRelativeTime(lastYear, "ja", NOW, form)).toBe("2025年12月9日");
+  });
+
   test("Date 입력과 숫자 now를 받고, 기본 locale은 ko", () => {
     expect(
       formatRelativeTime(
@@ -204,6 +231,15 @@ describe("formatRelativeTime", () => {
         new Date(NOW),
       ),
     ).toBe("2시간 전");
+  });
+
+  test("오늘과 어제는 브라우저 시간대의 날짜로 가른다", async () => {
+    // 15:14 and 12:00 on the 24th in Seoul; 02:14 on the 24th and 23:00 on the 23rd in New York.
+    const at = "2026-10-24T03:00:00Z";
+    expect(formatRelativeTime(at, "ko", NOW)).toBe("3시간 전");
+    await inTimeZone("America/New_York", () => {
+      expect(formatRelativeTime(at, "ko", NOW)).toBe("어제 23:00");
+    });
   });
 
   test("해석할 수 없는 입력은 그대로 돌려준다", () => {
@@ -215,11 +251,22 @@ describe("formatRelativeTime", () => {
 });
 
 describe("formatExactTime", () => {
-  test("세 언어에서 서울 시각과 GMT+9를 고정 문자열로 쓴다", () => {
+  test("세 언어에서 시각과 offset을 쓴다(시험의 서울 시간대)", () => {
     const at = "2026-10-24T06:14:02Z";
     expect(formatExactTime(at, "ko")).toBe("2026년 10월 24일 15:14:02 GMT+9");
     expect(formatExactTime(at, "ja")).toBe("2026年10月24日 15:14:02 GMT+9");
     expect(formatExactTime(at, "en")).toBe("October 24, 2026, 15:14:02 GMT+9");
+  });
+
+  test("브라우저 시간대의 시각과 그날의 offset을 쓴다", async () => {
+    const at = "2026-10-24T06:14:02Z";
+    await inTimeZone("America/New_York", () => {
+      expect(formatExactTime(at, "ko")).toBe("2026년 10월 24일 02:14:02 GMT-4");
+      // Daylight saving ended on 11-01, so the offset moves.
+      expect(formatExactTime("2026-11-24T06:14:02Z", "en")).toBe(
+        "November 24, 2026, 01:14:02 GMT-5",
+      );
+    });
   });
 
   test("자정은 h23으로 00시다", () => {

@@ -16,7 +16,12 @@ import type {
 import { publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
+import {
+  lockPreviewFeed,
+  lockRequester,
+  recordWorkspaceStopRefusal,
+  workspaceStopHolds,
+} from "../access-control/index.ts";
 import {
   controlReplay,
   findIdempotent,
@@ -49,7 +54,7 @@ import {
   distinctFromEach,
   ranAfter,
 } from "./context-gap.ts";
-import { CONTEXT_RESTART_CLEARED, retiredContext } from "./context-restart.ts";
+import { CONTEXT_RESTART_CLEARED, retireContext } from "./context-restart.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -93,6 +98,32 @@ export const START_FRESH_RERUN_REASON = "operator_start_fresh";
 const SUPERSEDED_CONTROL_OPERATIONS = ["terminate", "resume", "pause", "close"];
 
 type SessionRow = typeof sessions.$inferSelect;
+
+/**
+ * The refusal of a resume or a recovery decision while the session's
+ * workspace is emergency-stopped, with its failed receipt; null when no
+ * such stop holds.
+ */
+async function workspaceStopRefusal(
+  tx: Database,
+  scope: IdempotencyScope,
+  session: Pick<SessionRow, "id" | "workspaceId">,
+) {
+  if (!(await workspaceStopHolds(tx, session.workspaceId))) return null;
+  const receiptId = await recordWorkspaceStopRefusal(tx, {
+    ownerId: scope.principal,
+    actor: scope.actor,
+    requestId: scope.requestId,
+    operation: scope.operation === RESUME ? RESUME : RECOVERY_DECISION,
+    target: { sessionId: session.id },
+    code: "FORBIDDEN",
+  });
+  return {
+    outcome: "emergency_stopped" as const,
+    workspaceStopped: true as const,
+    receiptId,
+  };
+}
 
 async function turnBySequence(tx: Database, sessionId: string, turnId: string) {
   const sequence = parseTurnSequence(turnId);
@@ -239,6 +270,8 @@ export async function cancelQueuedInput(
      * platform's). Every queued turn when unset.
      */
     inputOnly?: boolean;
+    /** Only the turns this user asked for. */
+    requestedBy?: string;
   },
 ) {
   const cancelled = await tx
@@ -255,6 +288,12 @@ export async function cancelQueuedInput(
         input.inputOnly
           ? sql`NOT EXISTS (SELECT 1 FROM ${turnContinuations} c WHERE c.turn_id = ${turns.id})`
           : undefined,
+        input.requestedBy === undefined
+          ? undefined
+          : and(
+              eq(turns.requesterKind, "user"),
+              eq(turns.requesterId, input.requestedBy),
+            ),
       ),
     )
     .returning({ id: turns.id, sequence: turns.sequence });
@@ -322,12 +361,13 @@ function settledResultJson(
  * outcome_unknown turn and leave the session `stopped`, where queued input
  * waits for an explicit resume and the decision receipt says whether one is
  * possible; close ends it. start_fresh and retry_restore put the session
- * back to work and dispatch its queued input.
+ * back to work and dispatch its queued input. `hold.notices` tells a
+ * requester a caller limit keeps from a turn start_fresh runs again.
  */
 export function decideRecoveryAtomic(
   db: Database,
   input: RecoveryDecisionInput,
-  hold: SessionHoldParticipation,
+  hold: SessionHoldParticipation & Pick<ContinuationSources, "notices">,
 ): Promise<RecoveryDecisionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -361,14 +401,18 @@ export function decideRecoveryAtomic(
     if (session.podId !== null && session.executionId === null) {
       return { outcome: "unsupported" };
     }
-    // Both put the session back to work, which only turning its channel on
-    // again allows.
+    // Both put the session back to work, which an emergency stop of its
+    // workspace refuses on record, and one of its channel or agent refuses
+    // until that is turned on again.
     if (
-      (decision.decision === "start_fresh" ||
-        decision.decision === "retry_restore") &&
-      (await hold.sessionHeld(tx, sessionId))
+      decision.decision === "start_fresh" ||
+      decision.decision === "retry_restore"
     ) {
-      return { outcome: "emergency_stopped" };
+      const stopped = await workspaceStopRefusal(tx, scope, session);
+      if (stopped !== null) return stopped;
+      if (await hold.sessionHeld(tx, sessionId)) {
+        return { outcome: "emergency_stopped" };
+      }
     }
 
     let targetTurnRowId: number | null = null;
@@ -377,6 +421,7 @@ export function decideRecoveryAtomic(
     if (decision.decision === "start_fresh") {
       const started = await startFresh(
         tx,
+        hold.notices,
         session,
         decision.target_turn_id ?? null,
         decision.reason,
@@ -701,6 +746,7 @@ export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcom
  */
 async function rerunUnknownTurn(
   tx: Database,
+  notices: ContinuationSources["notices"],
   sessionId: string,
   sequence: number,
   reason: string,
@@ -714,7 +760,7 @@ async function rerunUnknownTurn(
   if (!old) throw new Error(`Turn ${sequence} of ${sessionId} vanished`);
   // The input runs again for its requester, whom a caller limit set since
   // may refuse as it would refuse that input now: it is then not run again.
-  const limited = await carriedTurnRefusal(tx, sessionId, old.id, "");
+  const limited = await carriedTurnRefusal(tx, notices, sessionId, old.id, "");
   const [last] = await tx
     .select({ sequence: sql<number>`max(${turns.sequence})` })
     .from(turns)
@@ -790,6 +836,7 @@ async function rerunUnknownTurn(
 
 async function startFresh(
   tx: Database,
+  notices: ContinuationSources["notices"],
   session: SessionRow,
   targetTurnId: string | null,
   reason: string,
@@ -804,7 +851,14 @@ async function startFresh(
   const { lastRanTurn } = await contextCoverage(tx, session);
   let refused: CallerLimitDimension | undefined;
   for (const sequence of plan.rerun) {
-    const rerun = await rerunUnknownTurn(tx, session.id, sequence, reason, now);
+    const rerun = await rerunUnknownTurn(
+      tx,
+      notices,
+      session.id,
+      sequence,
+      reason,
+      now,
+    );
     if (typeof rerun !== "number") refused ??= rerun.refused;
   }
   const gaveUp = Math.max(
@@ -818,6 +872,7 @@ async function startFresh(
     clearedPendingReason: session.checkpointPendingReason,
   };
   const queued = await queuedTurnCount(tx, session.id);
+  const retired = await retireContext(tx, session, reset.turnSequence, now);
   await tx
     .update(sessions)
     .set({
@@ -825,7 +880,7 @@ async function startFresh(
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       admissionState: "active",
       status: queued > 0 ? "queued" : "idle",
-      ...retiredContext(session, reset.turnSequence),
+      ...retired,
       // The operator's decision restores nothing, not a workspace either,
       // and stands in for a restart still asked for.
       ...CONTEXT_RESTART_CLEARED,
@@ -1183,6 +1238,12 @@ export function resumeAtomic(
     }
     // Stopped for a deleted source: nothing brings it back, close ends it.
     if (session.sourceDeletedAt !== null) return { outcome: "source_deleted" };
+    if (session.takeoverRequiredAt !== null) {
+      return { outcome: "awaiting_takeover" };
+    }
+    // An admin stopped the whole workspace: nothing resumes, on record.
+    const stopped = await workspaceStopRefusal(tx, scope, session);
+    if (stopped !== null) return stopped;
     // An admin stopped the agent in the session's channel: only turning the
     // channel on again lets it go on.
     if (await hold.sessionHeld(tx, sessionId)) {

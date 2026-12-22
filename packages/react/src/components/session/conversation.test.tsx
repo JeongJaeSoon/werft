@@ -30,13 +30,18 @@ const REQUEST: PermissionRequest = {
 const APPROVAL: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
+  inputNames: {
+    tool: "Tool",
+    change: "Change",
+    branch: "Branch",
+    reason: "Why",
+  },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
   denyReason: "Reason",
-  denySubmit: "Send denial",
-  cancel: "Cancel",
+  denyReasonOpen: "Write a reason",
 };
 
 describe("ApprovalCard", () => {
@@ -52,8 +57,7 @@ describe("ApprovalCard", () => {
         now={NOW}
       />,
     );
-    // The folded input, then the actions.
-    await user.tab();
+    // The actions come first, the input toggle after them.
     await user.tab();
     expect(document.activeElement?.textContent).toBe("Allow");
     await user.keyboard("{Enter}");
@@ -75,13 +79,15 @@ describe("ApprovalCard", () => {
     expect(view.getByRole("article", { name: "Bash asks" })).toBeTruthy();
     const title = view.getByText("Awaiting").parentElement as HTMLElement;
     expect(title.textContent).toMatch(/^Awaiting·s-1…expires /);
-    expect(view.getByText("Bash", { selector: "code" })).toBeTruthy();
+    expect(view.getByText("Bash", { selector: "span.font-mono" })).toBeTruthy();
     const allow = view.getByRole("button", { name: "Allow" });
     const deny = view.getByRole("button", { name: "Deny" });
     expect(allow.className).not.toContain("flex-1");
     expect(deny.className).not.toContain("flex-1");
     const row = allow.parentElement as HTMLElement;
-    expect(row.contains(view.getByText("input"))).toBe(false);
+    expect(row.contains(view.getByRole("button", { name: "input" }))).toBe(
+      true,
+    );
   });
 
   test("만료되면 답할 버튼 없이 만료로 읽힌다", () => {
@@ -112,7 +118,8 @@ describe("ApprovalCard", () => {
         now={now}
       />,
     );
-    expect(container.querySelectorAll("button").length).toBe(2);
+    // Allow, Deny, the reason toggle and the input toggle.
+    expect(container.querySelectorAll("button").length).toBe(4);
     await waitFor(() => expect(container.textContent).toContain("expired"));
     expect(container.querySelectorAll("button")).toHaveLength(0);
   });
@@ -257,6 +264,45 @@ describe("Composer", () => {
     expect(onSend).toHaveBeenCalledWith("keep me");
     await Promise.resolve();
     expect(field.value).toBe("keep me");
+  });
+
+  test("보내기 단추는 입력 칸 테두리 상자 안에 있고 빈 입력에서는 꺼져 있다", () => {
+    const { getByRole, getByLabelText } = render(
+      <Composer messages={COMPOSER} onSend={() => {}} />,
+    );
+    const button = getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    const box = getByLabelText("Message").parentElement;
+    expect(button.parentElement).toBe(box);
+    expect(button.disabled).toBe(true);
+  });
+
+  test("입력 상자·입력란·보내기 단추는 시안의 크기와 색 class를 갖는다", () => {
+    const { getByRole, getByLabelText } = render(
+      <Composer messages={COMPOSER} onSend={() => {}} />,
+    );
+    const field = getByLabelText("Message");
+    const classes = (element: Element | null) => [
+      ...(element?.classList ?? []),
+    ];
+    expect(classes(field.parentElement)).toEqual(
+      expect.arrayContaining(
+        "items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken".split(
+          " ",
+        ),
+      ),
+    );
+    expect(classes(field)).toEqual(
+      expect.arrayContaining(
+        "min-h-7 py-1 leading-5 focus-visible:outline-0".split(" "),
+      ),
+    );
+    expect(classes(getByRole("button", { name: "Send" }))).toEqual(
+      expect.arrayContaining(
+        "size-7 disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100".split(
+          " ",
+        ),
+      ),
+    );
   });
 
   test("빈 입력·막힌 세션은 보내지 않고 이유와 대기 목록을 보인다", () => {

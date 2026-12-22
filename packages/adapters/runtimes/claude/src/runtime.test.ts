@@ -19,8 +19,10 @@ import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
 import {
   buildSdkOptions,
   ClaudeSdkRuntime,
+  devModsDenyRules,
   resolvePinnedClaudeExecutable,
   settingsFileDenyRules,
+  writeEngineSettings,
 } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
@@ -1315,11 +1317,13 @@ describe("Claude SDK adapter options", () => {
         unknown
       >;
       expect(file.autoMode).toEqual(inline.autoMode);
-      // The workspace policy's deny rules, then the settings file's own.
+      // The workspace policy's deny rules, then the settings file's own,
+      // then the folder of mods the engine writes during a session.
       expect(file.permissions.deny).toEqual([
         ...(inline.permissions as { deny: string[] }).deny,
         "Edit(~/.claude/launcher-settings.json)",
         `Edit(/${path})`,
+        ...devModsDenyRules(local),
       ]);
 
       // An agent's edit, or a link left in the file's place, does not
@@ -1343,6 +1347,44 @@ describe("Claude SDK adapter options", () => {
     expect(
       settingsFileDenyRules("/home/bun/.claude/s.json", "/home/bun"),
     ).toEqual(["Edit(~/.claude/s.json)", "Edit(//home/bun/.claude/s.json)"]);
+  });
+
+  test("the engine's session mods folder has Edit deny rules under the home and under the config directory", () => {
+    expect(
+      devModsDenyRules({
+        claudeConfigDir: "/home/bun/.claude",
+        home: "/home/bun",
+      }),
+    ).toEqual([
+      "Edit(//home/bun/.claude/dev-mods/**)",
+      "Edit(~/.claude/dev-mods/**)",
+    ]);
+    expect(
+      devModsDenyRules({ claudeConfigDir: "/state/engine", home: "/home/bun" }),
+    ).toEqual([
+      "Edit(//state/engine/dev-mods/**)",
+      "Edit(//home/bun/.claude/dev-mods/**)",
+      "Edit(~/.claude/dev-mods/**)",
+    ]);
+  });
+
+  test("a user's own deny rules stay in front of the mods folder rules", () => {
+    const home = mkdtempSync(join(tmpdir(), "engine-settings-"));
+    try {
+      const path = writeEngineSettings(
+        { claudeConfigDir: join(home, ".claude"), home },
+        { permissions: { deny: ["Bash(rm -rf /)"] } },
+      );
+      const { deny } = JSON.parse(readFileSync(path, "utf8")).permissions;
+      expect(deny[0]).toBe("Bash(rm -rf /)");
+      expect(deny).toEqual(
+        expect.arrayContaining(
+          devModsDenyRules({ claudeConfigDir: join(home, ".claude"), home }),
+        ),
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("rejects an unknown permission mode before starting a query", () => {

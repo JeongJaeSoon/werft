@@ -375,10 +375,9 @@ export const sessions = pgTable(
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
     // The user variables an older build copied into the session at accept
-    // (`{entries, skipped, captured_at}`). Nothing writes or hands one out any
-    // more; the memory masking reads its plain values, and a trigger at close
-    // and the purge after ENV_START_RETENTION_MS drop them. Null on a session
-    // that took none.
+    // (`{entries, skipped, captured_at}`). Nothing writes, reads or hands one
+    // out any more; a trigger at close and the reconciler's purge drop the
+    // values. Null on a session that took none.
     envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
@@ -485,6 +484,10 @@ export const sessions = pgTable(
       .where(
         sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
       ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -628,6 +631,8 @@ export const turns = pgTable(
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
     memoryAccess: text("memory_access"),
+    // sha256 of the agent instructions it was handed out under; null: none.
+    agentsMdDigest: text("agents_md_digest"),
     // The turn right before, which its worker's lost lease cut off, as the
     // first delivery of this turn judged it: its input went in front of this
     // turn's, or, with a skip reason, was left out. A redelivery reads it
@@ -835,6 +840,13 @@ export const events = pgTable(
       .where(
         sql`${table.type} = 'result' AND (${table.neutral} ->> 'after_turn') IS NOT NULL`,
       ),
+    // The wakeup notices a worker writes, a few per attempt, which every
+    // session list reads (session-wakeups.ts, whose filter must match).
+    index("events_wakeup_idx")
+      .on(table.sessionId, table.attemptId, table.id)
+      .where(
+        sql`${table.type} = 'system' AND (${table.payload} ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')`,
+      ),
   ],
 );
 
@@ -1033,7 +1045,7 @@ export const neutralFieldProgress = pgTable(
  * tool_calls summed per UTC day of created_at and tool name, once for each
  * scope a usage read can ask for, so a read touches days × tools rows
  * whatever the volume. A session's calls count under scope_key '' (the
- * installation), `user:<user_id>:<owner_id>` and `api_key:<key_id>:<owner_id>`
+ * installation) and `user:<user_id>:<owner_id>`
  * for whoever started it, each once with agent_key '' and once more with its
  * agent's id. `hist` counts timed calls per duration bucket
  * (`tool_ms_bucket`), the only way to a median across rows.

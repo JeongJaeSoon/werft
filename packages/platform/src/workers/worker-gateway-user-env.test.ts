@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  bootstrapClaimResponseSchema,
-  runtimeConfigSchema,
-} from "@werft-ai/contracts";
+import { bootstrapClaimResponseSchema } from "@werft-ai/contracts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { storableLegacyConfig } from "./legacy-runtime-configs.ts";
 import type {
   ClaimInput,
   ClaimResult,
@@ -44,6 +42,7 @@ function claimWith(
         asked.push(input);
         return result;
       },
+      recordLaunch: async () => {},
     },
     {
       get(target, key) {
@@ -91,22 +90,40 @@ describe("retired user variables in the claim, across worker versions", () => {
     }
   });
 
-  test("no claim carries env, so a worker from before or after it parses the claim", async () => {
+  // The proof the worker protocol's ACCEPTED entries for `env` cite: the
+  // baseline worker's checks on it have nothing to read.
+  test("no run or restore config of a claim carries env", async () => {
+    // A config the session ran before its model moved, as its row keeps it.
+    const stored = storableLegacyConfig({
+      model: "sonnet-5-0",
+      tools: ["Read"],
+      permission_mode: "default",
+      provider: {
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        auth: { kind: "egress_token", token: "t" },
+      },
+    });
     for (const capabilities of [undefined, { user_env: true as const }]) {
       const { claim } = claimWith(
-        { outcome: "claimed", binding },
+        {
+          outcome: "claimed",
+          binding: { ...binding, legacyRuntimeConfigs: [stored] },
+        },
         capabilities,
       );
       const response = (await claim) as {
         runtime_config: Record<string, unknown>;
+        restore_runtime_configs?: Record<string, unknown>[];
       };
-      expect(Object.keys(response.runtime_config)).not.toContain("env");
-      // What a worker from before `env` parses: its schema is strict.
-      expect(
-        runtimeConfigSchema
-          .omit({ env: true })
-          .safeParse(response.runtime_config).success,
-      ).toBe(true);
+      const configs = [
+        response.runtime_config,
+        ...(response.restore_runtime_configs ?? []),
+      ];
+      expect(configs.length).toBeGreaterThan(1);
+      for (const config of configs) {
+        expect(Object.keys(config)).not.toContain("env");
+      }
     }
   });
 });

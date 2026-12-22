@@ -69,7 +69,6 @@ export function createPendingRequestService(deps: {
               cancelled: cancelled.map((request) => ({
                 ...request,
                 answerable: false,
-                closed_reason: REQUEST_CANCELLED_BY_AGENT_STOP,
               })),
             }),
       };
@@ -221,9 +220,11 @@ export function createPendingRequestService(deps: {
         case "emergency_stopped":
           throw new SessionServiceError(
             "REQUEST_EXPIRED",
-            "An emergency stop of the agent cancelled this request; it takes no answer",
+            result.reason === REQUEST_CANCELLED_BY_AGENT_STOP
+              ? "An emergency stop of the agent cancelled this request; it takes no answer"
+              : "An emergency stop of the workspace cancelled this request; it takes no answer",
             undefined,
-            { reason_code: REQUEST_CANCELLED_BY_AGENT_STOP },
+            { reason_code: result.reason },
           );
         case "invalid":
           throw new SessionServiceError(
@@ -252,6 +253,11 @@ export function createPendingRequestService(deps: {
           throw new SessionServiceError(
             "SOURCE_DELETED",
             "A Slack message this session drew on was deleted; it takes no answers and cannot be resumed, only closed",
+          );
+        case "awaiting_takeover":
+          throw new SessionServiceError(
+            "TAKEOVER_REQUIRED",
+            "The person who asked for this session has left; it takes no answers until an owner takes it over",
           );
         case "actor_inactive":
           throw ACTOR_INACTIVE();

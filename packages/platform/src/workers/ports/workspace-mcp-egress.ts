@@ -3,8 +3,9 @@ import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,
+  McpRoutine,
   RefusalReceiptId,
-  RefusalRecord,
+  RoutineRefusalRecord,
 } from "./mcp-egress.ts";
 
 /**
@@ -81,10 +82,13 @@ export type WorkspaceMcpSessionState = {
    * is no Slack person.
    */
   requesterSlackKind: SlackUserKind | "unknown" | null;
+  /** Who the running turn's calls act as, for receipts only. */
   actor: ReceiptActor | null;
+  /** The routine whose work the running turn is, for receipts only. */
+  routine: McpRoutine | null;
 };
 
-export type WorkspaceMcpRefusalRecord = RefusalRecord<{
+export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   attempt_id: string;
   agent_id: string;
   release_id: string;
@@ -93,6 +97,26 @@ export type WorkspaceMcpRefusalRecord = RefusalRecord<{
   /** The connection's generation when refused; null when the row is gone. */
   connection_generation: number | null;
   reason: WorkspaceMcpRefusalReason;
+}>;
+
+/**
+ * A workspace server's own 401 or 403 to an exchange it was sent, as the
+ * egress proxy reported it. Not Werft's refusal: the call went out.
+ */
+export type WorkspaceMcpServerRefusalRecord = RoutineRefusalRecord<{
+  attempt_id: string;
+  agent_id: string;
+  release_id: string;
+  server_id: string;
+  workspace_server_id: string;
+  /** The connection's generation when reported; null when the row is gone. */
+  connection_generation: number | null;
+  /** Null for a GET or DELETE. */
+  method: string | null;
+  /** Null for any method but tools/call. */
+  tool: string | null;
+  upstream_status: 401 | 403;
+  reason: "mcp_server_unauthorized" | "mcp_server_forbidden";
 }>;
 
 /**
@@ -113,7 +137,7 @@ export type WorkspaceMcpCallRecord = {
     workspace_server_id: string;
     connection_generation: number;
     tool: string;
-  };
+  } & Partial<McpRoutine>;
 };
 
 /** The reads behind a workspace server's grant, and its receipts. */
@@ -127,9 +151,12 @@ export interface WorkspaceMcpEgressStore {
     attemptId: string;
     server: string;
   }): Promise<WorkspaceMcpSessionState | null>;
-  /** As `McpEgressStore.recordRefusal`. */
+  /** As `McpEgressStore.recordRefusal`; a server's own refusal takes no cap. */
   recordRefusal(
-    record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+    record:
+      | WorkspaceMcpRefusalRecord
+      | McpCallRefusalRecord
+      | WorkspaceMcpServerRefusalRecord,
     cap?: McpRefusalCap,
   ): Promise<RefusalReceiptId>;
   /**

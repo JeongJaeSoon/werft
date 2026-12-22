@@ -158,6 +158,20 @@ export class GitHubUnavailableError extends Error {
   }
 }
 
+/**
+ * The tokens a whole session holds: one per installation, each cut to the
+ * repositories of the session that installation covers and to its own
+ * `permissions` (a GitHub Enterprise Server token holds fewer).
+ */
+export type GitHubSessionGrant = {
+  readonly tokens: ReadonlyArray<{
+    readonly repositoryIds: readonly string[];
+    readonly repos: RepoBundle;
+    readonly permissions: GitHubPermissions;
+    readonly credential: GitCredential;
+  }>;
+};
+
 export interface GitHubGate {
   /**
    * Null when the session's repository is not on GitHub (another host, a
@@ -171,6 +185,19 @@ export interface GitHubGate {
    * work on now, in its release's order; absent, none.
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
+  /**
+   * The session's tokens for every repository it may work on now, cut to the
+   * permissions of the features its agent has on (never a reviewer's); a
+   * GitHub Enterprise Server connection gets the default permissions only.
+   * Null when none of them is on GitHub. Unreadable settings are refused
+   * with GitHubGateError and no receipt. Choosing and asking an App leave a
+   * failed receipt as `grant` does: an ambiguous or removed App is the
+   * GitHubGateError of its reason, an App no connection reaches and a failed
+   * token request are ForgeCredentialError (the cause is not named), GitHub
+   * refusing the permissions is app_permission_missing. A connection that
+   * issues no session token is GitHubUnavailableError, with no receipt.
+   */
+  sessionGrant?(sessionId: string): Promise<GitHubSessionGrant | null>;
 }
 
 /** What the gate reads of a session at every grant. */
@@ -360,6 +387,9 @@ export interface GitHubGateStore {
   ): Promise<{ repositoryId: string; opened: boolean } | null>;
 }
 
+/** Repositories one token is cut to; all under one installation. */
+export type RepoBundle = readonly [RepoRef, ...RepoRef[]];
+
 /** A GitHub connection: one App and its own token cache. */
 export interface GitHubConnection {
   readonly kind: "app";
@@ -375,6 +405,16 @@ export interface GitHubConnection {
     repo: RepoRef,
     permissions: GitHubPermissions,
     use: GitHubTokenUse,
+  ): Promise<{ credential: GitCredential; fresh: boolean }>;
+  /**
+   * A session's token: one credential cut to all of `repos`, which the
+   * installation covering the first must cover, and to `permissions`.
+   * GitHub then answers 404 for any other repository and 403 for any
+   * permission not in it. Cached and refused as `credential` is.
+   */
+  sessionCredential?(
+    repos: RepoBundle,
+    permissions: GitHubPermissions,
   ): Promise<{ credential: GitCredential; fresh: boolean }>;
   /**
    * Whether the App is installed on `repo`, asked with its own JWT; null for

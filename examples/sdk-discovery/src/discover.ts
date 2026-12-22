@@ -64,24 +64,6 @@ async function run(): Promise<void> {
   );
   if (missing.length > 0)
     throw new Error(`the key lacks ${missing.join(", ")}`);
-
-  const connections = await client.connections.list({ signal });
-  for (const connection of connections.items) {
-    console.log(
-      `connection ${connection.id}: ${connection.kind}, ${connection.billing}, models ${connection.models.join(", ") || "(none)"}`,
-    );
-  }
-  if (connections.items.length === 0)
-    throw new Error("no provider connection is enabled");
-
-  // Installation limits are for a signed-in workspace owner; a key gets 403.
-  try {
-    const limits = await client.limits.get({ signal });
-    console.log("limits:", limits);
-  } catch (error) {
-    if (!isApiError(error, "FORBIDDEN")) throw error;
-    console.log(`limits: ${error.status} ${error.code} (owner sign-in only)`);
-  }
 }
 
 try {

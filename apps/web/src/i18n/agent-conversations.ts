@@ -39,6 +39,7 @@ export const agentConversationsKo = {
   "agent.conversations.decision.no_reply": "답하지 않음",
   "agent.conversations.decision.propose_task": "작업 제안",
   "agent.conversations.decision.propose_routine": "정해진 시간 실행 초안",
+  "agent.conversations.decision.introduce": "채널 소개",
   "agent.conversations.state.running": "진행 중",
   "agent.conversations.state.decided": "결정함",
   "agent.conversations.state.no_decision": "결정 없이 끝남",
@@ -129,7 +130,7 @@ export const agentConversationsKo = {
   "agent.conversations.proposal.start.expired":
     "만료됨: 기한이 지나 시작하지 않았습니다.",
   "agent.conversations.proposal.start.refused":
-    "이 채널에서 작업을 요청할 권한이 없어 시작하지 않았습니다.",
+    "시작하지 않았습니다. 까닭은 Slack에서 알려 드립니다.",
   "agent.conversations.proposal.start.unavailable":
     "지금은 시작할 수 없습니다.",
   "agent.conversations.proposal.start.unlinked":
@@ -188,6 +189,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.no_reply": "No reply",
   "agent.conversations.decision.propose_task": "Proposed a task",
   "agent.conversations.decision.propose_routine": "Drafted a scheduled run",
+  "agent.conversations.decision.introduce": "Introduced itself",
   "agent.conversations.state.running": "Running",
   "agent.conversations.state.decided": "Decided",
   "agent.conversations.state.no_decision": "Ended without a decision",
@@ -279,7 +281,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.start.expired":
     "Expired: past its time, so it did not start.",
   "agent.conversations.proposal.start.refused":
-    "You may not ask for a task in this channel, so it did not start.",
+    "It did not start. Slack tells you why.",
   "agent.conversations.proposal.start.unavailable": "It cannot start now.",
   "agent.conversations.proposal.start.unlinked":
     "Link your Slack account to start it.",
@@ -304,7 +306,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.hint":
     "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
+    "会話の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint":
     "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",
@@ -339,6 +341,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.no_reply": "返信しない",
   "agent.conversations.decision.propose_task": "作業を提案",
   "agent.conversations.decision.propose_routine": "定期実行の下書き",
+  "agent.conversations.decision.introduce": "チャンネルで自己紹介",
   "agent.conversations.state.running": "実行中",
   "agent.conversations.state.decided": "決定済み",
   "agent.conversations.state.no_decision": "決定せずに終了",
@@ -429,7 +432,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.proposal.start.expired":
     "期限切れ: 期限が過ぎたため開始しませんでした。",
   "agent.conversations.proposal.start.refused":
-    "このチャンネルで作業を依頼する権限がないため開始しませんでした。",
+    "開始しませんでした。理由はSlackでお知らせします。",
   "agent.conversations.proposal.start.unavailable": "今は開始できません。",
   "agent.conversations.proposal.start.unlinked":
     "開始するには Slack アカウントの連携が必要です。",

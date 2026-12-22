@@ -3,21 +3,26 @@ import { achievementRulesJa } from "./achievement-rules.ts";
 import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
+import { agentBudgetJa } from "./agent-budget.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentCredentialsJa } from "./agent-credentials.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
+import { agentInstructionsJa } from "./agent-instructions.ts";
 import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
+import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
+import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
+import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
@@ -26,6 +31,7 @@ import { githubJa } from "./github.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
 import { homeJa } from "./home.ts";
 import { homeTimelineJa } from "./home-timeline.ts";
+import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
@@ -37,6 +43,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
+import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
@@ -49,6 +56,7 @@ import { skillRepositoryJa } from "./skill-repository.ts";
 import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
+import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
 import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
@@ -57,7 +65,7 @@ import { workspaceMcpJa } from "./workspace-mcp.ts";
 
 export const slackJa = {
   "slack.error.config":
-    "ワークスペースの Slack アプリ作成設定が必要です。アドミンに設定を依頼してください。",
+    "ワークスペースの Slack アプリ作成設定が必要です。管理者に設定を依頼してください。",
   "slack.error.refused":
     "Slack がリクエストを拒否しました(コード: {code})。コードを管理者に伝えてください。",
   "slack.error.noAnswer":
@@ -67,7 +75,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はアドミンが 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 接続・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
   "slack.error.creating":
     "アプリの作成結果を確認中です。管理者に Slack 上のアプリを確認してもらい、更新してください。",
   "slack.error.notInstalled":
@@ -157,8 +165,8 @@ export const slackJa = {
     "ワークスペースに App Configuration Token が登録されていないため、アプリを作成できません。",
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
-  "slack.configToken.settings": "連携 > Slack でトークンを登録",
-  "slack.configToken.askAdmin": "アドミンにトークンの登録を依頼してください。",
+  "slack.configToken.settings": "アプリ連携 > Slack でトークンを登録",
+  "slack.configToken.askAdmin": "管理者にトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
   "slack.working": "準備中…",
@@ -205,8 +213,8 @@ export const slackJa = {
   "slack.cardHint":
     "このエージェントが Slack で使うアプリ、アドレス、チャンネルです。",
   "slack.tokenHint":
-    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えは連携 > Slack で行います。",
-  "slack.tokenManage": "連携 > Slack で管理",
+    "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
+  "slack.tokenManage": "アプリ連携 > Slack で管理",
   "slack.addressesHint":
     "このエージェントのアプリが使うイベントリクエスト URL です。コンソールがアプリを作るときに自動で設定し、Slack がこのアドレスを確認するとチャンネルの投稿を受け取れます。",
   "slack.appsHint":
@@ -226,7 +234,7 @@ export const slackJa = {
     "「呼ばれたら答える」を選ぶには、先に「静かに聞く」をオンにしてください。",
   "slack.rollout.confirmTitle": "「呼ばれたら答える」をオンにしますか？",
   "slack.rollout.confirm": "オンにする",
-  "slack.rollout.adminOnly": "ワークスペースの admin だけが変更できます。",
+  "slack.rollout.adminOnly": "ワークスペースの管理者だけが変更できます。",
   "slack.rollout.savedOn": "「呼ばれたら答える」をオンにしました。",
   "slack.rollout.savedShadow": "「静かに聞く」に切り替えました。",
   "slack.rollout.savedOff": "会話スイッチをオフにしました。",
@@ -264,9 +272,9 @@ export const slackJa = {
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
-    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはチームの月間予算で決まります。",
+    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
-    "判断の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
+    "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
   "slack.judgments.empty": "表示できる判断の記録はありません",
   "slack.judgments.emptyHint":
@@ -466,6 +474,7 @@ export const ja: Record<MessageKey, string> = {
   ...authJa,
   ...homeJa,
   ...homeTimelineJa,
+  ...inboxJa,
   ...membersJa,
   ...teamsJa,
   ...teamBudgetJa,
@@ -476,6 +485,8 @@ export const ja: Record<MessageKey, string> = {
   ...agentCredentialsJa,
   ...agentOverviewJa,
   ...agentAdminsJa,
+  ...agentBudgetJa,
+  ...agentUsageJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -486,7 +497,10 @@ export const ja: Record<MessageKey, string> = {
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
+  ...rosterJa,
   ...executionLimitsJa,
+  ...budgetTimeZoneJa,
+  ...slackChannelKindCheckJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
@@ -507,9 +521,11 @@ export const ja: Record<MessageKey, string> = {
   ...githubJa,
   ...githubUserLinkJa,
   ...agentGitHubJa,
+  ...agentInstructionsJa,
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...agentRoutinesJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

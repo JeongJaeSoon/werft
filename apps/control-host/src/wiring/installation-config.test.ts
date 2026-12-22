@@ -1,26 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { PGlite } from "@electric-sql/pglite";
 import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import type { InstallationConfigStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
 import {
   createTelemetryPolicy,
   parseTracingSettings,
 } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   carryInstallationConfig,
   createInstallationConfigSource,
 } from "./installation-config.ts";
 import {
-  carryEgressAllowlist as carryJudged,
-  carrySnapshotRates,
+  migrateStep,
+  requireSnapshotCarry,
 } from "./installation-config-carry.ts";
-
-// The store here is a fake that ignores the judge; the judge's verdicts are
-// tested over the real store in egress-destination-routes.test.ts.
-const carryEgressAllowlist = (
-  env: Parameters<typeof carryJudged>[0],
-  store: Parameters<typeof carryJudged>[1],
-) => carryJudged(env, store, { objectStoreUrl: null, resolve: async () => [] });
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -37,6 +34,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
       return { changed: true };
     },
     allowedAddresses: async () => [],
+    budgetTimeZoneChange: async () => null,
     async importValue(key, value) {
       calls.importValue++;
       if (failing) throw new Error("database is down");
@@ -546,151 +544,6 @@ function sourceOver(memory: ReturnType<typeof memoryStore>) {
   };
 }
 
-describe("carryEgressAllowlist", () => {
-  function carrier(
-    outcome: Awaited<
-      ReturnType<
-        Parameters<typeof carryEgressAllowlist>[1]["carryEnvAllowlist"]
-      >
-    > = { outcome: "carried", workspaces: 2, added: 4 },
-  ) {
-    const given: { host: string; port: number }[][] = [];
-    return {
-      given,
-      store: {
-        async carryEnvAllowlist(
-          entries: readonly { host: string; port: number }[],
-        ) {
-          given.push([...entries]);
-          return outcome;
-        },
-      },
-    };
-  }
-
-  test("unset or blank carries nothing and says nothing", async () => {
-    for (const value of [undefined, "", " , "]) {
-      const { given, store } = carrier();
-      expect(
-        await carryEgressAllowlist({ EGRESS_ALLOWLIST: value }, store),
-      ).toEqual([]);
-      expect(given).toEqual([]);
-    }
-  });
-
-  test("each entry as the proxy keeps it, once, and the notes name no host", async () => {
-    const { given, store } = carrier();
-    const notes = await carryEgressAllowlist(
-      {
-        EGRESS_ALLOWLIST:
-          " API.Example.com.:443,b.example.com:8443,api.example.com:443,[2001:DB8::1]:443",
-      },
-      store,
-    );
-    expect(given).toEqual([
-      [
-        { host: "api.example.com", port: 443 },
-        { host: "b.example.com", port: 8443 },
-        { host: "2001:db8::1", port: 443 },
-      ],
-    ]);
-    expect(notes).toEqual([
-      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added) and is no longer read; remove it",
-    ]);
-    expect(notes.join(" ")).not.toContain("example");
-  });
-
-  test("an entry that is no exact host:port is left out and named by its place", async () => {
-    const { given, store } = carrier();
-    const notes = await carryEgressAllowlist(
-      {
-        EGRESS_ALLOWLIST:
-          "*.example.com:443,ok.example.com:443,nohost,bad.example.com:0",
-      },
-      store,
-    );
-    expect(given).toEqual([[{ host: "ok.example.com", port: 443 }]]);
-    expect(notes[0]).toStartWith(
-      "EGRESS_ALLOWLIST entries 1, 3, 4 are no exact host:port",
-    );
-    expect(notes.join(" ")).not.toContain("example");
-  });
-
-  test("the trace collector's host is left out on any port and named by its place, from the collector's address alone", async () => {
-    // Migrate gets the collector's address and none of the API's other trace
-    // settings: neither their absence nor a tenant headers file stops it.
-    for (const endpoint of [
-      { OTEL_EXPORTER_OTLP_ENDPOINT: "http://Collector.Example.com.:4318/" },
-      {
-        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
-          "https://collector.example.com/v1/traces",
-      },
-    ]) {
-      const { given, store } = carrier();
-      const notes = await carryEgressAllowlist(
-        {
-          EGRESS_ALLOWLIST:
-            "a.example.com:443,collector.example.com:4318,COLLECTOR.example.com:443",
-          OTEL_TRACES_EXPORTER: "otlp",
-          TRACE_TENANT_HEADERS_FILE: "/nonexistent/tenant-headers.json",
-          ...endpoint,
-        },
-        store,
-      );
-      expect(given).toEqual([[{ host: "a.example.com", port: 443 }]]);
-      expect(notes[0]).toStartWith(
-        "EGRESS_ALLOWLIST entries 2, 3 name the trace collector's host and were not carried",
-      );
-      expect(notes).toHaveLength(2);
-      expect(notes.join(" ")).not.toContain("example");
-    }
-  });
-
-  test("with tracing off the collector's address is not read, and every entry is carried", async () => {
-    const { given, store } = carrier();
-    await carryEgressAllowlist(
-      {
-        EGRESS_ALLOWLIST: "collector.example.com:4318",
-        OTEL_TRACES_EXPORTER: "none",
-        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
-      },
-      store,
-    );
-    expect(given).toEqual([[{ host: "collector.example.com", port: 4318 }]]);
-  });
-
-  test("with no entry left, the store is not asked, so a later fix still carries", async () => {
-    const { given, store } = carrier();
-    const notes = await carryEgressAllowlist(
-      { EGRESS_ALLOWLIST: "*.example.com:443" },
-      store,
-    );
-    expect(given).toEqual([]);
-    expect(notes).toHaveLength(1);
-  });
-
-  test("carried before, or no workspace yet, each says so", async () => {
-    const before = carrier({ outcome: "already_carried" });
-    expect(
-      await carryEgressAllowlist(
-        { EGRESS_ALLOWLIST: "a.example.com:443" },
-        before.store,
-      ),
-    ).toEqual([
-      "EGRESS_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
-    ]);
-    const empty = carrier({ outcome: "no_workspace" });
-    expect(
-      await carryEgressAllowlist(
-        { EGRESS_ALLOWLIST: "a.example.com:443" },
-        empty.store,
-      ),
-    ).toEqual([
-      "EGRESS_ALLOWLIST is no longer read; the first migrate after a workspace exists carries it into the allowed addresses",
-    ]);
-  });
-});
-
 describe("createInstallationConfigSource", () => {
   test("nothing saved is the default", async () => {
     const { source } = sourceOver(memoryStore());
@@ -1139,37 +992,68 @@ describe("createInstallationConfigSource", () => {
   });
 });
 
-describe("carrySnapshotRates", () => {
-  test("a carry says what it carried and, by count alone, what it left out", async () => {
-    expect(
-      await carrySnapshotRates(async () => ({
-        outcome: "carried",
-        connections: 2,
-        models: 5,
-        notCarried: 3,
-        unlinked: 7,
-      })),
-    ).toEqual([
-      "The LiteLLM snapshot's rates were carried into the operator's rates of 5 models on 2 connections; the next release no longer has the snapshot",
-      "3 models the LiteLLM snapshot prices by prompt length were not carried; set their rates in the console before the next release, or their calls are refused on a public endpoint and cost nothing inside the operator's network",
-      "7 calls the LiteLLM snapshot priced name no connection or no model asked for, and were not read for names to carry",
-    ]);
+describe("requireSnapshotCarry", () => {
+  test("an installation that skipped v0.6.15 stops migrate, naming v0.6.15", async () => {
+    await expect(requireSnapshotCarry(async () => "skipped")).rejects.toThrow(
+      /^Upgrade to v0\.6\.15 first: .*Apply v0\.6\.15, then this release$/,
+    );
   });
 
-  test("nothing left out says nothing of it, and a carry done before says nothing at all", async () => {
-    expect(
-      await carrySnapshotRates(async () => ({
-        outcome: "carried",
-        connections: 0,
-        models: 0,
-        notCarried: 0,
-        unlinked: 0,
-      })),
-    ).toEqual([
-      "The LiteLLM snapshot's rates were carried into the operator's rates of 0 models on 0 connections; the next release no longer has the snapshot",
-    ]);
-    expect(
-      await carrySnapshotRates(async () => ({ outcome: "already_carried" })),
-    ).toEqual([]);
+  test("a carried one or one with nothing to carry goes on", async () => {
+    for (const state of ["carried", "nothing_to_carry"] as const) {
+      expect(await requireSnapshotCarry(async () => state)).toBeUndefined();
+    }
+  });
+});
+
+describe("migrateStep", () => {
+  const litellm: typeof schema.providerConnections.$inferInsert = {
+    id: "lite",
+    definition: {
+      kind: "litellm",
+      endpoint: "https://models.example.invalid",
+      auth: { kind: "api_key", stored: "connection:lite" },
+    },
+    credentialSource: "stored",
+    origin: "import",
+    models: ["acme/flat-1"],
+  };
+
+  test("before the migration it only checks: a database without the tables goes on, which the carries after it cannot", async () => {
+    const client = new PGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      expect(await migrateStep(db, {}, true)).toEqual([]);
+      await expect(migrateStep(db, {}, false)).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("after the migration it marks an installation with nothing to carry, so a connection added later passes the next check", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      await migrateStep(db, {}, false);
+      await db.insert(schema.providerConnections).values(litellm);
+      expect(await migrateStep(db, {}, true)).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("an installation with a priced connection that v0.6.15 never carried stops both before and after the migration", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      await db.insert(schema.providerConnections).values(litellm);
+      for (const beforeMigrate of [true, false]) {
+        await expect(migrateStep(db, {}, beforeMigrate)).rejects.toThrow(
+          /^Upgrade to v0\.6\.15 first: /,
+        );
+      }
+    } finally {
+      await client.close();
+    }
   });
 });

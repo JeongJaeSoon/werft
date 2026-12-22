@@ -1,4 +1,9 @@
-import { type CountSessionsQuery, FLEET_COST_DAYS } from "@werft-ai/contracts";
+import {
+  ADMISSION_STATE_VALUES,
+  type CountSessionsQuery,
+  FLEET_COST_DAYS,
+  SESSION_STATUS_VALUES,
+} from "@werft-ai/contracts";
 import {
   type AgentFleetRead,
   IN_FLIGHT_STATUSES,
@@ -9,13 +14,14 @@ import { and, desc, eq, inArray, not, or, sql } from "drizzle-orm";
 import {
   sessionRelationIs,
   sessionVisibleTo,
-} from "../access-control/session-shares.ts";
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
+import { publicStatusOfSessionIs } from "./pending-status.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -34,9 +40,26 @@ function filterSessions(
   hideCleanedUp: boolean,
 ) {
   const q = query.q?.toLowerCase();
+  const statuses = query.status?.split(",");
+  const admissionStates = query.admission_state?.split(",");
   return and(
     eq(sessions.ownerId, ownerId),
     sessionVisibleTo(db, viewer),
+    statuses === undefined
+      ? undefined
+      : or(
+          ...SESSION_STATUS_VALUES.filter((status) =>
+            statuses.includes(status),
+          ).map((status) => publicStatusOfSessionIs(db, status)),
+        ),
+    admissionStates === undefined
+      ? undefined
+      : inArray(
+          sessions.admissionState,
+          ADMISSION_STATE_VALUES.filter((state) =>
+            admissionStates.includes(state),
+          ),
+        ),
     hideCleanedUp ? not(sessionCleanedUp(sessions.id)) : undefined,
     query.relation === undefined || query.relation === "all"
       ? undefined
@@ -143,7 +166,12 @@ export function createPostgresSessionFleet(
         sessionFilter(db, sources, ownerId, {}, viewer),
         ofAgents,
       );
-      const [costs, tasks] = await Promise.all([
+      const [totals, costs, tasks] = await Promise.all([
+        db
+          .select({ agentId: agent, count: sql<number>`count(*)::int` })
+          .from(sessions)
+          .where(seen)
+          .groupBy(sql`1`),
         db
           .select({ agentId: agent, cost: COST_SUM })
           .from(sessions)
@@ -175,6 +203,8 @@ export function createPostgresSessionFleet(
               currentTask: task
                 ? { session_id: task.id, title: task.title }
                 : null,
+              sessionCount:
+                totals.find((row) => row.agentId === id)?.count ?? 0,
             },
           ];
         }),

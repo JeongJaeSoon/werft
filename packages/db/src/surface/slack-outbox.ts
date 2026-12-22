@@ -54,13 +54,16 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { approvalWaitRecipientHolds } from "../access-control/index.ts";
+import {
+  agentAdminDmHolds,
+  approvalDmRecipientHolds,
+} from "../access-control/index.ts";
 import {
   pushIntentActorOf,
   pushRequesterOf,
   pushRequestWaiting,
 } from "../action/index.ts";
-import { releaseSuperseded } from "../agents/agents.ts";
+import { releaseSuperseded } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   dropInputMirror,
@@ -256,10 +259,10 @@ const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
 // not in it.
 const channelNotWaiting = (row: SQL) => sql`(
   NOT ${channelLeft(sql`${row}.installation_id`, sql`${row}.channel_id`)}
-  -- An emergency stop's line is told to a channel waiting for approval as
-  -- well: the bot may be in it, and only a channel it left is skipped.
+  -- An emergency stop's line, and a publish notice (it only tells; approval
+  -- is for answering), go to a waiting channel too, never to one the bot left.
   AND ((${row}.kind = 'notice' AND ${row}.session_id IS NULL)
-    OR ${row}.kind = 'emergency_stop_notice' OR NOT EXISTS (
+    OR ${row}.kind IN ('emergency_stop_notice', 'publish_notice') OR NOT EXISTS (
     SELECT 1 FROM surface_bindings b
     WHERE b.installation_id = ${row}.installation_id
       AND b.external_surface_id = ${row}.channel_id
@@ -306,6 +309,9 @@ const addressed = (
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
+  -- A line to an agent's admin has no session on its row: an image from
+  -- before it closes every row with a session and no link in the thread.
+  AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
   -- An approval wait's direct message goes to a person, not to a thread.
   AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
@@ -485,13 +491,7 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
     sql`${row}.session_id`,
     sql`split_part(${row}.dedupe_key, ':', 2)::bigint`,
   )})
-  AND (${row}.kind <> 'approval_dm' OR ${approvalWaitRecipientHolds(db, {
-    workspaceId: sql`${row}.workspace_id`,
-    agentId: sql`${row}.agent_id`,
-    userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,
-    slackUserId: sql`${row}.channel_id`,
-    asRequester: sql`${row}.body->>'approver_as' = 'requester'`,
-  })})
+  AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
 
 // An input notice's request still waits on a person: a card's own request,

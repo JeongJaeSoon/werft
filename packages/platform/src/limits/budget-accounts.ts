@@ -6,9 +6,10 @@ import {
 import type { BudgetAmount } from "./ports/budget-ledger.ts";
 
 /**
- * The root of the chain a call serves. A key is the API key that started
- * it: `personal` keys charge the person who made them, every other key
- * (an agent's, an operator's, an old one nobody made) the agent's team.
+ * The root of the chain a call serves: who started it. A key is the API key
+ * that started it, a personal one kept with the person who made it. The root
+ * says which line of the agent's budget holds the call (admitsBudgetReserve),
+ * never whose account it is.
  */
 export type BudgetRoot =
   | { kind: "user"; userId: string }
@@ -17,19 +18,24 @@ export type BudgetRoot =
       keyKind: "personal" | "agent" | "operator";
       createdByUserId: string | null;
     }
-  // An allowed Slack bot's message: an outside request, charged as a key
-  // with no person.
+  // An allowed Slack bot's message: an outside request, as a key with no
+  // person.
   | { kind: "slack_bot" }
   | { kind: "none" };
 
+/**
+ * Whose account a reservation is held on. A new one is the agent's; `user`
+ * and `team` are read back from a reservation made before agents had
+ * accounts, which settles where it was held.
+ */
 export type BudgetOwner =
   | { kind: "user"; userId: string }
-  | { kind: "team"; teamId: string };
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string };
 
 /**
- * Where a call is charged, and the root kind kept beside it: a personal
- * key's call is `key` charged to a person. `owner` is null for a key or
- * an agent with no team.
+ * Where a call is charged, and the root kind kept beside it. `owner` is null
+ * for a call with no agent to charge.
  */
 export type BudgetChoice = {
   rootKind: BudgetRootKind;
@@ -37,31 +43,17 @@ export type BudgetChoice = {
 };
 
 /**
- * `agentTeamId` is the agent's team as the caller read it, null when it
- * has none to charge.
+ * Every call is charged to its agent, whoever started it. `agentId` is the
+ * agent as the caller read it, null when there is none.
  */
 export function chooseBudgetAccount(
   root: BudgetRoot,
-  agentTeamId: string | null,
+  agentId: string | null,
 ): BudgetChoice {
-  const team: BudgetOwner | null =
-    agentTeamId === null ? null : { kind: "team", teamId: agentTeamId };
-  switch (root.kind) {
-    case "user":
-      return { rootKind: "user", owner: { kind: "user", userId: root.userId } };
-    case "key":
-      return {
-        rootKind: "key",
-        owner:
-          root.keyKind === "personal" && root.createdByUserId !== null
-            ? { kind: "user", userId: root.createdByUserId }
-            : team,
-      };
-    case "slack_bot":
-      return { rootKind: "slack_bot", owner: team };
-    case "none":
-      return { rootKind: "none", owner: team };
-  }
+  return {
+    rootKind: root.kind,
+    owner: agentId === null ? null : { kind: "agent", agentId },
+  };
 }
 
 /** A turn's requester columns as stored, its credential unparsed. */
@@ -154,7 +146,7 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
 /**
- * Whether a team's budget, as read, takes the agent's own work: not without
+ * Whether an agent's budget, as read, takes its own work: not without
  * a limit, and not once a part of it has stopped that work. The judgment is
  * the one a reserve of nothing gets, read from the same account.
  */

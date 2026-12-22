@@ -1,14 +1,18 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { messageInputSchema } from "@werft-ai/contracts";
+import { PARAMS_WITHHELD } from "@werft-ai/observability";
 import type { CatalogProviderConfig } from "@werft-ai/platform";
+import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
 import {
   DEMO_SESSIONS,
   DemoClient,
   demoDataRefusal,
   finished,
+  runDemoData,
   signOutAll,
 } from "./demo-data.ts";
+import { failedQuery } from "./test-support/failed-query.ts";
 
 const local = {
   DEMO_ACCOUNTS: "local",
@@ -96,6 +100,32 @@ describe("DEMO_SESSIONS", () => {
     );
     expect(new Set(titles).size).toBe(titles.length);
     expect(DEMO_SESSIONS.length - titles.length).toBe(1);
+  });
+
+  // A scripted write waits for a person only if the policy sends its path to
+  // one; otherwise the seed times out waiting for the request.
+  test("a permission session writes where the policy asks a person", () => {
+    const sessions = DEMO_SESSIONS.filter((s) => s.outcome === "permission");
+    expect(sessions.length).toBeGreaterThan(0);
+    const globs = WORKSPACE_POLICY.sensitiveEditPaths
+      .filter((glob) => !WORKSPACE_POLICY.refused.editPaths.includes(glob))
+      .map((glob) => new Bun.Glob(glob));
+    for (const session of sessions) {
+      const spec = /GATE-SPEC (\{.*\})/.exec(session.message)?.[1] ?? "{}";
+      const steps = (
+        JSON.parse(spec) as {
+          steps?: { tool: string; input: { file_path?: string } }[];
+        }
+      ).steps;
+      const writes = (steps ?? []).filter(
+        (step) => step.tool === "Write" || step.tool === "Edit",
+      );
+      expect(writes.length).toBeGreaterThan(0);
+      for (const step of writes) {
+        const path = step.input.file_path ?? "";
+        expect(globs.some((glob) => glob.match(path))).toBe(true);
+      }
+    }
   });
 
   test("every message passes the API's message rule", () => {
@@ -238,4 +268,29 @@ describe("finished", () => {
       }
     },
   );
+});
+
+describe("runDemoData over connections it cannot read", () => {
+  test("refuses on stderr with the failed statement, never a parameter's value", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failure = await failedQuery(planted);
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const exitCode = process.exitCode;
+    try {
+      await runDemoData(local, async () => {
+        throw failure;
+      });
+      expect(process.exitCode).toBe(2);
+      const printed = stderr.mock.calls
+        .map((call) => call.map(String).join(" "))
+        .join("\n");
+      expect(printed).not.toContain(planted);
+      expect(printed).toBe(
+        `demo data refused: cannot read the connections: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+      );
+    } finally {
+      stderr.mockRestore();
+      process.exitCode = exitCode ?? 0;
+    }
+  });
 });

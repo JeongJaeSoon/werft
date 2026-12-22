@@ -26,7 +26,7 @@ import { hashPassword, hashWebSessionToken } from "../../auth.ts";
 import { MemoryAuthAttemptStore } from "../../auth-attempts.ts";
 import { PasswordChecks } from "../../password-checks.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { registerInviteRoutes, registerPublicInviteRoutes } from "./invites.ts";
 
 const createApiApp = recordRouteErrors("routes/access-control/invites.test.ts");
@@ -73,6 +73,7 @@ const WORKSPACE_ROW: IdentityWorkspace = {
   name: "Acme",
   settings: {},
   createdAt: new Date("2026-10-01T00:00:00.000Z"),
+  primaryOwnerUserId: null,
 };
 
 function inviteStore(overrides: Partial<InviteStore> = {}): InviteStore {
@@ -194,6 +195,8 @@ function app(
 }
 
 const owner = { Authorization: bearerFor(WORKSPACE) };
+// An API key, which the /v1 middleware turns away from these routes.
+const key = { Authorization: keyBearerFor(WORKSPACE) };
 
 function send(
   api: ReturnType<typeof app>,
@@ -319,6 +322,7 @@ describe("POST /v1/invites", () => {
       "/v1/invites",
       "POST",
       { email: "invitee@example.com", role: "member" },
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -351,7 +355,7 @@ describe("GET /v1/invites", () => {
     const response = await app(inviteStore(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/invites", { headers: owner });
+    }).request("/v1/invites", { headers: key });
     expect(response.status).toBe(403);
   });
 
@@ -365,8 +369,11 @@ describe("GET /v1/invites", () => {
 });
 
 describe("DELETE /v1/invites/{id}", () => {
-  const revoke = (api: ReturnType<typeof app>, id = INVITE) =>
-    api.request(`/v1/invites/${id}`, { method: "DELETE", headers: owner });
+  const revoke = (
+    api: ReturnType<typeof app>,
+    id = INVITE,
+    headers: Record<string, string> = owner,
+  ) => api.request(`/v1/invites/${id}`, { method: "DELETE", headers });
 
   test("revokes, and revoking twice is a no-op", async () => {
     expect((await revoke(app())).status).toBe(204);
@@ -404,6 +411,8 @@ describe("DELETE /v1/invites/{id}", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      INVITE,
+      key,
     );
     expect(response.status).toBe(403);
   });

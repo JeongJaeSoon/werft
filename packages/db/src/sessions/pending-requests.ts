@@ -25,7 +25,8 @@ import type {
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import {
-  REQUEST_CANCELLED_BY_AGENT_STOP,
+  isRequestStopReason,
+  REQUEST_STOP_REASONS,
   receiptActorOf,
 } from "@werft-ai/platform";
 import {
@@ -50,7 +51,7 @@ import {
   requestPlace,
   turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
-import { toolSummaryContext } from "../action/push-requests.ts";
+import { toolSummaryContext } from "../action/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import {
   findIdempotent,
@@ -74,6 +75,7 @@ import {
   earliestUnknownTurn,
 } from "./control-locks.ts";
 import {
+  type ContinuationSources,
   closeParkedGroup,
   continuationMessage,
   parkExpiryOutcome,
@@ -853,7 +855,8 @@ function classifierOf(
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   "servedTitle" | "directSourceDeletedAt" | "continuedSources"
->;
+> &
+  Pick<ContinuationSources, "notices">;
 
 /**
  * The pending requests, with the surface's part in sources: a request lists
@@ -959,8 +962,8 @@ export function createPostgresPendingRequests(
         closedReason:
           state !== "closed"
             ? null
-            : row.settledReason === REQUEST_CANCELLED_BY_AGENT_STOP
-              ? REQUEST_CANCELLED_BY_AGENT_STOP
+            : isRequestStopReason(row.settledReason)
+              ? row.settledReason
               : row.expired
                 ? ("expired" as const)
                 : SESSION_ENDED_STATES.has(row.admissionState)
@@ -1029,16 +1032,26 @@ export function createPostgresPendingRequests(
     },
 
     async listStopCancelled(ownerId, sessionId) {
-      const rows = await openRows(
-        db,
-        sources,
-        and(
-          eq(pendingRequests.sessionId, sessionId),
-          eq(sessions.ownerId, ownerId),
-          eq(pendingRequests.settledReason, REQUEST_CANCELLED_BY_AGENT_STOP),
-        ),
-      );
-      return Promise.all(rows.map((row) => listedRequest(db, row)));
+      // One read per reason, so each item says which stop cancelled it.
+      const listed = [];
+      for (const reason of REQUEST_STOP_REASONS) {
+        const rows = await openRows(
+          db,
+          sources,
+          and(
+            eq(pendingRequests.sessionId, sessionId),
+            eq(sessions.ownerId, ownerId),
+            eq(pendingRequests.settledReason, reason),
+          ),
+        );
+        for (const row of rows) {
+          listed.push({
+            ...(await listedRequest(db, row)),
+            closed_reason: reason,
+          });
+        }
+      }
+      return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
 
     async listOpenAcross(ownerId, limit, requestIds) {
@@ -1132,6 +1145,9 @@ export function createPostgresPendingRequests(
         ) {
           return { outcome: "source_deleted" };
         }
+        if (session.takeoverRequiredAt !== null) {
+          return { outcome: "awaiting_takeover" };
+        }
         // A preview goes on only for a person who still manages its agent,
         // whoever started it.
         if (
@@ -1166,8 +1182,11 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
-        if (pending.settledReason === REQUEST_CANCELLED_BY_AGENT_STOP) {
-          return { outcome: "emergency_stopped" };
+        if (isRequestStopReason(pending.settledReason)) {
+          return {
+            outcome: "emergency_stopped",
+            reason: pending.settledReason,
+          };
         }
         if (pending.answeredAt !== null) return { outcome: "expired" };
         // Only the draining turn's own question is still answered: a park

@@ -50,6 +50,12 @@ x-egress-ports:
 # session's image by them, so all three take these anchors. Empty is unset.
 # WORKER_IMAGES is passed only so setting it stops the stack: the scheduler
 # here always has WORKER_IMAGE, which a list does not run beside.
+# The level no worker is launched below: reduced, standard or highest. The api
+# refuses to move an agent below it and the scheduler holds a session that would
+# launch below it, so both take this one anchor. Compose prepares no runtime above
+# reduced, so a higher value holds every session it reaches.
+x-worker-lowest-isolation: &worker-lowest-isolation ${EXECUTION_WORKER_LOWEST_ISOLATION:-reduced}
+
 x-worker-runtimes:
   current: &worker-image-runtime ${WORKER_IMAGE_RUNTIME:-}
   previous: &worker-image-previous-runtime ${WORKER_IMAGE_PREVIOUS_RUNTIME:-}
@@ -134,6 +140,7 @@ services:
       - -c
       - |
         set -e
+        bun run apps/control-host/src/wiring/installation-config-carry.ts --before-migrate
         bun run --cwd packages/db db:migrate
         bun run packages/db/src/app-role.ts
         bun run apps/control-host/src/wiring/installation-config-carry.ts
@@ -180,19 +187,10 @@ services:
       EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-}
       CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}
       SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-}
-      # Carried once into every workspace's allowed addresses; no service
-      # reads it otherwise. Passed one release more so migrate carries it
-      # for an installation that skipped the release that did.
-      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       # Carried no more, nor read by the proxy: the console's packages
       # redirect hosts are the list. Passed one release more so migrate
       # names it as ignored.
       EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
-      # The trace collector's address, as the API reads it: its host is no
-      # allowed address, so the carry leaves it out.
-      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
     volumes:
       # From the checkout, over the image's own copy: an upgrade applies this
       # file first and the images role by role, so the role step must run in
@@ -326,10 +324,10 @@ services:
     logging: *logging
     profiles: ["apps"]
     # Docker's default 10s would SIGKILL a shutdown that may run to
-    # SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (35s + 5s,
+    # SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (3s + 35s + 5s,
     # apps/control-host/src/api/shutdown.ts); one open SSE stream is enough to use the
     # whole drain. Keep this above the sum.
-    stop_grace_period: 45s
+    stop_grace_period: 50s
     # No `init: true`: the image's own ENTRYPOINT is tini (apps/control-host/Dockerfile),
     # so the git helpers the checkpoint verifier orphans are reaped wherever
     # the image runs, not only here.
@@ -362,10 +360,6 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
-      # Read no more by the egress proxy: the API carries what it names,
-      # once, into every workspace's allowed addresses as private ones when
-      # it starts. Passed one release more for that.
-      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-}
       # /v1 takes API keys only; readiness fails on any other value. Issue one
       # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
@@ -374,6 +368,7 @@ services:
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images
+      EXECUTION_WORKER_LOWEST_ISOLATION: *worker-lowest-isolation
       <<: *installation-limits
       # The scheduler's, read only to say so: readiness and the console show
       # an installation whose worker workspaces have no kernel quota.
@@ -654,6 +649,7 @@ services:
       INSTALLATION_INSPECTED_PROJECT: ${COMPOSE_PROJECT_NAME}
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
+      EXECUTION_WORKER_LOWEST_ISOLATION: *worker-lowest-isolation
       <<: *installation-limits
       # Docker Desktop cannot carry a project quota, so the local stack opts out
       # a daemon on xfs+prjquota should set it back to `on`. Under `off` each

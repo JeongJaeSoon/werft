@@ -11,21 +11,15 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
-  createPostgresSessionControl,
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
   DatabaseIdentityStore,
   memberships,
   receipts,
   setupLinks,
   users,
   webSessions,
+  workspaces,
 } from "@werft-ai/db";
-import {
-  type LogRecord,
-  MemoryLogSink,
-  StructuredLogger,
-} from "@werft-ai/observability";
+import { type LogRecord, MemoryLogSink } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   createSessionService,
@@ -34,6 +28,11 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import {
+  SAMPLE_REPOSITORIES,
+  sessionDeps,
+  testApiApp,
+} from "../testing/api-app.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import {
   allowRepositories,
@@ -44,15 +43,11 @@ import {
   issueTestSetupToken as issueSetupToken,
   liveSetupToken,
 } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
+import type { createApiApp } from "./app.ts";
 import { hashWebSessionToken, WEB_SESSIONS_PER_USER } from "./auth.ts";
 import { MemoryAuthAttemptStore } from "./auth-attempts.ts";
 import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
@@ -86,6 +81,7 @@ integration("auth API on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
   let apiKey: string;
+  let keys: DatabaseApiKeyStore;
   let now = Date.now();
   const sink = new WaitableLogSink();
 
@@ -93,73 +89,53 @@ integration("auth API on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "auth" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const keys = new DatabaseApiKeyStore(db);
+    ({ app } = testApiApp(
+      db,
+      ({ db, logger }) => {
+        keys = new DatabaseApiKeyStore(db);
+        const catalog = testCatalog({ repositories: SAMPLE_REPOSITORIES });
+        const sessions = createSessionService({
+          ...sessionDeps(db),
+          authorization: createAuthorizationPolicy({
+            identity: schema.createDatabaseIdentityReader(db),
+            agents: schema.createDatabaseAgentAuthority(db),
+            credentials: schema.createPostgresCredentialBindingStore(db),
+            sessions: schema.createPostgresSessionShareStore(db),
+          }),
+          catalog,
+          releases: sessionReleases(db, catalog),
+        });
+        return {
+          keyStore: keys,
+          passwords: new PasswordChecks({
+            store: new MemoryAuthAttemptStore({ now: () => now }),
+          }),
+          routes: (router) => {
+            registerSessionRoutes(router, sessions);
+            registerEventRoutes(router, sessions, {
+              // No NOTIFY source here: a wait lasts until the stream ends.
+              wakeup: {
+                wait: (_, signal) =>
+                  new Promise((resolve) =>
+                    signal.addEventListener("abort", () => resolve(), {
+                      once: true,
+                    }),
+                  ),
+              },
+              keepaliveMs: KEEPALIVE_MS,
+              logger,
+            });
+          },
+        };
+      },
+      sink,
+    ));
     apiKey = (
       await issueApiKey(keys, {
         ownerId: "key-owner",
         scopes: [...SESSION_SCOPE_VALUES],
       })
     ).plaintext;
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [sink] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks({
-        store: new MemoryAuthAttemptStore({ now: () => now }),
-      }),
-      logger,
-    };
-    const catalog = testCatalog({
-      repositories: {
-        "sample-app": {
-          url: "https://example.invalid/app.git",
-          branch: "main",
-          auth: { kind: "github_app", registered: true } as const,
-        },
-      },
-    });
-    const sessions = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization: createAuthorizationPolicy({
-        identity: schema.createDatabaseIdentityReader(db),
-        agents: schema.createDatabaseAgentAuthority(db),
-        credentials: schema.createPostgresCredentialBindingStore(db),
-        sessions: schema.createPostgresSessionShareStore(db),
-      }),
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: sessionReleases(db, catalog),
-    });
-    app = createApiApp({
-      logger,
-      keyStore: keys,
-      identity,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, sessions);
-        registerEventRoutes(router, sessions, {
-          // No NOTIFY source here: a wait lasts until the stream ends.
-          wakeup: {
-            wait: (_, signal) =>
-              new Promise((resolve) =>
-                signal.addEventListener("abort", () => resolve(), {
-                  once: true,
-                }),
-              ),
-          },
-          keepaliveMs: KEEPALIVE_MS,
-          logger,
-        });
-      },
-    });
   }, 60_000);
 
   afterAll(async () => {
@@ -213,6 +189,11 @@ integration("auth API on PostgreSQL", () => {
     await db
       .insert(memberships)
       .values({ workspaceId, userId: keeperId, role: "admin" });
+    // The primary owner cannot be demoted or disabled, so it is the keeper.
+    await db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: keeperId })
+      .where(eq(workspaces.id, workspaceId));
     const [signedIn] = await db
       .select({ id: users.id })
       .from(users)

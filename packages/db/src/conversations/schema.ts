@@ -543,8 +543,8 @@ export const conversationTurnPermits = pgTable(
   {
     turnId: uuid("turn_id").$type<ConversationTurnId>().primaryKey(),
     tokenHash: bytea("token_hash").notNull(),
-    // The turn's root, as its calls are charged: the person when there is
-    // one (a personal key's maker for a key), its agent's team otherwise.
+    // The turn's root, as its calls are held to the agent's budget, and the
+    // person when there is one (a personal key's maker for a key).
     rootKind: text("root_kind").$type<BudgetRootKind>().notNull(),
     requesterUserId: uuid("requester_user_id"),
     // What each call may use.

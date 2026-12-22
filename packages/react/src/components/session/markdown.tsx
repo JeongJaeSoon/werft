@@ -232,7 +232,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           {table}
         </div>
       ) : (
-        <TableContainer key={key} label={ctx.tableLabel}>
+        <TableContainer key={key} label={ctx.tableLabel} framed={true}>
           {table}
         </TableContainer>
       );
@@ -272,7 +272,8 @@ export function Markdown({
     <div
       data-slot="markdown"
       className={cn(
-        "flex min-w-0 flex-col gap-2 text-control leading-[1.5] [overflow-wrap:anywhere]",
+        // A chat bubble keeps line ends (pre-wrap); in Markdown they are spaces.
+        "flex min-w-0 flex-col gap-2 whitespace-normal text-control leading-[1.5] [overflow-wrap:anywhere]",
         className,
       )}
     >

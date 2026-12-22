@@ -31,9 +31,9 @@ import {
   createPostgresPullRequests,
   insertPullRequestOutcome,
 } from "../action/pull-requests.ts";
-import { createPostgresPushRequests } from "../action/push-requests.ts";
 import { findPgError } from "../control-shared.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
+import { createPostgresPushRequests } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -54,6 +54,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
@@ -862,6 +863,7 @@ integration("achievement judgments on PostgreSQL", () => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
         const advanced = await advanceCheckpointPointer(tx, {
+          notices: slackSessionThreadNotices,
           fence,
           session: fenced.session,
           checkpoint: checkpoint(steps.length),

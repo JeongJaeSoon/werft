@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
+import {
+  EGRESS_DENIAL_HINTS,
+  EGRESS_DENIAL_REASONS,
+  type EgressDenialHint,
+  type EgressDenialReason,
+} from "@werft-ai/contracts";
 import type { EgressDenialReadStore } from "@werft-ai/platform";
-import { and, asc, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { pastAuditRetention } from "../access-control/index.ts";
+import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -22,36 +27,113 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 
+/** The longest a DNS name may be, and the most of a host a row keeps. */
+export const EGRESS_HOST_MAX_LENGTH = 253;
+
 /**
- * The most refusals one attempt records. The token rides in the engine's
- * environment, where its tools can read it, so a tool that loops over hosts
- * stops adding rows here rather than filling the table.
+ * A host as a row keeps it: one no name may be is refused before any
+ * connection, but its record stays, cut, and says it was.
  */
-export const EGRESS_DENIALS_PER_ATTEMPT = 50;
+export function storedEgressHost(host: string): {
+  host: string;
+  truncated: boolean;
+} {
+  // Counted as Postgres counts it (char_length), in code points.
+  const characters = Array.from(host);
+  return characters.length > EGRESS_HOST_MAX_LENGTH
+    ? {
+        host: characters.slice(0, EGRESS_HOST_MAX_LENGTH).join(""),
+        truncated: true,
+      }
+    : { host, truncated: false };
+}
 
 export type EgressDenialReport = {
   /** sha256 of the `egress_report` token the proxy read off the request. */
   tokenHash: Uint8Array;
   host: string;
   port: number;
+  /** Left out for a destination off the lists. */
+  reason?: Exclude<EgressDenialReason, "not_listed"> | undefined;
+  /** The method refused, of a request the proxy read. */
+  method?: string | undefined;
+  hint?: EgressDenialHint | undefined;
 };
 
 export type EgressDenialOutcome =
-  | { outcome: "recorded"; sessionId: string; turnId: number | null }
-  | { outcome: "duplicate" }
-  | { outcome: "over_limit" }
+  /** `recorded` a row of its own; `counted` on the row it came again to. */
+  | {
+      outcome: "recorded" | "counted";
+      sessionId: string;
+      turnId: number | null;
+    }
   /** Unknown, revoked, expired, or a token of another purpose. */
   | { outcome: "invalid_token" }
   /** The attempt ended, lost its lease, or no longer owns its session. */
   | { outcome: "stale" };
 
 /**
+ * Keeps one refusal: a row of its own the first time, and from then on the
+ * count and the last time of the row the same turn, destination, method and
+ * reason already have. No refusal is dropped and none past the first adds a
+ * row, so an attempt that loops over one address fills nothing. One
+ * statement, so two reports of the same refusal at once both count.
+ */
+export async function keepEgressDenial(
+  tx: Database,
+  refusal: {
+    sessionId: string;
+    attemptId: string;
+    turnId: number | null;
+    host: string;
+    port: number;
+    reason?: Exclude<EgressDenialReason, "not_listed"> | undefined;
+    method?: string | undefined;
+    hint?: EgressDenialHint | undefined;
+  },
+): Promise<"recorded" | "counted"> {
+  const stored = storedEgressHost(refusal.host);
+  // created_at's own default, so a first refusal's three times are one.
+  const at = sql<Date>`now()`;
+  const [row] = await tx
+    .insert(egressDenials)
+    .values({
+      id: randomUUID(),
+      sessionId: refusal.sessionId,
+      attemptId: refusal.attemptId,
+      turnId: refusal.turnId,
+      host: stored.host,
+      hostTruncated: stored.truncated,
+      port: refusal.port,
+      reason: refusal.reason ?? null,
+      method: refusal.method ?? null,
+      hint: refusal.hint ?? null,
+      firstAt: at,
+      lastAt: at,
+    })
+    .onConflictDoUpdate({
+      target: [
+        egressDenials.attemptId,
+        egressDenials.turnId,
+        egressDenials.host,
+        egressDenials.port,
+        egressDenials.method,
+        egressDenials.reason,
+      ],
+      // Read once the callers' session lock is held: a transaction that began
+      // before the row's did never puts the last time before the first.
+      set: { count: sql`${egressDenials.count} + 1`, lastAt: DB_NOW },
+    })
+    .returning({ count: egressDenials.count });
+  return row?.count === 1 ? "recorded" : "counted";
+}
+
+/**
  * Records one refusal the forward proxy reported, against the turn the
  * attempt is running now. The session and attempt rows are locked in the
  * order every gateway path takes them (lease-reconcile.ts), and everything is
  * judged again after the locks: a release, a revocation or a claim replay
- * that committed while this waited is seen. The attempt lock also orders
- * reports of one attempt, so the count and the insert see each other.
+ * that committed while this waited is seen.
  */
 export function recordEgressDenial(
   db: Database,
@@ -111,68 +193,35 @@ export function recordEgressDenial(
       .orderBy(desc(turns.id))
       .limit(1);
     const turnId = turn?.id ?? null;
-    const [held] = await tx
-      .select({ n: count() })
-      .from(egressDenials)
-      .where(eq(egressDenials.attemptId, token.attemptId));
-    if ((held?.n ?? 0) >= EGRESS_DENIALS_PER_ATTEMPT) {
-      return { outcome: "over_limit" };
-    }
-    const inserted = await tx
-      .insert(egressDenials)
-      .values({
-        id: randomUUID(),
-        sessionId: token.sessionId,
-        attemptId: token.attemptId,
-        turnId,
-        host: report.host,
-        port: report.port,
-      })
-      .onConflictDoNothing()
-      .returning({ id: egressDenials.id });
-    return inserted.length === 0
-      ? { outcome: "duplicate" }
-      : { outcome: "recorded", sessionId: token.sessionId, turnId };
+    const outcome = await keepEgressDenial(tx, {
+      sessionId: token.sessionId,
+      attemptId: token.attemptId,
+      turnId,
+      host: report.host,
+      port: report.port,
+      reason: report.reason,
+      method: report.method,
+      hint: report.hint,
+    });
+    return { outcome, sessionId: token.sessionId, turnId };
   });
 }
 
-/**
- * Refusals past their workspace's audit retention, by the rule the tool call
- * audits follow (expireByAuditRetention): a refusal is a record of what the
- * session tried, kept as long as the record of what it was allowed to do.
- * Unlike those tables the apps' role may delete these rows itself, so no
- * migration function stands in between.
- */
-export async function expireEgressDenials(
-  db: Database,
-  input: { limit: number; dryRun: boolean },
-): Promise<number> {
-  const expired = sql`
-    SELECT d.id FROM ${egressDenials} d
-    JOIN ${sessions} s ON s.id = d.session_id
-    WHERE ${pastAuditRetention(sql`d.created_at`, sql`s.workspace_id`)}
-    ORDER BY d.created_at
-    LIMIT ${input.limit}`;
-  const result = await db.execute<{ id: string }>(
-    input.dryRun
-      ? expired
-      : sql`DELETE FROM ${egressDenials} WHERE id IN (${expired} FOR UPDATE OF d SKIP LOCKED) RETURNING id`,
-  );
-  return rowsOf<{ id: string }>(result).length;
+/** The agent of the session's release; null for a session without one. */
+export async function sessionAgentOf(db: Database, sessionId: string) {
+  const [row] = await db
+    .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  return row?.agentId ?? null;
 }
 
 export function createPostgresEgressDenialRead(
   db: Database,
 ): EgressDenialReadStore {
   return {
-    async sessionAgent(sessionId) {
-      const [row] = await db
-        .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId))
-        .limit(1);
-      return row?.agentId ?? null;
-    },
+    sessionAgent: (sessionId) => sessionAgentOf(db, sessionId),
 
     async listOfSession({ sessionId, cursor: after, limit }) {
       const cursor = after ? decodeCreatedAtCursor(after) : null;
@@ -182,6 +231,9 @@ export function createPostgresEgressDenialRead(
           sequence: turns.sequence,
           host: egressDenials.host,
           port: egressDenials.port,
+          reason: egressDenials.reason,
+          method: egressDenials.method,
+          hint: egressDenials.hint,
           createdAt: egressDenials.createdAt,
           cursorAt: sql<string>`${egressDenials.createdAt}::text`,
         })
@@ -190,6 +242,16 @@ export function createPostgresEgressDenialRead(
         .where(
           and(
             eq(egressDenials.sessionId, sessionId),
+            // One line a turn and destination, the first refused there, as
+            // before a second method or reason got a row of its own.
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${egressDenials} AS earlier
+              WHERE earlier.attempt_id = ${egressDenials.attemptId}
+                AND earlier.turn_id IS NOT DISTINCT FROM ${egressDenials.turnId}
+                AND earlier.host = ${egressDenials.host}
+                AND earlier.port = ${egressDenials.port}
+                AND (earlier.created_at, earlier.id) < (${egressDenials.createdAt}, ${egressDenials.id})
+            )`,
             cursor
               ? sql`(${egressDenials.createdAt}, ${egressDenials.id}) > (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
               : undefined,
@@ -206,6 +268,9 @@ export function createPostgresEgressDenialRead(
           host: row.host,
           port: row.port,
           created_at: row.createdAt.toISOString(),
+          reason: row.reason ?? "not_listed",
+          ...(row.method === null ? {} : { method: row.method }),
+          ...(row.hint === null ? {} : { hint: row.hint }),
         })),
         nextCursor:
           rows.length > limit && last
@@ -226,14 +291,16 @@ type SummaryRow = {
   last_at: Date | string;
   cursor_at: string;
   denied_turns: number | string;
+  reasons: string[];
+  methods: string[];
+  hints: string[];
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 /**
  * A workspace's refusals folded into one line per agent, host and port,
- * read off the rows themselves (no table of their own), so a line goes when
- * audit retention takes its last row.
+ * read off the rows themselves (no table of their own).
  */
 async function summaries(
   db: Database,
@@ -261,12 +328,18 @@ async function summaries(
       .execute(
         sql`
         SELECT r.agent_id, r.host, r.port,
-          min(r.created_at) AS first_at, max(r.created_at) AS last_at,
-          max(r.created_at)::text AS cursor_at,
-          count(*)::int AS denied_turns
+          min(r.first_at) AS first_at, max(r.last_at) AS last_at,
+          max(r.last_at)::text AS cursor_at,
+          count(DISTINCT (r.attempt_id, r.turn_id))::int AS denied_turns,
+          array_agg(DISTINCT coalesce(r.reason, 'not_listed')) AS reasons,
+          array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
+          array_remove(array_agg(DISTINCT r.hint), NULL) AS hints
         FROM (
           SELECT ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
-            d.host, d.port, d.created_at
+            d.host, d.port, d.attempt_id, d.turn_id,
+            coalesce(d.first_at, d.created_at) AS first_at,
+            coalesce(d.last_at, d.created_at) AS last_at,
+            d.reason, d.method, d.hint
           FROM ${egressDenials} d
           JOIN ${sessions} ON ${sessions.id} = d.session_id
           WHERE ${sessions.workspaceId} = ${workspaceId}::uuid
@@ -277,9 +350,9 @@ async function summaries(
         ${
           cursor === null
             ? sql``
-            : sql`HAVING (max(r.created_at), coalesce(r.agent_id::text, ''), r.host, r.port) < (${cursor.last_at}::timestamptz, ${cursor.agent}, ${cursor.host}, ${cursor.port})`
+            : sql`HAVING (max(r.last_at), coalesce(r.agent_id::text, ''), r.host, r.port) < (${cursor.last_at}::timestamptz, ${cursor.agent}, ${cursor.host}, ${cursor.port})`
         }
-        ORDER BY max(r.created_at) DESC, coalesce(r.agent_id::text, '') DESC,
+        ORDER BY max(r.last_at) DESC, coalesce(r.agent_id::text, '') DESC,
           r.host DESC, r.port DESC
         LIMIT ${input.limit + 1}`,
       )
@@ -295,6 +368,10 @@ async function summaries(
       first_denied_at: iso(row.first_at),
       last_denied_at: iso(row.last_at),
       denied_turns: Number(row.denied_turns),
+      // Ordered here: the database's collation is not this order.
+      reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
+      methods: [...row.methods].sort(),
+      hints: EGRESS_DENIAL_HINTS.filter((one) => row.hints.includes(one)),
     })),
     nextCursor:
       rows.length > input.limit && last

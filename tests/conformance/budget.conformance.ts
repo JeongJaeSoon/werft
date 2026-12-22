@@ -1,5 +1,5 @@
-import { describe, expect } from "bun:test";
-import { Api, e2eStack, poll } from "../e2e/client.ts";
+import { afterAll, describe, expect } from "bun:test";
+import { Api, deleteMadeAgents, e2eStack, poll } from "../e2e/client.ts";
 import { docker, serviceContainer } from "./docker.ts";
 import { scenario, scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
@@ -18,6 +18,7 @@ const api = new Api(
   await e2eStack({ needsMessages: false, connectionId: engine.connectionId }),
 );
 const TIMEOUT = 600_000;
+afterAll(deleteMadeAgents);
 /** How long the slow session's provider call stays open. */
 const HELD_MS = 180_000;
 
@@ -139,11 +140,11 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
   scenario(
     engine,
     "provider_budget",
-    "two calls in flight on one person's account: the one past its limit is refused, the other runs and settles",
+    "two calls in flight on one agent's account: the one past its limit is refused, the other runs and settles",
     async () => {
       // A first session, with no limit, shows what one call holds and on
-      // which account: the suite's key is the owner's personal key, so the
-      // owner's own account, as root kind key.
+      // which account: the agent's, with the suite's key (the owner's
+      // personal key) kept as root kind key.
       const warm = scriptId("budget-warm");
       const warmed = await api.createSession(
         engine.prompt({ id: warm, commands: [], final: "warm" }),
@@ -156,7 +157,7 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
       // The proxy reports usage after the turn ends: wait for it settled.
       const held = await poll("the warm call settled", 60_000, async () => {
         const [row] = await sql(
-          `select r.workspace_id, a.owner_id, r.tokens, r.root_kind from budget_reservations r join budget_accounts a on a.id = r.account_id where a.owner_kind = 'user' and r.state = 'settled' and r.call_id in (select exchange_id::text from provider_usage where session_id = '${warmId}') order by r.tokens desc limit 1`,
+          `select r.workspace_id, a.owner_id, r.tokens, r.root_kind from budget_reservations r join budget_accounts a on a.id = r.account_id where a.owner_kind = 'agent' and r.state = 'settled' and r.call_id in (select exchange_id::text from provider_usage where session_id = '${warmId}') order by r.tokens desc limit 1`,
         );
         return row ?? null;
       });
@@ -165,13 +166,13 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
       const reserve = Number(tokens);
       expect(reserve).toBeGreaterThan(0);
       const [spent] = await sql(
-        `select spent_tokens + reserved_tokens from budget_accounts where owner_kind = 'user' and owner_id = '${ownerId}' order by period_start desc limit 1`,
+        `select spent_tokens + reserved_tokens from budget_accounts where owner_kind = 'agent' and owner_id = '${ownerId}' order by period_start desc limit 1`,
       );
       // Room for one more call's reserve and a little: a second call, even
       // one the engine asks again with a smaller reserve, does not fit.
       const limit = Number(spent) + reserve + 1_000;
       await sql(
-        `insert into budget_limits (workspace_id, subject, subject_id, tokens) values ('${workspaceId}', 'user', '${ownerId}', ${limit})`,
+        `insert into budget_limits (workspace_id, subject, subject_id, tokens) values ('${workspaceId}', 'agent', '${ownerId}', ${limit})`,
       );
       try {
         const slow = scriptId("budget-slow");
@@ -208,8 +209,8 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
         // the session's attention says whose account refused.
         expect((await api.session(secondId)).attention).toEqual({
           code: "BUDGET_EXCEEDED",
-          reason: "The requester's monthly budget account refused a model call",
-          budget_owner: "user",
+          reason: "The agent's monthly budget account refused a model call",
+          budget_owner: "agent",
         });
         expect(await engine.modelCalls(late)).toEqual([]);
         expect(await accountRefusals(secondId)).toBeGreaterThan(0);
@@ -227,13 +228,13 @@ describe(`budget account on ${engine.runtimeKind}`, () => {
         // is held any more.
         await poll("the slow call settled", 60_000, async () => {
           const [after] = await sql(
-            `select reserved_tokens from budget_accounts where owner_kind = 'user' and owner_id = '${ownerId}' order by period_start desc limit 1`,
+            `select reserved_tokens from budget_accounts where owner_kind = 'agent' and owner_id = '${ownerId}' order by period_start desc limit 1`,
           );
           return Number(after) === 0 ? true : null;
         });
       } finally {
         await sql(
-          `delete from budget_limits where subject = 'user' and subject_id = '${ownerId}'`,
+          `delete from budget_limits where subject = 'agent' and subject_id = '${ownerId}'`,
         );
       }
     },

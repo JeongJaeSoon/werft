@@ -4,6 +4,7 @@ import type {
   WorkspaceMcpNetwork,
   WorkspaceMcpRefreshDecision,
   WorkspaceMcpRefreshInput,
+  WorkspaceMcpSubject,
 } from "../ports/workspace-mcp-store.ts";
 import {
   refreshTokens,
@@ -110,8 +111,9 @@ export function createWorkspaceMcpCredentials({
   async function credentialFor(
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
   ): Promise<WorkspaceMcpCredential | null> {
-    const credential = await store.credentialOf(workspaceId, serverId);
+    const credential = await store.credentialOf(workspaceId, serverId, subject);
     if (credential?.kind !== "oauth") return credential;
     const at = now();
     if (
@@ -120,8 +122,8 @@ export function createWorkspaceMcpCredentials({
     ) {
       return credential;
     }
-    await store.refresh(workspaceId, serverId, decideRefresh(at));
-    const fresh = await store.credentialOf(workspaceId, serverId);
+    await store.refresh(workspaceId, serverId, subject, decideRefresh(at));
+    const fresh = await store.credentialOf(workspaceId, serverId, subject);
     if (
       fresh?.kind === "oauth" &&
       fresh.expiresAt !== null &&

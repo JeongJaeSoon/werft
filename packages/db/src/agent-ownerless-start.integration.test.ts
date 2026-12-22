@@ -11,7 +11,10 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
-import { createPostgresMemberStore } from "./index.ts";
+import {
+  createPostgresMemberStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
@@ -23,14 +26,12 @@ import {
   credentialBindings,
   memberships,
   memberTeams,
+  sessionShares,
   sessions,
   users,
   workspaces,
 } from "./schema.ts";
-import {
-  createPostgresSessionUnitOfWork,
-  lockedNotRunnable,
-} from "./sessions/postgres-unit-of-work.ts";
+import { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
@@ -588,6 +589,18 @@ integration("starting an ownerless agent on PostgreSQL", () => {
   async function started(by: Caller, releaseId: string) {
     const created = await create(by, releaseId);
     if (created.outcome !== "accepted") throw new Error(created.outcome);
-    return created.response.session_id;
+    // Only a private session waits for takeover when its requester is cut off.
+    const sessionId: string = created.response.session_id;
+    const [row] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    await db.insert(sessionShares).values({
+      sessionId,
+      ownerId: row!.workspaceId as string,
+      workspaceId: row!.workspaceId as string,
+      scope: "private",
+    });
+    return sessionId;
   }
 });

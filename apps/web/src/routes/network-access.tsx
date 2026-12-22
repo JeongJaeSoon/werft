@@ -6,6 +6,7 @@ import {
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
   EgressDestination,
+  EgressEntryMethod,
   ListEgressDenialSummariesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -49,6 +50,16 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { InspectedHttps } from "./network-access-ca.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
+import {
+  DenialLines,
+  IpNarrowedWarning,
+  NEW_ENTRY_RULES,
+  narrowsNothing,
+  patternRefusal,
+  RulesFields,
+  RulesLine,
+  rulesBody,
+} from "./network-access-rules.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const LIST = "/v1/workspace/egress-destinations";
@@ -82,6 +93,8 @@ type AddBody = {
   readonly port: number;
   readonly agent_id?: string;
   readonly acknowledge_private?: true;
+  readonly methods?: EgressEntryMethod[];
+  readonly path_patterns?: string[];
 };
 
 const networkAccessKey = (client: ApiClient) =>
@@ -114,7 +127,7 @@ function useDestinationWrite<V, R>(
   );
 }
 
-/** Settings > Agent connections > Allowed addresses: the workspace managers'. */
+/** Settings > Connections & tools > External addresses: the workspace managers'. */
 export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
@@ -180,6 +193,7 @@ function NetworkAccess() {
         </TabsContent>
         <TabsContent value="allowed">
           <div className="flex flex-col gap-[var(--werft-space-block)]">
+            <Text variant="sub">{t("networkAccess.otherPaths")}</Text>
             <OutcomeLine outcome={outcome} live />
             {destinations.isPending ? (
               <Skeleton width="60%" label={t("status.loading.title")} />
@@ -208,7 +222,7 @@ function NetworkAccess() {
                   <RowList
                     // The settings layout zeroes the row inset; a framed list needs it.
                     className="[--werft-row-padding-x:var(--werft-space-4)]"
-                    aria-label={t("networkAccess.title")}
+                    aria-label={t("networkAccess.tab.allowed")}
                   >
                     {shown.map((destination) => (
                       <DestinationRow
@@ -220,6 +234,7 @@ function NetworkAccess() {
                             : (names.get(destination.agent_id) ??
                               destination.agent_id)
                         }
+                        unnarrowed={narrowsNothing(destination, items, false)}
                         onOutcome={setOutcome}
                       />
                     ))}
@@ -248,11 +263,13 @@ function NetworkAccess() {
 function DestinationRow({
   destination,
   agentName,
+  unnarrowed,
   onOutcome,
 }: {
   readonly destination: EgressDestination;
   /** Null: the whole workspace. */
   readonly agentName: string | null;
+  readonly unnarrowed: boolean;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t, locale } = useI18n();
@@ -294,6 +311,9 @@ function DestinationRow({
           {destination.network === "private" ? (
             <Badge variant="amber">{t("networkAccess.private")}</Badge>
           ) : null}
+          {destination.host.startsWith("*.") ? (
+            <Badge>{t("networkAccess.wildcard")}</Badge>
+          ) : null}
         </div>
         <Text as="span" variant="meta">
           {t("networkAccess.createdBy", {
@@ -303,6 +323,12 @@ function DestinationRow({
             at: formatTimestamp(destination.created_at, locale),
           })}
         </Text>
+        <RulesLine row={destination} unnarrowed={unnarrowed} />
+        {destination.notice === "credential_route" ? (
+          <Text as="span" variant="meta">
+            {t("networkAccess.notice.credentialRoute")}
+          </Text>
+        ) : null}
       </RowLines>
       <RowAction
         variant="danger"
@@ -393,6 +419,7 @@ function RefusedAddresses({
                     last: formatTimestamp(line.last_denied_at, locale),
                   })}
                 </Text>
+                <DenialLines line={line} />
               </RowLines>
             </RowListItem>
           ))}
@@ -418,7 +445,10 @@ function AddDestination({
 }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
+  const [host, setHost] = useState("");
   const [port, setPort] = useState(String(DEFAULT_PORT));
+  const [rules, setRules] = useState(NEW_ENTRY_RULES);
+  const [noMethod, setNoMethod] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<AddBody | null>(null);
@@ -448,7 +478,7 @@ function AddDestination({
           return;
         }
         setPrivateAsk(null);
-        setError(text);
+        setError(patternRefusal(t, refusal, body?.path_patterns ?? []) ?? text);
       },
     },
   );
@@ -460,7 +490,12 @@ function AddDestination({
       onOpenChange={(next) => {
         setError(null);
         setPrivateAsk(null);
-        if (!next) setPort(String(DEFAULT_PORT));
+        setNoMethod(false);
+        if (!next) {
+          setHost("");
+          setPort(String(DEFAULT_PORT));
+          setRules(NEW_ENTRY_RULES);
+        }
         onOpenChange(next);
       }}
       pending={add.isPending}
@@ -472,11 +507,15 @@ function AddDestination({
       pendingLabel={t("networkAccess.form.pending")}
       onSubmit={(form) => {
         setError(null);
+        const narrowed = rulesBody(rules);
+        setNoMethod(narrowed === null);
+        if (narrowed === null) return;
         const agentId = String(form.get("agent_id") ?? "");
         add.mutate({
           host: String(form.get("host") ?? "").trim(),
           port: portNumber,
           ...(agentId === "" ? {} : { agent_id: agentId }),
+          ...narrowed,
         });
       }}
     >
@@ -484,6 +523,8 @@ function AddDestination({
         <FieldLabel>{t("networkAccess.form.host")}</FieldLabel>
         <Input
           name="host"
+          value={host}
+          onChange={(event) => setHost(event.currentTarget.value)}
           required
           maxLength={255}
           autoComplete="off"
@@ -523,6 +564,16 @@ function AddDestination({
           ))}
         </NativeSelect>
       </Field>
+      <RulesFields
+        draft={rules}
+        onChange={(draft) => {
+          setNoMethod(false);
+          setRules(draft);
+        }}
+        paths
+        invalid={noMethod}
+      />
+      <IpNarrowedWarning host={host} draft={rules} />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

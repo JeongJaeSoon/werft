@@ -1,14 +1,17 @@
 import type { AgentIdentityStore } from "../access-control/ports/agent-identity-store.ts";
-import type { TeamStore } from "../access-control/ports/team-store.ts";
+import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
 import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
-import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
-import type { RoutinePassDeps } from "./routine-pass.ts";
+import type {
+  RoutinePassDeps,
+  RoutineRunBlock,
+  RoutineRunPlace,
+} from "./routine-pass.ts";
 
 // An agent has one Slack app; its installs are few.
 const IDENTITIES_READ = 20;
@@ -17,10 +20,10 @@ const IDENTITIES_READ = 20;
  * Reads, for a routine, why none of its runs may open now, or where one
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
- * binding, the bot in it, and in a private channel the one who made the
- * routine), the team's budget. The channel's listen setting
- * and the agent's conversation switch are not asked: a person turned the
- * routine on, and nothing of it is heard in the channel.
+ * binding, the bot in it), the thread of a routine made in one, the agent's
+ * own budget. The channel's listen setting and the agent's conversation
+ * switch are not asked: a person turned the routine on, and nothing of it is
+ * heard in the channel.
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;
@@ -28,8 +31,13 @@ export function routineRunPlaces(deps: {
   bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
   places: Pick<JudgmentBufferStore, "place">;
   apps: Pick<SurfaceAppLookup, "findForAgent">;
-  members: Pick<ChannelMemberCheckable, "answerMembership">;
-  budgets: Pick<TeamStore, "getBudgetLimit">;
+  /** Why no run may work in the thread a routine was made in, as `routineRunThreads` reads it. */
+  thread(
+    routine: RoutineRecord,
+    threadTs: string,
+    place: RoutineRunPlace,
+  ): Promise<RoutineRunBlock | null>;
+  budgets: Pick<AgentBudgetStore, "get">;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
     const { workspaceId, agentId, installationId, channelId } = routine;
@@ -83,7 +91,11 @@ export function routineRunPlaces(deps: {
       channelId,
     });
     const lifecycleStop = lifecycleStopOf(place, live);
-    if (lifecycleStop === "agent_inactive" || live.emergencyStop != null) {
+    if (
+      lifecycleStop === "agent_inactive" ||
+      lifecycleStop === "workspace_stopped" ||
+      live.emergencyStop != null
+    ) {
       return { block: "agent_stopped" };
     }
     const handling = inboundHandling({
@@ -103,42 +115,22 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "place_unreachable" };
     }
-    // A private channel takes the routine of one who is in it now. Nothing
-    // is written there on a guess; only a Slack that may answer later is
-    // told apart, so that its silence does not stop the routine.
-    if (live.channelKind === "private_channel") {
-      const maker =
-        routine.createdByUserId === null
-          ? "not_member"
-          : await deps.members.answerMembership({
-              workspaceId,
-              agentId,
-              channelId,
-              userId: routine.createdByUserId,
-            });
-      if (maker === "unconfirmed") return { block: "membership_unconfirmed" };
-      if (maker !== "member") return { block: "place_unreachable" };
-    }
-    if (
-      !budgetTakesAgentWork(
-        await deps.budgets.getBudgetLimit(
-          workspaceId,
-          detail.agent.managing_team_id,
-        ),
-      )
-    ) {
+    const at: RoutineRunPlace = {
+      bindingId: live.id,
+      teamId: identity.teamId,
+      channelKind: live.channelKind,
+      ceiling: live.ceiling,
+      releaseId: release.id,
+      slackAppId: app.id,
+    };
+    const inThread =
+      routine.threadTs === null
+        ? null
+        : await deps.thread(routine, routine.threadTs, at);
+    if (inThread !== null) return { block: inThread };
+    if (!budgetTakesAgentWork(await deps.budgets.get(workspaceId, agentId))) {
       return { block: "budget_refused" };
     }
-    return {
-      block: null,
-      place: {
-        bindingId: live.id,
-        teamId: identity.teamId,
-        channelKind: live.channelKind,
-        ceiling: live.ceiling,
-        releaseId: release.id,
-        slackAppId: app.id,
-      },
-    };
+    return { block: null, place: at };
   };
 }

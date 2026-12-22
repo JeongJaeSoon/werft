@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
+import { classifyAddress } from "@werft-ai/system/ip-address";
+import { addressKey } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 
 /** Every address this host answers on: the listeners bind them all. */
@@ -8,6 +10,23 @@ export function interfaceAddresses(): string[] {
     (entries ?? []).map((entry) => entry.address),
   );
 }
+
+/**
+ * Whether `address` is this proxy's own right now. With a loopback
+ * interface every loopback address is: all of 127.0.0.0/8 arrives at the
+ * listeners, whichever of them the interface is given as.
+ */
+export const ownAddress =
+  (selfAddresses: () => readonly string[]) =>
+  (address: string): boolean => {
+    const own = selfAddresses();
+    const key = addressKey(address);
+    if (own.some((mine) => addressKey(mine) === key)) return true;
+    const loopback = (one: string) => classifyAddress(one) === "loopback";
+    return (
+      (loopback(address) || loopback(key ?? address)) && own.some(loopback)
+    );
+  };
 
 /**
  * How often the interfaces are read: an address taken on a network joined

@@ -10,9 +10,10 @@ import { Client } from "pg";
  * The role an installation's apps connect as. The migrating role owns the
  * tables; this one can read and write rows and nothing more, so a statement
  * that reaches the database through an app cannot read the server's files,
- * make a role, or change the schema. Nor can it delete an audit row, or change
- * a receipt past settling it. Run after every migrate: a table a migration
- * added is granted here. A superuser migrating role (Compose) also makes the
+ * make a role, or change the schema. Nor can it delete an audit row, change
+ * a receipt past settling it, take down the mark of an audit row not yet
+ * exported, or undo the export's start. Run after every migrate: a table a
+ * migration added is granted here. A superuser migrating role (Compose) also makes the
  * role and puts back its password, connection limit and stored settings; any
  * other (the chart's, on a managed database) may not, so the operator makes
  * the role, and this run refuses one that holds more than a login.
@@ -77,19 +78,100 @@ const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
 const SCRAM_ITERATIONS = 4096;
 const LOCK_KEY = "db:app-role";
 /**
- * The audit tables, each with the function that deletes its rows past
- * retention. A receipt is never deleted.
+ * The comment the kept-rows migration puts on the retention functions. The
+ * check reads it as an exact string: a later migration that rewrites this
+ * comment must not change its text, or egress_denials gets its DELETE back
+ * without any error.
  */
-const AUDIT_TABLES: readonly { table: string; expire: string | null }[] = [
-  { table: "receipts", expire: null },
-  { table: "authz_decisions", expire: "authz_decisions_expire(integer)" },
-  { table: "tool_call_audits", expire: "tool_call_audits_expire(integer)" },
+const KEPT_MARK = "audit rows kept: deletes nothing";
+/**
+ * The audit tables, none of whose rows is ever deleted. A release before
+ * deleted some itself, and this file runs under that release's image too, so
+ * a table's right stays until the migration that stopped that release's
+ * deleting has left its sign: the function named, and the comment on it when
+ * one is named.
+ *
+ * A missing function reads as that earlier release. The release that drops
+ * authz_decisions_expire and tool_call_audits_expire must therefore set these
+ * three `after` entries to null in the same change, or the tables are granted
+ * DELETE again once the functions are gone.
+ */
+const AUDIT_TABLES: readonly {
+  table: string;
+  after: { fn: string; mark: string | null } | null;
+}[] = [
+  { table: "receipts", after: null },
+  { table: "authz_decision_repeats", after: null },
+  {
+    table: "authz_decisions",
+    after: { fn: "authz_decisions_expire(integer)", mark: null },
+  },
+  {
+    table: "tool_call_audits",
+    after: { fn: "tool_call_audits_expire(integer)", mark: null },
+  },
+  {
+    table: "egress_denials",
+    after: { fn: "authz_decisions_expire(integer)", mark: KEPT_MARK },
+  },
+  { table: "egress_accesses", after: null },
+  { table: "launch_plans", after: null },
 ];
 /**
  * What settling a receipt writes: what became of the operation and when.
  * What the operation was, whom it was for, who asked and when stay as written.
  */
 const RECEIPT_SETTLE_COLUMNS = ["status", "result", "error", "updated_at"];
+/**
+ * What a launch plan fills in once: the launch it was used for, the time a
+ * newer plan replaced it, and the launch record the reservation and the claim
+ * add. What it decided stays as written.
+ */
+const LAUNCH_PLAN_FILL_COLUMNS = [
+  "worker_launch_id",
+  "superseded_at",
+  "generation",
+  "image",
+  "runtime_class_name",
+  "disk",
+  "extensions",
+  "launched_at",
+];
+/**
+ * What the role loses on the audit export's tables and its version sequence.
+ * A mark says an audit row is not yet in the bucket: a trigger puts it up,
+ * and it comes down only through audit_export_confirm, which records the
+ * bundle that holds the row; a bundle is written by that function alone.
+ * Both run by their owner's right. So the role reads the two tables and adds
+ * marks (for the rows from before the triggers), and the sequence only
+ * counts on for it. The start, without which the triggers mark nothing, is
+ * written by audit_export_start alone, and how far the rows from before are
+ * marked by audit_export_start and audit_export_backlog alone: the role reads
+ * both.
+ */
+const AUDIT_EXPORT_REVOKES: readonly {
+  kind: "TABLE" | "SEQUENCE";
+  name: string;
+  rights: string;
+}[] = [
+  { kind: "TABLE", name: "audit_export_marks", rights: "UPDATE, DELETE" },
+  {
+    kind: "TABLE",
+    name: "audit_export_bundles",
+    rights: "INSERT, UPDATE, DELETE",
+  },
+  {
+    kind: "TABLE",
+    name: "audit_export_start",
+    rights: "INSERT, UPDATE, DELETE",
+  },
+  {
+    kind: "TABLE",
+    name: "audit_export_backfills",
+    rights: "INSERT, UPDATE, DELETE",
+  },
+  { kind: "SEQUENCE", name: "audit_export_version_seq", rights: "UPDATE" },
+];
 
 /**
  * What PostgreSQL stores for a SCRAM-SHA-256 password. Made here so the
@@ -382,17 +464,19 @@ export async function ensureAppRole(
     await refuseOwned(db, role, found.migrating);
     for (const statement of grants(role)) await db.query(statement);
     const noDelete: string[] = [];
-    for (const { table, expire } of AUDIT_TABLES) {
-      // The release before deletes expired rows itself, and until its
-      // successor's migration has made the function the right stays: this
-      // file runs under that release's image too.
-      if (expire !== null) {
-        const made = await db.query(
-          "SELECT to_regprocedure($1) IS NOT NULL AS made",
-          [`public.${expire}`],
-        );
-        if (!(made.rows[0] as { made: boolean }).made) continue;
-      }
+    for (const { table, after } of AUDIT_TABLES) {
+      // A table may not exist yet under the release before: this file runs
+      // under that release's image too.
+      const made =
+        after === null
+          ? await db.query("SELECT to_regclass($1) IS NOT NULL AS made", [
+              `public.${table}`,
+            ])
+          : await db.query(
+              "SELECT to_regprocedure($1) IS NOT NULL AND ($2::text IS NULL OR obj_description(to_regprocedure($1), 'pg_proc') = $2) AS made",
+              [`public.${after.fn}`, after.mark],
+            );
+      if (!(made.rows[0] as { made: boolean }).made) continue;
       await db.query(`REVOKE DELETE ON public.${table} FROM ${role}`);
       noDelete.push(table);
     }
@@ -402,6 +486,28 @@ export async function ensureAppRole(
     await db.query(
       `GRANT UPDATE (${RECEIPT_SETTLE_COLUMNS.join(", ")}) ON public.receipts TO ${role}`,
     );
+    // The release before has no such table, and this file runs under its
+    // image too.
+    const plans = await db.query("SELECT to_regclass($1) IS NOT NULL AS made", [
+      "public.launch_plans",
+    ]);
+    if ((plans.rows[0] as { made: boolean }).made) {
+      await db.query(`REVOKE UPDATE ON public.launch_plans FROM ${role}`);
+      await db.query(
+        `GRANT UPDATE (${LAUNCH_PLAN_FILL_COLUMNS.join(", ")}) ON public.launch_plans TO ${role}`,
+      );
+    }
+    for (const { kind, name, rights } of AUDIT_EXPORT_REVOKES) {
+      // The release before has none of these, and this file runs under its
+      // image too.
+      const made = await db.query(
+        "SELECT to_regclass($1) IS NOT NULL AS made",
+        [`public.${name}`],
+      );
+      if (!(made.rows[0] as { made: boolean }).made) continue;
+      await db.query(`REVOKE ${rights} ON ${kind} public.${name} FROM ${role}`);
+      if (kind === "TABLE") noDelete.push(name);
+    }
     await refuseOtherRights(db, role, noDelete);
     await db.query("COMMIT");
   } catch (error) {

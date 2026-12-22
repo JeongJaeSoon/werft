@@ -141,6 +141,9 @@ describe("ConversationTools", () => {
       instructions: "Sum up the day's failed builds.",
       schedule: { kind: "daily", time: "09:00" },
       time_zone: "Asia/Seoul",
+      proposals: [
+        { title: "Write it", goal: "write the report", done_when: "it is out" },
+      ],
     };
     // Fields a decision may leave out, each tool's own, and those the runtime
     // folds into a proposal's body before the contract reads it.
@@ -306,6 +309,23 @@ describe("ConversationTools", () => {
       text: "Refused (tool_not_allowed); this is not the turn's decision.",
       isError: true,
     });
+    expect(t.decision("key-1")).toBeUndefined();
+  });
+
+  test("a repository the agent may not use sends the model to list_repositories", async () => {
+    const { t } = tools(
+      () => ({ outcome: "read", text: "{}" }),
+      () => ({ outcome: "refused", reason: "unknown_repository" }),
+    );
+    t.hold("key-1", turn);
+    const answer = await callOf(t, "key-1", "spawn_task", {
+      goal: "g",
+      done_when: "d",
+      repository: "nothing",
+      reason: "r",
+    });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("list_repositories");
     expect(t.decision("key-1")).toBeUndefined();
   });
 });

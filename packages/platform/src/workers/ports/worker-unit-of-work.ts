@@ -3,9 +3,11 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  CheckpointRequest,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
+  LaunchRecord,
   MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
@@ -137,6 +139,9 @@ export type WorkerBinding = {
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
+  // The agent instructions the session follows now (`sessionAgentsMd`), read
+  // at every claim. Null, or absent, when there are none.
+  agentsMd?: string | null;
   // `pluginName`: the plugin name the engine is given instead of the
   // bundle's own (`pluginNamesApart`), worked out again at every claim.
   extensions?: readonly (SessionExtension & { pluginName?: string })[] | null;
@@ -223,6 +228,10 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The fingerprints of the authorities the claim hands the worker
+  // (`egress_trust`), kept on the attempt as what it trusts; absent when it
+  // hands none.
+  egressCaFingerprints?: string[];
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -283,7 +292,10 @@ export type EgressAuthorization =
   // The attempt still owns its session, but the turn it was handed last was
   // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
   // accepted. Its next turn, on the same attempt, goes out again.
-  | { outcome: "turn_stopped"; sessionId: string; attemptId: string };
+  | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
+  // The attempt still owns its session, but an admin emergency-stopped the
+  // session's whole workspace: nothing goes out until it is turned on again.
+  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is
@@ -448,6 +460,8 @@ export type DeliveredInput = {
    * an older API handed out has none: nobody judged its place, so it is `off`.
    */
   memoryAccess: MemoryAccess;
+  /** The agent's instructions changed since the session's previous turn. */
+  preface?: { agents_md: string | null };
 };
 export type NextInputResult =
   | {
@@ -464,6 +478,18 @@ export type NextInputResult =
        * has spent its budget. The worker should release its slot.
        */
       blocked?: "BUDGET_EXCEEDED";
+      /**
+       * A seat handover was asked of the attempt's launch and no turn waits:
+       * the worker stops its background work, captures, and goes or stays.
+       */
+      stopBackground?: true;
+      /**
+       * A seat handover is asked of the attempt's launch, and another
+       * transaction held the launch row: nothing was read of the ask and
+       * nothing handed out. The poll reads again at its next wake, a short
+       * interval on, and not a whole long wait later.
+       */
+      handoverUnread?: true;
     }
   | FenceRejection;
 export type NextInputPendingInput = {
@@ -640,10 +666,17 @@ export type CheckpointStateInput = {
   // With `workspace_too_large`: the limit the thread is told the workspace
   // went over, when that reason is first recorded.
   workspaceLimitBytes?: number;
+  // The runtime's verdict as sent: a size refusal's detail tells the thread
+  // what went over, when it reads as one.
+  preparation?: CheckpointRequest["preparation"];
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;
 };
+export type LaunchContents = Pick<
+  LaunchRecord,
+  "disk" | "skills" | "mcp_servers"
+>;
 export type ExtensionsStateInput = { fence: WorkerFence; now: Date };
 export type ExtensionsStateResult =
   | {
@@ -805,6 +838,12 @@ export type ConfirmExecutionGoneResult = {
 
 export interface WorkerUnitOfWork {
   claimAtomic(input: ClaimInput): Promise<ClaimResult>;
+  /**
+   * Completes the launch record of an execution with what its claim handed
+   * out. Only the first claim writes it, and a launch no plan reserved has
+   * no record.
+   */
+  recordLaunch(input: LaunchContents & { executionId: string }): Promise<void>;
   // Expiry is judged on the storage clock, so no caller time is taken.
   resolveCredential(tokenHash: Uint8Array): Promise<ResolvedCredential>;
   // The egress proxy's check, on every request: the token is live for this

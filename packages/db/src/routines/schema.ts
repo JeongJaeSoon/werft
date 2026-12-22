@@ -2,6 +2,8 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  LookAroundSource,
+  RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -15,6 +17,7 @@ import type {
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -40,9 +43,14 @@ import { sqlList } from "../schema-shared.ts";
 
 type RoutineProposalState = "open" | "started" | "expired";
 
+const ROUTINE_KIND_VALUES = [
+  "task",
+  "look_around",
+] as const satisfies readonly RoutineKind[];
 export const ROUTINE_STATE_VALUES = [
   "on",
   "paused",
+  "ended",
   "deleted",
 ] as const satisfies readonly RoutineState[];
 export const ROUTINE_PAUSED_REASON_VALUES = [
@@ -65,6 +73,9 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "thread_work_stopped",
   "budget_refused",
   "membership_unconfirmed",
+  "unchanged",
+  "source_unreadable",
+  "awaited_input",
 ] as const satisfies readonly RoutineSkipReason[];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",
@@ -80,7 +91,8 @@ const SLACK_TS = "'^[0-9]{1,20}\\.[0-9]{1,20}$'";
 
 /**
  * An agent's task on a schedule, posting in a Slack channel of its install:
- * under a new notice each run, or in one thread when `thread_ts` is set.
+ * under a new notice each run, or in one thread when `thread_ts` is set. A
+ * look-around one only reads its `sources` and is made in a channel.
  * Deleting keeps the row, so its runs stay its record.
  */
 export const routines = pgTable(
@@ -101,10 +113,16 @@ export const routines = pgTable(
     channelId: text("channel_id").notNull(),
     threadTs: text("thread_ts"),
     runTokenMax: bigint("run_token_max", { mode: "number" }),
+    kind: text().$type<RoutineKind>().notNull().default("task"),
+    // A look-around routine's watched places; null on a task routine.
+    sources: jsonb().$type<LookAroundSource[]>(),
     state: text().$type<RoutineState>().notNull(),
     pausedReason: text("paused_reason").$type<RoutinePausedReason>(),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
     consecutiveMisses: integer("consecutive_misses").notNull().default(0),
+    // False on a routine of a release that did not ask for its maker in a
+    // private channel when it was turned on: its next run time asks.
+    makerChecked: boolean("maker_checked").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -128,6 +146,11 @@ export const routines = pgTable(
     check(
       "routines_value_check",
       sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,
+    ),
+    // CASE, not AND: Postgres may read the array length of a non-array first.
+    check(
+      "routines_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND CASE WHEN jsonb_typeof(${table.sources}) = 'array' THEN jsonb_array_length(${table.sources}) >= 1 ELSE false END ELSE ${table.sources} IS NULL END`,
     ),
     check(
       "routines_run_token_max_check",
@@ -252,6 +275,17 @@ export const routineRuns = pgTable(
       .notNull()
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // Not written any more: a routine's GitHub writes are not refused for
+    // being a routine's. The column stays so no migration drops it.
+    githubWriteBlockedAt: timestamp("github_write_blocked_at", {
+      withTimezone: true,
+    }),
+    // A skipped run only: the work it would have joined was paused on a
+    // request nobody answered when its time came.
+    awaitingInput: boolean("awaiting_input").notNull().default(false),
+    // A look-around run only: the mark of change each place it watches had
+    // when its time came, which the next time compares with.
+    marks: jsonb().$type<{ sourceId: string; mark: string | null }[]>(),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

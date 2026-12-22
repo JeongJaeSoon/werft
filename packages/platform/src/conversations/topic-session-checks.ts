@@ -1,5 +1,6 @@
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
+  type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -12,6 +13,7 @@ type Seen = {
   topic: TopicRef;
   /** The topic's turn this process last handed out. */
   turnId: ConversationTurnId;
+  runtimeId: ConversationRuntimeId;
   /** The conversation's last admin delete when the turn was handed out; NaN when unread. */
   recordsDeletedAt: number | null;
   handedOutAt: number;
@@ -33,9 +35,9 @@ type Seen = {
  * The control host's half of a topic session's lifetime, in this process's
  * memory: for each topic, what its live session may have read. When a
  * runtime takes a turn, the turn gets the context a new session would start
- * from, assembled then, and `keep` only when the topic's last turn ended
- * within the idle time, as the last of the topic's turns, and none of what
- * its session read was deleted since; what that turn's tools read is in its
+ * from, assembled then, and `keep` only when the topic's last turn went to
+ * the same runtime, ended within the idle time, and none of what its session
+ * read was deleted since. What that turn's tools read is in its
  * row, as another API process may have served them. A turn given repository
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
@@ -80,6 +82,7 @@ export function createTopicSessionChecks(deps: {
   async function goesOnWith(
     entry: Seen | undefined,
     turnId: ConversationTurnId,
+    runtimeId: ConversationRuntimeId,
     recordsDeletedAt: number | null,
     repositoryReads: string | null,
   ): Promise<SourceKey[] | null> {
@@ -87,6 +90,7 @@ export function createTopicSessionChecks(deps: {
     if (entry === undefined || entry.endedAt === null || entry.overflow) {
       return null;
     }
+    if (entry.runtimeId !== runtimeId) return null;
     // Null, unread either time, is equal to nothing.
     if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
       return null;
@@ -124,6 +128,7 @@ export function createTopicSessionChecks(deps: {
     /** The turn as the runtime is handed it, its topic's session checked now. */
     async handOut(
       turn: ConversationRuntimeTurn,
+      runtimeId: ConversationRuntimeId,
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
       sweep(at);
@@ -147,6 +152,7 @@ export function createTopicSessionChecks(deps: {
       const held = await goesOnWith(
         entry,
         turn.turn_id,
+        runtimeId,
         recordsDeletedAt,
         repositoryReads,
       );
@@ -170,6 +176,7 @@ export function createTopicSessionChecks(deps: {
         seen.set(topicId, {
           topic,
           turnId: turn.turn_id,
+          runtimeId,
           recordsDeletedAt,
           handedOutAt: at,
           keys: [],
@@ -188,6 +195,7 @@ export function createTopicSessionChecks(deps: {
       seen.set(topicId, {
         topic,
         turnId: turn.turn_id,
+        runtimeId,
         recordsDeletedAt,
         handedOutAt: at,
         keys: merged.keys,

@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { SessionScope } from "@werft-ai/contracts";
-import {
-  createWorkerGateway,
-  type IdentityReader,
-  type Principal,
-  type WorkerGateway,
-  type WorkerPrincipal,
+import type {
+  IdentityReader,
+  Principal,
+  WorkerGateway,
 } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -21,15 +19,17 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import {
   createPostgresMemberStore,
   createPostgresSchedulerStore,
-  createPostgresWorkerUnitOfWork,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agents,
   apiKeys,
+  controlIntents,
   memberships,
   passwordResets,
   receipts,
+  sessionShares,
   sessions,
   turns,
   unassignedSessions,
@@ -37,18 +37,23 @@ import {
   webSessions,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
-import { launchSession, TEST_QUEUE, waitingIds } from "./testing/launches.ts";
+import { TEST_WORKER_OPTIONS, testWorkerGateway } from "./testing/gateway.ts";
+import { planLaunchFor, TEST_QUEUE, waitingIds } from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
 import { listenForWakes } from "./testing/session-wakes.ts";
 import {
+  claimLaunch,
+  receiptRow as readReceipt,
+  sessionRow as readSession,
+} from "./testing/sessions.ts";
+import {
   fixtureRelease,
   releaseSpecColumns,
+  sampleAppSessionCatalog,
   TEST_CONNECTION_ID,
   TEST_MODEL,
-  testSessionCatalog,
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -73,37 +78,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "members_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        models: ["claude-sonnet-5"],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 5_000,
-        sleep: async () => {},
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
+      options: { ...TEST_WORKER_OPTIONS, leaseTtlMs: 5_000 },
     });
   }, 60_000);
 
@@ -147,14 +123,14 @@ integration("members, identity and takeover on PostgreSQL", () => {
   async function key(
     workspaceId: string,
     options: {
-      personalFor?: string;
+      createdBy?: string;
       expiresAt?: Date;
       scopes?: SessionScope[];
     } = {},
   ) {
     const id = randomUUID();
     // Without a person, the key is an agent's: no key reaches a workspace.
-    const agentId = options.personalFor === undefined ? randomUUID() : null;
+    const agentId = options.createdBy === undefined ? randomUUID() : null;
     if (agentId !== null) {
       await fixtureAgent(db, {
         id: agentId,
@@ -195,7 +171,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       workspaceId,
       scopes: options.scopes ?? ALL_SCOPES,
       ...(agentId === null
-        ? { kind: "personal", createdByUserId: options.personalFor }
+        ? { kind: "personal", createdByUserId: options.createdBy }
         : { kind: "agent", agentId }),
       ...(options.expiresAt === undefined
         ? {}
@@ -273,6 +249,20 @@ integration("members, identity and takeover on PostgreSQL", () => {
     return result.response;
   }
 
+  /** A session only its creator reaches: disabling them freezes it. */
+  async function createPrivateSession(principal: Principal) {
+    const created = await createSession(principal);
+    const { workspaceId } = await readSession(db, created.session_id);
+    if (!workspaceId) throw new Error("no workspace");
+    await db.insert(sessionShares).values({
+      sessionId: created.session_id,
+      ownerId: principal.ownerId,
+      workspaceId,
+      scope: "private",
+    });
+    return created;
+  }
+
   function append(principal: Principal, sessionId: string) {
     return createPostgresSessionUnitOfWork(db).appendInputAtomic({
       limits: { storageLimitBytes: 1e15 },
@@ -284,17 +274,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
     });
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
-
-  async function receiptRow(id: string) {
-    const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
-    if (!row) throw new Error("receipt vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
+  const receiptRow = (id: string) => readReceipt(db, id);
 
   // Authorization reads the membership before the write transaction opens;
   // an offboarding that commits in between must not let the write through.
@@ -399,7 +380,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const service = await key(ws);
-      const personal = await key(ws, { personalFor: owner });
+      const personal = await key(ws, { createdBy: owner });
 
       const byService = await createSession(
         asKey(ws, service, null),
@@ -452,7 +433,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     test("a personal key stops with its creator while a service key keeps working", async () => {
       const ws = await workspace();
       const creator = await member(ws, "member");
-      const personal = await key(ws, { personalFor: creator });
+      const personal = await key(ws, { createdBy: creator });
       const service = await key(ws);
 
       const before = await reader().reread(keySubject(personal, ws));
@@ -561,9 +542,9 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const leaver = await member(ws, "member");
       const cookie = await webSession(leaver);
       const ownerCookie = await webSession(owner);
-      const personal = await key(ws, { personalFor: leaver });
+      const personal = await key(ws, { createdBy: leaver });
       const service = await key(ws);
-      const asked = await createSession(asUser(ws, leaver));
+      const asked = await createPrivateSession(asUser(ws, leaver));
       const ownersOwn = await createSession(asUser(ws, owner));
 
       const result = await offboardBy(ws, leaver);
@@ -575,7 +556,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
           revokedWebSessions: 1,
           revokedPersonalKeys: 1,
           revokedLinkedAccounts: 0,
-          sessionsAwaitingTakeover: 1,
+          sessionsFrozen: 1,
+          turnsStopped: 1,
         },
       });
 
@@ -685,7 +667,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     test("restoring the membership does not bring a personal key back", async () => {
       const ws = await workspace();
       const leaver = await member(ws, "member");
-      const personal = await key(ws, { personalFor: leaver });
+      const personal = await key(ws, { createdBy: leaver });
       await offboardBy(ws, leaver);
       await db
         .update(memberships)
@@ -757,7 +739,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
           revoked_web_sessions: 0,
           revoked_personal_keys: 0,
           revoked_linked_accounts: 0,
-          sessions_awaiting_takeover: 0,
+          sessions_frozen: 0,
+          turns_stopped: 0,
         },
       });
       const before = await db.$count(receipts);
@@ -790,8 +773,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const owner = await member(ws, "admin");
       const target = await member(ws, "member");
       const cookie = await webSession(target);
-      const personal = await key(ws, { personalFor: target });
-      const asked = await createSession(asUser(ws, target));
+      const personal = await key(ws, { createdBy: target });
+      const asked = await createPrivateSession(asUser(ws, target));
       await setAccess(ws, owner, target);
 
       const on = await setAccess(ws, owner, target, { disabled: false });
@@ -817,7 +800,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const target = await member(ws, "member");
-      const asked = await createSession(asUser(ws, target));
+      const asked = await createPrivateSession(asUser(ws, target));
       await setAccess(ws, owner, target);
       await setAccess(ws, owner, target, { scope: "account" });
       expect(await setAccess(ws, owner, target, { disabled: false })).toEqual({
@@ -847,8 +830,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
       await db
         .insert(memberships)
         .values({ workspaceId: other, userId: target, role: "member" });
-      const here = await createSession(asUser(ws, target));
-      const there = await createSession(asUser(other, target));
+      const here = await createPrivateSession(asUser(ws, target));
+      const there = await createPrivateSession(asUser(other, target));
       await setAccess(ws, owner, target);
       await setAccess(other, otherOwner, target);
       // Live again there without a release, as an accepted invite leaves it.
@@ -948,9 +931,9 @@ integration("members, identity and takeover on PostgreSQL", () => {
       await db
         .insert(memberships)
         .values({ workspaceId: other, userId: owner, role: "admin" });
-      const here = await key(ws, { personalFor: target });
-      const there = await key(other, { personalFor: target });
-      const asked = await createSession(asUser(other, target));
+      const here = await key(ws, { createdBy: target });
+      const there = await key(other, { createdBy: target });
+      const asked = await createPrivateSession(asUser(other, target));
       expect(
         await setAccess(ws, owner, target, { scope: "account" }),
       ).toMatchObject({
@@ -960,7 +943,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
           revokedWebSessions: 1,
           revokedPersonalKeys: 2,
           revokedLinkedAccounts: 0,
-          sessionsAwaitingTakeover: 1,
+          sessionsFrozen: 1,
+          turnsStopped: 1,
         },
       });
       const [account] = await db
@@ -1026,22 +1010,31 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const leaver = await member(ws, "member");
-      const created = await createSession(asUser(ws, leaver));
+      const created = await createPrivateSession(asUser(ws, leaver));
       await offboardBy(ws, leaver);
       return { ws, owner, leaver, sessionId: created.session_id };
     }
 
     test("takes no new message and is never dispatched", async () => {
       const { ws, owner, sessionId } = await awaiting();
+      // Nobody but its creator reaches a private session.
       expect(await append(asUser(ws, owner), sessionId)).toEqual({
-        outcome: "awaiting_takeover",
+        outcome: "not_found",
       });
+      // A turn left queued, so the takeover mark alone keeps it back.
+      await db
+        .update(turns)
+        .set({ status: "queued", endedAt: null, terminalReason: null })
+        .where(eq(turns.sessionId, sessionId));
 
       const partition = (await sessionRow(sessionId)).partition;
       await db
         .insert(unassignedSessions)
         .values({ sessionId, partition, signaledAt: new Date() })
         .onConflictDoNothing();
+      // Planned to launch, so waiting for a takeover is the only reason it is
+      // left out.
+      await planLaunchFor(db, sessionId);
       const store = createPostgresSchedulerStore(db, {
         sessionBudget: { costUsd: 1_000, tokens: null },
         connectForLock: () => pool.connect(),
@@ -1065,43 +1058,28 @@ integration("members, identity and takeover on PostgreSQL", () => {
       ).toBeNull();
     });
 
-    test("a running session finishes the turn it holds and is handed nothing more", async () => {
+    test("a disabled member's running turn is interrupted, another requester's is not", async () => {
       const ws = await workspace();
+      const owner = await member(ws, "admin");
       const leaver = await member(ws, "member");
       const created = await createSession(asUser(ws, leaver));
       const sessionId = created.session_id;
-      const { executionId, generation, nonce } = await launchSession(db, {
-        sessionId,
-      });
-      const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
-      const claimed = await gateway.bootstrapClaim(bootstrap, {
-        execution_id: executionId,
-        execution_generation: generation,
-        credential: { kind: "launch_nonce", nonce },
-      });
-      const principal: WorkerPrincipal = {
-        kind: "session",
-        attemptId: claimed.attempt_id,
-        sessionId,
-        leaseEpoch: claimed.lease_epoch,
-        executionGeneration: claimed.execution_generation,
-        authRevision: claimed.auth_revision,
-      };
-      const scope = {
-        session_id: sessionId,
-        turn_id: null,
-        attempt_id: claimed.attempt_id,
-        lease_epoch: claimed.lease_epoch,
-        execution_generation: claimed.execution_generation,
-        auth_revision: claimed.auth_revision,
-      };
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { principal, scope } = worker;
       const first = await gateway.nextInput(principal, scope);
       expect(first.input?.turn_id).toBe("1");
-      expect((await append(asUser(ws, leaver), sessionId)).outcome).toBe(
+      expect((await append(asUser(ws, owner), sessionId)).outcome).toBe(
         "accepted",
       );
 
       await offboardBy(ws, leaver);
+      expect(
+        await db
+          .select({ kind: controlIntents.kind, sequence: turns.sequence })
+          .from(controlIntents)
+          .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
+          .where(eq(controlIntents.sessionId, sessionId)),
+      ).toEqual([{ kind: "interrupt", sequence: 1 }]);
       expect((await gateway.nextInput(principal, scope)).input?.turn_id).toBe(
         "1",
       );
@@ -1118,12 +1096,24 @@ integration("members, identity and takeover on PostgreSQL", () => {
         },
         checkpoint: null,
       });
-      expect((await gateway.nextInput(principal, scope)).input).toBeNull();
-      const queued = await db
-        .select({ sequence: turns.sequence, status: turns.status })
-        .from(turns)
-        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
-      expect(queued).toEqual([{ sequence: 2, status: "queued" }]);
+      expect((await gateway.nextInput(principal, scope)).input?.turn_id).toBe(
+        "2",
+      );
+    });
+
+    test("a shared session goes on for its other writers", async () => {
+      const ws = await workspace();
+      const owner = await member(ws, "admin");
+      const leaver = await member(ws, "member");
+      const created = await createSession(asUser(ws, leaver));
+      await offboardBy(ws, leaver);
+      expect(
+        (await append(asUser(ws, owner), created.session_id)).outcome,
+      ).toBe("accepted");
+      expect(await sessionRow(created.session_id)).toMatchObject({
+        createdByUserId: leaver,
+        takeoverRequiredAt: null,
+      });
     });
 
     test("is listed for its workspace and taken over by an admin, who becomes its requester", async () => {

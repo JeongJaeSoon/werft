@@ -21,7 +21,8 @@
 //   integration-jobs.ts select <paths>                   for a pull request's changed paths (a
 //                                                        NUL-separated file, prose left out):
 //                                                        `domains=<JSON array>` and
-//                                                        `product=true|false` (selectDomains)
+//                                                        `product=true|false` (selectDomains);
+//                                                        ci-plan.sh's fallback
 //   integration-jobs.ts check [--root <dir>]             fails unless every test file of the suite
 //                                                        belongs to exactly one job (what `files`
 //                                                        and `verify` check, run once in the plan);
@@ -149,6 +150,48 @@ function readEntries(declaration: string): Entry[] {
 /** Every domain's `reads_tree` prefixes, in declaration order. */
 export function treeReaders(declaration: string): string[] {
   return readEntries(declaration).flatMap(({ readsTree }) => readsTree);
+}
+
+/** Test files a change under one of `when` always runs, whatever it reaches. */
+export type AlwaysWith = { name: string; when: string[]; files: string[] };
+
+/** The declaration's `always_with` groups, in order. */
+export function alwaysWith(declaration: string): AlwaysWith[] {
+  const parsed = Bun.YAML.parse(declaration) as {
+    always_with?: unknown;
+  } | null;
+  const groups = parsed?.always_with ?? [];
+  if (!Array.isArray(groups)) {
+    throw new Error(`${DECLARATION}: always_with must be a list`);
+  }
+  const strings = (value: unknown) =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => typeof item === "string" && item !== "");
+  return groups.map((group: Record<string, unknown>, index) => {
+    const { name, when, files } = group ?? {};
+    if (typeof name !== "string" || name === "") {
+      throw new Error(`${DECLARATION}: always_with ${index + 1} has no name`);
+    }
+    if (!strings(when) || !strings(files)) {
+      throw new Error(
+        `${name}: when and files must be non-empty lists of paths`,
+      );
+    }
+    return { name, when: when as string[], files: files as string[] };
+  });
+}
+
+/** The files the `always_with` groups add for `paths`, in group order. */
+export function alwaysWithFiles(
+  groups: AlwaysWith[],
+  paths: string[],
+): string[] {
+  return groups
+    .filter(({ when }) =>
+      paths.some((path) => when.some((prefix) => path.startsWith(prefix))),
+    )
+    .flatMap(({ files }) => files);
 }
 
 /** The domains declared in .github/integration-domains.yml, in order. */
@@ -280,7 +323,9 @@ export type Selection = {
 };
 
 /**
- * What a pull request's changed paths (prose left out) run. A domain runs for
+ * What the declared rules give a pull request's changed paths (prose left
+ * out): e2e and the guides always, and the domains for a path the tree no
+ * longer has or when select-observe.ts select fails. A domain runs for
  * a path under its own `paths` or its `inputs`, and every domain for a path
  * under `shared`; tests/ci-plan.test.ts follows each domain's test files and
  * fails on a path they reach that does not select it. A path runAllReason
@@ -343,6 +388,18 @@ export function selectDomains(declaration: string, paths: string[]): Selection {
       };
     }
     for (const domain of hit) chosen.add(domain);
+  }
+  const entries = readEntries(declaration);
+  for (const file of alwaysWithFiles(alwaysWith(declaration), paths)) {
+    const owners = entries.flatMap((entry) =>
+      entry.paths
+        .filter((prefix) => file.startsWith(prefix))
+        .map((prefix) => ({ domain: entry.domain, length: prefix.length })),
+    );
+    const longest = Math.max(0, ...owners.map(({ length }) => length));
+    for (const owner of owners) {
+      if (owner.length === longest) chosen.add(owner.domain);
+    }
   }
   return {
     domains: all.filter((domain) => chosen.has(domain)),

@@ -5,21 +5,41 @@ import {
 } from "@werft-ai/contracts";
 import {
   type QueueSourceKey,
+  queueKeysOf,
   queueOwnerKeySchema,
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   entrustedSeats,
+  isPerson,
   type LaunchPlan,
+  launchForPerson,
   lineOrderOf,
   type OwnerFacts,
   ownerThreshold,
   planLaunches,
   SEAT_RULES,
+  startedWithNoOneWaiting,
   type Vacate,
   type WaitingSession,
 } from "./launch-order.ts";
+
+describe("startedWithNoOneWaiting", () => {
+  test("a bot's turn and a turn a wait woke stand as long work; a person's, a key's and the agent's other turns do not", () => {
+    const wait = { method: "wait", wait_id: crypto.randomUUID(), root: {} };
+    expect(
+      [
+        { requesterKind: "slack_bot", requesterAuth: null },
+        { requesterKind: "agent", requesterAuth: wait },
+        { requesterKind: "user", requesterAuth: null },
+        { requesterKind: "api_key", requesterAuth: { method: "service_key" } },
+        { requesterKind: "agent", requesterAuth: { method: "push_decision" } },
+        { requesterKind: null, requesterAuth: "wait" },
+      ].map(startedWithNoOneWaiting),
+    ).toEqual([true, true, false, false, false, false]);
+  });
+});
 
 const T0 = Date.parse("2026-12-06T00:00:00Z");
 const at = (seconds: number) => new Date(T0 + seconds * 1_000);
@@ -87,7 +107,7 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, and a yielded slot is kept for its short session 30 s", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, a yielded slot is kept for its short session 30 s, a seat handover nobody was told of counts as coming for 120 s, and a seat kept for a person opens to any session that waited 5 min", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
@@ -99,6 +119,8 @@ describe("planLaunches", () => {
       yieldAskAfterWaitMs: 10_000,
       yieldedRecentlyMs: 1_800_000,
       yieldEntrustMs: 30_000,
+      handoverUntoldMs: 120_000,
+      personSeatOpensAfterMs: 300_000,
     });
     expect(
       [0, 1, 10, 19, 20, 2_000].map((slots) => ownerThreshold(slots)),
@@ -978,6 +1000,92 @@ describe("the first seats go to sessions a person waits on", () => {
     expect(l.names(plan)).toEqual(["short", "person", "long"]);
   });
 
+  test("a session nobody is marked as waiting on stands behind a marked one for the person's seat until it waited 5 min, and from then on takes it by the line", () => {
+    const l = line();
+    const plan = (waitedS: number) =>
+      l.names(
+        planLaunches({
+          seats: 1,
+          slotLimit: 10,
+          owners: [],
+          waiting: [
+            {
+              ...l.waiting("routine", "agent:r", 0),
+              waitedMs: waitedS * 1_000,
+            },
+            l.waiting("person", "user:p1", 290, marked),
+          ],
+          personFirst: 1,
+        }),
+      );
+    expect(plan(299)).toEqual(["person"]);
+    expect(plan(300)).toEqual(["routine"]);
+  });
+
+  test("a session that gave its slot back for room is given no person's seat for the 5 min it waited: with no one else to take it, the seat goes by the line", () => {
+    const l = line();
+    const plan = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners: [],
+      waiting: [
+        {
+          ...l.waiting("roomless", "agent:r", 0, { returnedForRoom: true }),
+          waitedMs: 600_000,
+        },
+        // Came later, and nobody is marked as waiting on it.
+        { ...l.waiting("key", "agent:k", 500), waitedMs: 100_000 },
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["key"]);
+  });
+
+  test("with marked sessions arriving at every pass for one person's seat, a session nobody marked launches within 5 min of passes", () => {
+    const l = line();
+    const PASS_S = 10;
+    const routine = l.waiting("routine", "agent:routine", 0);
+    let inLine: WaitingSession[] = [];
+    const owners: OwnerFacts[] = [];
+    let launchedAt: number | null = null;
+    for (let pass = 0; pass < 100 && launchedAt === null; pass += 1) {
+      const nowS = pass * PASS_S;
+      // One or two people arrive each pass: more than the one seat takes.
+      for (let n = 0; n <= pass % 2; n += 1) {
+        inLine.push(
+          l.waiting(`p${pass}-${n}`, `user:p${pass}-${n}`, nowS, marked),
+        );
+      }
+      const waitedMs = (w: WaitingSession) =>
+        nowS * 1_000 - (w.since.getTime() - T0);
+      const { launches } = planLaunches({
+        seats: 1,
+        slotLimit: 10,
+        owners,
+        waiting: [routine, ...inLine].map((w) => ({
+          ...w,
+          waitedMs: waitedMs(w),
+        })),
+        now: at(nowS),
+        personFirst: 1,
+      });
+      const [launch] = launches;
+      if (launch === undefined) throw new Error("a seat went unused");
+      if (launch.sessionId === routine.sessionId) {
+        launchedAt = pass;
+      } else {
+        inLine = inLine.filter((w) => w.sessionId !== launch.sessionId);
+        owners.push(facts(launch.owner, 1));
+      }
+    }
+    // Written out, not read from SEAT_RULES (the defaults test pins it), so
+    // a rule turned off cannot move the bound with it.
+    expect(launchedAt).not.toBeNull();
+    expect(launchedAt ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+      (5 * 60) / PASS_S + 1,
+    );
+  });
+
   const ownerArb = fc.constantFrom("user:p1", "user:p2", "agent:a", "agent:b");
   const sceneArb = fc.record({
     waiting: fc.array(
@@ -1070,5 +1178,48 @@ describe("the first seats go to sessions a person waits on", () => {
     // The values must reach seats a person's session takes, not only
     // empty lines.
     expect(personSeats).toBeGreaterThan(100);
+  });
+});
+
+describe("a launch for a person's work", () => {
+  test("is the line's own isPerson for any owner, and a person's when no owner was kept", () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom("user", "agent", "key", "session"),
+        fc.uuid(),
+        (kind, id) => {
+          const key = owner(`${kind}:${id}`);
+          expect(launchForPerson(key)).toBe(isPerson(key));
+        },
+      ),
+    );
+    expect(launchForPerson(null)).toBe(true);
+    expect(launchForPerson(undefined)).toBe(true);
+  });
+
+  test("a person's turn is; a routine's, a bot's, the agent's own, a key's and a session's own are background work", () => {
+    const sessionId = crypto.randomUUID();
+    const agentId = crypto.randomUUID();
+    const keysOf = (requesterKind: string | null, requesterId: string | null) =>
+      queueKeysOf({
+        requesterAuth: null,
+        requesterId,
+        requesterKind,
+        sessionAgentId: agentId,
+        sessionId,
+      }).owner;
+    expect(launchForPerson(keysOf("user", crypto.randomUUID()))).toBe(true);
+    for (const background of [
+      keysOf("routine", crypto.randomUUID()),
+      keysOf("slack_bot", crypto.randomUUID()),
+      keysOf("agent", agentId),
+      owner(`key:${crypto.randomUUID()}`),
+      owner(`session:${sessionId}`),
+    ]) {
+      expect([background, launchForPerson(background)]).toEqual([
+        background,
+        false,
+      ]);
+    }
   });
 });

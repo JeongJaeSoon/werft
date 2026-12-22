@@ -1,0 +1,235 @@
+import { randomUUID } from "node:crypto";
+import type { EgressAccessRoute } from "@werft-ai/contracts";
+import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { agentIdOfRelease } from "../agents/index.ts";
+import { OPEN_TURN_STATUSES } from "../control-shared.ts";
+import { DB_NOW } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  attempts,
+  egressAccesses,
+  egressAccessReporters,
+  sessions,
+  turns,
+  workerCredentials,
+} from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { storedEgressHost } from "./egress-denials.ts";
+
+export type EgressAccessAddress = {
+  route: EgressAccessRoute;
+  /** The repository's catalog id or the registry's name; null for forward. */
+  routeRef: string | null;
+  host: string;
+  port: number;
+  network: "public" | "private";
+  /** The wildcard row's host that opened a forward address; none else. */
+  allowedBy?: string;
+};
+
+/** The turn the attempt has open now, the one the forward mark picks. */
+const openTurnOf = (attemptId: AnyColumn | SQL, sessionId: AnyColumn | SQL) =>
+  sql<number | null>`(SELECT t.id FROM ${turns} t
+    WHERE t.session_id = ${sessionId} AND t.attempt_id = ${attemptId}
+      AND t.status IN (${sqlLiterals(OPEN_TURN_STATUSES)})
+    ORDER BY t.sequence DESC LIMIT 1)`.mapWith(Number);
+
+/**
+ * The first row of what the attempt's open turn (none outside one) reached
+ * by this route and address, written before the way out opens. A row there
+ * already is answered from the one read, so every connection or request may
+ * ask. Anything that fails throws: the caller opens nothing then.
+ */
+export async function recordEgressAccess(
+  db: Database,
+  input: EgressAccessAddress & { attemptId: string },
+): Promise<{ turnId: number | null; recorded: boolean }> {
+  const stored = storedEgressHost(input.host);
+  const turnId = openTurnOf(attempts.id, attempts.sessionId);
+  const [found] = await db
+    .select({
+      sessionId: attempts.sessionId,
+      workspaceId: sessions.workspaceId,
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
+      turnId,
+      present: sql<boolean>`EXISTS (SELECT 1 FROM ${egressAccesses} e
+        WHERE e.attempt_id = ${attempts.id}
+          AND e.turn_id IS NOT DISTINCT FROM ${turnId}
+          AND e.route = ${input.route}
+          AND e.route_ref IS NOT DISTINCT FROM ${input.routeRef}::text
+          AND e.host = ${stored.host} AND e.port = ${input.port})`,
+    })
+    .from(attempts)
+    .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+    .where(eq(attempts.id, input.attemptId))
+    .limit(1);
+  if (!found) throw new Error(`no attempt ${input.attemptId}`);
+  if (found.present) return { turnId: found.turnId, recorded: false };
+  const inserted = await db
+    .insert(egressAccesses)
+    .values({
+      id: randomUUID(),
+      workspaceId: found.workspaceId,
+      agentId: found.agentId,
+      sessionId: found.sessionId,
+      attemptId: input.attemptId,
+      turnId: found.turnId,
+      route: input.route,
+      routeRef: input.routeRef,
+      host: stored.host,
+      hostTruncated: stored.truncated,
+      port: input.port,
+      network: input.network,
+      allowedBy: input.allowedBy ?? null,
+    })
+    .onConflictDoNothing()
+    .returning({ id: egressAccesses.id });
+  return { turnId: found.turnId, recorded: inserted.length > 0 };
+}
+
+/** One route and address the proxy counted for a token since its last batch. */
+export type EgressAccessTally = EgressAccessAddress & {
+  /** sha256 of the token the proxy read off the request. */
+  tokenHash: Uint8Array;
+  connections: number;
+  bytesSent: number;
+  bytesReceived: number;
+};
+
+export type EgressAccessBatch = {
+  /** The proxy process that sent it. */
+  instanceId: string;
+  /** Rises by one each batch the process sends; a resend keeps its number. */
+  sequence: number;
+  tallies: readonly EgressAccessTally[];
+};
+
+export type EgressAccessBatchOutcome =
+  | { outcome: "added"; rows: number; skipped: number }
+  /** A batch numbered no higher than the last one added for the process. */
+  | { outcome: "already_added" };
+
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+
+/**
+ * Adds a batch of the proxy's counts to the rows of the turn each token's
+ * attempt has open now (none once it ended), making a row a first write never
+ * made (an address a redirect led to). The batch is added once: its number is
+ * taken in the same transaction. A token found nowhere, or a repository tally
+ * with no catalog id even from its session, is skipped; the rest are added.
+ * A revoked token still names its attempt: the last counts come after it.
+ */
+export function addEgressAccessBatch(
+  db: Database,
+  batch: EgressAccessBatch,
+): Promise<EgressAccessBatchOutcome> {
+  return db.transaction(async (tx) => {
+    const taken = await tx
+      .insert(egressAccessReporters)
+      .values({ instanceId: batch.instanceId, lastSequence: batch.sequence })
+      .onConflictDoUpdate({
+        target: egressAccessReporters.instanceId,
+        set: {
+          lastSequence: sql`excluded.last_sequence`,
+          reportedAt: DB_NOW,
+        },
+        setWhere: sql`${egressAccessReporters.lastSequence} < excluded.last_sequence`,
+      })
+      .returning({ instanceId: egressAccessReporters.instanceId });
+    if (taken.length === 0) return { outcome: "already_added" };
+    if (batch.tallies.length === 0) {
+      return { outcome: "added", rows: 0, skipped: 0 };
+    }
+    const tokens = await tx
+      .select({
+        tokenHash: workerCredentials.tokenHash,
+        attemptId: attempts.id,
+        sessionId: attempts.sessionId,
+        workspaceId: sessions.workspaceId,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
+        repositoryId: sessions.repositoryId,
+        turnId: openTurnOf(attempts.id, attempts.sessionId),
+      })
+      .from(workerCredentials)
+      .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+      .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+      .where(
+        inArray(
+          workerCredentials.tokenHash,
+          batch.tallies.map((tally) => tally.tokenHash),
+        ),
+      );
+    const byHash = new Map(
+      tokens.map((token) => [hex(token.tokenHash), token]),
+    );
+    // One value per row: an insert may not touch the same row twice.
+    const rows = new Map<string, typeof egressAccesses.$inferInsert>();
+    let skipped = 0;
+    for (const tally of batch.tallies) {
+      const token = byHash.get(hex(tally.tokenHash));
+      const routeRef =
+        tally.route === "repository"
+          ? (tally.routeRef ?? token?.repositoryId ?? null)
+          : tally.routeRef;
+      if (!token || (tally.route === "forward") !== (routeRef === null)) {
+        skipped += 1;
+        continue;
+      }
+      const stored = storedEgressHost(tally.host);
+      const key = JSON.stringify([
+        token.attemptId,
+        token.turnId,
+        tally.route,
+        routeRef,
+        stored.host,
+        tally.port,
+      ]);
+      const row = rows.get(key);
+      if (row) {
+        row.connections = (row.connections ?? 0) + tally.connections;
+        row.bytesSent = (row.bytesSent ?? 0) + tally.bytesSent;
+        row.bytesReceived = (row.bytesReceived ?? 0) + tally.bytesReceived;
+        continue;
+      }
+      rows.set(key, {
+        id: randomUUID(),
+        workspaceId: token.workspaceId,
+        agentId: token.agentId,
+        sessionId: token.sessionId,
+        attemptId: token.attemptId,
+        turnId: token.turnId,
+        route: tally.route,
+        routeRef,
+        host: stored.host,
+        hostTruncated: stored.truncated,
+        port: tally.port,
+        network: tally.network,
+        connections: tally.connections,
+        bytesSent: tally.bytesSent,
+        bytesReceived: tally.bytesReceived,
+      });
+    }
+    if (rows.size > 0) {
+      await tx
+        .insert(egressAccesses)
+        .values([...rows.values()])
+        .onConflictDoUpdate({
+          target: [
+            egressAccesses.attemptId,
+            egressAccesses.turnId,
+            egressAccesses.route,
+            egressAccesses.routeRef,
+            egressAccesses.host,
+            egressAccesses.port,
+          ],
+          set: {
+            connections: sql`${egressAccesses.connections} + excluded.connections`,
+            bytesSent: sql`${egressAccesses.bytesSent} + excluded.bytes_sent`,
+            bytesReceived: sql`${egressAccesses.bytesReceived} + excluded.bytes_received`,
+            lastAt: DB_NOW,
+          },
+        });
+    }
+    return { outcome: "added", rows: rows.size, skipped };
+  });
+}

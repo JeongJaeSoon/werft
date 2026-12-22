@@ -1,4 +1,6 @@
 import {
+  CHANNEL_INTRODUCTION_PROPOSALS_MAX,
+  CHANNEL_INTRODUCTION_TITLE_MAX,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
   CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_READ_TOOL_VALUES,
@@ -70,10 +72,11 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
 > = {
   reply: `Answers the person in this conversation with \`body\`, and says why in \`reason\`. ${ENDS_TURN}`,
   route_to_task: `Hands this message to one of the conversation's open tasks, by the \`task_id\` list_open_tasks gives, and says why. ${ENDS_TURN}`,
-  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
+  spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in: its \`id\` as list_repositories gives it, or its owner/name without that tool. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
-  propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told, \`goal\` and \`done_when\` draft the task, and, when it is not the agent's usual one, \`repository\` is where it would work. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take. Slack shows the post as plain text, so write each one's heading as a line of its own words in the thread's language, and use no **, ## or code fence. Both are posted below \`body\`, in the same one message of at most ${CONVERSATION_PROPOSAL_TEXT_MAX} characters, and only when this turn read something: with nothing read, the proposal is posted alone, with no plan. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
   propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, and \`run_token_max\` only when they named a most tokens each run may use. Never guess the time zone: if the thread does not say it, reply to ask instead. \`body\` is what the thread is told above the draft. It starts nothing: the routine runs only once someone presses Start on the draft. Refused with bad_schedule, the zone is not known or the schedule never runs from now: reply to ask the person again. Says why in \`reason\`. ${ENDS_TURN}`,
+  propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told, \`goal\` and \`done_when\` draft the task, and, when it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take. Slack shows the post as plain text, so write each one's heading as a line of its own words in the thread's language, and use no **, ## or code fence. Both are posted below \`body\`, in the same one message of at most ${CONVERSATION_PROPOSAL_TEXT_MAX} characters, and only when this turn read something: with nothing read, the proposal is posted alone, with no plan. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
+  introduce: `Introduces you, once, in the channel a person just invited you to. \`body\` is what the channel is told, in its own language and fitted to what it is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` line the channel sees, its \`goal\` and \`done_when\`, and, when it is not the agent's usual one, the \`repository\` it would work in. Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
 };
 
 /**
@@ -208,6 +211,25 @@ export const DECISION_INPUT_SCHEMAS: Record<
     },
     { run_token_max: { type: "integer", minimum: 1 } },
   ),
+  introduce: takes({
+    body: text(CONVERSATION_PROPOSAL_TEXT_MAX),
+    proposals: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: text(CHANNEL_INTRODUCTION_TITLE_MAX),
+          goal: text(TASK_INTERPRETATION_TEXT_MAX),
+          done_when: text(TASK_INTERPRETATION_TEXT_MAX),
+          repository: text(128),
+        },
+        required: ["title", "goal", "done_when"],
+        additionalProperties: false,
+      },
+      minItems: 1,
+      maxItems: CHANNEL_INTRODUCTION_PROPOSALS_MAX,
+    },
+  }),
 };
 
 const repositoryArgs = (
@@ -481,8 +503,12 @@ export class ConversationTools {
     }
     const reason =
       answer.outcome === "refused" ? answer.reason : "turn_not_held";
+    const fix =
+      reason === "unknown_repository"
+        ? " `repository` names no repository this agent may use, or more than one. Call list_repositories for its id, or without that tool give its owner/name, or leave `repository` out, and call again."
+        : "";
     return {
-      text: `Refused (${reason}); this is not the turn's decision.`,
+      text: `Refused (${reason}); this is not the turn's decision.${fix}`,
       isError: true,
     };
   }

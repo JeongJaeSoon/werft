@@ -1,4 +1,6 @@
 import type {
+  LookAroundSource,
+  RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -10,8 +12,11 @@ import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
 
-/** `paused` says why in `pausedReason`; `deleted` keeps the row and its runs. */
-export type RoutineState = "on" | "paused" | "deleted";
+/**
+ * `paused` says why in `pausedReason`; `ended` is a one-time routine whose one
+ * run is over; `deleted` keeps the row and its runs.
+ */
+export type RoutineState = "on" | "paused" | "ended" | "deleted";
 /** A person stopped it, or it stopped itself after runs missed in a row. */
 export type RoutinePausedReason = "person" | "misses";
 /**
@@ -36,11 +41,19 @@ export type RoutineRecord = {
   threadTs: string | null;
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
+  kind: RoutineKind;
+  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
   nextRunAt: number | null;
   consecutiveMisses: number;
+  /**
+   * Its maker was asked for in a private channel, or need not be. False on one
+   * turned on by a release that did not ask then: its next run time asks.
+   */
+  makerChecked: boolean;
   createdAt: number;
   deletedAt: number | null;
 };
@@ -59,6 +72,8 @@ export type RoutineCreateInput = Pick<
   | "channelId"
   | "threadTs"
   | "runTokenMax"
+  | "kind"
+  | "sources"
   | "nextRunAt"
 >;
 
@@ -94,6 +109,14 @@ export type RoutineRunRecord = {
 export type RoutineRunRead = RoutineRunRecord & {
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /** The run is open and its session is paused, or pausing, for its tokens. */
+  pausedForTokens: boolean;
+  /**
+   * The run is open and its session is paused, or pausing, on a request
+   * nobody answered; or the run was skipped while the work it would have
+   * joined was paused so.
+   */
+  pausedForInput: boolean;
 };
 
 export type RoutineRunPage = {
@@ -133,14 +156,28 @@ export type ClaimedRoutine = {
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
 export type RoutineClaimDecision = RoutineTick & {
-  /** The skip counts toward the misses in a row that pause a routine. */
-  countsAsMiss: boolean;
+  /**
+   * What the pass found of a maker not asked for yet: `in` marks it asked,
+   * `unseen` also pauses the routine for misses with the time it records.
+   */
+  maker?: "in" | "unseen" | undefined;
 };
 
 export type RoutineClaim = {
   routine: RoutineRecord;
   /** Null when the decision recorded nothing or the time already had its run. */
   run: RoutineRunRecord | null;
+  /**
+   * The skip it recorded paused the routine for misses in a row, or, for a
+   * maker not seen, paused it or ended a one-time one.
+   */
+  stopped: boolean;
+};
+
+export type RoutineRunFinish = {
+  run: RoutineRunRecord;
+  /** The routine, when this end paused it for misses in a row. */
+  stopped: RoutineRecord | null;
 };
 
 export type RoutineRunSession = {
@@ -192,16 +229,16 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` routines made in a channel whose next run time has come,
-   * earliest first, `limit` at most. Nothing is held: `claim` reads each
-   * again.
+   * The `on` task routines whose next run time has come, earliest first,
+   * `limit` at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
   /**
    * Holds one `on` routine whose next run time has come, skipping any another
    * pass holds, and in the same transaction records what `decide` says: at
-   * most one run per scheduled time, the next run time, the misses in a row.
-   * With `only`, that routine or none. Null when none is due.
+   * most one run per scheduled time, the next run time, the misses in a row
+   * (`nextFailStreak`), and the pause they call for. With `only`, that
+   * routine or none. Null when none is due.
    */
   claim(
     decide: (claimed: ClaimedRoutine) => RoutineClaimDecision,
@@ -221,9 +258,16 @@ export interface RoutineStore {
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
   pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
-  /** `paused` to `on` from `nextRunAt`, with no misses in a row. */
-  resume(routineId: string, nextRunAt: number | null): Promise<RoutineRecord>;
-  /** `on` or `paused` to `deleted`. */
+  /**
+   * `paused` to `on` from `nextRunAt`, with no misses in a row. The maker
+   * counts as asked for only when `makerChecked`; otherwise the flag stays.
+   */
+  resume(
+    routineId: string,
+    nextRunAt: number | null,
+    makerChecked: boolean,
+  ): Promise<RoutineRecord>;
+  /** `on`, `paused` or `ended` to `deleted`. */
   remove(routineId: string): Promise<RoutineRecord>;
   /** Notes the session an `open` run put its turn in. */
   attachRunSession(
@@ -232,14 +276,16 @@ export interface RoutineStore {
   ): Promise<RoutineRunRecord>;
   /**
    * `open` to `ended`, which clears the misses in a row, or to `failed` for
-   * `reason`, which adds one.
+   * `reason`, which adds one and pauses an `on` routine it brings to the stop.
+   * A one-time routine is `ended` instead, however its run went: here, and
+   * where `claim` or `skipRun` skips it.
    */
-  finishRun(runId: string, state: "ended"): Promise<RoutineRunRecord>;
+  finishRun(runId: string, state: "ended"): Promise<RoutineRunFinish>;
   finishRun(
     runId: string,
     state: "failed",
     reason: RoutineSkipReason,
-  ): Promise<RoutineRunRecord>;
+  ): Promise<RoutineRunFinish>;
   /**
    * Whether a budget refused a model call of a turn the run's routine asked
    * for in the run's session: a budget account or a limit of the session.
@@ -276,7 +322,7 @@ export interface RoutineStore {
     routineId: string,
     move:
       | { to: "paused" }
-      | { to: "on"; nextRunAt: number | null }
+      | { to: "on"; nextRunAt: number | null; makerChecked: boolean }
       | { to: "deleted" },
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;

@@ -1,29 +1,53 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Avatar, cn, MenuItem, Text, Link as TextLink } from "@werft-ai/ui";
 import {
-  Bell,
+  AppNav,
+  AppNavFoot,
+  AppNavGroup,
+  AppNavHead,
+  AppNavItem,
+  type AppNavItemProps,
+  AppNavList,
+  AppNavSwitch,
+  AppNavSwitchItem,
+  AppNavTitle,
+  Avatar,
+  cn,
+  MenuItem,
+  Text,
+  Link as TextLink,
+} from "@werft-ai/ui";
+import {
+  ArrowLeft,
+  Book,
   BookOpen,
   Bot,
+  Briefcase,
   Check,
-  ChevronDown,
   ChevronRight,
+  Ellipsis,
   ExternalLink,
+  FileText,
   Gauge,
   Globe,
   House,
+  Inbox,
   KeyRound,
   Link as LinkIcon,
+  Lock,
   LogOut,
   type LucideIcon,
-  MessagesSquare,
   Monitor,
-  MonitorSmartphone,
   Moon,
+  Package,
+  Plug,
+  Server,
+  SlidersHorizontal,
   Sun,
   Trophy,
+  User,
   Users,
 } from "lucide-react";
 import {
@@ -35,6 +59,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
 import { useCan, useHasPermission, useMe, useRole } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
@@ -44,16 +69,26 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { EgressRequestMarker } from "./egress-request-marker.tsx";
+import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
+import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
-import { SkillPendingMarker } from "./skill-pending-marker.tsx";
+import { MenuSearch } from "./menu-search.tsx";
+import { useSidebarFold } from "./sidebar-fold.ts";
+import {
+  type Attention,
+  attentionOf,
+  useSkillAttention,
+} from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
+import { isWorkPath, WorkNavList } from "./work-nav.tsx";
 
 type NavPath =
   | "/"
+  | "/inbox"
   | "/sessions"
   | "/agents"
   | "/dm"
+  | "/teams"
   | "/operations"
   | "/achievements"
   | "/members"
@@ -76,11 +111,7 @@ type NavPath =
   | "/settings/api-keys"
   | "/settings/preferences";
 
-type NavIcon = ComponentType<{
-  readonly className?: string;
-  readonly strokeWidth?: number;
-  readonly "aria-hidden"?: "true";
-}>;
+type NavIcon = ComponentType<{ readonly "aria-hidden"?: "true" }>;
 
 export interface NavItem {
   readonly to: NavPath;
@@ -96,8 +127,8 @@ export interface NavItem {
   readonly exact?: boolean;
 }
 
-// These two keep their Lucide 0.468 paths, which Lucide has since redrawn. The
-// others still match the package.
+// These four keep their Lucide 0.468 paths, which Lucide has since redrawn and
+// the design still draws. The others still match the package.
 const RAIL_SVG = {
   xmlns: "http://www.w3.org/2000/svg",
   width: 24,
@@ -122,6 +153,26 @@ function ListIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function KeyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
+      <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" />
+      <path d="m21 2-9.6 9.6" />
+      <circle cx="7.5" cy="15.5" r="5.5" />
+    </svg>
+  );
+}
+
+function TrashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
+      <path d="M3 6h18" />
+      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+    </svg>
+  );
+}
+
 function SettingsIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden="true" {...RAIL_SVG} {...props}>
@@ -130,9 +181,6 @@ function SettingsIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
-
-// The stroke for every rail icon.
-const RAIL_STROKE = 1.5;
 
 export interface NavGroup {
   readonly label: MessageKey;
@@ -144,10 +192,9 @@ const MEMBERS_ITEM: NavItem = {
   label: "nav.members",
   icon: Users,
 };
-// Every workspace settings page sits behind one item; the settings nav beside
-// the page lists them. Personal settings open from the account menu and have a
-// nav of their own.
-const WORKSPACE_SETTINGS_ITEM: NavItem = {
+// Every settings page sits behind one item; on a settings page the sidebar
+// lists them in its place.
+export const WORKSPACE_SETTINGS_ITEM: NavItem = {
   to: "/settings/workspace",
   match: "/settings/workspace",
   label: "nav.workspaceSettings",
@@ -155,40 +202,36 @@ const WORKSPACE_SETTINGS_ITEM: NavItem = {
 };
 
 /**
- * The items only the workspace managers see in the sidebar. The top bar
- * still names their pages for anyone who opens one by address, such as a
- * member on the teams they are in.
+ * The sidebar's two sides, each a list of rows: the work side, then the admin
+ * side. The switch shows one of them, the one the address belongs to.
  */
-export const MANAGER_NAV_GROUP: NavGroup = {
-  label: "shell.group.workspace",
-  items: [MEMBERS_ITEM, WORKSPACE_SETTINGS_ITEM],
-};
-
-export function useNavGroups(): readonly NavGroup[] {
+export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
   const memberManage = useHasPermission("member.manage");
-  // Members and settings are the workspace managers'. A member's own settings
-  // open from the account menu; the screens and the server keep the rights.
-  const workspace: NavItem[] = [
+  // The overview is the workspace admins' page, so its row is theirs alone.
+  // The address itself still opens for anyone until the first-screen change
+  // sends everyone else on to the inbox; the two share this one condition.
+  const admin: NavItem[] =
+    useRole() === "admin" ? [{ to: "/", label: "nav.home", icon: House }] : [];
+  admin.push(
+    { to: "/agents", label: "nav.agents", icon: Bot },
+    { to: "/sessions", label: "nav.sessions", icon: ListIcon },
     { to: "/operations", label: "nav.operations", icon: Gauge },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
-  ];
-  if (memberManage) workspace.push(MEMBERS_ITEM);
-  if (workspaceManage || retentionManage) {
-    workspace.push(WORKSPACE_SETTINGS_ITEM);
-  }
+  );
+  // Members and settings are the workspace managers'. A member's own settings
+  // open from the account menu; the screens and the server keep the rights.
+  if (memberManage) admin.push(MEMBERS_ITEM);
+  if (workspaceManage || retentionManage) admin.push(WORKSPACE_SETTINGS_ITEM);
+  // The work side draws its own rows (work-nav.tsx); the inbox is the one
+  // the switch opens.
   return [
     {
-      label: "shell.group.work",
-      items: [
-        { to: "/", label: "nav.home", icon: House },
-        { to: "/sessions", label: "nav.sessions", icon: ListIcon },
-        { to: "/agents", label: "nav.agents", icon: Bot },
-        { to: "/dm", label: "nav.dm", icon: MessagesSquare },
-      ],
+      label: "shell.side.work",
+      items: [{ to: "/inbox", label: "nav.inbox", icon: Inbox }],
     },
-    { label: "shell.group.workspace", items: workspace },
+    { label: "shell.side.admin", items: admin },
   ];
 }
 
@@ -205,9 +248,9 @@ export const PERSONAL_SETTINGS_GROUP: NavGroup = {
     {
       to: "/settings/login-sessions",
       label: "nav.loginSessions",
-      icon: MonitorSmartphone,
+      icon: Monitor,
     },
-    { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyRound },
+    { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyIcon },
   ],
 };
 
@@ -225,6 +268,11 @@ export const SETTINGS_AREA_LABEL: Record<SettingsArea, MessageKey> = {
   personal: "nav.personalSettings",
 };
 
+/**
+ * The workspace's settings pages the viewer's sidebar lists: the workspace's
+ * own and what agents connect to. The person's own follow in
+ * PERSONAL_SETTINGS_GROUP.
+ */
 export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
@@ -242,7 +290,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
   workspace.push({
     to: "/settings/workspace/achievement-rules",
     label: "achievementRules.nav",
-    icon: SettingsIcon,
+    icon: Trophy,
   });
   // What agents connect to: Slack and GitHub for the workspace managers, the
   // model connections and MCP servers for the installation's admins. One group,
@@ -253,7 +301,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       to: "/settings/workspace/integrations/slack",
       match: "/settings/workspace/integrations",
       label: "integrations.nav",
-      icon: SettingsIcon,
+      icon: Plug,
     });
   }
   const installationManage = useHasPermission("installation.settings.manage");
@@ -262,17 +310,17 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/login",
       label: "loginProviders.nav",
-      icon: SettingsIcon,
+      icon: Lock,
     });
     workspace.push({
       to: "/settings/workspace/limits",
       label: "limits.nav",
-      icon: SettingsIcon,
+      icon: Server,
     });
     agentConnections.push({
       to: "/settings/workspace/model-connections",
       label: "settings.connections.nav",
-      icon: SettingsIcon,
+      icon: Bot,
     });
   }
   // The workspace's servers, registered by its admins.
@@ -280,7 +328,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/mcp-servers",
       label: "settings.mcp.nav",
-      icon: SettingsIcon,
+      icon: Server,
     });
   }
   // The addresses agents reach without a credential: the managers' to change.
@@ -288,7 +336,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/network-access",
       label: "networkAccess.nav",
-      icon: SettingsIcon,
+      icon: Globe,
     });
   }
   // The managers register and approve skills. A member reads the library at
@@ -297,7 +345,13 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/skills",
       label: "skills.nav",
-      icon: SettingsIcon,
+      icon: Book,
+    });
+    // What the worker images can run: every member reads it at its address.
+    agentConnections.push({
+      to: "/settings/workspace/runtime/packages",
+      label: "runtimePackages.nav",
+      icon: Package,
     });
   }
   // The admin key's place is the workspace managers'; the server says who.
@@ -305,7 +359,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/api-keys",
       label: "apiKeys.orgTitle",
-      icon: KeyRound,
+      icon: KeyIcon,
     });
   }
   // Naming an admin of an agent no one administers is the workspace managers'.
@@ -313,7 +367,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/ownerless-agents",
       label: "ownerlessAgents.nav",
-      icon: SettingsIcon,
+      icon: User,
     });
   }
   // The sessions the cleanup told, hid or put off: the workspace managers'.
@@ -321,30 +375,19 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/session-cleanups",
       label: "sessionCleanups.nav",
-      icon: SettingsIcon,
+      icon: TrashIcon,
     });
   }
   if (useHasPermission("audit_log.read")) {
     workspace.push({
       to: "/settings/workspace/audit-log",
       label: "auditLog.nav",
-      icon: SettingsIcon,
+      icon: FileText,
     });
   }
-  // What the worker images can run: every member reads it at its address.
-  const runtime: NavItem[] = workspaceManage
-    ? [
-        {
-          to: "/settings/workspace/runtime/packages",
-          label: "runtimePackages.nav",
-          icon: SettingsIcon,
-        },
-      ]
-    : [];
   const groups: NavGroup[] = [
     { label: "shell.group.workspace", items: workspace },
     { label: "shell.group.agentConnections", items: agentConnections },
-    { label: "runtimePackages.group", items: runtime },
   ];
   return groups.filter((group) => group.items.length > 0);
 }
@@ -386,29 +429,6 @@ function useWaitingSessions() {
   });
 }
 
-function WaitingBadge() {
-  const { t } = useI18n();
-  const waiting = useWaitingSessions().data;
-  if (!waiting || waiting.count === 0) return null;
-  const { count, more } = waiting;
-  // A plain grey count; the accent dot marks what waits on the reader.
-  return (
-    <>
-      <span
-        data-slot="nav-count"
-        aria-hidden="true"
-        className="ml-auto flex items-center gap-1.5 text-caption text-muted-foreground tabular-nums"
-      >
-        <span className="size-1.5 rounded-full bg-(--werft-color-accent)" />
-        {more ? `${count}+` : count}
-      </span>
-      <span className="sr-only">
-        {t(more ? "shell.waitingMore" : "shell.waiting", { count })}
-      </span>
-    </>
-  );
-}
-
 export function AppSidebar({
   id,
   openBelowMd,
@@ -418,146 +438,250 @@ export function AppSidebar({
 }: {
   readonly id: string;
   readonly openBelowMd: boolean;
-  readonly groups: readonly NavGroup[];
+  readonly groups: readonly [work: NavGroup, admin: NavGroup];
   readonly onNavigate: () => void;
   readonly logout: { readonly pending: boolean; readonly run: () => void };
 }) {
   const { t } = useI18n();
   const me = useMe();
+  const navigate = useNavigate();
+  const fold = useSidebarFold();
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const [work, admin] = groups;
+  // The address says which side shows: the work side's own addresses, and
+  // the admin side for everything else, the settings included.
+  const side = isWorkPath(pathname) ? work : admin;
+  // A settings page lists the settings pages in place of the side's rows.
+  const settings = [
+    ...useWorkspaceSettingsNavGroups(),
+    PERSONAL_SETTINGS_GROUP,
+  ];
+  const inSettings = settingsAreaOf(pathname) !== undefined;
+  const back = admin.items[0];
+  const appName = t("common.appName");
+  const workspace = me?.workspace?.name;
   return (
-    <div
-      id={id}
-      data-slot="app-sidebar"
-      data-open={openBelowMd}
-      // Only the nav scrolls, so the user block stays in view at any height;
-      // below md the open menu is capped to the screen under the header.
-      // z-10: the language submenu opens past the sidebar, over the page.
-      className="hidden max-h-[calc(100dvh-var(--werft-topbar-h))] flex-col gap-2 border-b bg-sidebar px-2 py-3 text-foreground data-[open=true]:flex md:sticky md:top-0 md:z-10 md:col-start-1 md:row-span-2 md:row-start-1 md:flex md:h-dvh md:max-h-none md:border-r md:border-b-0 md:pt-0"
-    >
-      {/* The top bar's height and lower line, so one rule runs across the shell. */}
-      <div className="-mx-2 hidden h-[var(--werft-topbar-h)] shrink-0 items-center gap-2 border-b px-4 md:flex">
-        {me?.workspace ? (
-          <>
-            <Avatar
-              shape="square"
-              initials={initial(me.workspace.name)}
-              className="bg-primary text-primary-foreground"
-            />
-            <Text truncate>
-              <span className="sr-only">{t("shell.group.workspace")}: </span>
-              <span className="font-medium">{me.workspace.name}</span>
-              <span className="text-muted-foreground">
-                {" · "}
-                {t("common.appName")}
-              </span>
-            </Text>
-          </>
-        ) : (
-          <p className="m-0 truncate font-medium text-control leading-5">
-            {t("common.appName")}
-          </p>
-        )}
-      </div>
-      <nav
-        aria-label={t("nav.label")}
-        className="-mx-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2"
+    // From md the sidebar stays beside the page in this box, and the account
+    // menu hangs from the box, not from the sidebar: the sidebar cuts what
+    // passes its edge while it folds, and the menu and its submenus open past
+    // it, over the page. z-20: over a page's own sticky bars (z-10), which
+    // come later in the document, and under dialogs and toasts.
+    <div className="md:sticky md:top-0 md:z-20 md:col-start-1 md:row-start-1 md:h-dvh">
+      <AppNav
+        id={id}
+        data-open={openBelowMd}
+        collapsed={fold.collapsed}
+        onCollapsedChange={fold.onCollapsedChange}
+        // Below md it is the menu under its button, capped to the screen
+        // under the menu line; only the list scrolls, so the person stays in
+        // view. It never folds there, and the account menu may open taller
+        // than a short list, so nothing is cut.
+        className="max-md:hidden max-md:h-auto max-md:max-h-[calc(100dvh-var(--werft-topbar-h))] max-md:w-full max-md:overflow-visible max-md:border-r-0 max-md:border-b max-md:data-[open=true]:flex"
       >
-        {groups.map((group, index) => (
-          <NavSection
-            key={group.label}
-            group={group}
-            // The work group leads the rail unlabelled on screen; the group
-            // keeps its name for screen readers.
-            headingHidden={index === 0}
-            onNavigate={onNavigate}
-          />
-        ))}
-      </nav>
-      <UserBar logout={logout} onNavigate={onNavigate} />
+        {/* The workspace this console is signed in to. */}
+        <AppNavHead
+          className="max-md:hidden"
+          mark={initial(workspace ?? appName)}
+          name={workspace ? `${workspace} · ${appName}` : appName}
+          collapseLabel={t("shell.collapse")}
+          expandLabel={t("shell.expand")}
+        />
+        <AppNavSwitch
+          aria-label={t("shell.side")}
+          value={side.label}
+          // The other side's first row. Below md the open menu stays open,
+          // showing that side's rows: the row wanted may be another of them.
+          onValueChange={(label) => {
+            const first = (label === work.label ? work : admin).items[0];
+            if (first) void navigate({ to: first.to });
+          }}
+        >
+          <AppNavSwitchItem
+            value={work.label}
+            icon={<Briefcase aria-hidden="true" />}
+          >
+            {t(work.label)}
+          </AppNavSwitchItem>
+          <AppNavSwitchItem
+            value={admin.label}
+            icon={<SlidersHorizontal aria-hidden="true" />}
+          >
+            {t(admin.label)}
+          </AppNavSwitchItem>
+        </AppNavSwitch>
+        <MenuSearch groups={groups} onNavigate={onNavigate} />
+        {inSettings ? (
+          <AppNavList aria-label={t("nav.label")}>
+            <AppNavTitle>{t("nav.workspaceSettings")}</AppNavTitle>
+            {settings.map((group) => (
+              <AppNavGroup key={group.label} label={t(group.label)}>
+                {group.items.map((item) => (
+                  <SettingsRow
+                    key={item.to}
+                    item={item}
+                    onNavigate={onNavigate}
+                  />
+                ))}
+              </AppNavGroup>
+            ))}
+          </AppNavList>
+        ) : side === work ? (
+          <WorkNavList label={t("nav.label")} onNavigate={onNavigate} />
+        ) : (
+          <AppNavList aria-label={t("nav.label")}>
+            {side.items.map((item) =>
+              item.to === "/sessions" ? (
+                <SessionsRow
+                  key={item.to}
+                  item={item}
+                  onNavigate={onNavigate}
+                />
+              ) : item.to === "/settings/workspace" ? (
+                <WorkspaceSettingsRow
+                  key={item.to}
+                  item={item}
+                  onNavigate={onNavigate}
+                />
+              ) : (
+                <NavRow key={item.to} item={item} onNavigate={onNavigate} />
+              ),
+            )}
+          </AppNavList>
+        )}
+        {/* Below md the account menu takes the foot's width, the screen's
+            less the gutters. */}
+        <AppNavFoot className="max-md:relative">
+          {/* Out of the settings, just above the person: the top stays the
+              head every side has. */}
+          {inSettings && back ? (
+            <AppNavItem
+              variant="back"
+              icon={<ArrowLeft aria-hidden="true" />}
+              asChild={true}
+            >
+              <Link
+                to={back.to}
+                activeOptions={{ exact: true }}
+                onClick={onNavigate}
+              >
+                {t("shell.backToAdmin")}
+              </Link>
+            </AppNavItem>
+          ) : null}
+          <UserMenu logout={logout} onNavigate={onNavigate} />
+        </AppNavFoot>
+      </AppNav>
     </div>
   );
 }
 
-function NavSection({
-  group,
-  headingHidden,
-  onNavigate,
-}: {
-  readonly group: NavGroup;
-  readonly headingHidden: boolean;
+interface NavRowProps {
+  readonly item: NavItem;
   readonly onNavigate: () => void;
-}) {
+}
+
+function NavRow({
+  item,
+  onNavigate,
+  ...row
+}: NavRowProps &
+  Pick<
+    AppNavItemProps,
+    "count" | "countFolded" | "countLabel" | "countTone" | "title"
+  >) {
   const { t } = useI18n();
-  const headingId = useId();
-  const itemsId = useId();
-  const [open, setOpen] = useState(true);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  if (group.items.length === 0) return null;
   return (
-    // Not a list: the home checklist's items are the page's only list items.
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, these are links
-    <div role="group" aria-labelledby={headingId} className="flex flex-col">
-      {headingHidden ? (
-        <p id={headingId} className="sr-only">
-          {t(group.label)}
-        </p>
-      ) : (
-        <button
-          id={headingId}
-          type="button"
-          aria-expanded={open}
-          aria-controls={itemsId}
-          onClick={() => setOpen((value) => !value)}
-          className="mt-2 mb-0.5 flex h-6 w-fit items-center gap-1 rounded-control px-2 text-caption text-subtle-foreground hover:text-foreground"
-        >
-          {t(group.label)}
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 transition-transform duration-[var(--werft-motion-fast)] motion-reduce:transition-none",
-              !open && "-rotate-90",
-            )}
-          />
-        </button>
-      )}
-      <div id={itemsId} hidden={!open} className={open ? "flex flex-col" : ""}>
-        {group.items.map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            activeOptions={{ exact: item.to === "/" }}
-            aria-current={
-              item.match !== undefined &&
-              (pathname === item.match || pathname.startsWith(`${item.match}/`))
-                ? "page"
-                : undefined
-            }
-            onClick={onNavigate}
-            // The current page takes a light primary row; the icon follows the
-            // text colour, so it turns primary with it.
-            className={cn(
-              "flex h-8 items-center gap-2 rounded-control px-2 font-medium text-control text-foreground no-underline",
-              "hover:bg-sidebar-hover",
-              "data-[status=active]:bg-sidebar-selected data-[status=active]:text-sidebar-selected-text",
-              "aria-[current=page]:bg-sidebar-selected aria-[current=page]:text-sidebar-selected-text",
-            )}
-          >
-            <item.icon
-              aria-hidden="true"
-              strokeWidth={RAIL_STROKE}
-              className="size-4 shrink-0"
-            />
-            <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
-            {item.to === "/sessions" ? <WaitingBadge /> : null}
-            {item.to === "/settings/workspace" ? <SkillPendingMarker /> : null}
-            {item.to === "/settings/workspace" ? <EgressRequestMarker /> : null}
-          </Link>
-        ))}
-      </div>
-    </div>
+    <AppNavItem icon={<item.icon aria-hidden="true" />} asChild={true} {...row}>
+      <Link
+        to={item.to}
+        activeOptions={{ exact: item.to === "/" || item.exact === true }}
+        aria-current={
+          item.match !== undefined &&
+          (pathname === item.match || pathname.startsWith(`${item.match}/`))
+            ? "page"
+            : undefined
+        }
+        onClick={onNavigate}
+      >
+        {t(item.label)}
+      </Link>
+    </AppNavItem>
   );
+}
+
+/** The sessions row counts the sessions waiting on the reader. */
+function SessionsRow(props: NavRowProps) {
+  const { t } = useI18n();
+  const waiting = useWaitingSessions().data;
+  if (!waiting || waiting.count === 0) return <NavRow {...props} />;
+  const { count, more } = waiting;
+  return (
+    <NavRow
+      {...props}
+      count={more ? `${count}+` : count}
+      countLabel={t(more ? "shell.waitingMore" : "shell.waiting", { count })}
+      countTone="attention"
+    />
+  );
+}
+
+// The decided rule for large counts: exact up to 1,000, "1,000+" past it, and
+// on the folded icon's corner, where about three figures fit, "1k" and "1k+".
+const COUNT_EXACT_UP_TO = 1000;
+
+/** A row counting what waits on the reader, in the inbox's badge. */
+function CountedRow({
+  attention,
+  ...props
+}: NavRowProps & { readonly attention: Attention }) {
+  const { t } = useI18n();
+  const { count, label } = attention;
+  if (count === 0) return <NavRow {...props} />;
+  const more = count > COUNT_EXACT_UP_TO;
+  return (
+    <NavRow
+      {...props}
+      count={more ? "1,000+" : count.toLocaleString("en-US")}
+      countFolded={
+        more ? "1k+" : count === COUNT_EXACT_UP_TO ? "1k" : undefined
+      }
+      countLabel={label}
+      countTone="attention"
+      // The figure is a sum; the tooltip says what it adds up.
+      title={`${t(props.item.label)} · ${label}`}
+    />
+  );
+}
+
+/** The settings row counts all that waits on the workspace's managers. */
+function WorkspaceSettingsRow(props: NavRowProps) {
+  const skills = useSkillAttention();
+  const egress = useEgressRequestAttention();
+  return <CountedRow {...props} attention={attentionOf([skills, egress])} />;
+}
+
+function SkillsRow(props: NavRowProps) {
+  return <CountedRow {...props} attention={useSkillAttention()} />;
+}
+
+function NetworkAccessRow(props: NavRowProps) {
+  return <CountedRow {...props} attention={useEgressRequestAttention()} />;
+}
+
+function SettingsRow(props: NavRowProps) {
+  switch (props.item.to) {
+    case "/settings/workspace/skills":
+      return <SkillsRow {...props} />;
+    case "/settings/workspace/network-access":
+      return <NetworkAccessRow {...props} />;
+    default:
+      return <NavRow {...props} />;
+  }
 }
 
 // By code point, so a name starting with an emoji or a surrogate pair is not
@@ -603,51 +727,78 @@ function moveFocus(items: readonly HTMLElement[], key: string) {
 
 const ARROWS = ["ArrowDown", "ArrowUp", "Home", "End"];
 
-/** The account pill and, beside it, the bell for sessions waiting on me. */
-function UserBar({
-  logout,
-  onNavigate,
-}: {
-  readonly logout: { readonly pending: boolean; readonly run: () => void };
-  readonly onNavigate: () => void;
-}) {
+/**
+ * My teams by name, the first few with my role in each, and every team. Read
+ * once the menu opens, not on every page; until then, or when the read fails,
+ * the way to every team stands alone.
+ */
+function MenuTeams({ onFollow }: { readonly onFollow: () => void }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const captionId = useId();
+  const mine = useQuery(myTeamsQuery(client)).data?.items;
+  const teams = useQuery(teamsQuery(client)).data?.items;
+  const { shown, more } = menuTeams(mine ?? []);
+  const link = {
+    role: "menuitem",
+    "data-menu": "account",
+    tabIndex: -1,
+    onClick: onFollow,
+  } as const;
   return (
-    // Below md the account menu takes this bar's width, the screen's less the
-    // gutters; from md it sits on the pill at the sidebar's width.
-    <div className="relative flex shrink-0 items-center justify-between gap-2 border-t pt-2">
-      <UserMenu logout={logout} onNavigate={onNavigate} />
-      <WaitingBell onNavigate={onNavigate} />
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, these are menu items
+    <div role="group" aria-labelledby={captionId}>
+      <Text
+        as="div"
+        id={captionId}
+        variant="meta"
+        className="flex gap-1 px-2 py-1.5"
+      >
+        {t("teams.menu.mine")}{" "}
+        {mine ? <span className="tabular-nums">{mine.length}</span> : null}
+      </Text>
+      {mine?.length === 0 ? (
+        <Text as="p" variant="meta" className="px-2 pb-1.5">
+          {t("teams.menu.none")}
+        </Text>
+      ) : null}
+      {shown.map((team) => (
+        <MenuItem key={team.id} asChild>
+          <Link to="/teams" search={{ team: team.id }} {...link}>
+            <Users aria-hidden="true" className={MENU_ICON} />
+            <span className="min-w-0 truncate">{team.name}</span>
+            <Text as="span" variant="meta" className="ml-auto shrink-0">
+              <span className="sr-only"> · </span>
+              {t(TEAM_ROLE_LABEL[team.role])}
+            </Text>
+          </Link>
+        </MenuItem>
+      ))}
+      {more > 0 ? (
+        <MenuItem asChild>
+          <Link to="/teams" {...link}>
+            <Ellipsis aria-hidden="true" className={MENU_ICON} />
+            {t("teams.menu.more", { count: more })}
+          </Link>
+        </MenuItem>
+      ) : null}
+      <MenuItem asChild>
+        <Link to="/teams" {...link}>
+          <ListIcon strokeWidth={2} className={MENU_ICON} />
+          {t("teams.menu.all")}
+          {teams ? (
+            <Text as="span" variant="meta" className="ml-auto tabular-nums">
+              <span className="sr-only"> · </span>
+              {teams.length}
+            </Text>
+          ) : null}
+        </Link>
+      </MenuItem>
     </div>
   );
 }
 
-function WaitingBell({ onNavigate }: { readonly onNavigate: () => void }) {
-  const { t } = useI18n();
-  const waiting = useWaitingSessions().data;
-  const count = waiting?.count ?? 0;
-  const label =
-    count === 0
-      ? t("shell.waitingNone")
-      : t(waiting?.more ? "shell.waitingMore" : "shell.waiting", { count });
-  return (
-    <Link
-      to="/sessions"
-      aria-label={label}
-      title={label}
-      onClick={onNavigate}
-      className="relative grid size-8 shrink-0 place-items-center rounded-control text-muted-foreground hover:bg-sidebar-hover hover:text-foreground"
-    >
-      <Bell aria-hidden="true" strokeWidth={RAIL_STROKE} className={ICON} />
-      {count > 0 ? (
-        <span
-          aria-hidden="true"
-          className="absolute top-1 right-1 size-2 rounded-full bg-(--werft-tone-attention-fg)"
-        />
-      ) : null}
-    </Link>
-  );
-}
-
+/** The person's row and the account menu it opens. */
 function UserMenu({
   logout,
   onNavigate,
@@ -834,7 +985,7 @@ function UserMenu({
     <section
       ref={sectionRef}
       aria-label={t("shell.account")}
-      className="min-w-0 md:relative"
+      className="min-w-0"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         setOpen(false);
@@ -846,10 +997,15 @@ function UserMenu({
           id={menuId}
           role="menu"
           aria-labelledby={triggerId}
-          // As wide as the sidebar, not the pill it opens from.
+          // Below md under the foot, at its width, over the page: a side
+          // with one row leaves no room above the person's row. From md it
+          // hangs from the sidebar's box: 4 above the person's row (the
+          // box's 8 and the row's 32 from its bottom), 8 in from its left,
+          // as wide as the open sidebar less its two 8s, also over the
+          // folded one.
           className={cn(
             MENU_CARD,
-            "inset-x-0 bottom-full mb-1 md:right-auto md:w-[calc(var(--werft-layout-sidebar-width)-1rem)]",
+            "inset-x-0 top-full mt-1 md:top-auto md:right-auto md:bottom-11 md:left-2 md:mt-0 md:w-[calc(var(--werft-layout-sidebar-width)-2*var(--werft-space-2))]",
           )}
           onKeyDown={onAccountKey}
         >
@@ -863,6 +1019,8 @@ function UserMenu({
               </Text>
             </div>
           ) : null}
+          <hr className={MENU_RULE} />
+          <MenuTeams onFollow={followLink} />
           <hr className={MENU_RULE} />
           <MenuItem asChild>
             <Link
@@ -926,7 +1084,7 @@ function UserMenu({
               tabIndex={-1}
               className="font-normal hover:no-underline"
               // The page stays; the menu goes away with the focused item, so
-              // focus returns to the pill it opened from.
+              // focus returns to the row it opened from.
               onClick={() => {
                 setOpen(false);
                 triggerRef.current?.focus();
@@ -953,10 +1111,12 @@ function UserMenu({
           </MenuItem>
         </div>
       ) : null}
-      <button
+      {/* A row like the list's: the avatar, the name, the role at its end.
+          Folded, the avatar alone. No aria-label: the name must begin with
+          the text people see (WCAG 2.5.3). */}
+      <AppNavItem
         ref={triggerRef}
         id={triggerId}
-        type="button"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -966,39 +1126,28 @@ function UserMenu({
           event.preventDefault();
           setOpen(true);
         }}
-        className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full px-2 py-1 text-left hover:bg-sidebar-hover aria-expanded:bg-sidebar-accent"
+        icon={
+          <Avatar
+            initials={initial(
+              me?.user?.display_name ?? me?.workspace?.name ?? "",
+            )}
+          />
+        }
+        end={
+          roleLabel ? (
+            <span className="text-subtle-foreground">
+              {/* Heard between the name and the role. */}
+              <span className="sr-only"> · </span>
+              {roleLabel}
+            </span>
+          ) : undefined
+        }
+        // The address is in the menu's head; on the row it shows on hover.
+        title={me?.user?.email ?? name}
+        className="aria-expanded:bg-sidebar-accent"
       >
-        <Avatar
-          initials={initial(
-            me?.user?.display_name ?? me?.workspace?.name ?? "",
-          )}
-        />
-        <span className="flex min-w-0 flex-col">
-          <Text as="span" weight="medium" truncate>
-            {name}
-          </Text>
-          {/* Heard between the name and the address; the column hides it. */}{" "}
-          {me?.user?.email ? (
-            // A long address is cut; the whole one shows on hover.
-            <Text as="span" variant="meta" truncate title={me.user.email}>
-              {me.user.email}
-            </Text>
-          ) : null}
-        </span>
-        {/* The role shows in the menu head, not on the pill; it is still
-            heard after the name. No aria-label: the name must begin with the
-            text people see (WCAG 2.5.3). */}
-        {roleLabel ? (
-          <span className="sr-only">
-            {" "}
-            {t("shell.accountRole", { role: roleLabel })}
-          </span>
-        ) : null}
-        <ChevronDown
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
-      </button>
+        {name}
+      </AppNavItem>
     </section>
   );
 }

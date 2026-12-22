@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { PARAMS_WITHHELD } from "@werft-ai/observability";
 import { UsageError } from "@werft-ai/platform";
 import {
   type MockSlackOidc,
   startMockSlackOidc,
-} from "@werft-ai/testkit/mock-slack-oidc";
+} from "@werft-ai/testkit/fakes/slack-oidc";
 import {
   parseSlackInstallCommand,
   runSlackInstall,
@@ -12,6 +13,7 @@ import {
   type SlackInstallIo,
   slackBotIdentity,
 } from "./slack-install.ts";
+import { failedQuery } from "./test-support/failed-query.ts";
 
 const WORKSPACE = "0b6f1d2e-6a3c-4f0e-9a51-2d7c8e9f0a1b";
 // Shaped like a real bot token so a leak would match what scanners look
@@ -291,5 +293,29 @@ describe("slack-install against a mock Slack", () => {
     ).toBe(SLACK_INSTALL_EXIT.unexpected);
     expect(run.text()).toContain("connect failed for [REDACTED]");
     expect(run.text()).not.toContain(TOKEN);
+  });
+
+  test("an unexpected failed query is printed without a parameter's value", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failure = await failedQuery(planted);
+    const run = capture({
+      SLACK_BOT_TOKEN: TOKEN,
+      MOCK_SLACK_API_URL: apiUrl,
+      INSTALLATION_PROFILE: "test",
+      DATABASE_URL: "postgres://unused",
+    });
+    run.io.openDatabase = async () => {
+      throw failure;
+    };
+    expect(
+      await runSlackInstall(
+        ["register", "--workspace", WORKSPACE, "--app-id", "A0MOCK"],
+        run.io,
+      ),
+    ).toBe(SLACK_INSTALL_EXIT.unexpected);
+    expect(run.text()).not.toContain(planted);
+    expect(run.text()).toBe(
+      `err slack-install: unexpected error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+    );
   });
 });

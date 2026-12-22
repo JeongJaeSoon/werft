@@ -1,16 +1,43 @@
 import { Link } from "@tanstack/react-router";
-import type { SessionSummary } from "@werft-ai/contracts";
+import type {
+  AdmissionState,
+  SessionStatus,
+  SessionSummary,
+} from "@werft-ai/contracts";
 import { usePendingRequests } from "@werft-ai/react";
 import {
+  isSessionCutOff,
+  OPERATIONS_MESSAGES,
   type SessionOverviewHeadMessages,
-  SessionOverviewRow,
   type SessionOverviewRowMessages,
   type SessionOverviewRowProps,
-  SessionOverviewTable,
   sessionWaitMessage,
+  shortSessionId,
+  useShownWait,
 } from "@werft-ai/react/components";
-import { formatElapsed } from "@werft-ai/ui";
-import { useEffect, useState } from "react";
+import {
+  Avatar,
+  avatarInitials,
+  avatarTone,
+  Badge,
+  Code,
+  cn,
+  formatDuration,
+  formatElapsed,
+  type StatusDotStatus,
+  StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSum,
+  TableTime,
+} from "@werft-ai/ui";
+import { Fragment, useEffect, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AdminStopButton } from "./session-admin-stop.tsx";
 
@@ -70,31 +97,127 @@ export function sessionLink(id: string): SessionOverviewRowProps["renderLink"] {
   );
 }
 
+/** A status as its dot: only a wait is amber, so it stands out. */
+const STATUS_DOT = {
+  queued: "idle",
+  running: "run",
+  needs_input: "wait",
+  idle: "idle",
+  failed: "failed",
+  stopped: "done",
+} as const satisfies Record<SessionStatus, StatusDotStatus>;
+
+/** Statuses whose session is still at work, so it has no duration yet. */
+const AT_WORK: ReadonlySet<SessionStatus> = new Set([
+  "queued",
+  "running",
+  "needs_input",
+]);
+
+/** Admission states that say nothing beyond the status. */
+const QUIET_ADMISSION: ReadonlySet<AdmissionState> = new Set([
+  "active",
+  "closed",
+]);
+
+/** The page's cost: what its rows cost, or null when none says (an older server). */
+export function pageCost(sessions: readonly SessionSummary[]): number | null {
+  const costs = sessions.flatMap((session) =>
+    session.cost_usd === undefined ? [] : [Number(session.cost_usd)],
+  );
+  return costs.length === 0 ? null : costs.reduce((a, b) => a + b, 0);
+}
+
+/**
+ * Every session the admin can see, one row each: cost is the last data
+ * column, its sum under it, and the admin's stop after it.
+ */
 export function SessionsOverview({
   sessions,
 }: {
   readonly sessions: readonly SessionSummary[];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const now = useMinute();
+  const usd = OPERATIONS_MESSAGES[locale].format.usd;
+  const cost = pageCost(sessions);
   return (
-    <SessionOverviewTable
-      label={t("sessions.tableLabel")}
-      messages={useSessionOverviewHead()}
-    >
-      {sessions.map((session) => (
-        <Row key={session.id} session={session} now={now} />
-      ))}
-    </SessionOverviewTable>
+    <TableContainer label={t("sessions.tableLabel")} className="w-full">
+      <Table stackOnPhone={true} aria-label={t("sessions.tableLabel")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={3}>
+              {t("sessionList.column.title")}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {t("sessionList.column.agent")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap" ratio={1}>
+              {t("sessionList.column.status")}
+            </TableHead>
+            <TableHead scope="col" ratio={0.6}>
+              {t("sessionList.admin.requester")}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {t("sessionList.admin.source")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap" ratio={0}>
+              {t("sessionList.admin.id")}
+            </TableHead>
+            <TableHead scope="col" variant="nowrap" ratio={0.8}>
+              {t("sessionList.admin.started")}
+            </TableHead>
+            <TableHead scope="col" variant="numeric">
+              {t("sessionList.admin.duration")}
+            </TableHead>
+            <TableHead scope="col" variant="numeric">
+              {t("sessionList.admin.cost")}
+            </TableHead>
+            <TableHead scope="col" variant="actions">
+              <span className="sr-only">{t("sessionList.adminStop")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {sessions.map((session) => (
+            <Row key={session.id} session={session} now={now} usd={usd} />
+          ))}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell>
+              {t("sessionList.admin.pageCount", { count: sessions.length })}
+            </TableCell>
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell />
+            <TableCell variant="numeric">
+              {t("sessionList.admin.costSum")}
+            </TableCell>
+            <TableCell variant="numeric" keepOnPhone={true}>
+              <TableSum label={t("sessionList.admin.costSum")}>
+                {cost === null ? t("sessionList.unknown") : usd(cost)}
+              </TableSum>
+            </TableCell>
+            <TableCell />
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </TableContainer>
   );
 }
 
 function Row({
   session,
   now,
+  usd,
 }: {
   readonly session: SessionSummary;
   readonly now: number;
+  readonly usd: (amount: string | number) => string;
 }) {
   const { t, locale } = useI18n();
   const messages = useSessionOverviewRowMessages();
@@ -105,19 +228,159 @@ function Row({
     .map((item) => item.created_at)
     .sort()
     .at(0);
+  const shownWait = useShownWait(session);
+  const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
+  const cutOff = isSessionCutOff(session);
+  const status =
+    cutOff && messages.cutOff
+      ? messages.cutOff
+      : (waitWords ?? messages.status(session.status));
+  const dot = cutOff ? "failed" : STATUS_DOT[session.status];
+  const admission = QUIET_ADMISSION.has(session.admission_state)
+    ? null
+    : messages.admission(session.admission_state);
+  const shortId = shortSessionId(session.id);
+  // Untitled, the row shows the id's head; the link's name keeps it whole.
+  const withheld =
+    session.title === null && session.title_deleted_at !== null
+      ? messages.sourceDeleted
+      : undefined;
+  const name = session.title ?? withheld ?? session.id;
+  const agentName = session.agent
+    ? session.agent.name
+    : session.agent_hidden
+      ? messages.agentHidden
+      : messages.agentNone;
+  const requester = session.created_by?.display_name ?? messages.unknown;
+  const atWork = AT_WORK.has(session.status);
+  const finishedTurns =
+    session.turn_time_ms > 0
+      ? formatDuration(session.turn_time_ms, locale)
+      : undefined;
+  // The server's turn time leaves the turn running now out; a running
+  // session shows that sum with its state, and a narrow cell only the sum,
+  // the hover saying what it is.
+  const duration =
+    session.status === "running" ? (
+      finishedTurns ? (
+        <span title={t("sessionList.admin.turnTimeHint")}>
+          {finishedTurns}
+          <span className="max-xl:hidden">
+            {" · "}
+            {t("sessionList.admin.running")}
+          </span>
+        </span>
+      ) : (
+        t("sessionList.admin.running")
+      )
+    ) : atWork ? (
+      messages.inProgress
+    ) : (
+      (finishedTurns ?? messages.unknown)
+    );
+  const detail = [
+    admission,
+    waiting && since ? formatElapsed(since, locale, now) : null,
+    session.admin_termination ? t("sessionList.adminStop") : null,
+  ].filter((part) => part !== null);
+  // A word apart from the status, in the cell's size, as the design's sub text.
+  const detailNodes = detail.map((part) => (
+    <Fragment key={part}>
+      {" "}
+      <span className="text-subtle-foreground">{part}</span>
+    </Fragment>
+  ));
   return (
-    <SessionOverviewRow
-      session={session}
-      locale={locale}
-      statusDetail={
-        waiting && since ? formatElapsed(since, locale, now) : undefined
-      }
-      statusNote={
-        session.admin_termination ? t("sessionList.adminStop") : undefined
-      }
-      trailing={<AdminStopButton session={session} />}
-      messages={messages}
-      renderLink={sessionLink(session.id)}
-    />
+    <TableRow data-slot="session-admin-row" data-status={session.status}>
+      <TableCell
+        summary={
+          // The design's phone line: its parts 6px apart, "·" a part of its own.
+          <span className="*:mr-1.5 *:last:mr-0">
+            <StatusText status={dot}>{status}</StatusText>
+            {detailNodes}
+            <span aria-hidden="true">·</span>
+            <span>{agentName}</span>
+            {session.created_by ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{requester}</span>
+              </>
+            ) : null}
+          </span>
+        }
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Link
+            to="/sessions/$id"
+            params={{ id: session.id }}
+            aria-label={messages.open ? messages.open(name) : name}
+            title={name}
+            className={cn(
+              "min-w-0 truncate font-medium text-foreground hover:underline",
+              session.title
+                ? null
+                : withheld
+                  ? "text-muted-foreground"
+                  : "font-mono",
+            )}
+          >
+            {session.title ?? withheld ?? shortId}
+          </Link>
+          {session.preview && messages.preview ? (
+            <Badge variant="violet">{messages.preview}</Badge>
+          ) : null}
+        </span>
+      </TableCell>
+      <TableCell>
+        <span className="flex min-w-0 items-center gap-2">
+          {session.agent ? (
+            <Avatar
+              shape="square"
+              tone={avatarTone(session.agent.name)}
+              initials={avatarInitials(session.agent.name)}
+            />
+          ) : null}
+          <span
+            className={cn(
+              "min-w-0 truncate",
+              session.agent ? null : "text-subtle-foreground",
+            )}
+          >
+            {agentName}
+          </span>
+          {session.agent?.archived ? (
+            <Badge variant="gray" className="text-muted-foreground">
+              {messages.agentArchived}
+            </Badge>
+          ) : null}
+        </span>
+      </TableCell>
+      <TableCell variant="nowrap">
+        <span className="sr-only">{messages.statusAxis}: </span>
+        <StatusText status={dot}>{status}</StatusText>
+        {detailNodes}
+      </TableCell>
+      <TableCell>{requester}</TableCell>
+      <TableCell className="text-subtle-foreground">
+        {session.channel ? messages.channel(session.channel) : messages.unknown}
+      </TableCell>
+      <TableCell variant="nowrap">
+        <Code className="text-subtle-foreground" title={session.id}>
+          {shortId}
+        </Code>
+      </TableCell>
+      <TableCell variant="nowrap" className="text-subtle-foreground">
+        <TableTime value={session.created_at} locale={locale} />
+      </TableCell>
+      <TableCell variant="numeric">{duration}</TableCell>
+      <TableCell variant="numeric">
+        {session.cost_usd === undefined
+          ? messages.unknown
+          : usd(session.cost_usd)}
+      </TableCell>
+      <TableCell variant="actions" keepOnPhone={true}>
+        <AdminStopButton session={session} />
+      </TableCell>
+    </TableRow>
   );
 }

@@ -12,13 +12,17 @@
  * An OpenAI model, such as a GPT model a LiteLLM connection serves, is priced
  * from `model-prices-openai.ts`.
  *
- * A model neither table names is priced from the rates an operator set for
- * it on the call's connection, else from the LiteLLM snapshot
- * (`model-prices-litellm.ts`), and one none of them prices is unknown: its
- * calls have no amount, and no other model's rates stand in.
+ * A model neither table names, on a provider route whose rates change with
+ * the prompt's length, is priced from `model-prices-tiered.ts`; on a route
+ * whose rates do not, from `model-prices-route.ts`.
+ *
+ * A model no table names is priced from the rates an operator set for
+ * it on the call's connection, and one neither prices is unknown: its calls
+ * have no amount, and no other model's rates stand in.
  */
 
-import { type ModelRates, modelRatesSchema } from "@werft-ai/contracts";
+import { createHash } from "node:crypto";
+import { modelRatesSchema } from "@werft-ai/contracts";
 import {
   CLAUDE_CACHE_WRITE_1H as CACHE_WRITE_1H,
   CLAUDE_CACHE_WRITE_5M as CACHE_WRITE_5M,
@@ -28,23 +32,22 @@ import {
   WEB_SEARCH_MICRO_USD,
 } from "./model-prices-claude.ts";
 import {
-  type LiteLlmRates,
-  liteLlmDecisionRatesFor,
-  liteLlmRatesFor,
-  PRICE_VERSION,
-} from "./model-prices-litellm.ts";
-
-export { PRICE_VERSION };
-
-import {
   OPENAI_CACHE_WRITE_12H,
   OPENAI_CACHE_WRITE_30M,
+  OPENAI_CARDS,
+  OPENAI_LONG_CONTEXT_TOKENS,
   TOP_SPEED_MULTIPLIER as OPENAI_TOP_SPEED_MULTIPLIER,
   openAiNames,
   openAiRatesFor,
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
+import { ROUTE_ROWS, routeRatesFor } from "./model-prices-route.ts";
+import {
+  TIERED_CARDS,
+  type TieredRates,
+  tieredRatesFor,
+} from "./model-prices-tiered.ts";
 
 type ModelPrice = {
   inputUsdPerMtok: number;
@@ -97,12 +100,12 @@ const UNPRICED = { costUsd: 0, pricedBy: "unknown" } as const;
 const FALLBACK_GEO_PERCENT = Math.max(...Object.values(GEO_PERCENT));
 
 /**
- * For a model the snapshot prices, which neither table names. It may be an
- * OpenAI call, so away from the standard speed every rate is multiplied by
- * the dearest multiple the OpenAI table has for that tier, and a cache write
- * the snapshot does not price costs what the dearer of the two providers
- * charges. A model the Claude table names keeps its own multiples and cache
- * writes.
+ * For a model neither card table names, priced by the tiered table or an
+ * operator's rates. It may be an OpenAI call, so away from the standard
+ * speed every rate is multiplied by the dearest multiple the OpenAI table has
+ * for that tier, and a cache write its rates leave out costs what the dearer
+ * of the two providers charges. A model the Claude table names keeps its own
+ * multiples and cache writes.
  */
 const NON_CLAUDE_SHORT_WRITE = Math.max(CACHE_WRITE_5M, OPENAI_CACHE_WRITE_30M);
 const NON_CLAUDE_LONG_WRITE = Math.max(CACHE_WRITE_1H, OPENAI_CACHE_WRITE_12H);
@@ -129,11 +132,11 @@ export type ProviderUsage = {
 
 /**
  * Which rates priced a call: the platform's tables, an operator's own
- * (`admin`), the LiteLLM snapshot, none because nothing prices its model
- * (`unknown`), or none because it is charged nothing (`unmetered`, see
- * chargedOn). `fallback` is in rows of releases before the snapshot, which
- * charged such a model the highest rates the tables had; no call is given
- * it now.
+ * (`admin`), none because nothing prices its model (`unknown`), or none
+ * because it is charged nothing (`unmetered`, see chargedOn). Older rows
+ * hold two more: `litellm`, from releases that priced from a LiteLLM
+ * snapshot, and `fallback`, from releases before it, which charged such a
+ * model the highest rates the tables had. No call is given either now.
  */
 export type PricedBy =
   | "table"
@@ -144,7 +147,7 @@ export type PricedBy =
   | "unmetered";
 
 /** What prices a metered call today. */
-export type PriceSource = "table" | "admin" | "litellm" | "unknown";
+export type PriceSource = "table" | "admin" | "unknown";
 
 /** `ratesSetAt`: when the operator set the rates that priced an `admin` call. */
 type Priced = { costUsd: number; pricedBy: PriceSource; ratesSetAt?: string };
@@ -152,7 +155,7 @@ type Priced = { costUsd: number; pricedBy: PriceSource; ratesSetAt?: string };
 /**
  * An operator's rates for one model no price table names, in USD per
  * million tokens, and when they were set. A cache part left out is charged
- * from `input`, as the snapshot's empty parts are.
+ * from `input`.
  */
 export type OperatorRates = {
   input: number;
@@ -210,15 +213,21 @@ export function priceVersionOf(priced: {
 }
 
 /**
- * An operator's rates with every part filled as the snapshot's are: a cache
- * read at the input rate, a cache write at the dearer provider's multiple of
- * it, and no write below plain input, nor a long-lived one below a short one
- * or a read (a reserve counts every prompt token as the longest-lived write).
+ * An operator's rates with every part filled: a cache read at the input
+ * rate, a cache write at the dearer provider's multiple of it, and no write
+ * below plain input, nor a long-lived one below a short one or a read (a
+ * reserve counts every prompt token as the longest-lived write).
  */
 function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
   const own =
     book !== undefined && Object.hasOwn(book, model) ? book[model] : undefined;
-  if (own === undefined) return undefined;
+  return own === undefined
+    ? undefined
+    : { ...filledRates(own), setAt: own.setAt };
+}
+
+/** Rates with every part a page or an operator left out filled, as above. */
+function filledRates(own: TieredRates) {
   const cacheRead = own.cacheRead ?? own.input;
   const cacheWrite = Math.max(
     own.input,
@@ -234,24 +243,22 @@ function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
       cacheRead,
       own.cacheWriteLong ?? own.input * NON_CLAUDE_LONG_WRITE,
     ),
-    setAt: own.setAt,
   };
 }
 
 /**
- * A gateway may name a model `<provider>/<model>` in its answer. A name that
- * gets no price as it came is priced once more without what is before its
- * first `/`, from the tables and the snapshot alike. Nothing else about a
- * name is normalized.
+ * A name is priced as it came: a route's rates are its own page's, so one
+ * route never borrows another's card. The one exception is a gateway's name
+ * for the provider's own API, `anthropic/<a Claude card>` or `openai/<an
+ * OpenAI card>`, which is the route that card's page prices.
  */
-function priceByModelName(
-  usage: ProviderUsage,
-  priceNamed: (usage: ProviderUsage) => Priced,
-): Priced {
-  const named = priceNamed(usage);
-  const slash = usage.model.indexOf("/");
-  if (named.pricedBy !== "unknown" || slash <= 0) return named;
-  return priceNamed({ ...usage, model: usage.model.slice(slash + 1) });
+function cardRouteName(model: string): string {
+  const slash = model.indexOf("/");
+  const route = model.slice(0, slash);
+  const name = model.slice(slash + 1);
+  if (route === "anthropic" && Object.hasOwn(CLAUDE_CARDS, name)) return name;
+  if (route === "openai" && openAiNames(name)) return name;
+  return model;
 }
 
 /** `rates`: the operator's on the call's connection, for a model no table names. */
@@ -259,8 +266,9 @@ export function priceProviderUsage(
   usage: ProviderUsage,
   rates?: ModelRateBook,
 ): Priced {
-  return priceByModelName(usage, (named) =>
-    priceNamedProviderUsage(named, rates),
+  return priceNamedProviderUsage(
+    { ...usage, model: cardRouteName(usage.model) },
+    rates,
   );
 }
 
@@ -320,31 +328,35 @@ function priceNamedProviderUsage(
       : card.long !== undefined && promptTokens > card.long.aboveTokens
         ? card.long.rates
         : card.standard;
-  // An operator's rates, else the snapshot, fill in only for a model neither
-  // table names: one a table names past its card has outgrown rates the
-  // platform checked itself.
+  // The tiered and route tables, else an operator's rates, fill in only for a
+  // model neither card table names: one a table names past its card has
+  // outgrown rates the platform checked itself.
   const unnamed = nonClaude && !openAiNames(usage.model);
-  const own = unnamed ? operatorRatesFor(book, usage.model) : undefined;
-  const lite =
-    unnamed && own === undefined
-      ? liteLlmRatesFor(usage.model, promptTokens, {
-          short: NON_CLAUDE_SHORT_WRITE,
-          long: NON_CLAUDE_LONG_WRITE,
-        })
-      : own;
+  const listed = unnamed
+    ? (tieredRatesFor(usage.model, promptTokens) ?? routeRatesFor(usage.model))
+    : undefined;
+  const own =
+    unnamed && listed === undefined
+      ? operatorRatesFor(book, usage.model)
+      : undefined;
+  const filled = listed !== undefined ? filledRates(listed) : own;
   const rates =
     known ??
-    (lite === undefined
+    (filled === undefined
       ? undefined
-      : price(lite.input, lite.output, lite.cacheRead));
+      : price(filled.input, filled.output, filled.cacheRead));
   if (rates === undefined) return UNPRICED;
   // Tokens times a rate, in the order the tables' own multiples have always
   // been applied: another order moves a product's last bit, and with it a
   // charge by a micro-dollar.
-  const written = (tokens: number, snapshot: number | undefined, of: number) =>
-    snapshot === undefined
+  const written = (
+    tokens: number,
+    filledRate: number | undefined,
+    of: number,
+  ) =>
+    filledRate === undefined
       ? tokens * rates.inputUsdPerMtok * of
-      : tokens * snapshot;
+      : tokens * filledRate;
   const speedMultiplier =
     card === undefined
       ? openAiTierMultiplier(usage.speed)
@@ -357,12 +369,12 @@ function priceNamedProviderUsage(
     usage.inputTokens * rates.inputUsdPerMtok +
     written(
       usage.cacheCreationInputTokens - oneHour,
-      lite?.cacheWrite,
+      filled?.cacheWrite,
       nonClaude ? NON_CLAUDE_SHORT_WRITE : CACHE_WRITE_5M,
     ) +
     written(
       oneHour,
-      lite?.cacheWriteLong,
+      filled?.cacheWriteLong,
       nonClaude ? NON_CLAUDE_LONG_WRITE : CACHE_WRITE_1H,
     ) +
     usage.cacheReadInputTokens * rates.cacheReadUsdPerMtok +
@@ -371,9 +383,8 @@ function priceNamedProviderUsage(
     ((perMtok * speedMultiplier * geo) / 100 +
       usage.webSearchRequests * WEB_SEARCH_MICRO_USD) /
     1_000_000;
-  if (known !== undefined) return { costUsd, pricedBy: "table" };
   return own === undefined
-    ? { costUsd, pricedBy: "litellm" }
+    ? { costUsd, pricedBy: "table" }
     : { costUsd, pricedBy: "admin", ratesSetAt: own.setAt };
 }
 
@@ -409,15 +420,14 @@ export function chargedOn(
 export type ModelBilling = "per_token" | "none";
 
 /**
- * Why a model is charged as it is: the price data's own source (`table`,
- * `litellm`); a model none prices, free inside the operator's network
- * (`private_unlisted`) and never called on a public one (`unpriced`); or the
- * operator's word, set for the model (`admin`) or carried from a definition
- * that declared the whole connection `billing: none` (`admin_carried`).
+ * Why a model is charged as it is: the price tables (`table`); a model none
+ * prices, free inside the operator's network (`private_unlisted`) and never
+ * called on a public one (`unpriced`); or the operator's word, set for the
+ * model (`admin`) or carried from a definition that declared the whole
+ * connection `billing: none` (`admin_carried`).
  */
 export type ModelBillingBasis =
   | "table"
-  | "litellm"
   | "private_unlisted"
   | "unpriced"
   | "admin"
@@ -458,14 +468,9 @@ export function storedModelBillings(
   );
 }
 
-/** Whether the tables or the snapshot price `model`: one with a list price. */
+/** Whether the platform's own tables price `model`: one with a list price. */
 export function hasListPrice(model: string): boolean {
   return priceProviderUsage(probeOf(model)).pricedBy !== "unknown";
-}
-
-/** Whether the platform's own tables price `model`, as a call of it is priced. */
-function hasTablePrice(model: string): boolean {
-  return priceProviderUsage(probeOf(model)).pricedBy === "table";
 }
 
 /**
@@ -485,16 +490,22 @@ export function operatorUnmetered(
 }
 
 /**
- * The models of `models` the price data prices that the operator's word
- * makes cost nothing on the connection: what a write that leaves them so
- * warns of and records.
+ * The models of `models` the tables price, or the operator's rates on the
+ * connection (`rates`, as they were before the write) did, that the
+ * operator's word makes cost nothing on the connection: what a write that
+ * leaves them so warns of and records.
  */
 export function paidModelsZeroed(
   models: readonly string[],
-  connection: Parameters<typeof operatorUnmetered>[1],
+  connection: Parameters<typeof operatorUnmetered>[1] & {
+    rates?: ModelRateBook | undefined;
+  },
 ): string[] {
   return models.filter(
-    (model) => operatorUnmetered(model, connection) && hasListPrice(model),
+    (model) =>
+      operatorUnmetered(model, connection) &&
+      (hasListPrice(model) ||
+        operatorRatesFor(connection.rates, model) !== undefined),
   );
 }
 
@@ -516,7 +527,7 @@ export function modelBillingRefusal(
   }
   if (hasRates) {
     if (billing !== "per_token") return "rates need billing per_token";
-    if (hasTablePrice(model)) {
+    if (hasListPrice(model)) {
       return "rates are refused for a model the price tables price";
     }
     return null;
@@ -555,156 +566,6 @@ export function modelBillingOf(
     default:
       return { billing, basis: charged.pricedBy };
   }
-}
-
-/** The snapshot's lookup, the module's own unless a test hands its rows. */
-export type SnapshotLookup = typeof liteLlmRatesFor;
-
-/** Whether a table names `model`, or the name past its first `/`. */
-function namedByTables(model: string): boolean {
-  const slash = model.indexOf("/");
-  return [model, ...(slash > 0 ? [model.slice(slash + 1)] : [])].some(
-    (name) => Object.hasOwn(CLAUDE_CARDS, name) || openAiNames(name),
-  );
-}
-
-const RATE_PARTS = [
-  "input",
-  "output",
-  "cacheRead",
-  "cacheWrite",
-  "cacheWriteLong",
-] as const;
-
-/**
- * The snapshot's rates for `model`, every part filled, by the name, else
- * by the name past its first `/`, as a call is priced. None for a model a
- * table names, whatever the snapshot says: without the snapshot its calls
- * go to the table. `prompt_tiers` when the rates change with the prompt's
- * length, which an operator's rates cannot say.
- */
-function snapshotRatesOf(
-  model: string,
-  lookup: SnapshotLookup,
-): LiteLlmRates | "prompt_tiers" | undefined {
-  if (namedByTables(model)) return undefined;
-  const slash = model.indexOf("/");
-  const writes = { short: NON_CLAUDE_SHORT_WRITE, long: NON_CLAUDE_LONG_WRITE };
-  const at = (promptTokens: number) =>
-    lookup(model, promptTokens, writes) ??
-    (slash > 0
-      ? lookup(model.slice(slash + 1), promptTokens, writes)
-      : undefined);
-  const shortest = at(0);
-  const longest = at(Number.MAX_SAFE_INTEGER);
-  if (shortest === undefined || longest === undefined) return undefined;
-  return RATE_PARTS.some((part) => shortest[part] !== longest[part])
-    ? "prompt_tiers"
-    : shortest;
-}
-
-/** Whether migrate leaves `model` uncarried for its prompt-length tiers. */
-export function snapshotPromptTiers(
-  model: string,
-  lookup: SnapshotLookup = liteLlmRatesFor,
-): boolean {
-  return snapshotRatesOf(model, lookup) === "prompt_tiers";
-}
-
-/**
- * USD per million tokens as the contract spells it, rounded up to the
- * micro-dollar: never below the snapshot's rate. A product's last bit is
- * rounded away first, so 0.1 × 1.25 stays 0.125.
- */
-function usdPerMtokText(usd: number): string {
-  const micro = Math.ceil(Math.round(usd * 1e9) / 1e3);
-  const fraction = String(micro % 1e6)
-    .padStart(6, "0")
-    .replace(/0+$/, "");
-  const whole = String(Math.floor(micro / 1e6));
-  return fraction === "" ? whole : `${whole}.${fraction}`;
-}
-
-/** What migrate carries into one connection and what it leaves out. */
-export type SnapshotCarry = {
-  rates: Record<string, ModelRates>;
-  /** Listed models left out for their prompt-length tiers. */
-  notCarried: string[];
-};
-
-/**
- * The snapshot's rates migrate writes as one connection's operator rates,
- * once, before a release without the snapshot: each listed model the
- * snapshot prices, and each listed name the snapshot does not know that
- * calls asked for while the answer named a model it does (`answered`, by
- * the name asked), at the dearest part of those answers. None for a model
- * the operator set (`set`), on a connection that charges nothing, or
- * priced by prompt length: those are named in `notCarried`.
- */
-export function snapshotCarryFor(
-  connection: {
-    billing?: ModelBilling | undefined;
-    models: readonly string[];
-    set: ReadonlySet<string>;
-  },
-  answered: ReadonlyMap<string, readonly string[]>,
-  lookup: SnapshotLookup = liteLlmRatesFor,
-): SnapshotCarry {
-  const carry: SnapshotCarry = { rates: {}, notCarried: [] };
-  if (connection.billing === "none") return carry;
-  for (const model of new Set(connection.models)) {
-    if (connection.set.has(model) || namedByTables(model)) continue;
-    const own = snapshotRatesOf(model, lookup);
-    const found =
-      own === undefined
-        ? (answered.get(model) ?? []).flatMap((name) => {
-            const rates = snapshotRatesOf(name, lookup);
-            return rates === undefined ? [] : [rates];
-          })
-        : [own];
-    if (found.length === 0) continue;
-    if (found.includes("prompt_tiers")) {
-      carry.notCarried.push(model);
-      continue;
-    }
-    const dearest = (found as LiteLlmRates[]).reduce((a, b) => ({
-      input: Math.max(a.input, b.input),
-      output: Math.max(a.output, b.output),
-      cacheRead: Math.max(a.cacheRead, b.cacheRead),
-      cacheWrite: Math.max(a.cacheWrite, b.cacheWrite),
-      cacheWriteLong: Math.max(a.cacheWriteLong, b.cacheWriteLong),
-    }));
-    carry.rates[model] = carriedRates(dearest);
-  }
-  return carry;
-}
-
-/**
- * Rates as an operator's, leaving out a cache part operatorRatesFor fills
- * to the same number: it fills as the snapshot does, so the carried model
- * costs to the bit what it did, where a part spelled out would round.
- */
-function carriedRates(rates: LiteLlmRates): ModelRates {
-  const text: Record<string, string> = {
-    input: usdPerMtokText(rates.input),
-    output: usdPerMtokText(rates.output),
-  };
-  const own: OperatorRates = {
-    input: Number(text.input),
-    output: 0,
-    setAt: "",
-  };
-  // In order: a long-lived write's fill reads the read and the write.
-  for (const [name, part] of [
-    ["cache_read", "cacheRead"],
-    ["cache_write", "cacheWrite"],
-    ["cache_write_long", "cacheWriteLong"],
-  ] as const) {
-    if (rates[part] === operatorRatesFor({ own }, "own")?.[part]) continue;
-    text[name] = usdPerMtokText(rates[part]);
-    own[part] = Number(text[name]);
-  }
-  return modelRatesSchema.parse(text);
 }
 
 /**
@@ -765,38 +626,70 @@ export function chargeSettledUsage(
  * charges its input and nothing for its answer: a `/v1/decisions` output is
  * not billed (#1702, https://developers.openai.com/api/docs/guides/decisions).
  * The $0.50 on the general price card is the rate of an ordinary call.
+ * A cache write bills at the general card's rate, above plain input, and a
+ * prompt past the long-context threshold pays `long` on all its input.
  */
-export const JUDGE_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
-  "gpt-6-luna": price(0.1, 0, 0),
+export const JUDGE_MODEL_PRICES: Readonly<
+  Record<
+    string,
+    { source: string; checked: string; short: ModelPrice; long: ModelPrice }
+  >
+> = {
+  "gpt-6-luna": {
+    source: "https://developers.openai.com/api/docs/pricing",
+    checked: "2026-12-21",
+    short: price(0.1, 0, 0),
+    long: price(0.2, 0, 0),
+  },
 };
 
 /**
- * One judgment call: the table, then the snapshot's judgment models. A
- * model in neither has no amount.
+ * One judgment call, by the table under the name as it came. A model the
+ * table does not name has no amount.
  */
 export function priceJudgmentUsage(usage: ProviderUsage): Priced {
-  return priceByModelName(usage, priceNamedJudgmentUsage);
-}
-
-function priceNamedJudgmentUsage(usage: ProviderUsage): Priced {
-  const known = Object.hasOwn(JUDGE_MODEL_PRICES, usage.model)
+  const card = Object.hasOwn(JUDGE_MODEL_PRICES, usage.model)
     ? JUDGE_MODEL_PRICES[usage.model]
     : undefined;
-  const lite =
-    known === undefined ? liteLlmDecisionRatesFor(usage.model) : undefined;
-  const rates =
-    known ??
-    (lite === undefined ? undefined : price(lite.input, lite.output, 0));
-  if (rates === undefined) return UNPRICED;
-  const input =
+  if (card === undefined) return UNPRICED;
+  const promptTokens =
     usage.inputTokens +
     usage.cacheCreationInputTokens +
+    usage.cacheReadInputTokens;
+  const rates =
+    promptTokens > OPENAI_LONG_CONTEXT_TOKENS ? card.long : card.short;
+  const input =
+    usage.inputTokens +
+    usage.cacheCreationInputTokens * OPENAI_CACHE_WRITE_30M +
     usage.cacheReadInputTokens;
   return {
     costUsd:
       (input * rates.inputUsdPerMtok +
         usage.outputTokens * rates.outputUsdPerMtok) /
       1_000_000,
-    pricedBy: known === undefined ? "litellm" : "table",
+    pricedBy: "table",
   };
 }
+
+/**
+ * The price data a call the tables priced names: a digest of every table
+ * and multiple, so it changes whenever a rate does.
+ */
+export const PRICE_VERSION = `tables@${createHash("sha256")
+  .update(
+    JSON.stringify([
+      CLAUDE_CARDS,
+      CACHE_WRITE_5M,
+      CACHE_WRITE_1H,
+      GEO_PERCENT,
+      WEB_SEARCH_MICRO_USD,
+      OPENAI_CARDS,
+      OPENAI_CACHE_WRITE_30M,
+      OPENAI_CACHE_WRITE_12H,
+      TIERED_CARDS,
+      ROUTE_ROWS,
+      JUDGE_MODEL_PRICES,
+    ]),
+  )
+  .digest("hex")
+  .slice(0, 12)}`;

@@ -32,7 +32,7 @@ kubectl -n werft exec <worker-pod> -- df -h /workspace
 kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
-- **Kubernetes PVC와 강제 선언**: worker Pod는 반드시 PVC를 사용하며(`/tmp`·HOME은 메모리 emptyDir), Pod가 교체돼도 같은 PVC에 다시 붙는다. `StorageClass`가 실제로 크기를 강제하는지(예: kind 기본 `local-path`는 미강제)와 zonal PVC(EBS 등)의 AZ 재연결은 인프라에서 확인한다. `worker.workspace.quotaMb`를 바꾸면 기존 PVC의 `werft.workspace-size` annotation과 달라져 launch가 거절되므로 진행 중 세션이 없을 때만 바꾼다.
+- **Kubernetes PVC와 강제 선언**: worker Pod는 반드시 PVC를 사용하며(`/tmp`·HOME은 메모리 emptyDir), Pod가 교체돼도 같은 PVC에 다시 붙는다. `StorageClass`가 실제로 크기를 강제하는지(예: kind 기본 `local-path`는 미강제)와 zonal PVC(EBS 등)의 AZ 재연결은 인프라에서 확인한다. `worker.workspace.quotaMb`를 바꾸면 기존 PVC의 `werft.workspace-size` annotation과 달라져 launch가 거절되므로 끝나지 않은 세션이 없을 때만 바꾼다.
 - **`worker.workspace.enforcedByStorage: true` (기본 `false`)**: 모든 workspace PVC가 요청 바이트를 하드 강제한다는 운영자 선언이다. 전용 `rw` 마운트(`/` 제외), 파일시스템 총량 `0.95`–`1.05`배, PVC `capacity >= request` 조건이 맞으면 worker가 `hard`/`unknown`으로 판별한다(미충족 시 `unknown` 또는 `soft`). 이 선언 변경은 기존 PVC나 isolation stamp를 바꾸지 않고 새 Pod부터 반영된다.
 
 ## transcript 상한
@@ -41,11 +41,11 @@ checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `
 
 ### `80`% 경고 [#80-경고]
 
-커밋된 checkpoint의 transcript가 처음 `80`%(`409.6` MiB) 이상이 되면 SSE `system` 이벤트(`transcript_near_limit`)를 한 번 보내고 세션 `attention`을 `TRANSCRIPT_LIMIT`로 표시한다(실행은 막지 않는다).
+커밋된 checkpoint의 transcript가 처음 `80`%(`409.6` MiB) 이상이 되면 SSE `system` 이벤트(`transcript_near_limit`)를 한 번 보내고 세션 `attention`을 `TRANSCRIPT_LIMIT`로 표시한다(실행은 막지 않는다). 세션에 Slack 스레드가 있으면 그 스레드에도 세션마다 한 번 알린다. `start_fresh` 뒤 다시 `80`%를 넘어도 스레드에는 다시 알리지 않는다.
 
 ### 상한을 넘으면
 
-- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다.
+- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 새 문맥으로 계속)을 세션마다 한 번 알린다.
 - 해당 turn은 `completed`로 끝나지만 checkpoint는 커밋되지 않아, 이후 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(새 세션 시작 또는 `start_fresh`·terminate 뒤 recovery close 사용).
 - interrupt된 turn에서 checkpoint가 거절되면 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 끝나 세션이 `recovery_required`가 된다. 마지막 커밋 checkpoint만 복원 지점으로 남는다(`CONTEXT_GAP`).
 
@@ -69,6 +69,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 - **preflight와 opt-out**: scheduler는 기동 첫 pass와 설정 변경 시 probe volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 검증하고(`<SCHEDULER_STATUS_FILE>.quota-verified` 마커에 `DOCKER_HOST` 등 해시 저장, `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달), 미지원 환경에서는 기동을 거절한다. preflight 실패 시에도 `reclaimWorkspaces`를 한 번 돌려 디스크를 확보한다. 커널 용량 강제 없이 돌리려면 `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다(worker가 주기 측정 후 초과 턴 중단, `WORKSPACE_ENFORCE` 무관).
 - **inode helper와 이미지 검사**: 짧은 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 적용하며 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 외 `VOLUME` 선언 이미지는 `ImageVolumeError`로 거절한다.
 - **바이트 용량 최솟값(`1024` MiB)과 복원 여유**: checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked `U`(기본 `checkpoint_workspace_limit_bytes` `10` GiB 이내, `256` MiB 초과 파일은 `256` MiB 조각 분할), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 단계별로 차지한다.
+- **checkpoint 저장본 기준과 세션 디스크**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 배포에서는 저장본이 `10` GiB에 닿기 전에 세션 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패한다. 이 값을 올려도 세션 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)를 같이 늘리지 않으면 달라지는 것이 없다. 복원은 아래 표처럼 `U`를 디스크에 다시 쓰므로, `U`가 세션 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원 공간이 모자란다. 관리자가 바꾼 값은 저장이 막혀 있던 세션에도 다음 저장부터 적용된다.
 
 | 단계 | 동시 점유 | 최대 크기 |
 | --- | --- | --- |
@@ -93,8 +94,8 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | --- | --- | --- | --- | --- |
 | 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push만 삭제 | 실행 설정 "안 쓰는 세션 정리" |
 | 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 실행 설정 "세션 기록 보관"·"안 쓰는 세션 정리" |
-| 세션 복사 일반 변수 값 | PostgreSQL | 닫힐 때까지(미종료 시 `30`일) | 닫기 시 즉시 또는 reconciler | 없음 |
-| 권한 판정 기록 | PostgreSQL | 기본 `90`일 (`30`–`3650`일) | reconciler | `POST /v1/workspaces/{id}/audit-retention` |
+| 세션 복사 일반 변수 값 | PostgreSQL | 닫히거나 reconciler가 지울 때까지(새로 만들지 않음) | 닫기 시 즉시 또는 reconciler | 없음 |
+| 권한 판정·도구 감사·막힌 주소 기록 | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
 | Slack 설치 state | PostgreSQL | `600`초 | 사용 또는 재발급 시 | 없음 |
@@ -144,7 +145,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 
 ## 끝을 모르는 예산 예약 풀기
 
-lease(`5`분) 안에 사용량 보고가 없어 `unknown_at`으로 묶인 예산 예약 중, 끝난 턴의 예약은 호출 후 `1`시간이 지나면 reconciler가 추정 확정(`resolution: "estimated"`)으로 자동 정산한다. 그 밖의 예약(`outcome_unknown` 턴, 턴 없는 판단·요약 호출)은 운영자 CLI로 조회하고 푼다.
+lease(`5`분) 안에 사용량 보고가 없어 `unknown_at`으로 묶인 예산 예약 중, 끝난 턴의 예약과 턴 없는 판단·요약 호출의 예약은 호출 후 `1`시간이 지나면 reconciler가 추정 확정(`resolution: "estimated"`)으로 자동 정산한다. 턴 없는 판단·요약 호출은 요청 크기로 추정해, 보낸 바이트의 4분의 1을 입력 토큰으로 매기고 출력은 `0`으로 본다. 그 밖의 예약(`outcome_unknown` 턴, 턴이 지워진 m2 호출, 호출 종류가 없는 옛 행)은 운영자 CLI로 조회하고 푼다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20

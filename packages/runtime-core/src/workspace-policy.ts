@@ -18,7 +18,11 @@ export type WorkspacePolicy = {
    * keep it in step with `sensitiveEditPaths`.
    */
   secretNameParts: string[];
-  /** Edits under the workspace that still go to a person. */
+  /**
+   * Edits under the workspace that still go to a person. `.claude/` is left
+   * to the engine's own check, as `.vscode/` is: it asks a person, and in
+   * auto its classifier judges the write.
+   */
   sensitiveEditPaths: string[];
   git: {
     /**

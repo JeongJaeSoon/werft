@@ -499,6 +499,73 @@ describe("Claude checkpoint codec", () => {
     ).toThrow(/Invalid Claude checkpoint manifest/);
   });
 
+  test("a version 2 manifest keeps its bytes and digest", () => {
+    const part = (key: string) =>
+      `{"entryCount":1,"parts":[{"bytes":42,"key":"${key}","sha256":"${"b".repeat(64)}"}],"sha256":"${digestParts([{ bytes: 42, key, sha256: "b".repeat(64) }])}"}`;
+    const text = `{"createdAt":"2026-09-22T00:00:00.000Z","cwd":"/workspace","engine":"claude","resume":"sdk-session-1","revision":3,"runtime":{"cliVersion":"${runtime.cliVersion}","engine":"claude","profileSha256":"${profileSha256}","sdkVersion":"${runtime.sdkVersion}"},"sessionId":"session-1","transcripts":{"root":${part("root/part-1.jsonl")},"subagents":{"agents/reviewer":${part("sub/part-1.jsonl")}}},"version":2,"workspace":{"bundle":{"bytes":1024,"key":"sessions/s1/workspace/workspace.bundle","sha256":"${"c".repeat(64)}"},"gitCommit":"${"0".repeat(40)}","untracked":[{"bytes":7,"key":"sessions/s1/workspace/n","path":"notes.md","sha256":"${"b".repeat(64)}"}]}}\n`;
+
+    const encoded = encodeCheckpointManifest(manifest());
+
+    expect(new TextDecoder().decode(encoded.bytes)).toBe(text);
+    expect(encoded.sha256).toBe(
+      new Bun.CryptoHasher("sha256").update(text).digest("hex"),
+    );
+    expect(decodeCheckpointManifest(encoded.bytes)).toEqual(manifest());
+  });
+
+  test("refuses version 3 without a remote base, and version 2 with one", () => {
+    const remoteBase = {
+      commits: ["1".repeat(40)],
+      needs: ["2".repeat(40), "1".repeat(40)],
+    };
+    const light = manifest({
+      version: 3,
+      workspace: { ...manifest().workspace, remoteBase },
+    });
+    expect(
+      decodeCheckpointManifest(encodeCheckpointManifest(light).bytes),
+    ).toEqual(light);
+
+    const edited = (edit: (body: Record<string, unknown>) => void) => {
+      const body = JSON.parse(
+        new TextDecoder().decode(encodeCheckpointManifest(manifest()).bytes),
+      );
+      edit(body);
+      return () =>
+        decodeCheckpointManifest(
+          new TextEncoder().encode(JSON.stringify(body)),
+        );
+    };
+    const message =
+      /Invalid Claude checkpoint manifest: version version 3 names a remote base and version 2 none/;
+    expect(
+      edited((body) => {
+        body.version = 3;
+      }),
+    ).toThrow(message);
+    expect(
+      edited((body) => {
+        (body.workspace as Record<string, unknown>).remoteBase = remoteBase;
+      }),
+    ).toThrow(message);
+    expect(() => encodeCheckpointManifest(manifest({ version: 3 }))).toThrow(
+      /version 3 names a remote base and version 2 none/,
+    );
+    for (const broken of [
+      { ...remoteBase, commits: [] },
+      { ...remoteBase, needs: ["1".repeat(40), "1".repeat(40)] },
+      { ...remoteBase, commits: ["abc1234"] },
+      { ...remoteBase, origin: "https://example.invalid/repo.git" },
+    ]) {
+      expect(
+        edited((body) => {
+          body.version = 3;
+          (body.workspace as Record<string, unknown>).remoteBase = broken;
+        }),
+      ).toThrow(/Invalid Claude checkpoint manifest: workspace\.remoteBase/);
+    }
+  });
+
   test("refuses a manifest whose workspace commit is not a full sha", () => {
     expect(() =>
       encodeCheckpointManifest(

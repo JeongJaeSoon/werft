@@ -8,6 +8,14 @@ spec:
   {{- if not .Values.api.autoscaling.enabled }}
   replicas: {{ .Values.api.replicas }}
   {{- end }}
+  # A rollout takes no Pod down before its replacement is ready, so workers'
+  # heartbeats keep reaching an api. The percentage defaults promise that only
+  # up to three replicas.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 6 }}
@@ -81,11 +89,7 @@ spec:
                   optional: true
             {{- end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
-            # Read by the proxy no more: the API carries what it names once,
-            # at its start, into every workspace's allowed addresses as
-            # private ones. Handed one release more for that.
-            - name: EGRESS_PRIVATE_ALLOWLIST
-              value: {{ .Values.config.egress.privateAllowlist | default "" | quote }}
+            {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             # Read only as the API starts, to keep what it names as private;
             # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
@@ -129,6 +133,7 @@ spec:
             {{- include "ap.removedCodexSandboxValues" . }}
             {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
+            {{- include "ap.isolationEnvReserved" . }}
             {{- include "ap.checkpointEnv" . | nindent 12 }}
             {{- include "ap.extraEnv" .Values.api.extraEnv | nindent 12 }}
           # /healthz answers while the process serves HTTP; /readyz also

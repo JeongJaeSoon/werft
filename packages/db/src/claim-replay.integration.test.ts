@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { WorkerScope } from "@werft-ai/contracts";
 import {
-  createWorkerGateway,
   hashWorkerToken,
   type WorkerGateway,
   WorkerGatewayError,
@@ -32,17 +30,22 @@ import {
   workerLaunches,
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import {
+  gatewayFailure as failure,
+  TEST_WORKER_OPTIONS,
+  testWorkerGateway,
+  workerOf,
+} from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
   launchSession,
   type TestLaunch,
 } from "./testing/launches.ts";
 import {
-  fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
-} from "./testing/spec-pins.ts";
+  partitionedSession,
+  sessionRow as readSession,
+} from "./testing/sessions.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 // a claim whose response was lost is retried with the same nonce
 // and answered from the attempt the first claim created. Terminate, close,
@@ -67,38 +70,8 @@ integration("claim replay against the session's current binding", () => {
   const clock = new Date("2026-09-24T00:00:00.000Z");
 
   const gatewayWithLease = (leaseTtlMs: number) =>
-    createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        models: ["claude-sonnet-5"],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs,
-        now: () => clock,
-        sleep: async () => {},
-      },
+    testWorkerGateway(db, sampleAppSessionCatalog(), {
+      options: { ...TEST_WORKER_OPTIONS, leaseTtlMs, now: () => clock },
     });
 
   beforeAll(async () => {
@@ -122,30 +95,10 @@ integration("claim replay against the session's current binding", () => {
 
   async function queuedSession(partition: string) {
     const ownerId = crypto.randomUUID();
-    const result = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const session_id = await partitionedSession(db, partition, {
       principal: { ownerId },
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
     });
-    if (result.outcome !== "accepted") throw new Error(result.outcome);
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, result.response.session_id));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, result.response.session_id));
-    return { ...result.response, ownerId };
+    return { session_id, ownerId };
   }
 
   function claim(l: TestLaunch, via: WorkerGateway = gateway) {
@@ -158,39 +111,8 @@ integration("claim replay against the session's current binding", () => {
 
   type Claimed = Awaited<ReturnType<typeof claim>>;
 
-  function scopeOf(claimed: Claimed): WorkerScope {
-    return {
-      session_id: claimed.session_id,
-      turn_id: null,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
-  }
-
-  function principalOf(claimed: Claimed): WorkerPrincipal {
-    return {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-  }
-
-  async function failure(work: Promise<unknown>) {
-    try {
-      await work;
-    } catch (error) {
-      if (error instanceof WorkerGatewayError) {
-        return { status: error.status, code: error.code };
-      }
-      throw error;
-    }
-    throw new Error("expected the call to fail");
-  }
+  const scopeOf = (claimed: Claimed) => workerOf(claimed, "").scope;
+  const principalOf = (claimed: Claimed) => workerOf(claimed, "").principal;
 
   async function bound(name: string) {
     const partition = `${name}-${crypto.randomUUID()}`;
@@ -200,11 +122,7 @@ integration("claim replay against the session's current binding", () => {
     return { session, partition, launch: l, claimed };
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
 
   // Everything a replay writes: the token rows, the auth revision, the
   // attempt's lease. A refused replay must leave all of it as it was.

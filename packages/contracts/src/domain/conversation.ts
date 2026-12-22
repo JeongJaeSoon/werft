@@ -204,6 +204,8 @@ export type ConversationTurnEndReason =
  * own turn's alone: it proposes a task in the thread and starts none.
  * `propose_routine` is a person's turn's in a Slack channel: it posts the
  * routine they asked for as a draft, which runs only once someone starts it.
+ * `introduce` is the agent's own turn's in a channel a person invited it to,
+ * once: its words to the channel and the tasks it could take on there.
  */
 export const CONVERSATION_TURN_DECISION_VALUES = [
   "reply",
@@ -212,6 +214,7 @@ export const CONVERSATION_TURN_DECISION_VALUES = [
   "no_reply",
   "propose_task",
   "propose_routine",
+  "introduce",
 ] as const;
 export type ConversationTurnDecision =
   (typeof CONVERSATION_TURN_DECISION_VALUES)[number];

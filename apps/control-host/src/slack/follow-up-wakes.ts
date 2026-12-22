@@ -8,13 +8,13 @@ import {
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
 import {
+  createPostgresAgentBudgetStore,
   createPostgresAgentStore,
   createPostgresConversationCalls,
   createPostgresConversationTurnQueue,
   createPostgresFollowUpStore,
   createPostgresLateFollowUps,
   createPostgresMentionTurnStatuses,
-  createPostgresTeamStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -48,7 +48,7 @@ import {
 /**
  * How the pass wakes a due follow-up: judged where its conditions are, and
  * when it wakes, the agent's own turn written with its permit (root none,
- * the agent's team) and queued under the follow-up's id and this attempt, so
+ * the agent's account) and queued under the follow-up's id and this attempt, so
  * its thread's line holds one turn of a try. Queued as `scheduled`, behind
  * what was asked in the thread before it, to be handed out no later than
  * the grace after its time. Sized as a mention's turn; it may answer, stay
@@ -203,6 +203,17 @@ export function createFollowUpWakes(deps: {
   };
 }
 
+/** What the pass reads of a due follow-up's place, from the real stores. */
+export const slackFollowUpPlaces = (
+  db: Database,
+  door: Parameters<typeof followUpPlaces>[0]["door"],
+) =>
+  followUpPlaces({
+    agents: createPostgresAgentStore(db),
+    budgets: createPostgresAgentBudgetStore(db),
+    door,
+  });
+
 /**
  * The pass's step that wakes follow-ups whose time has come: each one's turn
  * waits in its thread's line as a mention's does, and one the server let
@@ -224,11 +235,7 @@ export function slackFollowUpWakes(deps: {
   const calls = createPostgresConversationCalls(db);
   const pass: FollowUpPassDeps = {
     store: followUps,
-    placeOf: followUpPlaces({
-      agents: createPostgresAgentStore(db),
-      budgets: createPostgresTeamStore(db),
-      door: deps.door,
-    }),
+    placeOf: slackFollowUpPlaces(db, deps.door),
     wake: createFollowUpWakes({
       followUps,
       late: createPostgresLateFollowUps(db),

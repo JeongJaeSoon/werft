@@ -1,6 +1,7 @@
 import {
-  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+  type LookAroundSource,
   type ReceiptOperation,
+  type RoutineKind,
   type RoutineSchedule,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -8,11 +9,13 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  nextFailStreak,
   type RoutineCreateInput,
   type RoutinePausedReason,
   type RoutineRecord,
   type RoutineRunRead,
   type RoutineRunRecord,
+  type RoutineRunResult,
   type RoutineRunState,
   type RoutineState,
   type RoutineStore,
@@ -32,9 +35,12 @@ import {
   microsecondText,
   rethrowCursorCastError,
 } from "../cursors.ts";
+import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
+  budgetRefusedOnTurn,
+  HEAVY_TOKEN_USE,
   insertAcceptance,
   lastTurnStatus,
   principalReceipt,
@@ -49,7 +55,8 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 const ROUTINE_MOVES = {
   on: ["paused"],
   paused: ["on"],
-  deleted: ["on", "paused"],
+  ended: ["on", "paused"],
+  deleted: ["on", "paused", "ended"],
 } as const satisfies Record<RoutineState, readonly RoutineState[]>;
 const RUN_MOVES = {
   ended: ["open"],
@@ -76,10 +83,13 @@ type RoutineRow = {
   channel_id: string;
   thread_ts: string | null;
   run_token_max: Big | null;
+  kind: RoutineKind;
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   paused_reason: RoutinePausedReason | null;
   next_run_at: Instant | null;
   consecutive_misses: number;
+  maker_checked: boolean;
   created_at: Instant;
   deleted_at: Instant | null;
 };
@@ -104,7 +114,7 @@ const MOVE_OPERATIONS = {
   paused: "pause_routine",
   on: "resume_routine",
   deleted: "delete_routine",
-} as const satisfies Record<RoutineState, ReceiptOperation>;
+} as const satisfies Record<Exclude<RoutineState, "ended">, ReceiptOperation>;
 export const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
 
 const ms = (at: Instant) => new Date(at).getTime();
@@ -128,10 +138,13 @@ function routineOf(row: RoutineRow): RoutineRecord {
     channelId: row.channel_id,
     threadTs: row.thread_ts,
     runTokenMax: numberOrNull(row.run_token_max),
+    kind: row.kind,
+    sources: row.sources,
     state: row.state,
     pausedReason: row.paused_reason,
     nextRunAt: msOrNull(row.next_run_at),
     consecutiveMisses: row.consecutive_misses,
+    makerChecked: row.maker_checked,
     createdAt: ms(row.created_at),
     deletedAt: msOrNull(row.deleted_at),
   };
@@ -154,12 +167,29 @@ function runOf(row: RunRow): RoutineRunRecord {
   };
 }
 
+/**
+ * Whether the session is paused on a request of a routine's work that nobody
+ * answered, as a value in SQL. A request a person's turn made is theirs to
+ * answer, not the agent admins'.
+ */
+const sessionPausedForInput = (sessionId: SQL, agentId: SQL) =>
+  sql`EXISTS (SELECT 1 FROM sessions pa
+    WHERE pa.id = ${sessionId}
+      AND pa.admission_state IN ('pausing', 'paused')
+      AND pa.pause_reason = 'awaiting_input'
+      AND EXISTS (SELECT 1 FROM pending_requests ask
+        JOIN turns asking ON asking.id = ask.turn_id
+        WHERE ask.session_id = pa.id
+          AND ask.resolved_at IS NULL
+          AND ${turnCarriesRoutine(sql`pa.id`, sql`asking.sequence`, agentId)}))`;
+
 const pausedSet = (reason: RoutinePausedReason) =>
   sql`paused_reason = ${reason}`;
-const resumedSet = (nextRunAt: number | null) =>
+const resumedSet = (nextRunAt: number | null, makerChecked: boolean) =>
   sql`paused_reason = NULL,
     next_run_at = ${instant(nextRunAt)}::timestamptz,
-    consecutive_misses = 0`;
+    consecutive_misses = 0,
+    maker_checked = maker_checked OR ${makerChecked}`;
 const deletedSet = sql`paused_reason = NULL, deleted_at = now()`;
 
 async function moveRoutine(
@@ -181,6 +211,50 @@ async function moveRoutine(
   return routineOf(row);
 }
 
+/**
+ * Writes the routine's misses in a row after one more result, under the
+ * routine's lock. There a one-time routine is ended, its one run being over,
+ * and any other is paused when it is `on` and the result stops it: a crash
+ * between the two cannot leave it on past either.
+ */
+async function recordResult(
+  tx: Database,
+  routineId: string,
+  result: RoutineRunResult,
+): Promise<{ routine: RoutineRecord; stopped: boolean }> {
+  const [held] = rowsOf<RoutineRow>(
+    await tx.execute(sql`
+      SELECT * FROM routines WHERE id = ${routineId}::uuid FOR UPDATE`),
+  );
+  if (held === undefined) throw new Error("routine store: run's routine lost");
+  const { streak, stop } = nextFailStreak(held.consecutive_misses, result);
+  const [counted] = rowsOf<RoutineRow>(
+    await tx.execute(sql`
+      UPDATE routines SET consecutive_misses = ${streak}
+      WHERE id = ${routineId}::uuid
+      RETURNING *`),
+  );
+  if (counted === undefined) throw new Error("routine store: held row lost");
+  if (counted.schedule.kind === "once" && counted.state !== "deleted") {
+    return {
+      routine: await moveRoutine(
+        tx,
+        routineId,
+        "ended",
+        sql`paused_reason = NULL`,
+      ),
+      stopped: false,
+    };
+  }
+  if (!stop || counted.state !== "on") {
+    return { routine: routineOf(counted), stopped: false };
+  }
+  return {
+    routine: await moveRoutine(tx, routineId, "paused", pausedSet("misses")),
+    stopped: true,
+  };
+}
+
 export async function insertRoutine(
   executor: Database,
   input: RoutineCreateInput,
@@ -189,14 +263,16 @@ export async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, schedule, time_zone, installation_id,
-        channel_id, thread_ts, run_token_max, state, next_run_at)
+        channel_id, thread_ts, run_token_max, kind, sources, state,
+        next_run_at, maker_checked)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
-        ${input.threadTs}, ${input.runTokenMax}::bigint, 'on',
-        ${instant(input.nextRunAt)}::timestamptz)
+        ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
+        ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
+        'on', ${instant(input.nextRunAt)}::timestamptz, true)
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -230,12 +306,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row === undefined ? null : routineOf(row);
     },
 
-    // Only routines made in a channel: one made in a thread is not run yet.
+    // Only task routines: a look-around one is not run yet.
     async due(limit) {
       return rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT * FROM routines
-          WHERE state = 'on' AND next_run_at <= now() AND thread_ts IS NULL
+          WHERE state = 'on' AND next_run_at <= now() AND kind = 'task'
           ORDER BY next_run_at, id
           LIMIT ${limit}`),
       ).map(routineOf);
@@ -246,13 +322,39 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const one =
           only === undefined ? sql`` : sql`AND r.id = ${only.routineId}::uuid`;
         const [held] = rowsOf<
-          RoutineRow & { db_now: Instant; previous_run_open: boolean }
+          RoutineRow & {
+            db_now: Instant;
+            previous_run_open: boolean;
+            session_awaiting_input: boolean;
+          }
         >(
           await tx.execute(sql`
             SELECT r.*, now() AS db_now,
               EXISTS (SELECT 1 FROM routine_runs o
                 WHERE o.routine_id = r.id AND o.state = 'open')
-                AS previous_run_open
+                AS previous_run_open,
+              ${sessionPausedForInput(
+                // A thread's routine joins the thread's session, which a
+                // first run has no earlier run to name; any other routine
+                // joins the session of its latest run.
+                sql`COALESCE((
+                  SELECT l.session_id FROM session_links l
+                  WHERE r.thread_ts IS NOT NULL
+                    AND l.installation_id = r.installation_id
+                    AND l.channel_id = r.channel_id
+                    AND l.thread_id = r.thread_ts
+                    AND l.role = 'primary'
+                    AND l.workspace_id = r.workspace_id
+                    AND l.agent_id = r.agent_id
+                    AND l.session_id IS NOT NULL
+                    AND l.closed_at IS NULL AND l.revoked_at IS NULL
+                  ORDER BY l.created_at DESC LIMIT 1), (
+                  SELECT o.session_id FROM routine_runs o
+                  WHERE o.routine_id = r.id AND o.session_id IS NOT NULL
+                  ORDER BY o.scheduled_at DESC LIMIT 1))`,
+                sql`r.agent_id`,
+              )}
+                AS session_awaiting_input
             FROM routines r
             WHERE r.state = 'on' AND r.next_run_at <= now() ${one}
             ORDER BY r.next_run_at
@@ -272,36 +374,61 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         }
         let run: RoutineRunRecord | null = null;
         if (start !== null || skipped !== null) {
+          // The work a run was skipped behind: its session, last held by the
+          // routine's latest run, was paused on a request nobody answered.
+          const behindInput =
+            held.session_awaiting_input &&
+            (skipped?.reason === "previous_run_open" ||
+              skipped?.reason === "thread_work_stopped");
           const values =
             start !== null
-              ? sql`${instant(start)}::timestamptz, 'open', NULL, 0, NULL`
+              ? sql`${instant(start)}::timestamptz, 'open', NULL, 0, NULL, false`
               : sql`${instant(skipped?.at ?? null)}::timestamptz, 'skipped',
                   ${skipped?.reason ?? null},
                   ${skipped?.reason === "server_down" ? skipped.count : 0},
-                  now()`;
+                  now(), ${behindInput}`;
           const [inserted] = rowsOf<RunRow>(
             await tx.execute(sql`
               INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
-                reason, missed_count, ended_at)
+                reason, missed_count, ended_at, awaiting_input)
               VALUES (gen_random_uuid(), ${routine.id}::uuid, ${values})
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
           );
           run = inserted === undefined ? null : runOf(inserted);
         }
-        const miss = run?.state === "skipped" && decision.countsAsMiss ? 1 : 0;
         const [moved] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines
             SET next_run_at = ${instant(decision.nextRunAt)}::timestamptz,
-              consecutive_misses = consecutive_misses + ${miss}
+              maker_checked = maker_checked OR ${decision.maker === "in"}
             WHERE id = ${routine.id}::uuid
             RETURNING *`),
         );
         if (moved === undefined) {
           throw new Error("routine store: held row lost");
         }
-        return { routine: routineOf(moved), run };
+        if (run?.state !== "skipped" || run.reason === null) {
+          return { routine: routineOf(moved), run, stopped: false };
+        }
+        const counted = await recordResult(tx, routine.id, run.reason);
+        if (decision.maker !== "unseen") return { ...counted, run };
+        // A one-time routine the maker's absence skipped is already ended; it
+        // is told of like a paused one, whose notice words it differently.
+        if (counted.routine.state === "ended") {
+          return { routine: counted.routine, run, stopped: true };
+        }
+        if (counted.routine.state !== "on") return { ...counted, run };
+        return {
+          routine: await moveRoutine(
+            tx,
+            routine.id,
+            "paused",
+            pausedSet("misses"),
+          ),
+          run,
+          stopped: true,
+        };
       }),
 
     async openRuns(limit, after) {
@@ -381,8 +508,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     pause: (routineId, reason) =>
       moveRoutine(db, routineId, "paused", pausedSet(reason)),
 
-    resume: (routineId, nextRunAt) =>
-      moveRoutine(db, routineId, "on", resumedSet(nextRunAt)),
+    resume: (routineId, nextRunAt, makerChecked) =>
+      moveRoutine(db, routineId, "on", resumedSet(nextRunAt, makerChecked)),
 
     remove: (routineId) => moveRoutine(db, routineId, "deleted", deletedSet),
 
@@ -421,13 +548,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, state);
         }
-        await tx.execute(sql`
-          UPDATE routines
-          SET consecutive_misses = ${
-            state === "ended" ? sql`0` : sql`consecutive_misses + 1`
-          }
-          WHERE id = ${row.routine_id}::uuid`);
-        return runOf(row);
+        const { routine, stopped } = await recordResult(
+          tx,
+          row.routine_id,
+          state === "ended" ? "succeeded" : "failed",
+        );
+        return { run: runOf(row), stopped: stopped ? routine : null };
       }),
 
     // An account's refusal and a session limit's are each an `error` event
@@ -444,30 +570,29 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               AND t.requester_id = ${run.routineId}::text
               AND t.sequence >= ${run.turnSequence}
               AND (t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON}
-                OR EXISTS (
-                  SELECT 1 FROM events e
-                  WHERE e.session_id = t.session_id AND e.turn_id = t.id
-                    AND e.type = 'error'
-                    AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}))
+                OR ${budgetRefusedOnTurn(sql`t.session_id`, sql`t.id`)})
           ) AS refused`),
       );
       return row?.refused === true;
     },
 
-    async skipRun(runId) {
-      const [row] = rowsOf<RunRow>(
-        await db.execute(sql`
-          UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
-            missed_count = 1, ended_at = now()
-          WHERE id = ${runId}::uuid
-            AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
-          RETURNING *`),
-      );
-      if (row === undefined) {
-        throw new RoutineTransitionRefusedError("run", runId, "skipped");
-      }
-      return runOf(row);
-    },
+    skipRun: (runId) =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<RunRow>(
+          await tx.execute(sql`
+            UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
+              missed_count = 1, ended_at = now()
+            WHERE id = ${runId}::uuid
+              AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
+            RETURNING *`),
+        );
+        if (row === undefined) {
+          throw new RoutineTransitionRefusedError("run", runId, "skipped");
+        }
+        // Not a miss (`countsTowardStop`), but it ends a one-time routine.
+        await recordResult(tx, row.routine_id, "server_down");
+        return runOf(row);
+      }),
 
     async runs(routineId) {
       return rowsOf<RunRow>(
@@ -494,7 +619,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ? sql``
           : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
       const rows = rowsOf<
-        RunRow & { session_tokens_now: Big | null; cursor_at: string }
+        RunRow & {
+          session_tokens_now: Big | null;
+          paused_for_tokens: boolean;
+          paused_for_input: boolean;
+          cursor_at: string;
+        }
       >(
         await db
           .execute(sql`
@@ -502,6 +632,18 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
+              u.state = 'open' AND EXISTS (
+                SELECT 1 FROM sessions s
+                WHERE s.id = u.session_id
+                  AND s.admission_state IN ('pausing', 'paused')
+                  AND s.pause_reason = ${HEAVY_TOKEN_USE}
+              ) AS paused_for_tokens,
+              u.awaiting_input OR (u.state = 'open'
+                AND ${sessionPausedForInput(
+                  sql`u.session_id`,
+                  sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
+                )})
+                AS paused_for_input,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -516,6 +658,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (row): RoutineRunRead => ({
             ...runOf(row),
             sessionTokensNow: numberOrNull(row.session_tokens_now),
+            pausedForTokens: row.paused_for_tokens,
+            pausedForInput: row.paused_for_input,
           }),
         ),
         nextCursor:
@@ -593,7 +737,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         );
         if (row === undefined) return null;
         const before = routineOf(row);
-        if (before.state === move.to) {
+        // An ended routine opens no more runs, so a pause has nothing to change.
+        if (
+          before.state === move.to ||
+          (before.state === "ended" && move.to === "paused")
+        ) {
           return { routine: before, receiptId: null };
         }
         const routine = await moveRoutine(
@@ -603,7 +751,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           move.to === "paused"
             ? pausedSet("person")
             : move.to === "on"
-              ? resumedSet(move.nextRunAt)
+              ? resumedSet(move.nextRunAt, move.makerChecked)
               : deletedSet,
         );
         const receiptId = await writeSucceededReceipt(tx, audit.principal, {

@@ -5,7 +5,7 @@ description: 권한 요청과 질문에 답하고, 세션을 pause·resume·rest
 
 이 문서에서는 SDK·HTTP API 개발자와 팀원이 `needs_input` 상태의 권한 요청·질문에 답하고, 세션을 일시 정지(`pause`)·재개(`resume`)·새로 시작(`restart`)하는 절차를 설명한다.
 
-아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`sessionId`·`SID`)을 이어 쓰며, `pause`·`resume`·`restart`에는 `sessions:control` scope가 필요하다. 권한 요청과 질문은 턴 요청자·에이전트 관리자·workspace admin 중 로그인한 사람만 답할 수 있고([권한](/agents/permissions)), 워크스페이스 API 키(개인·에이전트)로 답하면 `403 FORBIDDEN`(`reason_code: role`)이 돌아온다. HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 쿠키(`Cookie`)와 `X-Requested-With: werft-web` 헤더를 쓴다.
+아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`sessionId`·`SID`)을 이어 쓰며, `pause`·`resume`·`restart`에는 `sessions:control` scope가 필요하다. 권한 요청과 질문은 턴 요청자·에이전트 관리자·workspace admin 중 로그인한 사람만 답할 수 있고([권한](/agents/permissions)), 워크스페이스 API 키(개인·에이전트)로 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)이 돌아온다. HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 쿠키(`Cookie`)와 `X-Requested-With: werft-web` 헤더를 쓴다.
 
 ## 1. 대기 중인 요청 확인하기
 
@@ -15,7 +15,7 @@ description: 권한 요청과 질문에 답하고, 세션을 pause·resume·rest
 ```ts
 await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -36,7 +36,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -51,6 +51,10 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 </Tabs>
 
 대기 요청은 `kind: "permission"`(`tool`·`input`)과 `kind: "question"`(`questions[]`의 `question_id`·`prompt`·`options[]`) 두 가지다.
+
+`permission` 요청의 `summary`에는 값에 이름을 붙인 `details` 목록이 있다. `change`는 도구가 쓰는 파일, `branch`는 push가 가는 브랜치, `reason`은 에이전트가 명령에 붙인 설명의 첫 줄이다. 요청에 없는 값은 빠지고, 하나도 없으면 `details` 자체가 없으므로 그때는 `input`을 읽는다.
+
+웹 콘솔의 요청 카드는 머리에 요청 종류(승인·질문), 기다린 시간, 답할 수 있는 시각을 보이고, 1시간을 넘게 기다린 요청은 기다린 시간이 경고색이 된다. **입력 보기**는 도구 이름과 위 `details`를 이름과 값으로 보인다. **거절**은 확인 단계 없이 바로 거절한다. 카드 안의 거절 까닭 칸은 접혀 있고, 거절 옆의 **까닭 쓰기**를 누르면 펼쳐진다. 펼치지 않고 거절하면 까닭 없이 간다. 홈 목록의 줄에는 까닭 칸이 없다. 선택지 하나를 고르는 질문은 선택지가 단추 한 줄로 보이고, 단추를 누르면 바로 답한다.
 
 ### 대기 중 일시 정지와 만료 규칙
 
@@ -207,7 +211,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 ## 토큰 대량 사용으로 자동 일시 정지된 세션
 
-과금하지 않는 연결의 세션은 직전 멈춤 이후 모델 토큰을 10,000,000(고정값) 더 쓰면 턴 사이에서 자동 일시 정지한다(`pause_reason: heavy_token_use`, 실행 중 턴은 정상 종료). 웹 대화에는 "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요."가 남고, Slack 스레드에 멘션 없이 답글을 쓰면 한 번 알림이 달린다.
+과금하지 않는 연결의 세션은 직전 멈춤 이후 모델 토큰을 10,000,000(고정값) 더 쓰면 턴 사이에서 자동 일시 정지한다(`pause_reason: heavy_token_use`, 실행 중 턴은 정상 종료). 웹 대화에는 "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요."가 남고, Slack 스레드에 멘션 없이 답글을 쓰면 한 번 알림이 달린다. 과금 여부와 상관없이, routine에 한 회차 최대 토큰을 정했으면 열린 회차가 그만큼 쓴 뒤에도 같은 멈춤(`heavy_token_use`)으로 턴 사이에 일시 정지한다([정해진 시간 실행](/integrations/slack-use#routine)).
 
 - **깨우기**: 사람 메시지(웹, Slack 멘션, 개인 키)는 세션을 깨우며 응답에 `resumed: true`가 실린다. 봇 멘션·에이전트 키·멘션 없는 Slack 답글은 대기 턴으로만 쌓이며, API 전용 세션은 `resume`으로 푼다.
 - **세션 예산 초과 시**: 세션 비용·토큰 예산에 이미 닿았다면 사람 메시지도 대기만 되고 `held_by: "session_limit"`이 실리며 `resume`은 `403 BUDGET_EXCEEDED`로 거절된다. admin이 [사용량과 예산](/usage-and-limits)에서 예산을 올리면 이어 갈 수 있다.

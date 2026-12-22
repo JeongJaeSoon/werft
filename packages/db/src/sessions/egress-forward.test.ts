@@ -4,6 +4,7 @@ import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
   createEgressForwardService,
   type EgressClientAddress,
+  type EgressForwardFinding,
   type EgressForwardMove,
   egressClientAddressOf,
   forwardHostOf,
@@ -178,6 +179,19 @@ async function narrowed(
   );
 }
 
+/** The finding with its rules in one order: entries are read by their ids. */
+function sortedRules(finding: EgressForwardFinding): EgressForwardFinding {
+  if (finding.outcome !== "listed" || finding.rules === undefined) {
+    return finding;
+  }
+  return {
+    ...finding,
+    rules: [...finding.rules].sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b)),
+    ),
+  };
+}
+
 async function anotherWorkspace(): Promise<string> {
   const id = crypto.randomUUID();
   await db
@@ -212,6 +226,144 @@ describe("the proxy's question about a destination", () => {
       outcome: "unlisted",
     });
     expect(await find("other.example.com")).toEqual({ outcome: "unlisted" });
+  });
+
+  test("[보안] a wildcard row opens every name under it at the same port, not the name itself nor a look-alike, and says it did", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId, host: "*.example.com" });
+    for (const entryRules of [false, true]) {
+      for (const host of ["a.example.com", "a.b.example.com"]) {
+        expect([host, await find(host, 443, undefined, entryRules)]).toEqual([
+          host,
+          {
+            outcome: "listed",
+            workspaceId,
+            network: "public",
+            allowedBy: "*.example.com",
+          },
+        ]);
+      }
+      for (const [host, port] of [
+        ["example.com", 443],
+        ["badexample.com", 443],
+        ["a.badexample.com", 443],
+        ["a.example.com", 8443],
+      ] as const) {
+        expect([
+          host,
+          port,
+          await find(host, port, undefined, entryRules),
+        ]).toEqual([host, port, { outcome: "unlisted" }]);
+      }
+    }
+  });
+
+  test("[보안] a row for the exact host is told before a wildcard above it, and a block of either shuts the name", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId, host: "*.example.com" });
+    await row({ workspaceId, host: "api.example.com" });
+    expect(await find()).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
+    await row({ workspaceId, host: "*.example.com", kind: "block" });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("[보안] a wildcard narrowed to read only goes to a proxy keeping entry rules with the exact row's rules, and passes when either allows", async () => {
+    const { workspaceId, find } = await asking();
+    const bundleId = await placedBundle(db, workspaceId, null);
+    await db.insert(schema.egressBundleEntries).values([
+      {
+        id: crypto.randomUUID(),
+        bundleId,
+        workspaceId,
+        host: "*.example.com",
+        port: 443,
+        network: "public" as const,
+        methods: ["GET", "HEAD", "OPTIONS"],
+      },
+      {
+        id: crypto.randomUUID(),
+        bundleId,
+        workspaceId,
+        host: "api.example.com",
+        port: 443,
+        network: "public" as const,
+        methods: ["POST"],
+      },
+    ]);
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "allow", methods: ["POST"], pathPatterns: [] },
+      ],
+    });
+    expect(
+      sortedRules(await find("docs.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      allowedBy: "*.example.com",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+      ],
+    });
+  });
+
+  test("[보안] the table refuses a wildcard anywhere but a leading *. over two labels, and a private wildcard", async () => {
+    const { workspaceId } = await asking();
+    const bundleId = await placedBundle(db, workspaceId, null);
+    const insert = (host: string, network: "public" | "private" = "public") =>
+      db.insert(schema.egressBundleEntries).values({
+        id: crypto.randomUUID(),
+        bundleId,
+        workspaceId,
+        host,
+        port: 443,
+        network,
+      });
+    for (const host of [
+      "*",
+      "*.com",
+      "docs.*.com",
+      "example.*",
+      "cdn*.example.com",
+      "*.*.example.com",
+    ]) {
+      expect([
+        host,
+        await insert(host).then(
+          () => "kept",
+          () => "refused",
+        ),
+      ]).toEqual([host, "refused"]);
+    }
+    expect(
+      await insert("*.corp.example", "private").then(
+        () => "kept",
+        () => "refused",
+      ),
+    ).toBe("refused");
+    await insert("*.docs.example.com");
   });
 
   test("the agent's own row is read before the workspace's", async () => {
@@ -263,38 +415,127 @@ describe("the proxy's question about a destination", () => {
     });
   });
 
-  test("an allow narrowed to some methods or paths opens nothing, even to a proxy keeping entry rules", async () => {
+  test("an allow narrowed to some methods or paths is listed with its rules to a proxy keeping entry rules", async () => {
     const { workspaceId, find } = await asking();
     await narrowed(workspaceId, [
       { methods: ["GET"] },
       { pathPatterns: ["^/docs/"] },
     ]);
-    expect(await find("api.example.com", 443, undefined, true)).toEqual({
-      outcome: "unlisted",
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET"], pathPatterns: [] },
+        { kind: "allow", methods: null, pathPatterns: ["^/docs/"] },
+      ],
     });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("an allow the store's one way in saved with methods and a path is told the same, and opens nothing for a proxy that reads none", async () => {
+    const { workspaceId, find } = await asking();
+    await insertEgressBundleEntries(db, [
+      {
+        id: crypto.randomUUID(),
+        bundleId: await placedBundle(db, workspaceId, null),
+        workspaceId,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+        methods: ["GET", "HEAD"],
+        pathPatterns: ["^/v1/"],
+      },
+    ]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET", "HEAD"], pathPatterns: ["^/v1/"] },
+      ],
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
   });
 
   test("a proxy without entry rules is not opened an address an entry narrows", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
     await narrowed(workspaceId, [{ methods: ["GET", "HEAD", "OPTIONS"] }]);
-    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
       outcome: "listed",
       workspaceId,
       network: "public",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "allow", methods: null, pathPatterns: [] },
+      ],
     });
     expect(await find()).toEqual({ outcome: "unlisted" });
     // Another port is not that address.
     await row({ workspaceId, port: 8443 });
     expect((await find("api.example.com", 8443)).outcome).toBe("listed");
+    expect(await find("api.example.com", 8443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
   });
 
-  test("a block narrowed to some methods shuts the whole address while nothing reads them", async () => {
+  test("a block narrowed to some methods shuts the whole address only where nothing reads them", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
     await narrowed(workspaceId, [{ kind: "block", methods: ["POST"] }]);
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: null, pathPatterns: [] },
+        { kind: "block", methods: ["POST"], pathPatterns: [] },
+      ],
+    });
+  });
+
+  test("to a proxy keeping entry rules, a whole-address block still shuts and no allow is still unlisted", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await narrowed(workspaceId, [{ kind: "block", pathPatterns: ["^/a"] }]);
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
       outcome: "unlisted",
+    });
+    await narrowed(workspaceId, [{ methods: ["GET"] }]);
+    expect((await find("api.example.com", 443, undefined, true)).outcome).toBe(
+      "listed",
+    );
+    await row({ workspaceId, agentId, kind: "block" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("to a proxy keeping entry rules, another agent's narrowed entries are not told", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await row({
+      workspaceId,
+      agentId: await anotherAgent(workspaceId),
+      kind: "block",
+    });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
     });
   });
 
@@ -436,6 +677,7 @@ async function forwarding(capabilities?: WorkerCapabilities) {
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),
     mark: createPostgresEgressForwardMark(db),
+    recordAccess: async () => {},
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
     credentialHosts: async () => [],
@@ -672,6 +914,52 @@ describe("the forward token held to the address that first asked", () => {
     expect(await revocations()).toHaveLength(1);
     expect(moves.map((move) => [move.attemptId, move.firstAddress])).toEqual([
       [attemptId, THIEF],
+    ]);
+  });
+
+  test("a revoking question about a name longer than DNS allows keeps its refusal, cut to 253 characters and marked, with no reason", async () => {
+    const { attemptId, answer } = await forwarding();
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF, long)).toBe("stale");
+    expect(
+      await db
+        .select({
+          host: egressDenials.host,
+          hostTruncated: egressDenials.hostTruncated,
+          reason: egressDenials.reason,
+        })
+        .from(egressDenials)
+        .where(eq(egressDenials.attemptId, attemptId)),
+    ).toEqual([
+      { host: long.slice(0, 253), hostTruncated: true, reason: null },
+    ]);
+  });
+
+  test("a revoking question's refusal is kept however many the attempt already holds, counted on the row a report of it already made", async () => {
+    const { worker, attemptId, answer } = await forwarding();
+    expect(await answer(WORKER)).toBe("allow");
+    await db.insert(egressDenials).values(
+      [
+        "other.example.com",
+        ...Array.from({ length: 50 }, (_, n) => `h${n}.example.com`),
+      ].map((host) => ({
+        id: crypto.randomUUID(),
+        sessionId: worker.sessionId,
+        attemptId,
+        turnId: null,
+        host,
+        port: 443,
+      })),
+    );
+    expect(await answer(THIEF, "other.example.com")).toBe("stale");
+    const kept = await db
+      .select({ host: egressDenials.host, count: egressDenials.count })
+      .from(egressDenials)
+      .where(eq(egressDenials.attemptId, attemptId));
+    expect(kept).toHaveLength(51);
+    expect(kept.filter((row) => row.count !== 1)).toEqual([
+      { host: "other.example.com", count: 2 },
     ]);
   });
 
@@ -1127,6 +1415,7 @@ describe("the attempts bound to the address a request without a token came from"
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
       mark: createPostgresEgressForwardMark(db),
+      recordAccess: async () => {},
       revoked: () => {},
       credentialRoute: async () => false,
       credentialHosts: async () => [],

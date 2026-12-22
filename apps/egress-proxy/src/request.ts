@@ -4,6 +4,7 @@
  * the only other head the proxy reads is the answer's (response.ts).
  */
 
+import { METHOD_OVERRIDE_HEADERS } from "@werft-ai/system/entry-rules";
 import { normalizeHost } from "./policy.ts";
 
 export type ProxyRequest =
@@ -23,8 +24,18 @@ export type ProxyRequest =
        */
       keepAlive: boolean;
       kind: "forward";
+      /** The request line's method, then each a method override header names. */
+      methods: string[];
+      /** The path the upstream is sent, without its query. */
+      path: string;
+      /** The path as the client wrote it, without its query. */
+      rawPath: string;
       port: number;
       proxyAuthorization: ProxyAuthorization;
+      /** Read inside a connection this proxy ended TLS on. */
+      inspected?: true;
+      /** It asks to leave HTTP for another protocol on this connection. */
+      upgrade?: true;
     }
   | { kind: "health" }
   /**
@@ -55,7 +66,81 @@ const HEALTH_PATH = "/healthz";
 /** Where a worker binds its token; the worker writes the same path. */
 export const BIND_PATH = "/egress-bind";
 
-export function parseRequestHead(head: string): ProxyRequest {
+/**
+ * The authority of a CONNECT this proxy ended TLS on: what each request read
+ * inside it is for, whatever it says.
+ */
+export type InspectedAuthority = {
+  host: string;
+  port: number;
+  /** The CONNECT's; nothing inside the TLS carries one. */
+  proxyAuthorization: ProxyAuthorization;
+};
+
+/**
+ * A request read inside an inspected connection: origin-form only, to the
+ * authority alone. Its target goes through the URL parser, as an
+ * absolute-form one does, so what is sent is what was judged.
+ */
+function inspectedRequest(
+  method: string,
+  target: string,
+  version: string,
+  headers: Array<[string, string]>,
+  authority: InspectedAuthority,
+): ProxyRequest {
+  if (method === "CONNECT" || !target.startsWith("/")) {
+    return invalid(400, "only origin-form requests are read here");
+  }
+  const hosts = headers.filter(([name]) => name === "host");
+  if (hosts.length !== 1) return invalid(400, "one host field is required");
+  const named = hosts[0]?.[1].toLowerCase();
+  if (
+    named !== authority.host &&
+    named !== `${authority.host}:${authority.port}`
+  ) {
+    return invalid(
+      403,
+      "egress denied: the host field is not the CONNECT authority",
+    );
+  }
+  const url = URL.parse(`https://${authority.host}:${authority.port}${target}`);
+  if (url === null || url.hostname !== authority.host) {
+    return invalid(400, "request target is not a path");
+  }
+  const body = bodyOf(headers);
+  if (typeof body === "string") return invalid(body === TE ? 501 : 400, body);
+  const end = target.search(/[?#]/);
+  return {
+    body,
+    head: rewrite(method, url, headers),
+    host: authority.host,
+    keepAlive: version === "HTTP/1.1" && keepAliveOf(headers),
+    kind: "forward",
+    methods: methodsOf(method, headers),
+    path: url.pathname || "/",
+    rawPath: end < 0 ? target : target.slice(0, end),
+    port: authority.port,
+    proxyAuthorization: authority.proxyAuthorization,
+    inspected: true,
+    ...(headers.some(([name]) => name === "upgrade") ? { upgrade: true } : {}),
+  };
+}
+
+/** The request line's method, then each a method override header names. */
+function methodsOf(method: string, headers: Array<[string, string]>): string[] {
+  return [
+    method,
+    ...headers
+      .filter(([name]) => METHOD_OVERRIDE_HEADERS.includes(name))
+      .map(([, value]) => value),
+  ];
+}
+
+export function parseRequestHead(
+  head: string,
+  inspected?: InspectedAuthority,
+): ProxyRequest {
   const lines = head.split("\r\n");
   const requestLine = lines[0] ?? "";
   const parts = requestLine.split(" ");
@@ -71,6 +156,9 @@ export function parseRequestHead(head: string): ProxyRequest {
   }
   const headers = parseHeaders(lines.slice(1));
   if (headers === null) return invalid(400, "malformed header field");
+  if (inspected !== undefined) {
+    return inspectedRequest(method, target, version, headers, inspected);
+  }
   if (method === "CONNECT") {
     const authority = splitAuthority(target);
     return authority === null
@@ -100,7 +188,7 @@ export function parseRequestHead(head: string): ProxyRequest {
     return invalid(400, "request target is not a URL");
   }
   if (url.protocol !== "http:") {
-    // https is tunnelled with CONNECT; the proxy never terminates TLS.
+    // https comes through CONNECT, tunnelled or read there (intercept.ts).
     return invalid(400, `unsupported scheme ${url.protocol}`);
   }
   const body = bodyOf(headers);
@@ -112,9 +200,26 @@ export function parseRequestHead(head: string): ProxyRequest {
     host: normalizeHost(url.hostname),
     keepAlive: version === "HTTP/1.1" && keepAliveOf(headers),
     kind: "forward",
+    methods: methodsOf(method, headers),
+    path: url.pathname || "/",
+    rawPath: rawPathOf(target),
     port,
     proxyAuthorization: proxyAuthorizationOf(headers),
   };
+}
+
+/**
+ * The path of an absolute-form target as written, before the URL parser
+ * resolves its dot segments and backslashes, without its query.
+ */
+function rawPathOf(target: string): string {
+  const rest = target.slice(target.indexOf("//") + 2);
+  const start = rest.search(/[/\\?#]/);
+  if (start < 0) return "/";
+  const tail = rest.slice(start);
+  const end = tail.search(/[?#]/);
+  const path = end < 0 ? tail : tail.slice(0, end);
+  return path === "" ? "/" : path;
 }
 
 /** One field or none: two are no one's credentials. */
@@ -265,6 +370,7 @@ export function parseField(
 export function takeRequest(
   buffer: Uint8Array,
   maxBytes: number,
+  inspected?: InspectedAuthority,
 ): { request: ProxyRequest; rest: Uint8Array } | "large" | null {
   const end = headEnd(buffer);
   if (end < 0 ? buffer.byteLength > maxBytes : end - 4 > maxBytes) {
@@ -272,7 +378,10 @@ export function takeRequest(
   }
   if (end < 0) return null;
   const head = new TextDecoder().decode(buffer.subarray(0, end - 4));
-  return { request: parseRequestHead(head), rest: buffer.slice(end) };
+  return {
+    request: parseRequestHead(head, inspected),
+    rest: buffer.slice(end),
+  };
 }
 
 /** Index just past the CRLFCRLF that ends the head, or -1. */

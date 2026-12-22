@@ -16,7 +16,7 @@ function streakOf(results: readonly RoutineRunResult[], from = 0) {
 }
 
 describe("countsTowardStop", () => {
-  test("a server that was down and a Slack that could not say who is in the channel are not counted; every other reason is", () => {
+  test("a server that was down, a Slack that could not say who is in the channel and a look-around run with nothing changed are not counted; every other reason is", () => {
     const table: Record<RoutineSkipReason, boolean> = {
       previous_run_open: true,
       failed: true,
@@ -27,6 +27,9 @@ describe("countsTowardStop", () => {
       thread_work_stopped: true,
       budget_refused: true,
       membership_unconfirmed: false,
+      unchanged: false,
+      source_unreadable: true,
+      awaited_input: true,
     };
     for (const [reason, counts] of Object.entries(table)) {
       expect([reason, countsTowardStop(reason as RoutineSkipReason)]).toEqual([
@@ -87,6 +90,18 @@ describe("nextFailStreak", () => {
     ).toEqual({ streak: 3, stop: true });
   });
 
+  test("a streak already at three stops on the next counted result, not on a server that was down, and a success clears it", () => {
+    expect(nextFailStreak(3, "server_down")).toEqual({
+      streak: 3,
+      stop: false,
+    });
+    expect(nextFailStreak(3, "budget_refused")).toEqual({
+      streak: 4,
+      stop: true,
+    });
+    expect(nextFailStreak(3, "succeeded")).toEqual({ streak: 0, stop: false });
+  });
+
   test("one success in between clears the streak", () => {
     expect(streakOf(["failed", "failed", "succeeded", "failed"])).toEqual({
       streak: 1,
@@ -119,9 +134,14 @@ describe("nextFailStreak", () => {
               r !== "server_down" &&
               r !== "membership_unconfirmed",
           ).length;
+        const last = results.at(-1);
         const state = streakOf(results);
         expect(state.streak).toBe(counted);
-        expect(state.stop).toBe(counted >= 3);
+        expect(state.stop).toBe(
+          counted >= 3 &&
+            last !== "server_down" &&
+            last !== "membership_unconfirmed",
+        );
       }),
     );
   });
