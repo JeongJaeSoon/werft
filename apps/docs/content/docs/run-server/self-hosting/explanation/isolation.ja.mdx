@@ -84,6 +84,13 @@ engine は non-dumpable ではないため、ツールコマンドが engine の
 
 `reduced` と `standard` は、どのインストールでも選べます。ランタイムが用意されていない `highest` への変更だけが、`400` と `details.reason_code` `isolation_level_unavailable` で拒否されます。Kubernetes のインストールでは、`highest` は `worker.vm.runtimeClassName` を設定したインストールにだけあり（api は `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` として読みます）、`standard` のランタイムは `worker.runtimeClassName` です（api は `EXECUTION_K8S_WORKER_RUNTIME_CLASS` として読みます）。標準ランタイムが用意されていないインストール、つまり Kubernetes で `worker.runtimeClassName` が空のインストールと Docker Compose のインストールでも `standard` を選んでおくことができ、worker はノードまたは Docker デーモンの既定ランタイムで起動します。Docker Compose には RuntimeClass がないため、どちらも用意されていないものとして扱います。Kubernetes（Helm chart）のインストールではこの値を直接入れられません。`api.extraEnv`、`scheduler.extraEnv`、`config.limits` のどれかに `EXECUTION_BACKEND`、`EXECUTION_K8S_WORKER_RUNTIME_CLASS`、`EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` を書くと、chart はレンダリングを拒否します。レベルは `worker.runtimeClassName` と `worker.vm.runtimeClassName` で決めます。エージェントがすでに持つレベルを送る要求は `highest` でも拒否されないため、インストールから `highest` がなくなった後も、そのレベルのエージェントはほかの項目をそのまま保存できます。
 
+<a id="뜬-기록" />
+### 起動記録
+
+worker がセッションを引き受けるたびに、その worker がどのように起動したかが一件記録されます。記録するのは、起動した時刻、実際に動いたセキュリティレベル、レベルを決めた側、エージェントが求めるレベルと違う場合はその理由、worker イメージの digest、作業フォルダーの由来（保存した checkpoint から復元、新しい clone、リポジトリなし）、渡したスキルの名前と digest、渡した MCP サーバーの名前です。サーバーのアドレスと token は記録しません。記録は変更も削除もできず、セッションを整理した後も残ります。
+
+ワークスペース管理者とそのエージェントの管理者は、閲覧できるセッションの記録を `GET /v1/sessions/{id}/launch-records` か web のセッション画面の詳細タブで新しい順に確認できます。動いている worker のレベルは、セッションを閲覧できる人すべてに `GET /v1/sessions/{id}` の `isolation_level` とセッション画面の一行で表示されます。API と画面はレベル名だけを示します。実際の RuntimeClass 名は、運用者が監査記録のエクスポートの `launch_plans` の行の `runtime_class_name` で確認します。
+
 <a id="에이전트의-docker-정책" />
 ### エージェントの Docker ポリシー
 

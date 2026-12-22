@@ -84,6 +84,13 @@ Each agent has a security level for the fence its workers run inside: `reduced`,
 
 `reduced` and `standard` can be chosen on any installation. Only a request for `highest`, where the installation has prepared no runtime for it, is refused with `400` and `details.reason_code` `isolation_level_unavailable`. On Kubernetes, `highest` exists only where `worker.vm.runtimeClassName` is set (the api reads it as `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`), and the runtime for `standard` is `worker.runtimeClassName` (the api reads it as `EXECUTION_K8S_WORKER_RUNTIME_CLASS`). On an installation with no standard runtime prepared, meaning Kubernetes with `worker.runtimeClassName` empty and every Docker Compose installation, you can still choose `standard`, and workers start in the node's or Docker daemon's default runtime. Docker Compose has no RuntimeClass, so it counts as having prepared neither. On Kubernetes (the Helm chart) you cannot set this value directly: the chart refuses to render when `api.extraEnv`, `scheduler.extraEnv`, or `config.limits` names `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, or `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`. Set the levels with `worker.runtimeClassName` and `worker.vm.runtimeClassName`. Sending the level an agent already has is never refused, even `highest`, so an agent at that level still saves its other fields after the installation loses `highest`.
 
+<a id="뜬-기록" />
+### Launch records
+
+Each time a worker takes up a session, Werft records how that worker was launched: when, the security level it actually ran at, what decided the level, why it differs from the agent's level if it does, the worker image digest, where the working folder came from (restored from a saved checkpoint, a new clone, or no repository), the names and digests of the skills it was given, and the names of the MCP servers it was given. Server addresses and tokens are not recorded. A record cannot be edited or deleted, and it stays after the session is cleaned up.
+
+Workspace admins, and admins of the session's agent, can read the records of a session they can see, newest first, with `GET /v1/sessions/{id}/launch-records` or on the session's details tab in the web app. Everyone who can see a session can see the level of its running worker, as `isolation_level` on `GET /v1/sessions/{id}` and as one line on the session screen. The API and the screens use level names only. Operators find the actual RuntimeClass name in the audit export, as `runtime_class_name` on the `launch_plans` rows.
+
 <a id="에이전트의-docker-정책" />
 ### An agent's Docker policy
 

@@ -456,6 +456,12 @@ type GitHubMcpToolDefinition = {
    */
   writesAtOnce: boolean;
   /**
+   * Whether the tool writes to GitHub after the call: what it asks for is
+   * done later, from the checkpoint. A turn that only reads may call a tool
+   * that writes neither at once nor later.
+   */
+  writesLater?: true;
+  /**
    * What the tool does, in terms of its fields, effects and purpose. Never an
    * instruction to the model: what to do next is the model's call, and what a
    * refusal means is its code.
@@ -485,6 +491,7 @@ export const GITHUB_MCP_TOOLS = {
     feature: null,
     actionClass: "push",
     writesAtOnce: false,
+    writesLater: true,
     description:
       "Request a push to GitHub; `git push` from the workspace does not reach GitHub. The branch is agent/<session-id>, or agent/<session-id>-<branch> when `branch` is given. `repository_id` names the repository to push to: an attached repository, or, omitted, the session's own. `source_ref` names the local branch of the workspace (for example `guard-docs`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with `git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository); `git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`. One call pushes one repository, and `source_ref` is the local branch whose latest commit is pushed to the `repository_id` (a branch that shares no history with the target's default branch is refused as `unrelated_history`; an existing target branch gives `non_fast_forward` instead). Once two pushes are asked for, every one needs its `source_ref`: a call refused as `source_ref_required` names the target that lacks one in `details.target_branch`. The answer is `deferred` with `push_intent_id`: the platform makes the push request from the checkpoint saved when the reply ends, and `open_pull_request` accepts that `push_intent_id` at once, before the push has gone through. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as `no_running_turn`.",
     refusals: [
@@ -774,7 +781,7 @@ export type GitHubMcpTool = keyof GitHubMcpTools;
 
 type RequiredColumn = Exclude<
   keyof GitHubMcpToolDefinition,
-  "refusalOverrides"
+  "refusalOverrides" | "writesLater"
 >;
 
 /** One field of every row, keyed by tool name, in the table's order. */
@@ -809,6 +816,14 @@ export const GITHUB_MCP_TOOL_CLASSES: Record<GitHubMcpTool, ActionClass> =
 /** Whether each tool writes to GitHub within the call. */
 export const GITHUB_MCP_TOOL_WRITES_AT_ONCE: Record<GitHubMcpTool, boolean> =
   column("writesAtOnce");
+
+/** Whether each tool writes to GitHub, within the call or later. */
+export const GITHUB_MCP_TOOL_WRITES = Object.fromEntries(
+  (Object.keys(GITHUB_MCP_TOOLS) as GitHubMcpTool[]).map((name) => {
+    const tool = GITHUB_MCP_TOOLS[name] as GitHubMcpToolDefinition;
+    return [name, tool.writesAtOnce || tool.writesLater === true];
+  }),
+) as Record<GitHubMcpTool, boolean>;
 
 /** What each tool does, in terms of its fields, effects and purpose. */
 export const GITHUB_MCP_TOOL_DESCRIPTIONS: Record<GitHubMcpTool, string> =
