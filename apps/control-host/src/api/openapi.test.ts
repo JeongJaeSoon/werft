@@ -483,6 +483,7 @@ describe("OpenAPI document", () => {
         "/v1/openapi.json",
         "/v1/pending-requests",
         "/v1/console/stream",
+        "/v1/audit/actors",
         "/v1/audit/events",
         "/v1/audit/events/counts",
         "/v1/auth/bootstrap",

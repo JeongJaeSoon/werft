@@ -209,6 +209,7 @@ import {
   listAnswerablePendingRequestsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
+  listAuditActorsResponseSchema,
   listAuditEventsQuerySchema,
   listAuditEventsResponseSchema,
   listConnectionOptionsResponseSchema,
@@ -871,6 +872,7 @@ const responseComponents = {
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
   AuditRetentionResponse: auditRetentionResponseSchema,
+  ListAuditActorsResponse: listAuditActorsResponseSchema,
   ListAuditEventsResponse: listAuditEventsResponseSchema,
   CountAuditEventsResponse: countAuditEventsResponseSchema,
   AuditExportLine: auditExportLineSchema,
@@ -2690,6 +2692,31 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/audit/actors",
+    operationId: "listAuditActors",
+    tag: "Audit log",
+    summary: "List the names of the people the audit log can name",
+    description:
+      "Lists every member of the workspace, disabled ones too, oldest membership first, by `user_id` and `display_name` alone: match them to a row's `actor.user_id` or send one as `actor_user_id`. It needs `audit_log.read` as GET /v1/audit/events does, not the right to manage members that GET /v1/members needs, so it carries no email, role or team. Requires a signed-in member. Members without access receive 403. Each allowed or refused read records an access decision.",
+    scope: "read",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListAuditActorsResponse",
+      description: "The workspace's members by name.",
+      example: {
+        items: [
+          {
+            user_id: "019a0000-0000-7000-8000-0000000000e1",
+            display_name: "Mina",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
   },
   {
     method: "post",

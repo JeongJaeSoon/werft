@@ -142,6 +142,16 @@ export const listAuditEventsResponseSchema = z
   })
   .strict();
 
+// Read with `audit_log.read` alone, so it never says what the member list does
+// (email, role, teams).
+export const listAuditActorsResponseSchema = z
+  .object({
+    items: z.array(
+      z.object({ user_id: userIdSchema, display_name: z.string() }).strict(),
+    ),
+  })
+  .strict();
+
 /** Each audit count stops here; a count past it reads as `more`. */
 export const AUDIT_COUNT_CAP = 1000;
 
@@ -210,6 +220,9 @@ export type ListAuditEventsQuery = z.infer<typeof listAuditEventsQuerySchema>;
 export type AuditEvent = z.infer<typeof auditEventSchema>;
 export type ListAuditEventsResponse = z.infer<
   typeof listAuditEventsResponseSchema
+>;
+export type ListAuditActorsResponse = z.infer<
+  typeof listAuditActorsResponseSchema
 >;
 export type AuditExportRow = z.infer<typeof auditExportRowSchema>;
 export type CountAuditEventsQuery = z.infer<typeof countAuditEventsQuerySchema>;

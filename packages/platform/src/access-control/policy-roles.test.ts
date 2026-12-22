@@ -434,16 +434,17 @@ describe("design 4.1 role table", () => {
         target,
       ).then(
         () => null,
-        ({ code, details }) => ({ code, details }),
+        ({ code, message, details }) => ({ code, message, details }),
       );
     };
     for (const action of ASSIGNABLE_ACTIONS)
       expect(await refusalOf(action, true)).toEqual({
         code: "FORBIDDEN",
+        message: "A workspace admin restricted this action for this principal",
         details: { reason_code: "restricted_by_admin" },
       });
     for (const action of ["session.submit", "session.control"] as const)
-      expect(await refusalOf(action, false)).toEqual({
+      expect(await refusalOf(action, false)).toMatchObject({
         code: "NOT_FOUND",
         details: null,
       });
