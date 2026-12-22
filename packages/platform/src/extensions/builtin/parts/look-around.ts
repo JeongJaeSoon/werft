@@ -7,8 +7,8 @@ import {
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import type { ConversationTaskDraft } from "../../../conversations/conversation-tasks.ts";
-import type { LookAroundProposalSkip } from "../../../routines/look-around-targets.ts";
+import type { ConversationTaskDraft } from "../../../conversations/index.ts";
+import type { LookAroundProposalSkip } from "../../../routines/index.ts";
 import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
 
 export const WERFT_PROPOSE_TASK_TOOL = "propose_task";

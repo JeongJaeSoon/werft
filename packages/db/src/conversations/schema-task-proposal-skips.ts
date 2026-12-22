@@ -7,7 +7,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { users } from "../schema.ts";
-import { taskProposals } from "./schema.ts";
+import { taskProposals } from "./schema-task-proposals.ts";
 
 /**
  * A person passed over an open task proposal in their own inbox. The
