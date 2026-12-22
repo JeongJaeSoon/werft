@@ -19,7 +19,7 @@ import { released } from "./slack-shared.ts";
 // The follow-up's cancellation line shares the prefix and is no progress line.
 const FOLLOW_UP_CANCELLED_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:`;
 /** The dedupe key prefix of the edit that ends a muted thread's progress line. */
-const CLOSED_LINE_KEY_PREFIX =`${MENTION_RETRY_NOTICE_KEY_PREFIX}closed:`;
+const CLOSED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}closed:`;
 
 /**
  * Outbox row `row` is a line about a turn's progress: a mention's (waiting,
@@ -49,7 +49,7 @@ export const mutedWorkTakes = (row: SQL) => sql`(
  * A mention's progress line its thread's mute keeps from going. A task's
  * thread is held back by its link (`mutedWorkTakes`).
  */
-const mutedMentionLine =(row: SQL) => sql`(
+const mutedMentionLine = (row: SQL) => sql`(
   ${row}.kind = 'conversation_reply' AND ${progressLine(row)} AND (EXISTS (
     SELECT 1 FROM conversation_turns mt
     JOIN conversation_topics mp ON mp.id = mt.topic_id
