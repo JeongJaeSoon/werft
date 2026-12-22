@@ -44,6 +44,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routinePause: "routine.pause",
   /**
+   * [Block] on the notice that a repository file turned Docker on: the
+   * presser asks to block Docker for the agent. Its value is a
+   * {@link slackDockerValueSchema}.
+   */
+  dockerBlock: "docker.block",
+  /**
    * The buttons of the card a turn's requester alone sees, asking which
    * account to try an MCP server with again. Their value is a
    * {@link slackMcpAskValueSchema}; the checkbox is read off the press of
@@ -91,6 +97,8 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
+
+export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
 /**
  * `allow`: the requester's account, its result posted to the thread unless
@@ -216,6 +224,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
 export type SlackEphemeralBlockActionsPayload = z.infer<
   typeof slackEphemeralBlockActionsPayloadSchema

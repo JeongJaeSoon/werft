@@ -19,6 +19,7 @@ import {
   sessionIdSchema,
   sessionLinkIdSchema,
   slackBlockActionsPayloadSchema,
+  slackDockerValueSchema,
   slackEphemeralBlockActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
@@ -47,6 +48,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   messageOf,
+  repositoryDockerBlockedText,
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -84,6 +86,7 @@ import {
   slackWerftNoticeEphemeral,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
+import { slackContextLine } from "./slack-sections.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -129,6 +132,8 @@ export type SlackInteractionDeps = {
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
+  /** Blocks Docker for whoever pressed [Block] on the Docker notice. */
+  docker?: DockerBlocker;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -182,6 +187,28 @@ export const PROPOSAL_NOTICES: Record<
   refused: null,
   unavailable: "proposalUnavailable",
 };
+
+/**
+ * Judges the presser as the console would and blocks Docker for the agent, or
+ * says why not. `name` is who the card then says blocked it.
+ */
+export type DockerBlocker = {
+  block(input: {
+    agentId: string;
+    workspaceId: string;
+    teamId: string;
+    slackUserId: string;
+  }): Promise<
+    | { result: "blocked"; name: string }
+    | { result: "already" | "refused" | "unavailable" }
+  >;
+};
+
+const DOCKER_BLOCK_NOTICES = {
+  already: "dockerBlockAlready",
+  refused: "dockerBlockNoRight",
+  unavailable: "dockerBlockUnavailable",
+} as const satisfies Record<string, SlackNoticeMessage>;
 
 /**
  * Judges the presser and pauses the routine, or says why not. The press is
@@ -711,6 +738,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
       return pressRoutinePause(agentId, app, payload, action.value);
     }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
+      return pressDockerBlock(agentId, app, payload, action.value);
+    }
     const value = buttonValue(action?.value);
     if (action === undefined || value === null) return ok("ignored");
     const input = {
@@ -958,6 +988,65 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           : undefined,
       );
       handled(agentId, ok(`routine:${result}`));
+    });
+    return ok("accepted");
+  }
+
+  /**
+   * [Block] on the Docker notice: answered at once, then the blocker called
+   * once. A blocked agent's card says who did it and drops the button; the
+   * presser alone is told why nothing happened.
+   */
+  async function pressDockerBlock(
+    agentId: string,
+    app: { workspaceId: string; slackAppId: string; appId: string },
+    payload: SlackBlockActionsPayload,
+    raw: string | undefined,
+  ): Promise<SlackInteractionOutcome> {
+    let named: string;
+    try {
+      named = slackDockerValueSchema.parse(JSON.parse(raw ?? "")).a;
+    } catch {
+      return ok("ignored");
+    }
+    // The notice comes from the agent's own app.
+    if (named !== agentId) return ok("ignored");
+    const input = {
+      teamId: payload.team.id,
+      userId: payload.user.id,
+      channelId: payload.channel.id,
+      threadTs: payload.message.thread_ts ?? payload.message.ts,
+    };
+    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return ok("refused:no_bot_token");
+    defer(async () => {
+      const locale = await localeOf(agentId, app, input);
+      const pressed = { agentId, ...app, ...input, botToken, locale };
+      try {
+        const outcome = (await deps.docker?.block({
+          agentId,
+          workspaceId: app.workspaceId,
+          teamId: input.teamId,
+          slackUserId: input.userId,
+        })) ?? { result: "unavailable" as const };
+        if (outcome.result === "blocked") {
+          const text = repositoryDockerBlockedText(locale, outcome.name);
+          await deps.slack.updateMessage(botToken, {
+            channelId: input.channelId,
+            ts: payload.message.ts,
+            text,
+            blocks: [slackContextLine(text)],
+          });
+        } else {
+          await tell(
+            pressed,
+            SLACK_NOTICE_MESSAGES[locale][DOCKER_BLOCK_NOTICES[outcome.result]],
+          );
+        }
+        handled(agentId, ok(`docker:${outcome.result}`));
+      } catch (error) {
+        failedQuietly(pressed, error);
+      }
     });
     return ok("accepted");
   }

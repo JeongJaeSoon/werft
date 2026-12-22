@@ -568,6 +568,18 @@ export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
   // Only with include=summary: the sessions the summaries count.
   { private_channels_pending: privateChannelsPendingSchema },
 );
+/** The repositories whose files turned docker on for agents the reader administers. */
+export const listRepositoryDockerNoticesResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      agent_id: z.uuid(),
+      agent_name: z.string(),
+      repository_id: z.string(),
+      notified_at: z.iso.datetime(),
+    }),
+  ),
+});
+
 const agentCountSchema = z.number().int().nonnegative();
 export const countAgentsResponseSchema = z.object({
   counts: z
@@ -727,6 +739,9 @@ export type SaveRelease = z.infer<typeof saveReleaseSchema>;
 export type SaveAgentResponse = z.infer<typeof saveAgentResponseSchema>;
 export type ListAgentsQuery = z.infer<typeof listAgentsQuerySchema>;
 export type ListAgentsResponse = z.infer<typeof listAgentsResponseSchema>;
+export type ListRepositoryDockerNoticesResponse = z.infer<
+  typeof listRepositoryDockerNoticesResponseSchema
+>;
 export type CountAgentsResponse = z.infer<typeof countAgentsResponseSchema>;
 export type CreateAgentReleaseRequest = z.infer<
   typeof createAgentReleaseRequestSchema

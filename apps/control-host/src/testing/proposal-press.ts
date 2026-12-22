@@ -422,6 +422,7 @@ export function wiredProposalPresses(
     } as unknown as SlackInteractionsStageDeps["outbox"],
     consoleOrigin: "https://console.example",
     logger: new StructuredLogger({ sinks: [sink] }),
+    agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],
   };
   const service = wireSlackInteractions(deps);
 

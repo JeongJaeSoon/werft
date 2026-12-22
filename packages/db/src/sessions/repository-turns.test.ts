@@ -151,6 +151,7 @@ async function firstTurn(sessionId: string) {
         result: null,
         usage: null,
       },
+      checkpoint: null,
     });
   return { gateway, worker, claimed, input, finish };
 }

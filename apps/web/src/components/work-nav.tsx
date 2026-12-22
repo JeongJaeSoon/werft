@@ -9,6 +9,7 @@ import {
   administeredAgentsQuery,
   agentSlackActionsQuery,
   answerablePendingRequestsQuery,
+  repositoryDockerNoticesQuery,
   SIDEBAR_SESSION_ROWS,
   sessionQuery,
   startedSessionCountsQuery,
@@ -240,6 +241,13 @@ export function useInboxSetups(): readonly {
   });
 }
 
+/** The repositories that turned docker on; the server answers for the reader alone. */
+export function useInboxDockerNotices() {
+  const { client } = useWerft();
+  const read = useQuery(repositoryDockerNoticesQuery(client));
+  return read.isError ? [] : (read.data?.items ?? []);
+}
+
 /** Every line the inbox lists: the requests the reader can answer and the setup asked of them. */
 export function useInboxCount() {
   const { client } = useWerft();
@@ -249,7 +257,7 @@ export function useInboxCount() {
     select: (page) => ({ count: page.items.length, more: page.more }),
     enabled: canRead,
   }).data;
-  const setups = useInboxSetups().length;
+  const setups = useInboxSetups().length + useInboxDockerNotices().length;
   // The list shows no line until the requests are read, so neither does the badge.
   if (requests === undefined) return { count: 0, more: false };
   return { count: requests.count + setups, more: requests.more };

@@ -46,6 +46,7 @@ export {
   exchangeSlackCode,
   forgettingChannelsOnBindingPut,
   PROPOSAL_NOTICES,
+  type DockerBlocker,
   type RoutinePauser,
   readChannelMemberPages,
   readIntroductionChannel,

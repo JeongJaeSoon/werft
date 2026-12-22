@@ -40,6 +40,7 @@ export {
   type QueryScope,
   queryKeys,
   queryKeysOf,
+  repositoryDockerNoticesQuery,
   queryScopeFilter,
   queryScopeOf,
   refetchWhilePending,

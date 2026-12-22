@@ -292,6 +292,11 @@ export type SurfaceOutboxBody = {
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
   /**
+   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
+   * its [Block] names and its link opens.
+   */
+  docker_agent_id?: string;
+  /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
    */

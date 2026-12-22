@@ -385,6 +385,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // [Block] on the notice that a repository file turned Docker on.
+  dockerBlock: "막기",
+  dockerBlockAlready: "이미 막혀 있습니다",
+  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
+  dockerBlockUnavailable:
+    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -678,6 +684,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
     routinePauseRunOver: "この回はすでに終了しています",
+    dockerBlock: "ブロック",
+    dockerBlockAlready: "すでにブロックされています",
+    dockerBlockNoRight:
+      "このエージェントのDockerをブロックする権限がありません",
+    dockerBlockUnavailable:
+      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -959,6 +971,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
     routinePauseRunOver: "This run is already over",
+    dockerBlock: "Block",
+    dockerBlockAlready: "Docker is already blocked",
+    dockerBlockNoRight:
+      "You don't have permission to block Docker for this agent",
+    dockerBlockUnavailable:
+      "Docker couldn't be blocked right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",

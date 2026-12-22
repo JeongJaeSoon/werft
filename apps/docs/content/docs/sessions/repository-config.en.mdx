@@ -65,6 +65,10 @@ start:
 
 Werft does not run the commands itself. It hands them to the agent, which runs them with its own tools, so the [permission](/agents/permissions) and [network access](/agents/network-access) rules apply exactly as they do to commands you ask for.
 
+The commands and `env` values arrive with the first turn of a new worker. If the agent fails, declines or does not report the same repository's commands three times in a row, the session skips that repository's commands until they change, and tells you once.
+
+[Look-around runs](/integrations/slack-use#routine) do not use them. A look-around turn gets no commands or values, and a turn that got none is not counted as a failure. A session opened with **Start** on a look-around proposal is an ordinary session.
+
 ## What goes in the file and what goes in the console
 
 Each setting lives in one place only. There is rarely a question of which of two values wins.

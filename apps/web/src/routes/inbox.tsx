@@ -47,7 +47,10 @@ import {
   useState,
 } from "react";
 import { AgentTile } from "../components/agent-avatar.tsx";
-import { useInboxSetups } from "../components/work-nav.tsx";
+import {
+  useInboxDockerNotices,
+  useInboxSetups,
+} from "../components/work-nav.tsx";
 import {
   errorKey,
   knownCodeLabel,
@@ -86,6 +89,7 @@ interface Row {
     readonly agent: AgentListItem;
     readonly action: AgentSlackAction;
   };
+  readonly docker?: { readonly agentId: string; readonly repository: string };
 }
 
 const KIND_ICON = {
@@ -163,8 +167,19 @@ export function InboxScreen() {
     since: null,
     setup,
   }));
+  const dockerRows: Row[] = useInboxDockerNotices().map((notice) => ({
+    id: `docker:${notice.agent_id}:${notice.repository_id}`,
+    kind: "setup",
+    title: t("inbox.docker.title", {
+      agent: notice.agent_name,
+      repository: notice.repository_id,
+    }),
+    agent: notice.agent_name,
+    since: null,
+    docker: { agentId: notice.agent_id, repository: notice.repository_id },
+  }));
   // What waits on a person comes first, longest first; setup waits on no one.
-  const items = [...requestRows, ...setupRows];
+  const items = [...requestRows, ...setupRows, ...dockerRows];
   const count = (kind: Kind) =>
     items.filter((item) => item.kind === kind).length;
   const counts = {
@@ -396,6 +411,13 @@ export function InboxScreen() {
                             <Link {...setupTarget(item.setup)} {...linkProps}>
                               {item.title}
                             </Link>
+                          ) : item.docker ? (
+                            <Link
+                              {...dockerTarget(item.docker.agentId)}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
                           ) : null}
                         </span>
                       </TableCell>
@@ -532,6 +554,22 @@ export function InboxScreen() {
                   </>
                 ) : picked.setup ? (
                   <SetupDetail setup={picked.setup} />
+                ) : picked.docker ? (
+                  <>
+                    <p className="m-0 [overflow-wrap:anywhere]">
+                      {t("inbox.docker.detail", {
+                        repository: picked.docker.repository,
+                      })}
+                    </p>
+                    <div>
+                      <Button asChild size="sm">
+                        <Link {...dockerTarget(picked.docker.agentId)}>
+                          {t("inbox.docker.open")}
+                          <ArrowRight aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </div>
+                  </>
                 ) : null}
               </div>
             )}
@@ -545,6 +583,13 @@ export function InboxScreen() {
 const LATE = "text-(color:--werft-tone-attention-fg)";
 
 const EMPTY = "m-0 py-8 text-description text-muted-foreground";
+
+const dockerTarget = (agentId: string) =>
+  ({
+    to: "/agents/$id",
+    params: { id: agentId },
+    search: { tab: "settings" },
+  }) as const;
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({

@@ -73,6 +73,7 @@ import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
+import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
@@ -534,6 +535,8 @@ export interface SlackInteractionsStageDeps {
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
   logger: StructuredLogger;
+  /** What a press of [Block] on the Docker notice saves the agent through. */
+  agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];
 }
 
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
@@ -551,6 +554,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     tasks: deps.tasks,
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
+    docker: slackDockerBlocker({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

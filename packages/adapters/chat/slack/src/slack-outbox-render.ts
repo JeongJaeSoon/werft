@@ -1,4 +1,10 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
+  type SlackDockerValue,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SurfaceAiLabel,
   SurfaceOutboxClaim,
@@ -17,6 +23,7 @@ import {
   isSafeLink,
   mapCodeAndText,
 } from "./slack-presentation.ts";
+import { button } from "./slack-prompts.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
@@ -357,6 +364,30 @@ export function slackOutboxPresentation(
         said,
       });
       return { kind: "blocks", blocks, fallback: false };
+    }
+  }
+  if (
+    claim.kind === "agent_admin_dm" &&
+    claim.body.docker_agent_id !== undefined
+  ) {
+    const line = slackWerftNoticeLine(
+      slackOutboxText(claim.body, guard),
+      locale,
+      guard,
+    );
+    const value: SlackDockerValue = { a: claim.body.docker_agent_id };
+    if (line !== null) {
+      const block = button(
+        SLACK_NOTICE_MESSAGES[locale ?? DEFAULT_USER_LOCALE].dockerBlock,
+        SLACK_INTERACTION_ACTIONS.dockerBlock,
+        JSON.stringify(value),
+        "danger",
+      );
+      return {
+        kind: "blocks",
+        blocks: [line, { type: "actions", elements: [block] }],
+        fallback: false,
+      };
     }
   }
   // A card's own blocks are far under a message's 50, the line included.

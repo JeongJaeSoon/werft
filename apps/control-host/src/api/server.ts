@@ -106,6 +106,7 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
+  repositoryDockerNoticesFor,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -407,6 +408,7 @@ import {
   refuseDeletedAgents,
   registerAgentRoutes,
 } from "./routes/agents/agents.ts";
+import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
@@ -2193,6 +2195,7 @@ const slackPresses = wireSlackPresses({
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   consoleOrigin,
   logger,
+  agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };
@@ -2350,6 +2353,9 @@ const app = createApiApp({
     });
     registerMemberRoutes(router, members, invites);
     registerAgentRoutes(router, agents);
+    registerRepositoryDockerNoticeRoutes(router, (workspaceId, userId) =>
+      repositoryDockerNoticesFor(db, workspaceId, userId),
+    );
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
