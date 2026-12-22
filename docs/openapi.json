@@ -21102,6 +21102,8 @@
               "update_slack_settings",
               "update_github_webhook_settings",
               "update_installation_config",
+              "revoke_conversation_runtime_token",
+              "delete_conversation_runtime_token",
               "create_workspace_mcp_server",
               "delete_workspace_mcp_server",
               "set_workspace_mcp_credential",
@@ -28574,6 +28576,354 @@
         },
         "required": [
           "notices"
+        ],
+        "additionalProperties": false
+      },
+      "ConversationRuntimeTokens": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "seat": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "enrolled",
+                    "env"
+                  ]
+                },
+                "enrolled_via": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "kubernetes",
+                        "socket"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pod_uid": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "runtime_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "first_used_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "turns_at_once": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reported_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "revoke_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "reenrolled",
+                        "left",
+                        "operator",
+                        "misuse"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "held_turns": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "seat",
+                "origin",
+                "enrolled_via",
+                "pod_uid",
+                "runtime_id",
+                "created_at",
+                "first_used_at",
+                "turns_at_once",
+                "reported_at",
+                "revoked_at",
+                "revoke_reason",
+                "held_turns"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tokens"
+        ],
+        "additionalProperties": false
+      },
+      "RevokeConversationRuntimeTokenResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "seat": {
+                "type": "string",
+                "minLength": 1
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "enrolled",
+                  "env"
+                ]
+              },
+              "enrolled_via": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "kubernetes",
+                      "socket"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pod_uid": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "runtime_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "first_used_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "turns_at_once": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reported_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revoke_reason": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "reenrolled",
+                      "left",
+                      "operator",
+                      "misuse"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "held_turns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "seat",
+              "origin",
+              "enrolled_via",
+              "pod_uid",
+              "runtime_id",
+              "created_at",
+              "first_used_at",
+              "turns_at_once",
+              "reported_at",
+              "revoked_at",
+              "revoke_reason",
+              "held_turns"
+            ],
+            "additionalProperties": false
+          },
+          "ended_turn_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "token",
+          "ended_turn_ids",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "DeleteConversationRuntimeTokenResponse": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "receipt_id"
         ],
         "additionalProperties": false
       },
@@ -38523,6 +38873,151 @@
         ],
         "additionalProperties": false
       },
+      "ListSettingsModelPricesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "number"
+                },
+                "output": {
+                  "type": "number"
+                },
+                "cache_read": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cache_write": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cache_write_long": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "operator_connection": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "long_context": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "above_tokens": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "inclusive": {
+                        "type": "boolean"
+                      },
+                      "input": {
+                        "type": "number"
+                      },
+                      "output": {
+                        "type": "number"
+                      },
+                      "cache_read": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cache_write": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cache_write_long": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "above_tokens",
+                      "inclusive",
+                      "input",
+                      "output",
+                      "cache_read",
+                      "cache_write",
+                      "cache_write_long"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "speeds": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                },
+                "us_multiplier": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "max_prompt_tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "model",
+                "input",
+                "output",
+                "cache_read",
+                "cache_write",
+                "cache_write_long",
+                "operator_connection",
+                "long_context",
+                "speeds",
+                "us_multiplier",
+                "max_prompt_tokens"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "web_search_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "web_search_usd"
+        ],
+        "additionalProperties": false
+      },
       "CreateSettingsConnectionRequest": {
         "type": "object",
         "properties": {
@@ -47079,6 +47574,17 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "npm",
+              "pypi",
+              "go",
+              "crates",
+              "maven",
+              "github_content"
+            ]
           }
         },
         "required": [
@@ -87884,6 +88390,704 @@
         }
       }
     },
+    "/v1/conversation-runtime-tokens": {
+      "get": {
+        "operationId": "listConversationRuntimeTokens",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "The conversation runtimes' tokens",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Every token.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "tokens": [
+                    {
+                      "id": "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60",
+                      "seat": "werft-conversation-runtime-7c9d8b6f5-x2k4q",
+                      "origin": "enrolled",
+                      "enrolled_via": "kubernetes",
+                      "pod_uid": "3a7e1c94-6b2d-4f08-8e5a-1d9c0b7f2a36",
+                      "runtime_id": "c41b7e02-9f5a-4d3c-b6e8-0a2f1d7c5e94",
+                      "created_at": "2026-12-16T09:00:00.000Z",
+                      "first_used_at": "2026-12-16T09:00:01.000Z",
+                      "turns_at_once": 8,
+                      "reported_at": "2026-12-16T09:04:40.000Z",
+                      "revoked_at": null,
+                      "revoke_reason": null,
+                      "held_turns": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationRuntimeTokens"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversation-runtime-tokens/{token_id}/revoke": {
+      "post": {
+        "operationId": "revokeConversationRuntimeToken",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Take a conversation runtime's token back",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. In one transaction the token stops opening anything, the turns it holds end as `lease_expired` (a called turn is tried again) and a `revoke_conversation_runtime_token` receipt is written. Its runtime is refused from then on and goes down; the same Pod, or the same hostname, enrols no more, so a new Pod or container has to take its place. A token that is not live, or unknown, answers 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "description": "The token's id, from the list. Not the token.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The token as it is now and the turns that ended with it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "token": {
+                    "id": "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60",
+                    "seat": "werft-conversation-runtime-7c9d8b6f5-x2k4q",
+                    "origin": "enrolled",
+                    "enrolled_via": "kubernetes",
+                    "pod_uid": "3a7e1c94-6b2d-4f08-8e5a-1d9c0b7f2a36",
+                    "runtime_id": "c41b7e02-9f5a-4d3c-b6e8-0a2f1d7c5e94",
+                    "created_at": "2026-12-16T09:00:00.000Z",
+                    "first_used_at": "2026-12-16T09:00:01.000Z",
+                    "turns_at_once": 8,
+                    "reported_at": "2026-12-16T09:04:40.000Z",
+                    "revoked_at": "2026-12-16T09:05:00.000Z",
+                    "revoke_reason": "operator",
+                    "held_turns": 0
+                  },
+                  "ended_turn_ids": [
+                    "5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"
+                  ],
+                  "receipt_id": "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeConversationRuntimeTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversation-runtime-tokens/{token_id}": {
+      "delete": {
+        "operationId": "deleteConversationRuntimeToken",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Forget a conversation runtime's token that was taken back",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Removes the row of a token that is no longer live, such as one a dead node left behind, and writes a `delete_conversation_runtime_token` receipt. 409 `REQUEST_STALE` with `details.reason_code`: `runtime_token_live`, the token has to be revoked first; `runtime_token_holds_turns`, a turn leased under it has not ended yet. Forgetting a token an operator revoked also forgets that its Pod or hostname may not enrol.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "description": "The token's id, from the list. Not the token.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The receipt of the removal.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "receipt_id": "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteConversationRuntimeTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REQUEST_STALE`: The request was made against state that has since moved on.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_STALE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/logout": {
       "post": {
         "operationId": "logout",
@@ -118083,7 +119287,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: add an allowed address",
-        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 `credential_route_host`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 `credential_route_host`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 `credential_route_host`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 `credential_route_host`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`, and `preset` when the body names one: the address set (`npm`, `pypi`, `go`, `crates`, `maven`, `github_content`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -167865,6 +169069,170 @@
                               "type": "string",
                               "enum": [
                                 "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/installation/settings/model-prices": {
+      "get": {
+        "operationId": "listSettingsModelPrices",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "The price tables this release charges by",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every name the platform's Claude, OpenAI, length-tier and route price tables price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The names and their rates.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "model": "claude-sonnet-5-5",
+                      "input": 2,
+                      "output": 10,
+                      "cache_read": 0.1,
+                      "cache_write": 2.5,
+                      "cache_write_long": 4,
+                      "operator_connection": null,
+                      "long_context": [],
+                      "speeds": {
+                        "fast": 6
+                      },
+                      "us_multiplier": 1.1,
+                      "max_prompt_tokens": null
+                    }
+                  ],
+                  "web_search_usd": 0.01
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListSettingsModelPricesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
                               ]
                             }
                           }

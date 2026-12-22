@@ -178,6 +178,9 @@ function plan(
     base: diffBase,
     dropped,
     selected,
+    compose_scenes: composeScenes,
+    web_e2e: webE2e,
+    otel,
     ...output
   } = Object.fromEntries(
     written
@@ -195,6 +198,12 @@ function plan(
     dropped,
     /** The domains a pull request with a main push's diff would run. */
     selected,
+    /** Whether compose-scenes runs: tested on its own, below. */
+    composeScenes,
+    /** Whether web-e2e runs: tested on its own, below. */
+    webE2e,
+    /** Whether otel-ingest runs: tested on its own, below. */
+    otel,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -943,6 +952,131 @@ describe("a main commit a release needs runs the kind jobs", () => {
   });
 });
 
+describe("compose-scenes", () => {
+  test.each([
+    ["apps/worker/src/a.ts", "true"],
+    ["apps/egress-proxy/src/a.ts", "true"],
+    ["infra/compose.core.yml", "true"],
+    ["scripts/verify/down.sh", "true"],
+    ["tests/compose-scenes/egress.scene.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const changelog = (...versions: string[]) =>
+      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
+      const base = commit(f.repo);
+      put(f.repo, "apps/worker/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).composeScenes;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
+        .composeScenes,
+    ).toBe("true");
+  });
+});
+
+describe("web-e2e", () => {
+  test.each([
+    ["apps/web/src/routes/members.tsx", "true"],
+    ["packages/ui/src/a.tsx", "true"],
+    ["packages/react/src/components/a.tsx", "true"],
+    // The console's client, contracts and core decide the 401, 500, dropped
+    // connection and 409 the scenes hold.
+    ["packages/client/src/a.ts", "true"],
+    ["packages/contracts/src/a.ts", "true"],
+    ["packages/core/src/a.ts", "true"],
+    ["tests/web-e2e/console.web.ts", "true"],
+    ["tests/web-snapshots/baseline/en-US/1440/home.png", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/a.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+      const base = commit(f.repo);
+      put(f.repo, "apps/web/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).webE2e;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
+    ).toBe("true");
+  });
+});
+
+describe("otel-ingest", () => {
+  test.each([
+    ["apps/control-host/src/ingest/listener.ts", "true"],
+    ["packages/observability/src/tracing/otel-tracer.ts", "true"],
+    ["packages/platform/src/workers/worker-gateway.ts", "true"],
+    ["apps/worker/src/telemetry/session.ts", "true"],
+    ["packages/db/migrations/0400_turn_trace_context.sql", "true"],
+    ["packages/db/src/conversations/runtime-tokens.ts", "true"],
+    ["packages/db/src/conversations/schema-runtime-tokens.ts", "true"],
+    ["packages/db/src/conversations/turn-telemetry.ts", "true"],
+    ["packages/db/src/conversations/conversation-turn-queue.ts", "true"],
+    ["infra/compose.conversation-runtime.yml", "true"],
+    ["tests/otel-ingest/ingest.scene.ts", "true"],
+    ["tests/e2e/run.sh", "true"],
+    ["tests/e2e/client.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["packages/db/src/conversations/follow-ups.ts", "false"],
+    ["packages/db/src/sessions/a.ts", "false"],
+    ["apps/worker/src/a.ts", "false"],
+    ["apps/web/src/a.tsx", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).otel).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const changelog = (...versions: string[]) =>
+      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
+      const base = commit(f.repo);
+      put(f.repo, "apps/control-host/src/ingest/listener.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).otel;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").otel,
+    ).toBe("true");
+  });
+});
+
 test("both workflows give the plan what the release lookup needs", () => {
   for (const [file, job] of [
     ["ci.yml", "changes"],
@@ -1362,6 +1496,11 @@ test.each([
   ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
+  [
+    "is_web_path",
+    ["web-e2e"],
+    () => [...source("apps/web"), ...source("tests/web-e2e")],
+  ],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
