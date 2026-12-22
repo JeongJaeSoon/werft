@@ -40,6 +40,25 @@ const ITEM_SOURCES: Record<
   connector_item: ["connector"],
 };
 
+async function agentOfSession(db: Database, sessionId: string) {
+  const [agent] = await db
+    .select({ workspaceId: agents.workspaceId, agentId: agents.id })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  return agent;
+}
+
+/** Whether the session's first turn is a run of its agent's look-around routine. */
+async function openedByLookAround(db: Database, { sessionId }: WerftMcpCall) {
+  const session = await agentOfSession(db, sessionId);
+  if (session === undefined) return false;
+  const cause = await causeOfTurn(db, { sessionId, turn: { sequence: 1 } });
+  return causeIsLookAround(db, cause, session.agentId);
+}
+
 /**
  * The look-around run the call's attempt is running a turn of, read from its
  * grant alone: the session's agent and its workspace, the routine the running
@@ -47,13 +66,7 @@ const ITEM_SOURCES: Record<
  * workspace), and its run. Null for any other turn, and between turns.
  */
 async function lookAroundRunOf(db: Database, call: WerftMcpCall) {
-  const [session] = await db
-    .select({ workspaceId: agents.workspaceId, agentId: agents.id })
-    .from(sessions)
-    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(sessions.id, call.sessionId))
-    .limit(1);
+  const session = await agentOfSession(db, call.sessionId);
   if (session === undefined) return null;
   const [running] = await db
     .select({ sequence: turns.sequence })
@@ -206,6 +219,7 @@ export function createPostgresLookAroundProposals(
   options: { openForMs: () => Promise<number> },
 ): LookAroundProposalStore {
   return {
+    openedByLookAround: (call) => openedByLookAround(db, call),
     lookAroundRun: (call) => lookAroundRunOf(db, call),
 
     targetsDue: async (routine, input) =>

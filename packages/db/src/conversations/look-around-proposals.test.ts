@@ -94,8 +94,8 @@ async function routineRun(
 }
 
 async function turn(
-  status: "running" | "completed",
-  attemptId: string,
+  status: "queued" | "running" | "completed",
+  attemptId: string | null,
   requester: { kind: string; id: string },
 ) {
   await db
@@ -112,6 +112,13 @@ async function turn(
 
 const store = () =>
   createPostgresLookAroundProposals(db, { openForMs: async () => DAY });
+
+const proposeTask = () =>
+  lookAroundPart({
+    store: store(),
+    readTarget: async () => "open",
+    logger: { warn: () => {} },
+  }).tools?.[0];
 
 const callOf = (attemptId: string) => ({
   sessionId: world.sessionId,
@@ -219,6 +226,19 @@ describe("a look-around run's turn", () => {
     expect(await rows()).toHaveLength(1);
   });
 
+  // An engine asks for its tools once, as it starts: before the turn runs.
+  test("the tool is listed while the run's first turn still waits, and not for a session another input opened", async () => {
+    const offered = () => proposeTask()?.availableTo?.(callOf("att-new"));
+    const { routineId } = await routineRun();
+    await turn("queued", null, { kind: "routine", id: routineId });
+    expect(await offered()).toBe(true);
+    await turn("queued", null, { kind: "user", id: await person() });
+    expect(await offered()).toBe(false);
+    const task = await routineRun({ kind: "task", sources: null });
+    await turn("queued", null, { kind: "routine", id: task.routineId });
+    expect(await offered()).toBe(false);
+  });
+
   // The model knows only what its run's words say, so every word of them is
   // tried as the place's id.
   test("opens a proposal with a value its run's own words give", async () => {
@@ -231,13 +251,7 @@ describe("a look-around run's turn", () => {
       routineId,
     );
     if (routine === null) throw new Error("no routine");
-    const [tool] =
-      lookAroundPart({
-        store: store(),
-        readTarget: async () => "open",
-        logger: { warn: () => {} },
-      }).tools ?? [];
-
+    const tool = proposeTask();
     const words = lookAroundRunInput(routine, []).split(/[\s:,.]+/);
     expect(words).toContain(tool?.name ?? "");
     const answers: string[] = [];

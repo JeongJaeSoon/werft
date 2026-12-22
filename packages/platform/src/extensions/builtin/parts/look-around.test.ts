@@ -46,10 +46,11 @@ function partWith(
   const [tool] =
     lookAroundPart({
       store: {
-        lookAroundRun: async (call) => {
+        openedByLookAround: async (call) => {
           checked.push(call);
-          return inRun ? RUN : null;
+          return inRun;
         },
+        lookAroundRun: async () => (inRun ? RUN : null),
         propose: async (call, input) => {
           asked.push({ call, input });
           return outcome;
@@ -84,7 +85,7 @@ const ARGS = {
 };
 
 describe("propose_task", () => {
-  test("writes, and is shown only where the store finds a look-around run for the call", async () => {
+  test("writes, and is shown only in a session a look-around run opened", async () => {
     const shown = partWith({ outcome: "opened", expiresAt: new Date() });
     expect(shown.tool.name).toBe(WERFT_PROPOSE_TASK_TOOL);
     expect(shown.tool.writes).toBe(true);

@@ -56,6 +56,12 @@ export type LookAroundProposalOutcome =
  */
 export interface LookAroundProposalStore {
   /**
+   * Whether a look-around run opened the call's session. The engine asks for
+   * its tools as it starts, before the run's turn runs, so what it is shown
+   * is the session's; what it may write is the turn's (`lookAroundRun`).
+   */
+  openedByLookAround(call: WerftMcpCall): Promise<boolean>;
+  /**
    * The routine and places of the look-around run whose turn the attempt is
    * running, from the grant; null for any other turn.
    */
@@ -254,8 +260,7 @@ export function lookAroundPart(deps: {
           },
         }),
         writes: true,
-        availableTo: async (call) =>
-          (await deps.store.lookAroundRun(call)) !== null,
+        availableTo: (call) => deps.store.openedByLookAround(call),
       },
     ],
   };
