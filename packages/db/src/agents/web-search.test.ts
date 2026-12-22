@@ -79,14 +79,16 @@ beforeEach(async () => {
     },
     { id: other, slug: "other", name: "other", settings: {} },
   ]);
-  await db.insert(users).values({
-    id: adminId,
-    email: "admin@example.com",
-    displayName: "admin",
-  });
-  await db
-    .insert(memberships)
-    .values({ workspaceId: ws, userId: adminId, role: "admin" });
+  // A second admin, so the first can be demoted: a workspace keeps one.
+  const keeperId = crypto.randomUUID();
+  await db.insert(users).values([
+    { id: adminId, email: "admin@example.com", displayName: "admin" },
+    { id: keeperId, email: "keeper@example.com", displayName: "keeper" },
+  ]);
+  await db.insert(memberships).values([
+    { workspaceId: ws, userId: adminId, role: "admin" },
+    { workspaceId: ws, userId: keeperId, role: "admin" },
+  ]);
   agentId = await newAgent(ws);
   otherAgentId = await newAgent(other);
 });
