@@ -30,7 +30,7 @@ type Denial = {
   credentialRoute?: true;
 };
 
-const SCENES: Record<string, { turns: number; denials: Denial[] }> = {
+const SCENES: Record<string, Thread> = {
   "no refusal": { turns: 1, denials: [] },
   "one refusal": {
     turns: 1,
