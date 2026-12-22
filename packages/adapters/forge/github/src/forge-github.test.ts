@@ -397,7 +397,11 @@ describe("a GitHub App connection", () => {
 
   test("an issue's state is one request with the token, a transfer's redirect not followed", async () => {
     let answer: () => Response = () => new Response(null, { status: 500 });
-    const asked: { path: string; redirect?: RequestRedirect; auth: string | null }[] = [];
+    const asked: {
+      path: string;
+      redirect?: RequestRedirect;
+      auth: string | null;
+    }[] = [];
     const send = Object.assign(
       (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));

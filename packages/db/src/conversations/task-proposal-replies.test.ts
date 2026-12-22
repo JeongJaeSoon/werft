@@ -441,12 +441,14 @@ describe("a person's post in a proposal's thread", () => {
       "start_reply_ts",
       "first_reply_at",
       "replies_recorded",
-      // A look-around proposal's run, target and importance, never a reply's.
+      // A look-around proposal's own, never a reply's.
       "source_kind",
       "routine_run_id",
       "target_key",
       "importance",
       "start_post_ts",
+      "target_state",
+      "target_checked_at",
     ]);
     const { rows } = await client.query<{ row: string }>(
       "SELECT row_to_json(p)::text AS row FROM task_proposals p WHERE id = $1",

@@ -1716,6 +1716,18 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
+// What starts a task proposal, for a reply M1 read so and for a press.
+const proposalStarts = {
+  secrets: slackSecretStore,
+  botApi: slackBotApi,
+  authorization,
+  agents: slackIdentityStore,
+  bindings: surfaceBindingStore,
+  sessions,
+  outbox: createPostgresSlackOutboxStore(db),
+  consoleOrigin,
+  lookAroundTargets: wireLookAroundTargetReader(db, github),
+};
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1727,17 +1739,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        proposals: {
-          secrets: slackSecretStore,
-          botApi: slackBotApi,
-          authorization,
-          agents: slackIdentityStore,
-          bindings: surfaceBindingStore,
-          sessions,
-          outbox: createPostgresSlackOutboxStore(db),
-          consoleOrigin,
-          lookAroundTargets: wireLookAroundTargetReader(db, github),
-        },
+        proposals: proposalStarts,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -2190,20 +2192,13 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
-  secrets: slackSecretStore,
+  ...proposalStarts,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  botApi: slackBotApi,
-  authorization,
-  agents: slackIdentityStore,
   db,
-  bindings: surfaceBindingStore,
   pending: pendingRequests,
-  sessions,
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  consoleOrigin,
-  lookAroundTargets: wireLookAroundTargetReader(db, github),
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);

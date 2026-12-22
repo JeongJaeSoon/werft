@@ -391,9 +391,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
   routineResumeNoRight: "이 정해진 시간 실행을 다시 켤 권한이 없어요",
   routineResumeUnlinked:
-    "Werft 계정과 연결된 Slack 사용자만 다시 켤 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
-  routineResumeInactive:
-    "Werft 계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
+    "Slack 계정을 연결한 사람만 다시 켤 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
+  routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
     "지금은 정해진 시간 실행을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
@@ -690,9 +689,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineAlreadyOn: "この定期実行はすでに動いています",
     routineResumeNoRight: "この定期実行を再開する権限がありません",
     routineResumeUnlinked:
-      "Werftアカウントと連携したSlackユーザーだけが再開できます。WebコンソールでSlackアカウントを連携してください",
+      "Slackアカウントを連携した人だけが再開できます。WebコンソールでSlackアカウントを連携してください",
     routineResumeInactive:
-      "Werftアカウントまたはその連携が無効なため再開できません",
+      "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今は定期実行を再開できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
@@ -979,9 +978,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeNoRight:
       "You don't have permission to turn this scheduled run back on",
     routineResumeUnlinked:
-      "Only a Slack user linked to a Werft account can turn it back on. Link your Slack account in the web console",
+      "Only someone who linked their Slack account can turn it back on. Link yours in the web console",
     routineResumeInactive:
-      "Your Werft account or its link is inactive, so you can't turn it back on",
+      "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
       "The scheduled run couldn't be turned back on right now. Press again in a moment",
     routineRunEnded: "This run finished",

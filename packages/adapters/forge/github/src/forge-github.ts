@@ -43,6 +43,7 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { onceFailure, statusOf } from "./once-failure.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -209,7 +210,7 @@ export function createGitHubConnection(
       fetch: (url: string, init: RequestInit) =>
         (options.fetch ?? fetch)(url, {
           ...init,
-          redirect: "error",
+          redirect: init.redirect ?? "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         }),
     },
@@ -475,37 +476,25 @@ export function createGitHubConnection(
         }
       },
       async itemState(number) {
-        // Octokit would follow a transfer's redirect or throw on it unread.
-        const url = `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/issues/${number}`;
-        let answered: Response;
         try {
-          answered = await (options.fetch ?? fetch)(url, {
-            headers: { ...headers, accept: "application/vnd.github+json" },
-            redirect: "manual",
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          });
+          const { status, data } = await once.request(
+            "GET /repos/{owner}/{repo}/issues/{issue_number}",
+            {
+              ...target,
+              issue_number: number,
+              headers,
+              request: { redirect: "manual" },
+            },
+          );
+          if ((status as number) === 301) return "moved";
+          if (data.state === "open" || data.state === "closed") {
+            return data.state;
+          }
+          throw new Error("no state in the issue");
         } catch (error) {
+          if (statusOf(error) === 404) return "not_found";
           throw onceFailure(logger, "issue read", error);
         }
-        if (answered.status === 301) return "moved";
-        if (answered.status === 404) return "not_found";
-        if (answered.status !== 200) {
-          throw onceFailure(
-            logger,
-            "issue read",
-            Object.assign(new Error("GitHub answered"), {
-              status: answered.status,
-              response: { headers: Object.fromEntries(answered.headers) },
-            }),
-          );
-        }
-        const data = (await answered.json().catch(() => null)) as {
-          state?: unknown;
-        } | null;
-        if (data?.state === "open" || data?.state === "closed") {
-          return data.state;
-        }
-        throw new GitHubCallError("issue read", 200, null);
       },
       async listPullRequestFileStatuses(number, pages) {
         const statuses: string[] = [];
@@ -1066,17 +1055,6 @@ async function appHeaders(auth: AppAuth) {
   const { token } = await auth({ type: "app" });
   return { authorization: `bearer ${token}` };
 }
-
-const statusOf = (error: unknown): number | undefined =>
-  typeof (error as { status?: unknown })?.status === "number"
-    ? (error as { status: number }).status
-    : undefined;
-
-const requestIdOf = (error: unknown): string | null => {
-  const id = (error as { response?: { headers?: Record<string, unknown> } })
-    ?.response?.headers?.["x-github-request-id"];
-  return typeof id === "string" ? id.slice(0, 64) : null;
-};
 
 /**
  * The installation that covers `repo` and what it grants, or null when the
@@ -1919,32 +1897,6 @@ export function createRegisteredGitHubConnections(
 }
 
 // The status, the error's class and GitHub's reason (githubReason), never the
-/** A one-request call's failure, logged, with the response's rate limit. */
-function onceFailure(
-  logger: Logger | undefined,
-  what: string,
-  error: unknown,
-): GitHubCallError {
-  const status = statusOf(error) ?? null;
-  const requestId = requestIdOf(error);
-  logger?.warn("GitHub request failed", {
-    request: what,
-    ...(status === null ? {} : { status }),
-    error: error instanceof Error ? error.name : "response",
-    ...(requestId === null ? {} : { github_request_id: requestId }),
-  });
-  return new GitHubCallError(
-    what,
-    status,
-    requestId,
-    rateLimitOf(
-      (error as { response?: { headers?: Record<string, unknown> } })?.response
-        ?.headers,
-    ),
-    githubRetryAt(error, new Date()),
-  );
-}
-
 // error itself: an octokit error carries the request, whose headers hold the
 // JWT or the token.
 function failure(

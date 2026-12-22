@@ -1885,8 +1885,8 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
   );
 
   test.each([
-    ["ko", "unlinked", "Werft 계정과 연결된 Slack 사용자만"],
-    ["ja", "unlinked", "連携したSlackユーザーだけが再開できます"],
+    ["ko", "unlinked", "Slack 계정을 연결한 사람만 다시 켤 수 있어요"],
+    ["ja", "unlinked", "連携した人だけが再開できます"],
     ["ja", "inactive", "連携が無効なため再開できません"],
     ["ko", "inactive", "비활성이라 다시 켤 수 없어요"],
   ] as const)(
