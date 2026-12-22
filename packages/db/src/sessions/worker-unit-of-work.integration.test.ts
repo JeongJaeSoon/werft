@@ -656,14 +656,13 @@ integration("worker gateway on PostgreSQL", () => {
       "provider",
       "repository",
     ]);
-    expect(new Set(live.rows.map((row) => String(row.expires_at))).size).toBe(
-      1,
+    // Each row reads the database clock for itself, so the six are close, not
+    // equal.
+    const expiries = live.rows.map((row) => new Date(row.expires_at).getTime());
+    expect(Math.max(...expiries) - Math.min(...expiries)).toBeLessThan(1_000);
+    expect(Math.min(...expiries)).toBeGreaterThan(
+      (await dbNowMs()) + 60 * 60_000,
     );
-    for (const row of live.rows) {
-      expect(new Date(row.expires_at).getTime()).toBeGreaterThan(
-        (await dbNowMs()) + 60 * 60_000,
-      );
-    }
     // A draining attempt still owns its session and still needs the provider
     // to finish its turn.
     expect(
