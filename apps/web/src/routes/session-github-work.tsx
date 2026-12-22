@@ -9,41 +9,13 @@ import type {
 import { sessionGithubWorkQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
-import {
-  Badge,
-  Code,
-  Link,
-  RelativeTime,
-  RowAction,
-  RowLines,
-  RowList,
-  RowListItem,
-  Section,
-  Text,
-} from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { Button, Code, Link, RelativeTime, Text } from "@werft-ai/ui";
+import { GitPullRequest, Upload } from "lucide-react";
+import { Fragment, type ReactNode, useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-
-const REQUEST_BADGE = {
-  requested: "blue",
-  approved: "blue",
-  pushing: "blue",
-  pushed: "green",
-  rejected: "gray",
-  failed: "red",
-} as const;
-
-const PR_BADGE = {
-  due: "blue",
-  opening: "blue",
-  opened: "green",
-  closed_unrecorded: "gray",
-  uncertain: "amber",
-  failed: "red",
-  cancelled: "gray",
-} as const;
+import { OutputRow, OutputRows } from "./session-output-row.tsx";
 
 // The link comes from the forge's answer: only an https address is shown as
 // one.
@@ -105,11 +77,7 @@ function Target({
   readonly names: Names;
   readonly branch: string;
 }) {
-  return (
-    <Code className="[overflow-wrap:anywhere]" title={branch}>
-      {targetText(repositoryId, names, branch)}
-    </Code>
-  );
+  return <span title={branch}>{targetText(repositoryId, names, branch)}</span>;
 }
 
 const MOMENT_KEY = {
@@ -157,27 +125,6 @@ function MomentTime({
   });
 }
 
-/** The second line: what the row carries, a dot, and its time. */
-function MetaLine({
-  lead,
-  children,
-}: {
-  readonly lead?: ReactNode;
-  readonly children: ReactNode;
-}) {
-  return (
-    <Text as="span" variant="meta" className="[overflow-wrap:anywhere]">
-      {lead === undefined ? null : (
-        <>
-          {lead}
-          <span aria-hidden="true"> · </span>
-        </>
-      )}
-      {children}
-    </Text>
-  );
-}
-
 const rowOf = (row: Row) => (row.kind === "request" ? row.request : row.intent);
 
 /**
@@ -215,19 +162,53 @@ function BranchGroup({
     <>
       {latest === undefined ? null : render(latest)}
       {earlier.length === 0 ? null : (
-        <RowListItem>
-          <RowAction
+        <li className="border-b py-1 pl-11">
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0 text-caption"
             aria-expanded={open}
             onClick={() => setOpen((was) => !was)}
           >
             {open
               ? t("session.github.hideEarlier")
               : t("session.github.showEarlier", { count: earlier.length })}
-          </RowAction>
-        </RowListItem>
+          </Button>
+        </li>
       )}
       {open ? earlier.map(render) : null}
     </>
+  );
+}
+
+/** Words of one row's meta line, joined by dots. */
+function Dotted({ parts }: { readonly parts: readonly ReactNode[] }) {
+  return parts.map((part, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts are fixed per row.
+    <Fragment key={at}>
+      {at > 0 ? <span aria-hidden="true"> · </span> : null}
+      <span>{part}</span>
+    </Fragment>
+  ));
+}
+
+function Note({
+  children,
+  alert = false,
+}: {
+  readonly children: ReactNode;
+  readonly alert?: boolean;
+}) {
+  return (
+    <Text
+      as="span"
+      variant="meta"
+      data-slot="output-row-note"
+      role={alert ? "alert" : undefined}
+    >
+      {children}
+    </Text>
   );
 }
 
@@ -240,55 +221,57 @@ function RequestRow({
 }) {
   const { t } = useI18n();
   const prError = prErrorKey(request.pr_error);
+  const opened = request.pr_number !== null && isHttpsUrl(request.pr_url);
   return (
-    <RowListItem>
-      <RowLines>
-        <Text as="span" className="flex min-w-0 flex-wrap items-center gap-2">
-          <Target
-            repositoryId={request.repository_id}
-            names={names}
-            branch={request.target_branch}
-          />
-          <Badge variant={REQUEST_BADGE[request.state]}>
-            {t(`session.github.state.${request.state}`)}
-          </Badge>
-          {!request.pr_state ? null : (
-            <Badge variant={PR_BADGE[request.pr_state]}>
-              {t(`session.github.prState.${request.pr_state}`)}
-            </Badge>
-          )}
-          {request.pr_number !== null && isHttpsUrl(request.pr_url) ? (
-            <Link
-              href={request.pr_url}
-              target="_blank"
-              rel="noreferrer"
-              variant="table"
-            >
-              {t("session.github.prNumber", { number: request.pr_number })}
-            </Link>
-          ) : null}
-        </Text>
-        <MetaLine
-          lead={
-            <Code title={request.git_commit}>
+    <OutputRow
+      data-push-state={request.state}
+      icon={request.pr_state ? GitPullRequest : Upload}
+      iconTone={request.state === "failed" ? FAILED_TONE : undefined}
+      title={
+        <Target
+          repositoryId={request.repository_id}
+          names={names}
+          branch={request.target_branch}
+        />
+      }
+      meta={
+        <Dotted
+          parts={[
+            t(`session.github.state.${request.state}`),
+            ...(request.pr_state
+              ? [t(`session.github.prState.${request.pr_state}`)]
+              : []),
+            ...(opened
+              ? [
+                  <Link
+                    key="pr"
+                    href={request.pr_url ?? ""}
+                    target="_blank"
+                    rel="noreferrer"
+                    variant="table"
+                  >
+                    {t("session.github.prNumber", {
+                      number: request.pr_number ?? 0,
+                    })}
+                  </Link>,
+                ]
+              : []),
+            <Code key="commit" title={request.git_commit}>
               {request.git_commit.slice(0, 7)}
-            </Code>
-          }
-        >
-          <MomentTime {...momentOf(request)} />
-        </MetaLine>
-        {request.state === "failed" ? (
-          <Text as="span" variant="meta" role="alert">
-            {t("session.github.pushFailed")}
-          </Text>
-        ) : null}
-        {prError === null ? null : (
-          <Text as="span" variant="meta">
-            {t(prError)}
-          </Text>
-        )}
-      </RowLines>
-    </RowListItem>
+            </Code>,
+            <MomentTime key="at" {...momentOf(request)} />,
+          ]}
+        />
+      }
+      note={
+        <>
+          {request.state === "failed" ? (
+            <Note alert>{t("session.github.pushFailed")}</Note>
+          ) : null}
+          {prError === null ? null : <Note>{t(prError)}</Note>}
+        </>
+      }
+    />
   );
 }
 
@@ -301,72 +284,113 @@ function IntentRow({
 }) {
   const { t } = useI18n();
   return (
-    <RowListItem>
-      <RowLines>
-        <Text as="span" className="flex min-w-0 flex-wrap items-center gap-2">
-          <Target
-            repositoryId={intent.repository_id}
-            names={names}
-            branch={intent.target_branch}
-          />
-          <Badge variant={intent.status === "failed" ? "red" : "gray"}>
-            {t(`session.github.intent.${intent.status}`)}
-          </Badge>
-        </Text>
-        <MetaLine>
-          <MomentTime moment="requested" at={intent.created_at} />
-        </MetaLine>
-        {intent.refusal_code === null ? null : (
-          <Text as="span" variant="meta">
-            {t(`session.github.reason.${intent.refusal_code}`)}
-          </Text>
-        )}
-      </RowLines>
-    </RowListItem>
+    <OutputRow
+      icon={Upload}
+      iconTone={intent.status === "failed" ? FAILED_TONE : undefined}
+      title={
+        <Target
+          repositoryId={intent.repository_id}
+          names={names}
+          branch={intent.target_branch}
+        />
+      }
+      meta={
+        <Dotted
+          parts={[
+            t(`session.github.intent.${intent.status}`),
+            <MomentTime key="at" moment="requested" at={intent.created_at} />,
+          ]}
+        />
+      }
+      note={
+        intent.refusal_code === null ? null : (
+          <Note>{t(`session.github.reason.${intent.refusal_code}`)}</Note>
+        )
+      }
+    />
   );
 }
 
+const FAILED_TONE = "text-[var(--werft-tone-danger-fg)]";
+
 /**
- * The session's GitHub work: its push requests with their pull request
- * stage, and the pushes a turn asked for that have no request yet or ended
- * without one, each with why.
+ * The rows the outputs tab lists for the session's GitHub work: one per
+ * branch, its newest push request or intent, with the earlier ones behind a
+ * toggle. A request whose pull request is already a row of its own is left
+ * out, so a pull request is one row.
+ */
+function workRows(
+  data: ListPushRequestsResponse | undefined,
+  listedPullRequests: ReadonlySet<string>,
+): [key: string, rows: Row[]][] {
+  if (data === undefined) return [];
+  return groupsOf(
+    rowsOf(data).filter(
+      (row) =>
+        row.kind !== "request" ||
+        row.request.pr_url === null ||
+        !listedPullRequests.has(row.request.pr_url),
+    ),
+  );
+}
+
+export function useSessionGitHubWork(session: SessionDetail) {
+  const { client } = useWerft();
+  // A session may hold only attached repositories, with none of its own.
+  return useQuery(
+    sessionGithubWorkQuery(client, session.id, {
+      enabled: sessionRepositoriesOf(session).length > 0,
+    }),
+  );
+}
+
+/** How many rows the GitHub work adds to the outputs tab; undefined until read. */
+export function gitHubWorkCount(
+  work: ReturnType<typeof useSessionGitHubWork>,
+  listedPullRequests: ReadonlySet<string>,
+): number | undefined {
+  if (work.data) return workRows(work.data, listedPullRequests).length;
+  return work.isPending && work.fetchStatus === "idle" ? 0 : undefined;
+}
+
+/**
+ * The session's GitHub work as rows of the outputs tab: its push requests
+ * with their pull request stage, and the pushes a turn asked for that have
+ * no request yet or ended without one, each with why.
  */
 export function SessionGitHubWork({
   session,
+  work,
+  listedPullRequests,
 }: {
   readonly session: SessionDetail;
+  readonly work: ReturnType<typeof useSessionGitHubWork>;
+  /** Pull requests already rows of the tab, by address. */
+  readonly listedPullRequests: ReadonlySet<string>;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  // A session may hold only attached repositories, with none of its own.
   const repositories = sessionRepositoriesOf(session);
-  const work = useQuery(
-    sessionGithubWorkQuery(client, session.id, {
-      enabled: repositories.length > 0,
-    }),
-  );
   if (work.error && !isApiError(work.error, "NOT_FOUND")) {
     return (
-      <LoadFailure error={work.error} onRetry={() => void work.refetch()} />
+      <section aria-label={t("session.github.title")} className="min-w-0">
+        <LoadFailure error={work.error} onRetry={() => void work.refetch()} />
+      </section>
     );
   }
-  const rows = work.data === undefined ? [] : rowsOf(work.data);
-  if (repositories.length === 0 || rows.length === 0) return null;
+  const groups = workRows(work.data, listedPullRequests);
+  if (repositories.length === 0 || groups.length === 0) return null;
   const names: Names = new Map(
     repositories.flatMap((repository) =>
       repository.id === null ? [] : [[repository.id, repository.name] as const],
     ),
   );
   return (
-    <Section
-      title={t("session.github.title")}
-      description={t("session.github.description")}
-    >
-      <RowList variant="joined">
-        {groupsOf(rows).map(([key, group]) => (
+    <section aria-label={t("session.github.title")} className="min-w-0">
+      <OutputRows>
+        {groups.map(([key, group]) => (
           <BranchGroup key={key} rows={group} names={names} />
         ))}
-      </RowList>
-    </Section>
+      </OutputRows>
+    </section>
   );
 }
