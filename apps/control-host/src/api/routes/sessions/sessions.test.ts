@@ -19,6 +19,7 @@ import {
   type ResolvedWebSession,
   type SessionControl,
   type SessionDetailRecord,
+  type SessionFleetReader,
   type SessionReader,
   type SessionUnitOfWork,
 } from "@werft-ai/platform";
@@ -113,6 +114,7 @@ function app(
     workspace?: boolean;
     connectionId?: string;
     identity?: IdentityStore;
+    fleet?: SessionFleetReader;
   } = {},
 ) {
   const build = (policy: AuthorizationPolicy) =>
@@ -124,6 +126,7 @@ function app(
         sessionTokenLimit: null,
       },
       authorization: policy,
+      ...(options.fleet ? { fleet: options.fleet } : {}),
       catalog,
       releases: {
         resolveRelease: async () => release(options.connectionId),
@@ -749,6 +752,54 @@ describe("GET /v1/sessions validation", () => {
       (await reader.request("/v1/sessions/counts?agent_id=nope", { headers }))
         .status,
     ).toBe(400);
+  });
+
+  test("counts answer an admin with out_of_view, and cost and open requests read for the same agent", async () => {
+    const queries: unknown[] = [];
+    const none = {
+      queued: 0,
+      running: 0,
+      needs_input: 0,
+      idle: 0,
+      failed: 0,
+      stopped: 0,
+      cut_off: 0,
+    };
+    const fleet: SessionFleetReader = {
+      openRequests: async (_owner, query) => {
+        queries.push(query);
+        return [];
+      },
+      openPlaces: async (_owner, query) => {
+        queries.push(query);
+        return [];
+      },
+      costOf: async (_owner, query) => {
+        queries.push(query);
+        return "2.500000";
+      },
+      outOfViewCounts: async () => ({ ...none, idle: 4 }),
+      agentFleet: async () => new Map(),
+    };
+    const reader = app(
+      { countSessions: async () => ({ counts: none, total: 0 }) },
+      undefined,
+      allowing,
+      { fleet },
+    );
+    const agent = crypto.randomUUID();
+    const response = await reader.request(
+      `/v1/sessions/counts?agent_id=${agent}`,
+      { headers: { Authorization: bearerFor("owner-a") } },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      out_of_view: { idle: 4 },
+      cost_usd: "2.500000",
+      awaiting_me: 0,
+    });
+    expect(queries.length).toBeGreaterThan(0);
+    for (const query of queries) expect(query).toEqual({ agent_id: agent });
   });
 
   test("accepts lists of public statuses and admission states on list and counts", async () => {
