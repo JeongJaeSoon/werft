@@ -1538,12 +1538,8 @@ const { github, githubGateStore, githubConnections, githubResolver } =
     agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
     ...outbound.github,
   });
-const readPendingConfigs = configReadPass({
-  db,
-  catalog,
-  gate: github,
-  logger,
-});
+const repositoryConfigDeps = { db, catalog, gate: github, logger };
+const readPendingConfigs = configReadPass(repositoryConfigDeps);
 setInterval(() => void readPendingConfigs(), 500).unref();
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
@@ -1627,12 +1623,7 @@ const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
 const repositoryAttachments = createRepositoryAttachmentService({
-  configuration: wireAttachmentConfiguration({
-    db,
-    catalog,
-    gate: github,
-    logger,
-  }),
+  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
