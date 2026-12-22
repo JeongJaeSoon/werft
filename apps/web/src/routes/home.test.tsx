@@ -1462,6 +1462,38 @@ describe("현황", () => {
     expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
   });
 
+  test("found to-dos draw no count while a read is still out", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/agents": listed(["install"]),
+      "GET /v1/workspace/skills": never,
+    });
+    const todo = await region("할 일");
+    await within(todo).findByText("Slack 앱 설치 대기");
+    expect(todo.querySelector("h2 + span")?.textContent ?? "").toBe("");
+  });
+
+  test.each([
+    [
+      "waiting sessions",
+      {
+        "GET /v1/agents": listed(["install"]),
+        "GET /v1/sessions?status=needs_input": () =>
+          json(200, { items: [], next_cursor: "next" }),
+      },
+    ],
+    ["agents", { "GET /v1/agents": listed(["install"], [], [], "next") }],
+  ])(
+    "the count over a list of %s cut short stops short",
+    async (_, partial) => {
+      renderAt("/", { ...routes(), ...partial });
+      const todo = await region("할 일");
+      await waitFor(() =>
+        expect(todo.querySelector("h2 + span")?.textContent).toContain("1+"),
+      );
+    },
+  );
+
   test.each([
     [
       "waiting sessions",
