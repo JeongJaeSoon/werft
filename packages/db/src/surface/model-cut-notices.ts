@@ -9,6 +9,8 @@ import {
   type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
+  drainHeldDedupeKey,
+  drainHeldNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
   checkpointTranscriptFullDedupeKey,
@@ -358,13 +360,34 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointUnrestoredNotices,
   enqueueSeatStopNotices,
   enqueueMutedUnsavedDrainNotice,
+  enqueueDrainHeldNotice,
 };
+
+/** The thread hears that the session waits for a person after repeated drains. */
+export function enqueueDrainHeldNotice(
+  tx: Database,
+  input: { sessionId: string; turnSequence: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    everyReportMode: true,
+    text: drainHeldNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      drainHeldDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
 
 async function enqueueThreadNotice(
   tx: Database,
   sessionId: string,
   notice: {
     mutedOnly?: true;
+    /** Told whatever the thread reports; a muted thread still is not. */
+    everyReportMode?: true;
     text: (locale: UserLocale | null, agent: string) => string;
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
@@ -372,9 +395,10 @@ async function enqueueThreadNotice(
   const link = await sessionNoticeThread(
     tx,
     sessionId,
-    notice.mutedOnly ? "any" : "reporting",
+    notice.mutedOnly || notice.everyReportMode ? "any" : "reporting",
   );
   if (!link || (notice.mutedOnly && !link.muted)) return 0;
+  if (notice.everyReportMode && link.muted) return 0;
   const [agent] = await tx
     .select({ name: agents.name })
     .from(agents)

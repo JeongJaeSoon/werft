@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import { drainHeldNoticeText } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -36,6 +37,7 @@ import {
   warnNearTranscriptLimit,
 } from "./sessions/worker-unit-of-work.ts";
 import {
+  enqueueDrainHeldNotice,
   enqueueModelCutNotices,
   slackSessionThreadNotices,
 } from "./surface/model-cut-notices.ts";
@@ -1371,5 +1373,29 @@ describe("a session stopped at a claim because its model left the list", () => {
     // PGlite hands notices over after the statement that committed them.
     await client.query("SELECT 1");
     expect(woken).toEqual(["outbox"]);
+  });
+});
+
+describe("a session held after repeated drains", () => {
+  const held = async (flags: { muted?: boolean; reportMode?: "none" }) => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "en" });
+    await w.startSession(creator);
+    await w.thread(creator, flags);
+    const input = { sessionId: w.sessionId, turnSequence: 4 };
+    await enqueueDrainHeldNotice(db, input);
+    await enqueueDrainHeldNotice(db, input);
+    return (await w.outbox()).map((row) => (row.body as { text: string }).text);
+  };
+
+  test.each([
+    {},
+    { reportMode: "none" as const },
+  ])("tells the thread once, one that reports no turns too (%p)", async (flags) => {
+    expect(await held(flags)).toEqual([drainHeldNoticeText("en")]);
+  });
+
+  test("says nothing in a muted thread", async () => {
+    expect(await held({ muted: true })).toEqual([]);
   });
 });

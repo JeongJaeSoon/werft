@@ -167,7 +167,9 @@ import {
 import {
   carriedOnUnsaved,
   carryStoppedTurnOn,
+  drainStalled,
   endedAtBoundary,
+  holdDrainedTurn,
 } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
@@ -2978,11 +2980,27 @@ export function createPostgresWorkerUnitOfWork(
             : [];
         // A turn stopped at a boundary goes on in a turn queued here.
         // Not one a person also stopped: their stop stands.
-        const carriedOn =
+        const atBoundary =
           terminal !== undefined &&
           input.terminal.status === "interrupted" &&
           endedAtBoundary(ended.reason) &&
           !(await turnStopAccepted(tx, turn.id));
+        // Drains that keep cutting it before anything finishes leave it for
+        // a person instead.
+        const held =
+          atBoundary &&
+          ended.reason === TURN_WORKER_DRAINED_REASON &&
+          (await drainStalled(tx, fence.sessionId, turn.id));
+        const carriedOn = atBoundary && !held;
+        if (held) {
+          await holdDrainedTurn(tx, {
+            fence,
+            turnRowId: turn.id,
+            turnSequence: turn.sequence,
+            notices,
+            at: await dbNow(tx),
+          });
+        }
         if (carriedOn) {
           await carryStoppedTurnOn(tx, {
             fence,
@@ -2996,7 +3014,7 @@ export function createPostgresWorkerUnitOfWork(
         // A park waits for a person, a boundary stop for a slot or for none:
         // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
-          parked.length > 0 || carriedOn
+          parked.length > 0 || atBoundary
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
@@ -3037,7 +3055,7 @@ export function createPostgresWorkerUnitOfWork(
           now,
         });
         const settled =
-          parked.length > 0
+          parked.length > 0 || held
             ? "idle"
             : carriedOn
               ? "queued"

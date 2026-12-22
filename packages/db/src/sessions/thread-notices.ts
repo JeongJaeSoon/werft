@@ -156,6 +156,11 @@ export type SessionThreadNotices = {
     tx: Database,
     input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
+  /** Every thread but a muted one, whatever it reports. */
+  enqueueDrainHeldNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
+  ): Promise<number>;
 };
 
 /**
