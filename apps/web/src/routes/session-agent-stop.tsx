@@ -21,7 +21,8 @@ const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
 /**
  * `held`: the session's agent is emergency-stopped, so the session takes no
  * message or resume. `lifted`: the agent is on again and the session is still
- * paused by the stop, never while a channel's stop holds it. A server that
+ * paused by the stop, never while a stop the server reads (a channel's, the
+ * workspace's) still holds it. A server that
  * names the agent stop that paused it says so for a Slack session too; an
  * older one is read as before: only an agent's stop pauses a session that did
  * not come from Slack.
@@ -35,6 +36,7 @@ export function agentStopOnSession(
   if (agent.agent.emergency_stop) return "held";
   return session.admission_state === "paused" &&
     session.pause_reason === "emergency_stopped" &&
+    session.emergency_stopped !== true &&
     !session.emergency_stop_binding_id &&
     (session.agent_emergency_stop != null || session.channel !== "slack")
     ? "lifted"
@@ -104,8 +106,9 @@ function ResumeAction({
 
 /**
  * The session's band and its withheld actions while its agent's emergency
- * stop holds. The agent is the read the page already makes for its link; one
- * the viewer may not read (404) shows nothing.
+ * stop holds. The agent is the read the page already makes for its link. One
+ * the viewer may not read (404, or none on the session) leaves the session's
+ * own word on the stop: when, in a band with no way on.
  */
 export function useAgentStopOnSession(id: string): {
   readonly notice: ReactNode;
@@ -115,10 +118,11 @@ export function useAgentStopOnSession(id: string): {
   const { client } = useWerft();
   const session = useSession(id).data;
   const agentId = session?.agent?.id;
-  const agent = useQuery({
+  const agentRead = useQuery({
     ...agentQuery(client, agentId ?? ""),
     enabled: agentId !== undefined,
-  }).data;
+  });
+  const agent = agentRead.data;
   const canControl = useCan("sessions:control");
   const state = agentStopOnSession(session, agent);
   const stop = agent?.agent.emergency_stop;
@@ -207,6 +211,19 @@ export function useAgentStopOnSession(id: string): {
         </Alert>
       ),
       unavailable: {},
+    };
+  }
+  const told = session?.agent_emergency_stop;
+  if (told && (agentId === undefined || agentRead.isError)) {
+    return {
+      notice: (
+        <SessionStopBand
+          data-status="agent-stop-told"
+          title={t("agent.estop.noticeText")}
+          meta={stopLine(t, told, formatTableDateTime(told.stopped_at, locale))}
+        />
+      ),
+      unavailable: refused,
     };
   }
   return { notice: null, unavailable: refused };

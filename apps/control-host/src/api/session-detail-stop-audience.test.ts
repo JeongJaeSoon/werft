@@ -15,6 +15,7 @@ import {
   createPostgresSessionUnitOfWork,
   memberships,
   memberTeamMembers,
+  receipts,
   sessionShares,
   sessions,
   users,
@@ -162,10 +163,35 @@ test("a session's read says how many members read it and the agent stop that pau
       emergencyStopReason: "a leak",
     })
     .where(eq(agents.id, agentId));
-  await db
+  const [paused] = await db
     .update(sessions)
     .set({ admissionState: "paused", pauseReason: "emergency_stopped" })
-    .where(eq(sessions.id, session_id));
+    .where(eq(sessions.id, session_id))
+    .returning({ ownerId: sessions.ownerId });
+  // The receipts the stop's transaction writes: its own at the start, then
+  // the session's pause.
+  const before = (ms: number) => new Date(stoppedAt.getTime() - ms);
+  await db.insert(receipts).values([
+    {
+      id: randomUUID(),
+      ownerId: workspaceId,
+      operation: "emergency_stop_agent",
+      status: "succeeded",
+      targetRef: {
+        resource: { kind: "agent", id: agentId },
+        workspace_id: workspaceId,
+      },
+      createdAt: before(2),
+    },
+    {
+      id: randomUUID(),
+      ownerId: paused?.ownerId as string,
+      operation: "pause",
+      status: "succeeded",
+      targetRef: { session_id, turn_id: null, request_id: null },
+      createdAt: before(1),
+    },
+  ]);
   // The key is not let use the agent, so the read hides the agent and the
   // stop says when alone; who reads who and why under the real policy is
   // session-agent-stop-read.test.ts's (platform).
