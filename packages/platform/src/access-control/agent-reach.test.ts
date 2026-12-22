@@ -40,7 +40,7 @@ describe("decideReach", () => {
     [
       "public_channel × start",
       { place: "public_channel", act: "start" },
-      "orp",
+      "oop",
     ],
     [
       "public_channel × continue, another's session",
@@ -60,7 +60,7 @@ describe("decideReach", () => {
       },
       "onn",
     ],
-    ["private_channel × start", { ...member, act: "start" }, "orp"],
+    ["private_channel × start", { ...member, act: "start" }, "oop"],
     [
       "private_channel × start, not a member",
       { ...stranger, act: "start" },
@@ -81,7 +81,7 @@ describe("decideReach", () => {
       { ...stranger, act: "view_session", session: session("private_channel") },
       "nnn",
     ],
-    ["dm × start from Slack", { place: "dm", act: "start" }, "orp"],
+    ["dm × start from Slack", { place: "dm", act: "start" }, "oop"],
     ["dm × start, off", { ...offDm, act: "start" }, "ddd"],
     ["dm × continue, the own web DM", { ...ownDm, act: "continue" }, "oon"],
     ["dm × continue, the own web DM off", { ...offDm, act: "continue" }, "ddn"],
@@ -96,7 +96,15 @@ describe("decideReach", () => {
       },
       "nnn",
     ],
-    ["web × start", { place: "web", act: "start" }, "orp"],
+    ["web × start", { place: "web", act: "start" }, "oop"],
+    // A routine stays with those inside, wherever it is asked.
+    [
+      "public_channel × routine",
+      { place: "public_channel", act: "routine" },
+      "orp",
+    ],
+    ["private_channel × routine", { ...member, act: "routine" }, "orp"],
+    ["web × routine", { place: "web", act: "routine" }, "orp"],
     [
       "web × view_session, another's session",
       { place: "web", act: "view_session", session: session("workspace") },
@@ -121,7 +129,7 @@ describe("decideReach", () => {
       "oop",
     ],
     ["web × list_manage", { place: "web", act: "list_manage" }, "onn"],
-    ["web × list_callable", { place: "web", act: "list_callable" }, "onn"],
+    ["web × list_callable", { place: "web", act: "list_callable" }, "oon"],
   ])("%s", (_name, question, expected) => {
     expect(letters(question)).toBe(expected);
   });
@@ -134,6 +142,7 @@ describe("decideReach", () => {
       "list_callable",
       "start",
       "continue",
+      "routine",
       "view_session",
     ] as const;
     for (const place of places) {

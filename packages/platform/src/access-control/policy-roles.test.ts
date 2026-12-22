@@ -874,7 +874,7 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
   });
 });
 
-describe("starting a session: only those inside the agent (agent-rbac (b))", () => {
+describe("starting a session is for whoever may use the agent; a routine for those inside it", () => {
   const TEAM_MEMBER = "019a0000-0000-7000-8000-0000000000c5";
   const RELEASE = "019a0000-0000-7000-8000-00000000d0a1";
   const inside: AgentAuthority = {
@@ -939,25 +939,36 @@ describe("starting a session: only those inside the agent (agent-rbac (b))", () 
     O: user("member", USERS.member),
   };
 
-  test("an admin, the agent's admin and its team start it; a member outside does not", async () => {
-    const got: Record<string, string> = {};
+  const channel = {
+    kind: "surface_binding",
+    id: null,
+    agent_id: AGENT_A,
+  } as const;
+  const routine = { resource: { ...channel, routine: true as const } };
+
+  test("every member who may use it starts it; turning a routine on or off is for those inside", async () => {
+    const got: Record<string, [string, string]> = {};
     for (const [who, principal] of Object.entries(WHO)) {
-      got[who] = await reason(principal);
+      got[who] = [await reason(principal), await reason(principal, routine)];
     }
-    expect(got).toEqual({ W: "ok", L: "ok", T: "ok", O: "role" });
+    expect(got).toEqual({
+      W: ["ok", "ok"],
+      L: ["ok", "ok"],
+      T: ["ok", "ok"],
+      O: ["ok", "role"],
+    });
   });
 
-  test("a personal key starts as its creator; an agent key is inside its agent; a key with neither is outside", async () => {
-    expect(
-      await reason(key(), {
-        keyCreator: { userId: TEAM_MEMBER, role: "member" },
-      }),
-    ).toBe("ok");
-    expect(
-      await reason(key(), {
-        keyCreator: { userId: USERS.member, role: "member" },
-      }),
-    ).toBe("role");
+  test("a personal key is its creator; a key with no person and no agent starts nothing", async () => {
+    const inTeam = {
+      keyCreator: { userId: TEAM_MEMBER, role: "member" as const },
+    };
+    const outside = {
+      keyCreator: { userId: USERS.member, role: "member" as const },
+    };
+    expect(await reason(key(), inTeam)).toBe("ok");
+    expect(await reason(key(), outside)).toBe("ok");
+    expect(await reason(key(), { ...outside, ...routine })).toBe("role");
     expect(await reason(key(), { keyAgentId: AGENT_A })).toBe("ok");
     expect(await reason(key())).toBe("role");
   });

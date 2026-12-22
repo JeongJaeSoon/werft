@@ -645,18 +645,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             keyAgentId === null ? undefined : eq(agents.id, keyAgentId),
             agentUsable(db, workspaceId, who, agents.id),
             credentialsAllowed(workspaceId, who.userId, agents.id),
-            // Only those inside an agent start it, as the policy has it. An
-            // agent key is inside its own agent, the only one it lists.
-            keyAgentId !== null
-              ? undefined
-              : who.userId === null
-                ? sql`false`
-                : insideAgent(
-                    db,
-                    workspaceId,
-                    who.userId.toLowerCase(),
-                    agents.id,
-                  ),
+            // A key with no person and no agent lists nothing.
+            keyAgentId === null && who.userId === null ? sql`false` : undefined,
             after
               ? sql`(${agents.createdAt}, ${agents.id}) > (${after.created_at}::timestamptz, ${after.id}::uuid)`
               : undefined,

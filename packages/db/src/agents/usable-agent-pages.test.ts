@@ -9,6 +9,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
+  agentUsage,
   memberTeamMembers,
   memberTeams,
   workspaces,
@@ -113,7 +114,7 @@ describe("usable agents read on in pages", () => {
     }
   });
 
-  test("a member reading pages of two never gets an agent of a team they are not on, on any page", async () => {
+  test("a member reading pages of two never gets an agent that lists only others, on any page", async () => {
     const ws = randomUUID();
     await db
       .insert(workspaces)
@@ -145,14 +146,22 @@ describe("usable agents read on in pages", () => {
       ["seven", "2026-12-01 00:00:00.000007+00", null],
     ] as const) {
       const releaseId = await makeFixtureRelease(db, { workspaceId: ws });
-      await db
+      const [row] = await db
         .update(agents)
         .set({
           name,
           createdAt: sql`${when}::timestamptz`,
           ...(team === null ? {} : { managingTeamId: team }),
         })
-        .where(eq(agents.activeReleaseId, releaseId));
+        .where(eq(agents.activeReleaseId, releaseId))
+        .returning({ id: agents.id });
+      if (!row) throw new Error("fixture agent missing");
+      // Private with no team listed: only those inside use it.
+      if (team !== null) {
+        await db
+          .insert(agentUsage)
+          .values({ agentId: row.id, workspaceId: ws, scope: "private" });
+      }
     }
     const store = createPostgresAgentStore(db);
     const names = async (caller: typeof admin) => {

@@ -161,7 +161,7 @@ async function slack(
   who: Who,
   channel: { id: string; dm: boolean },
   resource:
-    | { kind: "surface_binding"; releaseId: string }
+    | { kind: "surface_binding"; releaseId?: string; routine?: true }
     | { kind: "session_link"; id: string },
 ) {
   const decided = await authorizeSlackInput(
@@ -478,7 +478,7 @@ describe("who reaches an agent, path by path", () => {
           }),
         ),
       ),
-    ).toBe("orp");
+    ).toBe("oop");
     expect(
       await each((who) =>
         outcome(
@@ -488,13 +488,13 @@ describe("who reaches an agent, path by path", () => {
           }),
         ),
       ),
-    ).toBe("onn");
+    ).toBe("oon");
   });
 
   test.each([
-    ["public_channel", PUBLIC, "orp"],
-    ["private_channel", PRIVATE, "orp"],
-    ["dm", DM, "orp"],
+    ["public_channel", PUBLIC, "oop"],
+    ["private_channel", PRIVATE, "oop"],
+    ["dm", DM, "oop"],
   ])("%s × start from Slack", async (_place, channel, letters) => {
     expect(
       await each(async (who) =>
@@ -507,8 +507,8 @@ describe("who reaches an agent, path by path", () => {
   });
 
   test.each([
-    ["public_channel", conversationIds.public, true, "orp"],
-    ["private_channel, a member", conversationIds.private, true, "orn"],
+    ["public_channel", conversationIds.public, true, "oop"],
+    ["private_channel, a member", conversationIds.private, true, "oon"],
     ["private_channel, not a member", conversationIds.private, false, "nnn"],
   ])(
     "%s × start from a conversation (task.spawn)",
@@ -591,7 +591,25 @@ describe("who reaches an agent, path by path", () => {
         );
         return listed.some((row) => row.agent.id === agentId) ? "o" : "n";
       }),
-    ).toBe("onn");
+    ).toBe("oon");
+  });
+
+  test.each([
+    ["public_channel", PUBLIC],
+    ["private_channel", PRIVATE],
+  ])("%s × routine", async (_place, channel) => {
+    expect(
+      await each(async (who) =>
+        letter(
+          (
+            await slack(who, channel, {
+              kind: "surface_binding",
+              routine: true,
+            })
+          ).decision,
+        ),
+      ),
+    ).toBe("orp");
   });
 
   test("who each person is to it, private or open, published or not", async () => {

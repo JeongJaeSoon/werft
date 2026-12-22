@@ -380,13 +380,13 @@ describe("task.spawn", () => {
   test("is post and today's start on that agent", async () => {
     await table("task.spawn", [
       ["member", PUBLIC, "ok"],
-      ["user_only", PUBLIC, "role"],
+      ["user_only", PUBLIC, "ok"],
       ["owner", PUBLIC, "ok"],
       ["unlinked", PUBLIC, "unlinked"],
       ["member", ARCHIVED, "conversation_archived"],
       ["member", NOT_LISTENING, "listening_off"],
       ["member", PRIVATE, "ok"],
-      ["user_only", PRIVATE, "role"],
+      ["user_only", PRIVATE, "ok"],
       ["outsider", PRIVATE, "not_found"],
       ["member", MEMBERS_DM, "ok"],
       ["outsider", MEMBERS_DM, "not_found"],
@@ -422,9 +422,12 @@ describe("task.spawn", () => {
     ).toMatchObject({ outcome: "deny", reason_code: "role" });
   });
 
-  test("posting does not let anyone start a task", async () => {
+  test("someone who may use the agent starts a task without being inside it", async () => {
     expect(await reason("user_only", "conversation.post", PUBLIC)).toBe("ok");
-    expect(await reason("user_only", "task.spawn", PUBLIC)).toBe("role");
+    expect(await reason("user_only", "task.spawn", PUBLIC)).toBe("ok");
+    expect(await reason("member", "task.spawn", PRIVATE_AGENTS)).toBe(
+      "agent_private",
+    );
   });
 });
 
@@ -705,13 +708,13 @@ describe("task.spawn on Slack", () => {
       ["member", PUBLIC, "ok"],
       ["outsider", PUBLIC, "ok"],
       ["owner", PUBLIC, "ok"],
-      ["user_only", PUBLIC, "role"],
+      ["user_only", PUBLIC, "ok"],
       ["unlinked", PUBLIC, "unlinked"],
       ["member", ARCHIVED, "conversation_archived"],
       ["member", NOT_LISTENING, "listening_off"],
       // A private channel: a member now, and the rest hidden.
       ["member", PRIVATE, "ok"],
-      ["user_only", PRIVATE, "role"],
+      ["user_only", PRIVATE, "ok"],
       ["outsider", PRIVATE, "not_found"],
       ["owner", PRIVATE, "not_found"],
       ["unlinked", PRIVATE, "unlinked"],

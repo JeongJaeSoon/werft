@@ -15,6 +15,7 @@ export type ReachAct =
   | "list_callable"
   | "start"
   | "continue"
+  | "routine"
   | "view_session";
 export type ReachReason = "agent_private" | "role" | "not_found" | "dm_off";
 
@@ -56,9 +57,12 @@ const everywhere = (answers: Row): Record<ReachPlace, Row> => ({
 // neither made nor was named on.
 const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
   list_manage: everywhere(row("ok", "not_found", "not_found")),
-  list_callable: everywhere(row("ok", "not_found", "not_found")),
-  start: everywhere(row("ok", "role", "agent_private")),
+  list_callable: everywhere(row("ok", "ok", "not_found")),
+  start: everywhere(row("ok", "ok", "agent_private")),
   continue: everywhere(row("ok", "ok", "agent_private")),
+  // Turning a channel's routine on or off: it goes on spending with no one
+  // asking, so use of the agent is not enough.
+  routine: everywhere(row("ok", "role", "agent_private")),
   view_session: {
     public_channel: row("ok", "not_found", "not_found"),
     private_channel: row("ok", "ok", "not_found"),

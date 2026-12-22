@@ -274,22 +274,17 @@ describe("a start of a private agent by someone outside it", () => {
 });
 
 describe("a start of an open agent by someone outside its managing team", () => {
-  test("is a missing release and never reads the release's integrity", async () => {
-    const { service, resolved, accepted } = setup({
+  test("meets the release's integrity check, as anyone who may use it does", async () => {
+    const { service } = setup({
       usage: { allowed: true, basis: "public", teamId: null },
       inside: false,
-      decides: "role",
-      accept: "agent_private",
     });
-    const hidden = await failure(
+    const error = await failure(
       service.createSession(actor, start("rel-1") as never),
     );
-    const missing = await failure(
-      setup({}).service.createSession(actor, start("rel-gone") as never),
+    expect((error as SessionServiceError).code).toBe(
+      "RELEASE_SPEC_UNAVAILABLE",
     );
-    expect(shapeOf(hidden)).toBe(shapeOf(missing));
-    expect(resolved()).toBe(0);
-    expect(accepted[0]).toMatchObject({ agentPrivate: true });
   });
 });
 
@@ -319,21 +314,16 @@ describe("a start by agent_id of an agent hidden from the requester", () => {
     });
   });
 
-  test("an open agent sent by someone outside its managing team is 404, not 403", async () => {
-    const { service, resolved } = setup({
+  test("an open agent sent by someone outside its managing team starts", async () => {
+    const { service, accepted } = setup({
       agentActive: "rel-1",
       usage: { allowed: true, basis: "public", teamId: null },
       inside: false,
-      decides: "role",
       releaseResolves: true,
-      accept: "agent_private",
     });
-    const hidden = await failure(
-      service.createSession(actor, byAgent as never),
-    );
-    expect((hidden as SessionServiceError).code).toBe("NOT_FOUND");
-    expect(shapeOf(hidden)).toBe(shapeOf(await missingAgent()));
-    expect(resolved()).toBe(0);
+    expect(await service.createSession(actor, byAgent as never)).toBeDefined();
+    expect(accepted[0]).toMatchObject({ agentReleaseId: "rel-1" });
+    expect(accepted[0]?.agentPrivate).toBeFalsy();
   });
 });
 

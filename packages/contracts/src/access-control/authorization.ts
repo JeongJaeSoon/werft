@@ -845,6 +845,11 @@ export const authorizationResourceSchema = z
      * same rule as a push's, for a requester who left a private channel.
      */
     pending_request_id: requestIdSchema.optional(),
+    /**
+     * A `surface_binding` start that turns a routine of that channel on or
+     * off: held to those inside the agent, not to everyone who may use it.
+     */
+    routine: z.literal(true).optional(),
   })
   .strict()
   .superRefine((resource, ctx) => {
@@ -859,6 +864,13 @@ export const authorizationResourceSchema = z
           message: "a request is decided on its session",
         });
       }
+    }
+    if (resource.routine !== undefined && resource.kind !== "surface_binding") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["routine"],
+        message: "a routine is turned on or off on its channel's binding",
+      });
     }
     if (
       resource.push_request_id !== undefined &&

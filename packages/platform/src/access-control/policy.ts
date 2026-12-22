@@ -1202,9 +1202,18 @@ export function createAuthorizationPolicy(
       if (agentId === null) {
         if (starts) return ["error", []];
       } else {
-        const usable =
-          !judgesUse ||
-          (await usageFor(reading, resource.owner_scope, agentId)).allowed;
+        // A start is open to whoever may use the agent, so it is always read.
+        const usable = (await usageFor(reading, resource.owner_scope, agentId))
+          .allowed;
+        // A key with no person and no agent behind it starts nothing.
+        if (
+          usable &&
+          starts &&
+          principal.kind !== "user" &&
+          reading.keyCreator === undefined
+        ) {
+          return ["role", scopes];
+        }
         const reach = decideReach({
           relation: !usable
             ? "outside"
@@ -1215,7 +1224,7 @@ export function createAuthorizationPolicy(
           place: surface.channel_kind ?? "web",
           // A Slack event comes from inside its channel.
           channelMember: true,
-          act: starts ? "start" : "continue",
+          act: !starts ? "continue" : resource.routine ? "routine" : "start",
         });
         if (!reach.allowed) return [reach.reason, scopes];
       }

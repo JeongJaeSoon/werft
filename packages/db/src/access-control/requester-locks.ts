@@ -454,6 +454,8 @@ export async function lockAgentUse(
   releaseId: string,
 ): Promise<boolean> {
   if (requester.keyAgentId !== null) return true;
+  // A key with no person and no agent behind it starts nothing.
+  if (requester.userId === null) return false;
   const { relation } = await lockAgentUsage(
     tx,
     requester,

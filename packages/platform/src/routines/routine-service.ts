@@ -152,11 +152,12 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
 }
 
 /**
- * Routines from the console. Making one is judged as a start in its channel;
- * stopping one is also for those with `routine.manage` on its agent and the
+ * Routines from the console. Making one is judged as a start in its channel
+ * held to those inside the agent (`resource.routine`), as is stopping one;
+ * stopping is also for those with `routine.manage` on its agent and the
  * person who made it, who need no channel; turning one on again is for those
- * with `routine.manage` and for its maker while they may still start work in
- * its channel; deleting it is for those with `routine.manage` and its maker.
+ * with `routine.manage` and for its maker while they could still make it;
+ * deleting it is for those with `routine.manage` and its maker.
  * In a private channel only one who is in it makes one, or turns their own on
  * again. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
@@ -202,7 +203,7 @@ export function createRoutineService(deps: {
   const allowedFor = async (caller: Caller, agentId: string) => {
     const manager = await manages(caller, agentId);
     const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
-    /** The routine's live channel, when the caller may start work there. */
+    /** The routine's live channel, when the caller may run routines there. */
     const startableIn = (routine: RoutineRecord) => {
       const key = `${routine.installationId} ${routine.channelId}`;
       let known = channels.get(key);
@@ -214,6 +215,7 @@ export function createRoutineService(deps: {
             (await wouldAllow(authorization, caller, "session.submit", {
               kind: "surface_binding",
               id: binding.id,
+              routine: true,
             }))
               ? binding
               : null,
@@ -265,7 +267,7 @@ export function createRoutineService(deps: {
     return { on_count: counted.on, runs_within_day: counted.runsWithinDay };
   };
 
-  /** The agent's live channel binding the request names, judged as a start there. */
+  /** The agent's live channel binding the request names, judged for a routine there. */
   const channelOf = async (
     caller: Caller,
     agentId: string,
@@ -274,6 +276,7 @@ export function createRoutineService(deps: {
     await requirePermitted(authorization, caller, "session.submit", {
       kind: "surface_binding",
       id: bindingId,
+      routine: true,
     });
     const binding = await bindings.findBinding(caller.ownerId, bindingId);
     if (
@@ -509,6 +512,7 @@ export function createRoutineService(deps: {
         await requirePermitted(authorization, caller, "session.submit", {
           kind: "surface_binding",
           id: live.id,
+          routine: true,
         });
       } else {
         await requirePermitted(authorization, caller, "routine.manage", {
@@ -694,8 +698,9 @@ export function createRoutineService(deps: {
     },
 
     /**
-     * Anyone who may start work in its channel, who manages it, or who made
-     * it: a maker who lost the channel can still stop their own routine.
+     * Anyone inside the agent who may start work in its channel, who manages
+     * it, or who made it: a maker who lost the channel can still stop their
+     * own routine.
      */
     async pause(
       caller: Caller,
@@ -716,7 +721,7 @@ export function createRoutineService(deps: {
             binding === null ? "routine.manage" : "session.submit",
             binding === null
               ? { kind: "agent", id: routine.agentId }
-              : { kind: "surface_binding", id: binding.id },
+              : { kind: "surface_binding", id: binding.id, routine: true },
           ),
         );
       }

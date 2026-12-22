@@ -53,6 +53,7 @@ let accounts: Map<string, Account>;
 let guestsEnabled: boolean;
 let recorded: Parameters<DecisionLog["record"]>[0][];
 let recordFails: boolean;
+let usableByOutsider: boolean;
 // Channel id (null for the DM row) → the live binding the store resolves.
 let stored: Map<string | null, SurfaceBindingRecord>;
 
@@ -78,6 +79,7 @@ beforeEach(() => {
   recorded = [];
   recordFails = false;
   stored = new Map();
+  usableByOutsider = true;
 });
 
 // What the database reader does with a linked account: read it again by
@@ -138,6 +140,11 @@ const deps = () => ({
       },
       async isInside(_workspaceId, _agentId, who) {
         return who !== userId(OUTSIDER);
+      },
+      async usageOf(_workspaceId, _agentId, who) {
+        return usableByOutsider || who.userId !== userId(OUTSIDER)
+          ? { allowed: true, basis: "public", teamId: null }
+          : { allowed: false };
       },
     },
     decisions: {
@@ -391,27 +398,53 @@ describe("the channel's stored binding (94S-177)", () => {
     });
   });
 
-  test("a mention or DM from a member outside the managing team starts nothing and is told so", async () => {
+  test("a mention or DM from a member outside the managing team starts the agent they may use", async () => {
     link("U0Z", OUTSIDER);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
     bind(null, {});
     for (const dm of [false, true]) {
-      const refused = await judge(
+      const asked = await judge(
         input(slackUser("U0Z"), {
           resource: start,
           channel: { id: dm ? "D0OUT" : CHANNEL, dm },
         }),
       );
-      expect(refused).toMatchObject({
-        actorUserId: null,
-        subject: { actor_user_id: userId(OUTSIDER) },
-        decision: { outcome: "deny", reason_code: "role" },
-        notice: { message: "noRequestRight" },
-      });
+      expect(asked.decision.outcome, String(dm)).toBe("allow");
     }
     expect(
       recorded.map((entry) => entry.request.subject.surface?.channel_kind),
     ).toEqual(["public_channel", "dm"]);
+  });
+
+  test("one the agent's usage leaves out starts nothing and is told so", async () => {
+    link("U0Z", OUTSIDER);
+    usableByOutsider = false;
+    bind(null, {});
+    const refused = await judge(
+      input(slackUser("U0Z"), {
+        resource: { kind: "surface_binding", releaseId: "rel-1" },
+      }),
+    );
+    expect(refused).toMatchObject({
+      actorUserId: null,
+      subject: { actor_user_id: userId(OUTSIDER) },
+      decision: { outcome: "deny", reason_code: "agent_private" },
+      notice: { message: "noRequestRight" },
+    });
+  });
+
+  test("turning a routine on or off stays with those inside the agent", async () => {
+    link("U0Z", OUTSIDER);
+    bind(null, {});
+    const refused = await judge(
+      input(slackUser("U0Z"), {
+        resource: { kind: "surface_binding", routine: true },
+      }),
+    );
+    expect(refused.decision).toMatchObject({
+      outcome: "deny",
+      reason_code: "role",
+    });
   });
 
   test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {

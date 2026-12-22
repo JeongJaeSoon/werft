@@ -452,15 +452,20 @@ integration("agent_usable on PostgreSQL", () => {
         .map((row) => row.agent.id)
         .sort();
     const both = [w.agentId, w.other.agentId].sort();
-    // Only those inside an agent start it: its managing team, its admins,
-    // and the workspace's owners and admins. A usage grant alone is not in.
-    expect(await list(idOf(w.owner), null)).toEqual(both);
-    expect(await list(idOf(w.wsAdmin), null)).toEqual(both);
-    expect(await list(idOf(w.managingMember), null)).toEqual([w.agentId]);
-    expect(await list(idOf(w.directAdmin), null)).toEqual([w.agentId]);
-    expect(await list(idOf(w.lentMember), null)).toEqual([w.agentId]);
-    expect(await list(idOf(w.insider), null)).toEqual([]);
-    expect(await list(idOf(w.outsider), null)).toEqual([]);
+    // Whoever may use an agent starts it: the private one is its teams' and
+    // those inside it, the open one every member's.
+    for (const who of [
+      w.owner,
+      w.wsAdmin,
+      w.managingMember,
+      w.directAdmin,
+      w.lentMember,
+      w.insider,
+    ]) {
+      expect(await list(idOf(who), null)).toEqual(both);
+    }
+    expect(await list(idOf(w.outsider), null)).toEqual([w.other.agentId]);
+    // A key with no person and no agent lists nothing.
     expect(await list(null, null)).toEqual([]);
     expect(await list(null, w.agentId)).toEqual([w.agentId]);
 

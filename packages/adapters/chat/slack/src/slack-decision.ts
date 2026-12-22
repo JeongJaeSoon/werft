@@ -67,7 +67,7 @@ export type SlackInput = {
    * button, of its session.
    */
   resource:
-    | { kind: "surface_binding"; releaseId?: string }
+    | { kind: "surface_binding"; releaseId?: string; routine?: true }
     | {
         kind: "session" | "session_link";
         id: string;
@@ -315,6 +315,7 @@ export async function authorizeSlackInput(
             ...(resource.releaseId === undefined
               ? {}
               : { release_id: resource.releaseId }),
+            ...(resource.routine ? { routine: true as const } : {}),
           },
     request_id: input.requestId,
   } satisfies AuthorizationRequest;
