@@ -53141,7 +53141,7 @@ export interface operations {
                 cursor?: string;
                 /** @description How many items a page holds at most. */
                 limit?: number;
-                /** @description Counts only the sessions of this agent, any of its releases. */
+                /** @description Lists only this agent's open proposals; one the caller is not inside lists nothing. */
                 agent_id?: string;
             };
             header?: never;

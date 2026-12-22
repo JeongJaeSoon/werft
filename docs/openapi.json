@@ -130193,7 +130193,7 @@
             "name": "agent_id",
             "in": "query",
             "required": false,
-            "description": "Counts only the sessions of this agent, any of its releases.",
+            "description": "Lists only this agent's open proposals; one the caller is not inside lists nothing.",
             "schema": {
               "type": "string",
               "format": "uuid",

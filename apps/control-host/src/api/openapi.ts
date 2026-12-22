@@ -12885,6 +12885,8 @@ const QUERY_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "With `scope=agent`, the agent whose sessions to count; refused with any other scope.",
   "GET /v1/usage/outcomes agent_id":
     "With `scope=agent`, the agent whose sessions to count; refused with any other scope.",
+  "GET /v1/task-proposals agent_id":
+    "Lists only this agent's open proposals; one the caller is not inside lists nothing.",
   "GET /v1/usage/summary group_by":
     "Adds `groups`: the same sessions under their agent or the user holding them.",
   "GET /v1/usage/outcomes group_by":
