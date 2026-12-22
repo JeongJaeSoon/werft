@@ -5,3 +5,4 @@
 ### 운영자가 할 일
 
 - api를 web보다 먼저 올린다. 앞선 web은 멈춘 까닭 `ignored`의 문구가 없어 까닭 없이 보인다. 앞선 control-host로 되돌리기 전에 `paused_reason = 'ignored'`인 routine이 없는지 본다. 앞선 api의 응답 형식에는 `ignored`가 없으니, 있으면 먼저 웹 콘솔에서 다시 켠다.
+- 앞선 api는 누른 시각(`pressed_at`)을 적지 않는다. 버전이 섞여 도는 동안 앞선 api가 받은 누름은 막혀서 시작되지 않으면 무시로 셀 수 있다.
