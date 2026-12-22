@@ -1,7 +1,6 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
   createPostgresAgentBudgetStore,
-  createPostgresConversationReadToolStore,
   createPostgresFollowUpStore,
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
@@ -40,18 +39,14 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
  */
 export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
-    Omit<
-      ReadToolDeps,
-      "store" | "repositories" | "repositoriesOf" | "contexts"
-    > & {
+    Omit<ReadToolDeps, "repositories" | "repositoriesOf" | "contexts"> & {
       db: Parameters<typeof agentRepositoriesOn>[0];
     },
 ) {
-  const store = createPostgresConversationReadToolStore(deps.db);
-  const repositories = wireConversationRepositoryReads({ ...deps, store });
+  const { store } = deps;
+  const repositories = wireConversationRepositoryReads(deps);
   const contexts = createPostgresTopicTurnContexts(deps.db);
   return {
-    store,
     followUpTool: createFollowUpTool({
       store,
       followUps: createPostgresFollowUpStore(deps.db),

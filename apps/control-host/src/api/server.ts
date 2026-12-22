@@ -25,6 +25,7 @@ import {
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
+  createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresExtensionBundleStore,
@@ -1876,7 +1877,9 @@ const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
+const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
+  store: conversationReadToolStore,
   db,
   threads: slackThreads,
   door: slackChannelMembers,
@@ -1900,7 +1903,7 @@ const conversationTurns = createConversationRuntimeTurns({
       scope.workspace_id as WorkspaceId,
       scope.agent_id as AgentId,
     ),
-  earlierReads: conversationReads.store.earlierReads,
+  earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
