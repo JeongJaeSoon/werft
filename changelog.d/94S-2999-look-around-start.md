@@ -4,4 +4,4 @@
 
 ### 운영자가 할 일
 
-- 새 이미지 전에 migration을 적용한다. `task_proposals`에 칸 `start_post_ts` 하나와 CHECK를 더하고(행을 다시 쓰지 않음, `lock_timeout` 30초), Slack outbox의 카드 다시 그리기 색인을 CONCURRENTLY로 다시 만든다. 새 env와 chart 값은 없다.
+- 새 이미지 전에 migration `look_around_posts_and_stops`를 적용한다(`lock_timeout` 30초). `task_proposals`에 칸 `importance`·`start_post_ts`·`target_state`·`target_checked_at`을, `routines`에 칸 `resumed_at`을 더한다. 모두 기본값 없이 비어 있어 행을 다시 쓰지 않는다. `slack_outbox`의 종류 CHECK에 `look_around_post`와 `look_around_proposal`을, 거둔 까닭 CHECK에 `target_gone`과 `target_closed`를, routine 상태 CHECK에 `paused_reason = 'ignored'`(둘러보기 routine만)를 넣는다. Slack outbox의 카드 다시 그리기 색인 `slack_outbox_settle_idx`는 CONCURRENTLY로 다시 만든다. 새 env와 chart 값은 없다.

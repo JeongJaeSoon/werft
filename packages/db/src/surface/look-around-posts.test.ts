@@ -298,8 +298,15 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         threadTs: "100.000300",
         surfaceBindingId: binding?.id,
       },
+      shareScope: null,
     });
     expect(await startable(id, randomUUID())).toBeNull();
+    // A private channel's task is its members' alone.
+    await client.query(
+      "UPDATE surface_bindings SET surface_kind = 'private_channel' WHERE id = $1",
+      [binding?.id],
+    );
+    expect((await startable(id))?.shareScope).toBe("private_channel");
     await client.query(
       "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE id = $1",
       [binding?.id],

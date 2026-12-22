@@ -4,5 +4,4 @@
 
 ### 운영자가 할 일
 
-- 마이그레이션 `0680_routine_resumed_at`가 `routines`에 `resumed_at` 열을 더하고 상태 CHECK에 `paused_reason = 'ignored'`(둘러보기 routine만)를 넣는다. 열은 기본값 없이 비어 있어 행을 다시 쓰지 않는다.
 - api를 web보다 먼저 올린다. 앞선 web은 멈춘 까닭 `ignored`의 문구가 없어 까닭 없이 보인다. 앞선 control-host로 되돌리기 전에 `paused_reason = 'ignored'`인 routine이 없는지 본다. 앞선 api의 응답 형식에는 `ignored`가 없으니, 있으면 먼저 웹 콘솔에서 다시 켠다.

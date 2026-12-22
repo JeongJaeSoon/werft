@@ -397,6 +397,7 @@ describe("a GitHub App connection", () => {
 
   test("an issue's state is one request with the token, a transfer's redirect not followed", async () => {
     let answer: () => Response = () => new Response(null, { status: 500 });
+    const warnings: unknown[] = [];
     const asked: {
       path: string;
       redirect?: RequestRedirect;
@@ -420,6 +421,7 @@ describe("a GitHub App connection", () => {
       credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
       paced: false,
       fetch: send,
+      logger: { warn: (_message, fields) => warnings.push(fields) },
     });
     const { credential } = await connection.credential(
       repo,
@@ -454,13 +456,26 @@ describe("a GitHub App connection", () => {
       () =>
         new Response("{}", {
           status: 403,
-          headers: { "x-ratelimit-remaining": "0" },
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-github-request-id": "AB:12",
+          },
         }),
       json({ state: "unknown" }),
     ]) {
       answer = failing;
       await expect(api.itemState(7)).rejects.toBeInstanceOf(GitHubCallError);
     }
+    expect(warnings).toEqual([
+      { request: "issue read", status: 502, error: "HttpError" },
+      {
+        request: "issue read",
+        status: 403,
+        error: "HttpError",
+        github_request_id: "AB:12",
+      },
+      { request: "issue read", error: "Error" },
+    ]);
     expect(asked.every((a) => a.redirect === "manual")).toBe(true);
   });
 });
