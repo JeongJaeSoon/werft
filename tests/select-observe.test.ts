@@ -766,6 +766,7 @@ describe("select", () => {
       product: true,
       reason:
         ".github/workflows/ci.yml: CI workflows, scripts and actions (1 of 1 files)",
+      files: undefined,
     });
     expect(() => select([])).toThrow("no changed paths to select by");
   });
