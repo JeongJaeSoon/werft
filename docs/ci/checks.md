@@ -46,6 +46,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`와 `pages`가 돈다.
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
+- 경로마다 어느 `is_*_path`가 받는지는 `tests/ci-plan.paths.test.ts`의 표가 지킨다. `ci-plan.sh`의 `is_*` 함수를 git 없이 bash 한 번으로 부르고, 표에 없는 함수가 있거나 경로가 표에 적은 것과 다른 함수에 받히면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
 - 수동 run(`workflow_dispatch`)은 `only` 입력으로 job 하나를 고른다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
 
@@ -93,11 +94,12 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 - 목록에 든 domain이 없으면 integration job을 띄우지 않고, `integration`과 `check`가 "건너뜀"으로 판정한다. 그 판정은 PR에서 `domains`가 `[]`일 때만 통과한다.
 - 일부 domain만 돈 run에서 `integration`은 `integration: planned domains passed (db, sessions)`와 `not selected: storage, egress`를 낸다. 모든 domain이 돈 run은 `integration: all domains passed`다.
 - 지운 경로는 따라갈 수 없어서 아래의 선언 규칙으로 domain을 고른다. 새 계산이 실패하면(설치 실패 포함) `::warning::`을 내고 선언 규칙(`integration-jobs.ts select`)으로 고른다. main push는 전부 돌고, 같은 diff의 PR이 고를 domain(`selected`)을 같은 함수로 구해 `ci-reuse.sh`에 넘긴다.
+- `.github/` 아래나 CI 핵심 경로를 바꾼 PR은 계산 없이 모든 domain을 돈다. 같은 PR에서 그 경로를 뺀 나머지로 `select-observe.ts select`를 돌려 보여 주기만 한다. 결과는 `changes` job의 `observed` 출력, job summary 표의 "Without the CI and root files (select-observe.ts select)" 줄, step 이름 `Observed domains <목록>`에 남는다. 나머지 경로가 없으면 `[]`, 계산이 실패하면 `unknown`이다. plan은 어느 경우에도 바뀌지 않는다. CI를 바꾼 PR 안에서 이 계산이 무엇을 골랐을지 보는 자리다.
 
 선언 규칙(`integration-jobs.ts select`)은 이렇다.
 
 - domain은 자기 `paths`나 `inputs` 아래의 경로가 바뀌면 돈다. `shared` 아래의 경로가 바뀌면 모든 domain이 돈다.
-- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
+- `inputs`와 `shared`는 그 domain의 시험 파일이 닿는 곳을 workspace 패키지 단위로 적는다. `tests/ci-plan.declaration.test.ts`가 시험 파일과 `bunfig.toml`의 preload에서 시작해 따라간다. 따라가는 것은 import, 상대 경로 문자열, 저장소 root 기준 경로 문자열, 그리고 저장소를 `/app`에 마운트한 컨테이너가 import하거나 실행하는 `/app/<경로>`다. 닿은 경로가 그 domain을 고르지 않으면 실패한다. preload가 모든 시험 프로세스에 `@werft-ai/ui`를 싣기 때문에 `packages/ui/`는 `shared`에 있다.
 - `workspace-quota`가 돌리는 시험 파일 두 개는 바뀌면 제품 입력으로 본다. 그 시험의 quota 갈래는 이 job에서만 돈다.
 - 다음 경로가 바뀌면 모든 integration domain이 돈다: `.github/` 아래, lockfile, `scripts/bun-install.sh`, `package.json`, 루트의 문서 아닌 파일, `packages/contracts/`, `packages/db/migrations/`, 어느 목록도 분류하지 않은 디렉터리. 루트 `CHANGELOG.md`와 문서만 바꾼 PR은 예외로, domain이 돌지 않는다.
 - `policy`는 저장소의 소스와 문서를 경로로 읽는 정책 시험, 생성물 일치(`docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`), 번들 예산 시험을 맡는다. 서비스 없이 돌고, 문서가 아닌 변경이면 늘 돈다. web console만 바꾼 변경에서는 `check (<묶음>)`이 이 시험들을 돈다.
