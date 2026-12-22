@@ -1,6 +1,6 @@
 {
-  "id": "282ae774-3e04-43b9-829c-aade00454a34",
-  "prevId": "4124a110-6017-4835-b23a-87b39f2f1a17",
+  "id": "de6eb34a-e8a2-4e94-80e5-be1b4d40427f",
+  "prevId": "282ae774-3e04-43b9-829c-aade00454a34",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -27998,6 +27998,12 @@
         },
         "notice_hold_channel_id": {
           "name": "notice_hold_channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice_outbox_key": {
+          "name": "notice_outbox_key",
           "type": "text",
           "primaryKey": false,
           "notNull": false
