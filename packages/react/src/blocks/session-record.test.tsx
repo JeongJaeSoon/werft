@@ -7,7 +7,7 @@ import type {
   TurnSummary,
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
 
 const { render } = await setupDom();
@@ -231,7 +231,7 @@ describe("the activity tab's record", () => {
         after_turn: true,
         subtype,
         at: DUE,
-        ...(subtype === "wakeup_dropped" ? { reason: "replaced" } : {}),
+        ...(subtype === "wakeup_dropped" ? { reason: "turned_off" } : {}),
       },
     }),
     attemptId: "a1",
