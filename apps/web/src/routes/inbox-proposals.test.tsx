@@ -55,7 +55,7 @@ const HIDDEN = {
 
 function routes(
   items: () => readonly object[],
-  extra: Record<string, () => Response> = {},
+  extra: Record<string, () => Response | Promise<Response>> = {},
 ) {
   return {
     "GET /v1/auth/me": () => json(200, me()),
@@ -219,6 +219,173 @@ test("a list cut at the server's page says so and its badge stops short", async 
   expect(
     screen.getByRole("link", { name: /받은 것|수신함/ }).textContent,
   ).toContain("1+");
+});
+
+const NOTHING_READ = "이 턴은 저장소를 읽지 않았습니다";
+
+const NO_AGENTS = {
+  "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+};
+
+const badge = () =>
+  screen.getByRole("link", { name: /받은 것|수신함/ }).textContent;
+
+test("the badge is exact once every read answered", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [proposal(FIRST, "보안 경고")], NO_AGENTS),
+  );
+  expect(
+    await screen.findByRole("link", { name: "수신함 할 일 1개" }),
+  ).toBeTruthy();
+  expect(screen.queryByText(/세션 제안은/)).toBeNull();
+});
+
+test("a cut list alone stops the badge short", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [], {
+      ...NO_AGENTS,
+      [LIST]: () =>
+        json(200, {
+          items: [proposal(FIRST, "보안 경고")],
+          next_cursor: "next",
+        }),
+    }),
+  );
+  await screen.findByRole("row", { name: /보안 경고/ });
+  await waitFor(() => expect(badge()).toContain("1+"));
+});
+
+test("the badge stops short while the docker notices are unread", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [proposal(FIRST, "보안 경고")], {
+      ...NO_AGENTS,
+      "GET /v1/repository-docker-notices": () =>
+        apiError(500, "INTERNAL", "boom"),
+    }),
+  );
+  await screen.findByRole("row", { name: /보안 경고/ });
+  await waitFor(() => expect(badge()).toContain("1+"));
+});
+
+test("the badge stops short while the proposals are unread", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [], {
+      ...NO_AGENTS,
+      [LIST]: () => new Promise<Response>(() => {}),
+      "GET /v1/repository-docker-notices": () =>
+        json(200, {
+          items: [
+            {
+              agent_id: AGENT,
+              agent_name: "배포 지기",
+              repository_id: "acme/billing",
+              notified_at: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        }),
+    }),
+  );
+  await waitFor(() => expect(badge()).toContain("1+"));
+});
+
+test("what a proposal saw lists its thread, or says it read nothing", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [
+      proposal(FIRST, "보안 경고", {
+        slack_thread: {
+          team_id: "T0AAA",
+          channel_id: "C0AAA",
+          thread_ts: "1765090800.000100",
+          url: "https://acme.slack.com/archives/C0AAA/p1",
+        },
+      }),
+    ]),
+  );
+  const detail = await panel();
+  expect(
+    (await within(detail).findByRole("link", { name: /Slack/ })).getAttribute(
+      "href",
+    ),
+  ).toBe("https://acme.slack.com/archives/C0AAA/p1");
+  expect(detail.textContent).not.toContain(NOTHING_READ);
+  cleanup();
+
+  renderAt(
+    "/inbox",
+    routes(() => [proposal(FIRST, "보안 경고")]),
+  );
+  await screen.findByRole("row", { name: /보안 경고/ });
+  expect((await panel()).textContent).toContain(NOTHING_READ);
+  cleanup();
+
+  renderAt(
+    "/inbox",
+    routes(() => [
+      proposal(FIRST, "보안 경고", {
+        repository_reads: [
+          {
+            kind: "file",
+            repository: "acme/billing",
+            path: "src/pay.ts",
+            number: null,
+            commit: randomUUID().replaceAll("-", "").padEnd(40, "0"),
+            read_at: "2026-12-07T02:00:00.000Z",
+          },
+        ],
+      }),
+    ]),
+  );
+  await screen.findByRole("row", { name: /보안 경고/ });
+  const read = await panel();
+  expect(read.textContent).toContain("acme/billing");
+  expect(read.textContent).not.toContain(NOTHING_READ);
+});
+
+test("answering the only proposal of its tab moves to a row of the whole list", async () => {
+  let items = [proposal(FIRST, "보안 경고")];
+  renderAt(
+    "/inbox?tab=suggestion",
+    routes(() => items, {
+      "GET /v1/repository-docker-notices": () =>
+        json(200, {
+          items: [
+            {
+              agent_id: AGENT,
+              agent_name: "배포 지기",
+              repository_id: "acme/billing",
+              notified_at: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        }),
+      [`POST /v1/task-proposals/${FIRST}/skip`]: () => {
+        items = [];
+        return json(200, {});
+      },
+    }),
+  );
+  const user = await setupUser();
+  await screen.findByRole("row", { name: /보안 경고/ });
+  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
+  const detail = await panel();
+  await user.click(
+    await within(detail).findByRole("button", { name: "넘기기" }),
+  );
+  await waitFor(() =>
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(
+      2,
+    ),
+  );
+  expect((await panel()).textContent).toContain("acme/billing");
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(screen.getByRole("table")).getByRole("link"),
+    ),
+  );
 });
 
 test("proposals that cannot be read are said and tried again", async () => {

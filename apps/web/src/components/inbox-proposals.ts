@@ -26,6 +26,7 @@ export function useInboxProposals() {
     more: !read.isError && Boolean(read.data?.next_cursor),
     error: read.error,
     retry: () => void read.refetch(),
-    known: !enabled || read.isSuccess || read.isError,
+    // A read that is off stays pending for good.
+    known: !enabled || !read.isPending,
   };
 }

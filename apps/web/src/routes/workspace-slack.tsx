@@ -87,8 +87,7 @@ function useConfigToken() {
         }),
       ),
     enabled: workspaceId !== "" && canManage,
-    retry: (failures, error) =>
-      !storeOff(error) && worthAsking(failures, error),
+    retry: worthAsking,
   });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { components } from "@werft-ai/client";
+import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
@@ -17,6 +17,7 @@ const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
 const { pendingCount } = await import("./github.tsx");
+const { retryUnlessUnusable } = await import("../installed-repositories.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=github`;
 const SESSION = "00000000-0000-4000-8000-0000000000c1";
@@ -356,6 +357,18 @@ describe("에이전트 GitHub 탭", () => {
         "true",
       ),
     );
+  });
+
+  test("an unusable installation is not asked for again, another fault is", () => {
+    expect(
+      retryUnlessUnusable(
+        0,
+        new ApiError(409, "INSTALLATION_SUSPENDED", "suspended"),
+      ),
+    ).toBe(false);
+    expect(
+      retryUnlessUnusable(0, new ApiError(500, "INTERNAL_ERROR", "down")),
+    ).toBe(true);
   });
 
   test("a refused repository list is asked for once", async () => {
