@@ -4651,7 +4651,7 @@ describe("startCredentialProxy", () => {
         .filter((record) => record.message === REFUSED);
     }
 
-    test("is logged at warn with its status and the kind of refusal, and nothing else of the answer", async () => {
+    test("is logged at warn with its status and the kind of refusal", async () => {
       const word = crypto.randomUUID();
       const named = (error: object) => () =>
         Response.json({ error: { message: word, ...error } }, { status: 401 });
