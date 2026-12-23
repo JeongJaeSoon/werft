@@ -314,6 +314,39 @@ export async function readChannelScopePlan(
   };
 }
 
+/** Holds the place's agent, once its sessions are held. */
+export async function lockPlaceAgent(
+  tx: Database,
+  place: ChannelSessionPlace,
+): Promise<void> {
+  if (!UUID.test(place.agentId)) return;
+  await tx.execute(sql`
+    SELECT id FROM agents WHERE id = ${lower(place.agentId)}::uuid FOR SHARE`);
+}
+
+/**
+ * Gives the channel's revoked bindings, whichever agent's, the kind it is now.
+ * Locked in id order: another agent's change of the channel takes them too.
+ */
+export async function moveRevokedBindings(
+  tx: Database,
+  place: ChannelSessionPlace,
+  kind: ChannelKindNow,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE surface_bindings SET surface_kind = ${kind}, updated_at = now()
+    WHERE id IN (
+      SELECT b.id FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.workspace_id = ${place.workspaceId}::uuid
+        AND i.team_id = ${place.teamId}
+        AND b.external_surface_id = ${place.channelId}
+        AND b.revoked_at IS NOT NULL
+        AND b.surface_kind IN ('public_channel', 'private_channel')
+        AND b.surface_kind <> ${kind}
+      ORDER BY b.id FOR UPDATE OF b)`);
+}
+
 /**
  * Moves the place's sessions to match the channel's kind, in the caller's
  * transaction: an empty parent is filled with the channel's conversation

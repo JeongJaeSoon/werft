@@ -78,8 +78,8 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  agentNamedInSession,
   agentReachable,
+  agentsNamedInSessions,
   inputRefusal,
   keyReaches,
   lockAgentUsage,
@@ -93,7 +93,7 @@ import {
   pinnedLimitOf,
   recordCallerLimited,
   requesterAuthOf,
-  sessionCostSeenBy,
+  sessionCostsSeen,
   sessionReach,
   sessionVisibilityBranches,
   startReach,
@@ -1455,42 +1455,8 @@ export function createPostgresSessionReader(
     const usable =
       viewer === undefined || agentIds.length === 0
         ? null
-        : new Set(
-            (
-              await executor
-                .select({ id: agents.id })
-                .from(agents)
-                .where(
-                  and(
-                    inArray(agents.id, agentIds),
-                    agentNamedInSession(
-                      executor,
-                      agents.workspaceId,
-                      {
-                        userId: viewer.userId,
-                        keyAgentId: viewer.keyAgentId ?? null,
-                      },
-                      agents.id,
-                    ),
-                  ),
-                )
-            ).map((agent) => agent.id),
-          );
-    const costSeen =
-      viewer &&
-      new Set(
-        (
-          await executor
-            .select({ id: sessions.id })
-            .from(sessions)
-            .where(
-              and(
-                inArray(sessions.id, ids),
-                sessionCostSeenBy(executor, viewer),
-              ),
-            )
-        ).map((row) => row.id),
-      );
+        : await agentsNamedInSessions(executor, viewer, agentIds);
+    const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);

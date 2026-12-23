@@ -58,7 +58,9 @@ import {
   channelBindingKind,
   lockChannelKind,
   lockChannelSessions,
+  lockPlaceAgent,
   moveChannelSessionScope,
+  moveRevokedBindings,
 } from "./channel-scope.ts";
 import {
   cancelChannelPosts,
@@ -1321,11 +1323,7 @@ async function channelKindChanged(
     // session before the agent, and an archive the agent before the binding.
     // A conversation made below needs the agent too (its foreign key).
     const held = await lockChannelSessions(tx, place);
-    if (UUID.test(place.agentId)) {
-      await tx.execute(sql`
-        SELECT id FROM agents WHERE id = ${place.agentId.toLowerCase()}::uuid
-        FOR SHARE`);
-    }
+    await lockPlaceAgent(tx, place);
     // Who loses each session, read before the binding or a share is written:
     // the visibility the plan read.
     const losing =
@@ -1381,19 +1379,7 @@ async function channelKindChanged(
         binding = nowPrivate ? "now_private" : "now_public";
       }
     }
-    // Locked in id order: another agent's change of the channel takes them too.
-    await tx.execute(sql`
-      UPDATE surface_bindings SET surface_kind = ${kind}, updated_at = now()
-      WHERE id IN (
-        SELECT b.id FROM surface_bindings b
-        JOIN slack_installations i ON i.id = b.installation_id
-        WHERE b.workspace_id = ${place.workspaceId}::uuid
-          AND i.team_id = ${place.teamId}
-          AND b.external_surface_id = ${place.channelId}
-          AND b.revoked_at IS NOT NULL
-          AND b.surface_kind IN ('public_channel', 'private_channel')
-          AND b.surface_kind <> ${kind}
-        ORDER BY b.id FOR UPDATE OF b)`);
+    await moveRevokedBindings(tx, place, kind);
     const plan = await moveChannelSessionScope(
       tx,
       place,

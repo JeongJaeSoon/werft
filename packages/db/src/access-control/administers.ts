@@ -454,6 +454,25 @@ export function agentNamedInSession(
   ) as SQL;
 }
 
+/** Those of `agentIds` a session's reader sees by name. */
+export async function agentsNamedInSessions(
+  db: Database,
+  viewer: { userId: string | null; keyAgentId?: string | null },
+  agentIds: string[],
+): Promise<Set<string>> {
+  const who = { userId: viewer.userId, keyAgentId: viewer.keyAgentId ?? null };
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        inArray(agents.id, agentIds),
+        agentNamedInSession(db, agents.workspaceId, who, agents.id),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
 /** True while `userId` is an enabled member of `workspaceId`: a disabled member administers nothing. */
 export function liveMember(
   db: Database,

@@ -190,6 +190,19 @@ export function sessionCostSeenBy(db: Database, viewer: SessionViewer): SQL {
   ]);
 }
 
+/** Those of `ids` whose cost `viewer` is told. */
+export async function sessionCostsSeen(
+  db: Database,
+  viewer: SessionViewer,
+  ids: string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(inArray(sessions.id, ids), sessionCostSeenBy(db, viewer)));
+  return new Set(rows.map((row) => row.id));
+}
+
 /**
  * Whether `viewer` sees the session row the enclosing query reads from
  * `sessions`. One predicate for a decision on one session and for a list,
