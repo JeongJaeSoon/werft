@@ -64,7 +64,7 @@ export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
   return (
     <>
       <Figures agentId={agent.id} />
-      <div className="grid grid-cols-1 items-start gap-8 @[720px]:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
         <RecentSessions agentId={agent.id} />
         <div className="flex min-w-0 flex-col gap-8">
           <People agent={agent} />
@@ -93,7 +93,7 @@ function Figures({ agentId }: { readonly agentId: string }) {
   return (
     <ul
       aria-label={t("agent.glance.label")}
-      className="m-0 grid list-none grid-cols-1 items-stretch gap-4 p-0 @[720px]:grid-cols-3"
+      className="m-0 grid list-none grid-cols-1 items-stretch gap-4 p-0 @3xl:grid-cols-3"
     >
       <Figure
         label={t("agent.glance.running")}
