@@ -676,7 +676,7 @@ export const sessionSummarySchema = z.object({
     .optional()
     .meta({
       description:
-        "The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent's GitHub settings still list. Null on a session that attaches none (no agent settings), and on one created before an omitted list meant `[]`: every repository those settings list, besides its own, is reachable. Absent from a server older than the field.",
+        "The catalog repositories besides `repository_id` the session works on: those it was created with (`attached_repository_ids` at create) and those its agent attached since with `attach_repository`. The session reaches only those of them its agent settings' GitHub settings still list. Null on a session that attaches none (no agent settings), and on one created before an omitted list meant `[]`: every repository those settings list, besides its own, is reachable. Absent from a server older than the field.",
     }),
   attached_repositories: z
     .array(sessionAttachedRepositorySchema)
@@ -984,7 +984,7 @@ export const createSessionRequestSchema = z
       })
       .optional()
       .meta({
-        description: `Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent's GitHub settings (\`github.repositories\`), inside the workspace ceiling, and other than the session's repository; otherwise 403 \`GITHUB_REFUSED\` with \`repository_not_allowed\`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as \`[]\`: the session starts with none besides its own, and its agent attaches others those settings list with the built-in MCP tool \`attach_repository\` when it needs them.`,
+        description: `Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent settings' GitHub settings (\`github.repositories\`), inside the workspace ceiling, and other than the session's repository; otherwise 403 \`GITHUB_REFUSED\` with \`repository_not_allowed\`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as \`[]\`: the session starts with none besides its own, and its agent attaches others those settings list with the built-in MCP tool \`attach_repository\` when it needs them.`,
       }),
     extensions: z
       .object({

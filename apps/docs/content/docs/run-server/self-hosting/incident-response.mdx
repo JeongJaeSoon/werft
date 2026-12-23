@@ -63,7 +63,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | API key | 내 계정의 **개인 API 키** 또는 **조직 API 키** 화면의 **폐기** | `DELETE /v1/api-keys/{id}` | 그 key의 다음 요청부터 거절. 돌던 세션은 멈추지 않으므로 1·2단계가 먼저다 |
 | 사람 | **구성원** 화면 | `POST /v1/members/{user_id}/disable` | 그 사람의 로그인, 개인 key, Slack 연결을 한 번에 회수. 그 사람의 도는 턴을 중단하고 그 attempt의 자격을 거두지만 세션은 멈추지 않는다 |
 
-GitHub에 쓰는 것만 막으려면 GitHub의 App 설치 설정에서 그 설치를 **Suspend**한다. 그 설치의 push 같은 GitHub 쓰기가 거절되지만 세션, 돌던 턴, 모델 연결, worker 자격은 멈추지 않으므로 1·2단계를 대신하지 못한다. 설정 문서로 연결한 App은 해제한 뒤에도 api가 받아 둔 token을 계속 써서 push와 새 세션의 clone이 실패할 수 있다. api를 다시 시작하거나 token이 만료 10분 전이 되기를 기다린다(1시간짜리 token이면 발급 뒤 약 50분). 같은 App 키를 다시 등록하는 것으로는 풀리지 않는다([GitHub App suspend](/run-server/self-hosting/stop-test-record#app-suspend)).
+그 설치의 GitHub 접근을 막으려면 GitHub의 App 설치 설정에서 그 설치를 **Suspend**한다. push뿐 아니라 clone과 읽기도 거절된다. 세션, 돌던 턴, 모델 연결, worker 자격은 멈추지 않으므로 1·2단계를 대신하지 못한다. 설정 문서로 연결한 App은 해제한 뒤에도 api가 받아 둔 token을 계속 써서 push와 새 세션의 clone이 실패할 수 있다. api를 다시 시작하거나 token이 만료 10분 전이 되기를 기다린다(1시간짜리 token이면 발급 뒤 약 50분). 같은 App 키를 다시 등록하는 것으로는 풀리지 않는다([GitHub App suspend](/run-server/self-hosting/stop-test-record#app-suspend)).
 
 세션을 시작한 key는 관리 목록 `GET /v1/admin/sessions`의 `created_by_api_key_id`로 찾는다(관리 목록 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다). 개인 key는 만든 사람이, 에이전트 key는 admin이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 admin이 그 멤버를 비활성화한다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). 허용 주소와 MCP 도구의 자세한 규칙은 [허용 주소](/agents/network-access)와 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)를 본다.
 

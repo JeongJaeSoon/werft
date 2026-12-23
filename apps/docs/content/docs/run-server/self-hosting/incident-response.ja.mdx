@@ -63,7 +63,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | API key | アカウントの **個人 API キー** または **組織 API キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる。その人の実行中のターンには中断を要求してその attempt の資格を回収するが、セッションは止めない |
 
-GitHub への書き込みだけを止めるには、GitHub の App インストール設定でそのインストールを **Suspend** します。そのインストールでの push などの GitHub への書き込みは拒否されますが、セッション、実行中のターン、モデル接続、worker 資格は止まらないため、手順 1・2 の代わりにはなりません。設定ドキュメントで接続した App は、解除した後も api が受け取った token を使い続け、push と新しいセッションの clone が失敗することがあります。api を再起動するか、token が期限の 10 分前になるまで待ちます（1 時間の token なら発行から約 50 分）。同じ App のキーを登録し直しても解消しません（[GitHub App の suspend](/run-server/self-hosting/stop-test-record#app-suspend)）。
+そのインストールの GitHub アクセスを止めるには、GitHub の App インストール設定でそのインストールを **Suspend** します。push だけでなく clone と読み取りも拒否されます。セッション、実行中のターン、モデル接続、worker 資格は止まらないため、手順 1・2 の代わりにはなりません。設定ドキュメントで接続した App は、解除した後も api が受け取った token を使い続け、push と新しいセッションの clone が失敗することがあります。api を再起動するか、token が期限の 10 分前になるまで待ちます（1 時間の token なら発行から約 50 分）。同じ App のキーを登録し直しても解消しません（[GitHub App の suspend](/run-server/self-hosting/stop-test-record#app-suspend)）。
 
 セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーは作成者が、エージェントキーはワークスペースの管理者かそのエージェントの管理者が取り消します。個人キーの作成者が取り消せない場合は、管理者がそのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
 
