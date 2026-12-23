@@ -484,6 +484,36 @@ describe("claudeContractRun", () => {
     });
   });
 
+  test("tells the host which ask stands in for a refusal of auto mode's, and says nothing of it on any other", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun((hooks) => {
+      onPermission = hooks.onPermission;
+      return script.start(hooks);
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    script.push(toolUseFrame("toolu_b"));
+    await collect(events, 4);
+    void onPermission?.({
+      input: { command: "ls" },
+      refusedBefore: true,
+      requestId: "toolu_a",
+      signal: new AbortController().signal,
+      tool: "Bash",
+      toolUseId: "toolu_a",
+    });
+    expect(requestOf((await collect(events, 1))[0])).toHaveProperty(
+      "refusedBefore",
+      true,
+    );
+    void script.ask("toolu_b");
+    expect(requestOf((await collect(events, 1))[0])).not.toHaveProperty(
+      "refusedBefore",
+    );
+    script.end();
+  });
+
   test("tells the engine a cancellation's words, or the reason's own", async () => {
     const script = scriptedDriver();
     const run = claudeContractRun((hooks) => script.start(hooks));
@@ -1050,6 +1080,23 @@ describe("gitEnvironment", () => {
       config: { ...start.config, gitEnvironment: git },
     };
     expect(claudeRuntimeModule.fingerprint(withGit)).toEqual(
+      claudeRuntimeModule.fingerprint(start),
+    );
+  });
+
+  test("refusedCallAllows reaches the run's config and leaves the fingerprint as it is", () => {
+    const refusedCallAllows = ["a".repeat(64)];
+    const carrying = {
+      ...start,
+      config: { ...start.config, refusedCallAllows },
+    };
+    expect(claudeStartConfig(carrying, deps).refusedCallAllows).toEqual(
+      refusedCallAllows,
+    );
+    expect(claudeStartConfig(start, deps)).not.toHaveProperty(
+      "refusedCallAllows",
+    );
+    expect(claudeRuntimeModule.fingerprint(carrying)).toEqual(
       claudeRuntimeModule.fingerprint(start),
     );
   });

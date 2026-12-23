@@ -677,6 +677,17 @@ describe("the claim's runtime config", () => {
     ).toBe(false);
   });
 
+  test("runtimeStart hands on the refused calls the host carries an allow for, and none when there is none", () => {
+    const refusedCallAllows = ["a".repeat(64)];
+    expect(
+      runtimeStart(config, claude, { ...launch(), refusedCallAllows }).config
+        .refusedCallAllows,
+    ).toEqual(refusedCallAllows);
+    expect(
+      "refusedCallAllows" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+  });
+
   test("runtimeStart passes the workspace's WebFetch host check off, and the fingerprint does not move", () => {
     const off = {
       ...launch(),

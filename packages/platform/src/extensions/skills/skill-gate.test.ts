@@ -609,6 +609,19 @@ describe("modules a script imports (notices, whole version)", () => {
     ]);
   });
 
+  test("a script that is not text is no script to judge", () => {
+    const latin1 = raw(
+      "skills/pdf/scripts/latin1.py",
+      new Uint8Array([...Buffer.from("import pandas # caf"), 0xe9]),
+    );
+    expect(
+      gate({
+        after: [...licensed("pdf"), latin1],
+        pythonModules: new Set(),
+      }).notices.map((notice) => notice.rule),
+    ).not.toContain("module_missing");
+  });
+
   test("a script the update left alone still notices: the image changes without the skill", () => {
     expect(
       gate({
