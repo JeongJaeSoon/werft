@@ -80,6 +80,8 @@ const ARGS = {
   source_id: "src-issues",
   item: { kind: "issue", number: 7 },
   changed_at: "2026-12-20T09:00:00+09:00",
+  offer: "The deploy test fails now and then; may I fix it?",
+  changes: true,
   goal: "Fix the flaky test",
   done_when: "CI is green on main",
 };
@@ -124,6 +126,8 @@ describe("propose_task", () => {
         goal: "Fix the flaky test",
         doneWhen: "CI is green on main",
         repository: "o/r",
+        offer: "The deploy test fails now and then; may I fix it?",
+        changes: true,
       },
       importance: "low",
     });

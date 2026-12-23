@@ -30,6 +30,8 @@ Werft는 Slack에서 읽은 글로 어떤 AI 모델도 학습시키지 않는다
 
 조직 관리자가 요청하면 운영자가 특정 채널 대화의 관여 기록·채널 요약·판단 버퍼를 삭제할 수 있다([대화 기록의 관리자 삭제](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제)).
 
+운영자가 서버를 옛 백업으로 복원해도, 그 뒤에 Slack에서 지운 글과 위에서 완전 삭제한 내용은 다시 지우고, 삭제한 앱은 다시 끊는다([백업 뒤에 지운 내용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
+
 ## 감사 보기
 
 워크스페이스의 Primary Owner는 사유를 남기고 다른 사람의 대화와 세션을 읽을 수 있다([감사 보기](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)). Slack에서 지시 글을 지워도 세션 기록에는 남아 Primary Owner가 감사 보기로 볼 수 있다. 다른 화면에서는 빈 칸이다. 개인 대화와 채널 대화의 글은 Werft가 저장하지 않으므로 Slack에서 지우면 감사 보기에도 지워졌다고만 나온다. 사람이 Slack에 쓴 글을 감사 보기에서 빼려면 Primary Owner가 Slack 원문 가리기를 켠다. 켜도 에이전트 답이나 채널 요약이 옮겨 적은 부분, 조직이 붙인 Slack용 MCP 도구가 읽어 온 글은 남는다.

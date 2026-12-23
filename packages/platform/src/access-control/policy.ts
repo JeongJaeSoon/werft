@@ -68,6 +68,10 @@ import type { PermissionReader } from "./ports/permission-store.ts";
 import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
+/** A reason of blanks and invisible characters only says nothing. */
+const says = (text: string | undefined) =>
+  /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text ?? "");
+
 export type RecordedActor = {
   principal: PrincipalRef;
   userId: string | null;
@@ -925,10 +929,10 @@ export function createAuthorizationPolicy(
       principal.kind === "user" && WORKSPACE_MANAGERS.includes(principal.role);
     // An audit read also names the kind of reason and the record behind it.
     const justified =
-      (subject.justification?.trim() ?? "") !== "" &&
+      says(subject.justification) &&
       (action !== "session.audit_read" ||
         (subject.justification_category !== undefined &&
-          (subject.justification_reference?.trim() ?? "") !== ""));
+          says(subject.justification_reference)));
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
     }

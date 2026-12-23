@@ -196,6 +196,35 @@ test("a refused audit read reaches no answer and no tool call", async () => {
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
+test("a later page of an audit read is judged and recorded again", async () => {
+  const judged: string[] = [];
+  let outcome = "deny";
+  // A reader with no methods: a read past the refusal would fail otherwise.
+  const reads = sessionReads(
+    {
+      authorization: {
+        authorize: async () => {
+          judged.push(outcome);
+          return { outcome, reason_code: "justification_required" };
+        },
+      },
+      reader: {},
+    } as never,
+    {
+      detailOf: async () => {
+        throw new Error("read");
+      },
+    } as never,
+  );
+  const caller = { ownerId: "w", subject: {} } as never as Caller;
+  const later = () =>
+    reads.auditRead(caller, SESSION, { cursor: "next", limit: 50 });
+  await expect(later()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  outcome = "allow";
+  await expect(later()).rejects.toThrow("read");
+  expect(judged).toEqual(["deny", "allow"]);
+});
+
 test("where answers were typed decides over the turn's channel", async () => {
   const { read } = auditRead(
     new Set(),

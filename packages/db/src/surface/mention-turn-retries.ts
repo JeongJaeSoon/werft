@@ -383,10 +383,11 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            (EXISTS (SELECT 1 FROM surface_bindings b
-              WHERE b.installation_id = t.slack_installation_id
-                AND b.external_surface_id = tp.slack_channel_id
-                AND b.external_shared)
+            -- A channel not heard to be internal is one others may read.
+            (NOT ${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
               OR EXISTS (SELECT 1 FROM slack_people_kinds k
                 WHERE k.installation_id = t.slack_installation_id
                   AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
@@ -396,15 +397,11 @@ export function createPostgresMentionTurnRetries(
                 #>> '{subject,surface,slack_user_kind}', 'member')
                 <> 'member') AS outsider,
             -- A line everyone there reads, known to be members alone. In a
-            -- channel a sharing never heard, no list of who is in it (a void
-            -- empties the list) or a person of no kind is not that.
+            -- channel no list of who is in it (a void empties the list) or a
+            -- person of no kind is not that.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND ${channelInside(
-                sql`t.slack_installation_id`,
-                sql`tp.slack_channel_id`,
-              )}
-              AND (tp.slack_channel_id LIKE 'D%'
+              AND (left(tp.slack_channel_id, 1) = 'D'
                 OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
                   WHERE mc.installation_id = t.slack_installation_id
                     AND mc.channel_id = tp.slack_channel_id

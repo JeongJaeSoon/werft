@@ -17,6 +17,7 @@ const head = "agent/0b9a2f3e-5c4d-4e6f-8a7b-9c0d1e2f3a4b";
 const PULLS = { contents: "read", pull_requests: "write" } as const;
 
 let github: FakeGitHub;
+let headSha: string;
 beforeAll(async () => {
   github = await startFakeGitHub({
     appId: 101,
@@ -24,7 +25,7 @@ beforeAll(async () => {
     installationId: 202,
   });
   await github.createRepository("acme", "app", { "README.md": "hello\n" });
-  await github.writeUnrelatedCommit("acme", "app", head);
+  headSha = await github.writeUnrelatedCommit("acme", "app", head);
 });
 afterAll(async () => {
   await github.stop();
@@ -73,7 +74,7 @@ describe("GitHub pull requests", () => {
       number: 1,
       state: "open",
       head,
-      headSha: "1".repeat(40),
+      headSha,
       base: "main",
     });
     expect(opened.url).toBe(`${github.origin}/acme/app/pull/1`);
@@ -839,7 +840,7 @@ describe("reading a pull request for the outcome refresher", () => {
           number: 1,
           state: "open",
           head,
-          headSha: "1".repeat(40),
+          headSha,
           mergedAt: null,
           closedAt: null,
           mergeCommitSha: null,

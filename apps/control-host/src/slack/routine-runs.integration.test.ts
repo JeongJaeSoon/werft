@@ -777,7 +777,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     slack.channels.set(CHANNEL, { isExtShared: true });
     expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
     expect((await stateOf(fixture, routine.id)).runs).toEqual([
-      ["skipped", "place_unreachable"],
+      ["skipped", "channel_shared"],
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
     expect(await channelHeard(fixture)).toEqual([true, true]);
@@ -1381,11 +1381,16 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   test("a due follow-up of the agent is read against the agent's budget: its team's alone wakes none, its own does", async () => {
     const fixture = await agentInSlack({ budgetUsd: 0, teamBudgetUsd: 100 });
     const read = slackFollowUpPlaces(db, {
-      membership: async () => {
-        throw new Error("no channel's membership is asked here");
+      door: {
+        membership: async () => {
+          throw new Error("no channel's membership is asked here");
+        },
+        slackMembership: async () => {
+          throw new Error("no channel's membership is asked here");
+        },
       },
-      slackMembership: async () => {
-        throw new Error("no channel's membership is asked here");
+      sharingOf: async () => {
+        throw new Error("no channel's sharing is asked here");
       },
     });
     const due = {
@@ -1400,6 +1405,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await read(due)).toEqual({
       block: "budget_refused",
       asker: null,
+      sharing: null,
       release: expect.objectContaining({ id: fixture.releaseId }),
     });
 
@@ -3167,3 +3173,94 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
   });
 });
+
+describe.each(ENGINES)(
+  "a budget line for a home channel no one heard who shares (%s)",
+  (engine) => {
+    useDatabase(engine);
+
+    /** An agent at 80% of its budget, not yet told in its quiet home channel. */
+    async function atLine() {
+      const fixture = await agentInSlack();
+      await db
+        .update(surfaceBindings)
+        .set({ home: true })
+        .where(eq(surfaceBindings.id, fixture.bindingId));
+      const account = randomUUID();
+      await db.execute(sql`
+      INSERT INTO budget_accounts (id, workspace_id, owner_kind, owner_id, period_start)
+      VALUES (${account}, ${fixture.workspaceId}, 'agent', ${fixture.agentId},
+        (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC'))::date)`);
+      await db.execute(sql`
+      INSERT INTO agent_budget_alerts (account_id, line, workspace_id, limit_usd)
+      VALUES (${account}, 80, ${fixture.workspaceId}, 1000000)`);
+      return async () => {
+        const lines = await db
+          .select({
+            status: schema.slackOutbox.status,
+            code: schema.slackOutbox.errorCode,
+          })
+          .from(schema.slackOutbox)
+          .where(eq(schema.slackOutbox.kind, "budget_notice"));
+        const [home] = await db
+          .select({
+            shared: surfaceBindings.externalShared,
+            heardAt: surfaceBindings.externalSharedAt,
+          })
+          .from(surfaceBindings)
+          .where(eq(surfaceBindings.id, fixture.bindingId));
+        return {
+          posted: slack.messages.map((message) => message.channelId),
+          lines,
+          heard: home?.heardAt == null ? null : home.shared,
+        };
+      };
+    }
+
+    test.each([
+      ["not shared, so it goes", {}, [CHANNEL], "sent", null, false],
+      ["shared", { isExtShared: true }, [], "failed", "channel_shared", true],
+      [
+        "another organization invited",
+        { isPendingExtShared: true },
+        [],
+        "failed",
+        "channel_shared",
+        true,
+      ],
+    ])(
+      "Slack is asked as the line goes out, and its answer is kept: %s",
+      async (_what, channel, posted, status, code, heard) => {
+        const state = await atLine();
+        slack.channels.set(CHANNEL, channel);
+        await sendOutbox();
+        await sendOutbox();
+        expect(await state()).toEqual({
+          posted,
+          lines: [{ status: status as "sent" | "failed", code }],
+          heard,
+        });
+      },
+    );
+
+    test("while Slack does not say, the line is neither sent nor kept as sent; the next try asks again, and it goes once", async () => {
+      const state = await atLine();
+      slack.failures.set("conversations.info", "fatal_error");
+      await sendOutbox();
+      expect(await state()).toEqual({
+        posted: [],
+        lines: [{ status: "pending", code: "sharing_unconfirmed" }],
+        heard: null,
+      });
+      slack.failures.clear();
+      await db.execute(sql`UPDATE slack_outbox SET next_attempt_at = now()`);
+      await sendOutbox();
+      await sendOutbox();
+      expect(await state()).toEqual({
+        posted: [CHANNEL],
+        lines: [{ status: "sent", code: null }],
+        heard: false,
+      });
+    });
+  },
+);

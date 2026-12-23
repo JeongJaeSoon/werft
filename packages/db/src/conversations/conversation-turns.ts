@@ -16,6 +16,7 @@ import {
   storedSourceSet,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -148,11 +149,16 @@ export async function countTaskOpenFailure(
   return tried;
 }
 
-export async function deleteRuntimeTurns(tx: Database, conversationId: string) {
+export async function deleteRuntimeTurns(
+  tx: Database,
+  conversationId: string,
+  upTo?: string,
+) {
   return rowsOf<{ sources: StoredSourceSet | null }>(
     await tx.execute(sql`
       DELETE FROM conversation_turns
       WHERE conversation_id = ${conversationId}::uuid AND origin = 'm2'
+        ${madeBy("created_at", upTo)}
       RETURNING sources`),
   );
 }

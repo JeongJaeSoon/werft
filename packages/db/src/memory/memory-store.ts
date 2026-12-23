@@ -24,12 +24,12 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
+import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryMounts, memoryRevisions } from "../schema.ts";
 import { markMemoryMounted, memorySessionOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { recordDeletion } from "./deletion-records.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
 import { folderRows, lockFolder } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";

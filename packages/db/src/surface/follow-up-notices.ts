@@ -80,7 +80,10 @@ export function createPostgresLateFollowUps(db: Database) {
       FollowUpRecord,
       "id" | "workspaceId" | "agentId" | "armedTurnId"
     >,
-    input: Pick<FollowUpWakeInput, "block" | "asker" | "dryRun" | "claimMs">,
+    input: Pick<
+      FollowUpWakeInput,
+      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
+    >,
   ): Promise<FollowUpWake> =>
     db.transaction(async (tx) => {
       const closed = await createPostgresFollowUpStore(tx).wakeAtomic({

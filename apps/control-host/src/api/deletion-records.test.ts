@@ -8,10 +8,12 @@ import { deletionRecord, deletionRecordKey } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { bucketServer } from "../testing/bucket-server.ts";
 import {
   DELETION_RECORD_WRITE_MS,
   deletionRecordStore,
   deletionRecordsAtStart,
+  withDeletionRecords,
 } from "./deletion-records.ts";
 import { createStartupWait } from "./startup-wait.ts";
 
@@ -72,7 +74,7 @@ describe("the deletion records in the checkpoint bucket", () => {
     expect(log.lines()).toEqual([
       [
         "warn",
-        "It is not known whether the object store has a deletion record, so the deletion was not made; the next start makes it if the record is there",
+        "It is not known whether the object store has a deletion record",
       ],
     ]);
     expect(log.text()).toContain(deletionRecordKey(record));
@@ -87,11 +89,11 @@ describe("the deletion records in the checkpoint bucket", () => {
     for (const [s3, line] of [
       [
         { ...(await bucket()), putImmutable: () => Promise.reject(denied) },
-        "The object store refused a deletion record, so the deletion was refused",
+        "The object store refused a deletion record",
       ],
       [
         await bucket({ [deletionRecordKey(record)]: "something else" }),
-        "Another object is stored under a deletion record's key, so the deletion was refused",
+        "Another object is stored under a deletion record's key",
       ],
     ] as const) {
       const log = logged();
@@ -100,6 +102,40 @@ describe("the deletion records in the checkpoint bucket", () => {
       expect(log.lines()).toEqual([["warn", line]]);
       expect(log.text()).toContain(deletionRecordKey(record));
     }
+  });
+});
+
+describe("the deletion records of a job or a command", () => {
+  test("go to the bucket its settings name", async () => {
+    const server = bucketServer();
+    const record = erasure();
+    await withDeletionRecords(
+      logged().logger,
+      server.environment,
+      async (records) => {
+        if (records === "disabled") throw new Error("no records");
+        await records.write(record);
+      },
+    );
+    await server.stop();
+    expect(server.keys).toEqual([deletionRecordKey(record)]);
+  });
+
+  test("fail each write under settings that name no bucket, and only then", async () => {
+    await withDeletionRecords(logged().logger, {}, async (records) => {
+      if (records === "disabled") throw new Error("no records");
+      await expect(records.write(erasure())).rejects.toThrow("S3_BUCKET");
+    });
+  });
+
+  test("are none only where the store is said to be disabled", async () => {
+    expect(
+      await withDeletionRecords(
+        logged().logger,
+        { CHECKPOINT_OBJECT_STORE: "disabled" },
+        async (records) => records,
+      ),
+    ).toBe("disabled");
   });
 });
 
@@ -126,13 +162,13 @@ describe("the deletion records when the api starts", () => {
       logger: log.logger,
     });
 
-  test("with the object store disabled it goes on, and says that a restore brings deleted memory back", async () => {
+  test("with the object store disabled it goes on, and says that a restore brings back what was deleted", async () => {
     const log = logged();
     expect(await start(undefined, log)).toBe("disabled");
     expect(log.lines()).toEqual([
       [
         "warn",
-        "The object store is disabled, so deletions of agent memory leave no record: restoring a backup brings back memory deleted after it",
+        "The object store is disabled, so deletions leave no record: restoring a backup brings back what was deleted after it",
       ],
     ]);
   });
@@ -167,7 +203,7 @@ describe("the deletion records when the api starts", () => {
       ["warn", "Waiting for the object store before starting"],
       [
         "warn",
-        "Deletions of agent memory that this database did not have were carried out again, as after a restore from an older backup",
+        "Deletions that this database did not have were carried out again, as after a restore from an older backup",
       ],
     ]);
 
