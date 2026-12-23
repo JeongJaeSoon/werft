@@ -30,6 +30,7 @@ import {
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
 import {
+  answeringAgents,
   conversationGate,
   setConversationRollout,
 } from "./conversation-rollout.ts";
@@ -198,6 +199,23 @@ async function rolloutReceipts() {
   );
   return rows;
 }
+
+test("the agents that answer are the workspace's own whose switch is on", async () => {
+  expect(await answeringAgents(db, ws.id)).toEqual([]);
+  await forceRollout("on");
+  expect(await answeringAgents(db, ws.id)).toEqual([
+    { id: agentId, name: "listener" },
+  ]);
+  expect(await answeringAgents(db, randomUUID())).toEqual([]);
+  await client.query("BEGIN");
+  await client.query("UPDATE agents SET status = 'paused' WHERE id = $1", [
+    agentId,
+  ]);
+  expect(await answeringAgents(db, ws.id)).toEqual([]);
+  await client.query("ROLLBACK");
+  await forceRollout("shadow");
+  expect(await answeringAgents(db, ws.id)).toEqual([]);
+});
 
 // The rollout switch machine: every cell of the
 // value held × the value asked × who asks, each on an agent of its own in one

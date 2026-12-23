@@ -91,7 +91,16 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 ### Give-way threshold and conversation turns
 
 - **Give-way threshold** (1–100%, minimum 1 slot): When one owner (person, agent, or API key) holds more than this share of execution slots and an owner below the threshold is waiting, the heavier owner yields a slot immediately at turn end without waiting out the slot hold time. No work is rejected; changes apply within 10 seconds without interrupting running turns.
-- **Conversation turns**: Reports the concurrency the conversation runtime advertises for its memory and cannot be edited in the UI. To raise it, allocate more memory to the conversation runtime; judgment calls run independently of this count.
+- **Conversation turns**: Reports the concurrency the response server advertises for its memory and cannot be edited in the UI. To raise it, allocate more memory to the response server; judgment calls run independently of this count.
+
+### Response servers screen
+
+A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen with **Response servers** under **System** in the workspace settings menu; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress.
+
+- **Disconnect**: use it when you see a server you do not know, or suspect a server was broken into. The server gets no more turns and its turns in progress end. It stops, and the same Pod or container cannot enroll again. Start a new Pod or container to run it again.
+- **Remove**: removes a disconnected server with no turn in progress from the list. The audit record stays.
+
+When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Overview** and **Usage** pages and this screen name those agents and count the minutes. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace admins).
 
 ## Read execution queue and usage
 
