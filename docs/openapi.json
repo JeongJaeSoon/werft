@@ -62590,6 +62590,20 @@
                         "voided_by_delete"
                       ]
                     },
+                    "waiting": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "retrying",
+                            "late"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "limit": {
                       "anyOf": [
                         {
