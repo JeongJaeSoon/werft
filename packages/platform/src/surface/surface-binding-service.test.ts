@@ -7,11 +7,15 @@ import type {
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
+import type { ChannelGuestsReadable } from "./ports/channel-kind-readable.ts";
 import type {
   SurfaceBindingRecord,
   SurfaceBindingStore,
 } from "./ports/surface-binding-store.ts";
-import { createSurfaceBindingService } from "./surface-binding-service.ts";
+import {
+  createSurfaceBindingService,
+  surfaceBindingView,
+} from "./surface-binding-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000001";
 const AGENT = "019a0000-0000-7000-8000-000000000002";
@@ -35,6 +39,7 @@ function recordOf(
     home: false,
     memoryWritePolicy: "deny",
     agentAccount: false,
+    agentAccountGuestPausedAt: null,
     status: "ready",
     approvedAt: null,
     membership: null,
@@ -46,10 +51,14 @@ function recordOf(
   };
 }
 
+type Guests = Awaited<ReturnType<ChannelGuestsReadable["guestsIn"]>>;
+const NO_GUESTS: ChannelGuestsReadable = { guestsIn: async () => "absent" };
+
 function service(
   kindOf: (channelId: string) => Promise<SurfaceChannelKind>,
   overrides: Partial<SurfaceBindingStore> = {},
   sharing: SlackChannelSharing | null = "internal",
+  guests: Guests = "absent",
 ) {
   const asked: string[] = [];
   const actions: string[] = [];
@@ -80,6 +89,7 @@ function service(
           home: input.home,
           memoryWritePolicy: "deny",
           agentAccount: input.agentAccount ?? false,
+          agentAccountGuestPausedAt: null,
           status: "ready",
           approvedAt: null,
           membership: null,
@@ -137,6 +147,7 @@ function service(
       },
       sharingOf: async () => sharing,
     },
+    guests: { guestsIn: async () => guests },
   });
   return { bindings, asked, stored, actions, reportModes };
 }
@@ -283,8 +294,11 @@ describe("a Slack binding's listen setting (94S-2013)", () => {
   });
 });
 
-describe("a channel's agent account switch (94S-2620)", () => {
-  function recording(sharing: SlackChannelSharing | null) {
+describe("a channel's agent account switch", () => {
+  function recording(
+    sharing: SlackChannelSharing | null,
+    guests: Guests = "absent",
+  ) {
     const sent: unknown[] = [];
     const t = service(
       async () => "public_channel",
@@ -300,6 +314,7 @@ describe("a channel's agent account switch (94S-2620)", () => {
         },
       },
       sharing,
+      guests,
     );
     return { ...t, sent };
   }
@@ -321,24 +336,43 @@ describe("a channel's agent account switch (94S-2620)", () => {
     expect(t.sent).toEqual(["absent"]);
   });
 
+  test("the view says when a guest paused it, and null while it is not", () => {
+    expect(
+      surfaceBindingView(
+        recordOf({
+          agentAccount: true,
+          agentAccountGuestPausedAt: new Date("2026-12-16T09:00:00.000Z"),
+        }),
+      ),
+    ).toMatchObject({
+      agent_account: true,
+      agent_account_guest_paused_at: "2026-12-16T09:00:00.000Z",
+    });
+    expect(surfaceBindingView(recordOf({ agentAccount: true }))).toMatchObject({
+      agent_account_guest_paused_at: null,
+    });
+  });
+
   test("on is saved where Slack says no other organization shares the channel; off is saved without asking", async () => {
     const on = recording("internal");
     expect((await put(on.bindings, true)).slack_binding.agent_account).toBe(
       true,
     );
-    const off = recording(null);
+    const off = recording(null, "present");
     expect((await put(off.bindings, false)).slack_binding.agent_account).toBe(
       false,
     );
     expect([on.sent, off.sent]).toEqual([[true], [false]]);
   });
 
-  test("on is refused by name where the channel is shared, or Slack cannot say, and the store is never reached", async () => {
-    for (const [sharing, reason_code] of [
-      ["external", "agent_account_external_shared"],
-      [null, "sharing_unknown"],
+  test("on is refused by name where the channel is shared or has a guest, or Slack cannot say, and the store is never reached", async () => {
+    for (const [sharing, guests, reason_code] of [
+      ["external", "absent", "agent_account_external_shared"],
+      [null, "absent", "sharing_unknown"],
+      ["internal", "present", "guest_in_channel"],
+      ["internal", "unknown", "guest_unknown"],
     ] as const) {
-      const t = recording(sharing);
+      const t = recording(sharing, guests);
       const refused = await put(t.bindings, true).catch(
         (error: unknown) => error,
       );
@@ -372,6 +406,7 @@ describe("a channel's agent account switch (94S-2620)", () => {
         kindOf: async () => "public_channel",
         sharingOf: async () => "internal",
       },
+      guests: NO_GUESTS,
     });
     expect(await codeOf(put(bindings, true))).toBe("FORBIDDEN");
     expect(reached).toBe(false);
@@ -580,6 +615,7 @@ describe("a private channel waits for one of the agent's admins", () => {
         kindOf: async () => "private_channel",
         sharingOf: async () => "internal",
       },
+      guests: NO_GUESTS,
       join: async (binding) => {
         joined.push(binding.id);
         return { state: "joined", error: null };
@@ -721,6 +757,7 @@ describe("a private channel waits for one of the agent's admins", () => {
         kindOf: async () => "private_channel",
         sharingOf: async () => "internal",
       },
+      guests: NO_GUESTS,
       join: async () => ({
         state: "awaiting_invite",
         error: "channel_not_found",
@@ -850,6 +887,7 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
         kindOf: async () => "private_channel",
         sharingOf: async () => "internal",
       },
+      guests: NO_GUESTS,
     });
     const refused = await bindings
       .reenableSlackBinding(caller, AGENT, "binding-1", { reason: "checked" })

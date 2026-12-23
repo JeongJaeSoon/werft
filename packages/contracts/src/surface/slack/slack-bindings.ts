@@ -51,10 +51,11 @@ export const putSlackBindingRequestSchema = z
     m1_judgments_per_hour: m1JudgmentsPerHourSchema.optional(),
     report_mode: reportModeChoiceSchema.nullable().optional(),
     /**
-     * Whether the channel's MCP calls may use the agent's own account. Missing
-     * keeps the channel's, or is off for a new one. On is refused for the DM
-     * binding and for a channel another organization shares, or that Slack
-     * cannot say is not shared.
+     * Whether the channel's MCP calls may use the agent's own account, set for
+     * this channel alone. Missing keeps the channel's; one never set follows
+     * the agent's `agent_account_public_channels`. On is refused for the DM
+     * binding, for a channel another organization shares, for one with a guest
+     * in it, and where Slack cannot say either.
      */
     agent_account: z.boolean().optional(),
     home: z.boolean().default(false),
@@ -210,6 +211,9 @@ export const SLACK_BINDING_MESSAGES = {
     "외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없어요",
   agentAccountSharingUnknown:
     "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
+  agentAccountGuest: "게스트가 있는 채널에서는 에이전트 계정을 켤 수 없어요",
+  agentAccountGuestUnknown:
+    "Slack에서 이 채널에 게스트가 있는지 확인하지 못해 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
 } as const;
 /** The `details.reason_code` sent with each of those messages. */
 export const SLACK_BINDING_REASON_CODES = {
@@ -226,6 +230,8 @@ export const SLACK_BINDING_REASON_CODES = {
   reasonRequired: "reason_required",
   agentAccountExternal: "agent_account_external_shared",
   agentAccountSharingUnknown: "sharing_unknown",
+  agentAccountGuest: "guest_in_channel",
+  agentAccountGuestUnknown: "guest_unknown",
 } as const satisfies Record<keyof typeof SLACK_BINDING_MESSAGES, string>;
 
 export type PutSlackBindingRequest = z.infer<

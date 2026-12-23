@@ -147,10 +147,12 @@ describe("PUT /v1/agents/{id}/slack-bindings", () => {
     expect(asked).toEqual([true, false]);
   });
 
-  test("turning the agent account on in a shared channel answers 400 with its reason code", async () => {
+  test("turning the agent account on in a shared channel, or one with a guest, answers 400 with its reason code", async () => {
     for (const reason_code of [
       "agent_account_external_shared",
       "sharing_unknown",
+      "guest_in_channel",
+      "guest_unknown",
     ]) {
       const response = await put(
         app({

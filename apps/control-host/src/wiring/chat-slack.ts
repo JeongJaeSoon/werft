@@ -4,6 +4,7 @@
 export {
   agentSlackBotToken,
   authorizeSlackInput,
+  type ChannelGuests,
   classifySlackSendResult,
   composeSlackFinalize,
   createOutboxSlackNoticeSink,
@@ -26,6 +27,7 @@ export {
   createSlackConfigTokens,
   createSlackEventsFinalize,
   createSlackEventsService,
+  createSlackGuestPauseHandler,
   createSlackInstallService,
   createSlackInteractionService,
   createSlackLinkAppService,
@@ -64,6 +66,7 @@ export {
   type SlackChannelRef,
   type SlackChannelSearchService,
   type SlackEventsService,
+  type SlackGuestQuestion,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,

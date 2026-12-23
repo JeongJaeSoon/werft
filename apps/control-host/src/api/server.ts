@@ -855,6 +855,7 @@ const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
+  guests: access.channelGuests,
   join: slackJoin,
   welcome: slackWelcome,
 });

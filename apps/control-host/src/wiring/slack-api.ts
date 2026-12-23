@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type ChannelGuestsReadable,
   type ChannelMemberStore,
   type ChannelSharingReadable,
   type ConversationThreadReader,
@@ -35,17 +36,21 @@ import {
   type SessionStartChannels,
   type SurfaceAppStore,
   type SurfaceBindingStore,
+  type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
+  type SurfacePeopleKindStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import {
   agentSlackBotToken,
+  type ChannelGuests,
   composeSlackFinalize,
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackChannelGuests,
   createSlackChannelJoiner,
   createSlackChannelKinds,
   createSlackChannelMembers,
@@ -67,6 +72,7 @@ import {
   createSlackTokenRevoked,
   createSlackWelcome,
   type SlackChannelMembers,
+  type SlackGuestQuestion,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
@@ -188,6 +194,55 @@ export function wireSlackChannelMembers(deps: {
       ),
     logger: deps.logger,
   });
+}
+
+/**
+ * Whether a channel holds a guest or a person of another organization, from
+ * its cached member list and the install's people kinds, waiting a few
+ * seconds for whichever of them is being read; its own bot API.
+ */
+export function wireSlackChannelGuests(deps: {
+  apiUrl: string;
+  fetch?: typeof fetch;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+  members: ChannelMemberStore;
+  channelMembers: Pick<SlackChannelMembers, "fill" | "idle">;
+  installOf: SurfaceGuestPauseStore["installOf"];
+  people: SurfacePeopleKindStore;
+  logger: StructuredLogger;
+  storageUnavailable?: (error: unknown) => boolean;
+}): ChannelGuestsReadable & {
+  settled(question: SlackGuestQuestion): Promise<ChannelGuests>;
+} {
+  const { channelMembers } = deps;
+  const guests = createSlackChannelGuests({
+    members: deps.members,
+    fillMembers: (ref) => channelMembers.fill(ref),
+    people: deps.people,
+    slack: createSlackBotApi(slackApiOptions(deps)),
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      ),
+    logger: deps.logger,
+    ...(deps.storageUnavailable === undefined
+      ? {}
+      : { storageUnavailable: deps.storageUnavailable }),
+  });
+  const settled = (question: SlackGuestQuestion) =>
+    guests.settledGuests(question, () => channelMembers.idle());
+  return {
+    settled,
+    async guestsIn(workspaceId, agentId, channelId) {
+      const install = await deps.installOf(workspaceId, agentId);
+      return install === null
+        ? "unknown"
+        : settled({ workspaceId, agentId, channelId, ...install });
+    },
+  };
 }
 
 /**

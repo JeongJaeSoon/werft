@@ -28,6 +28,8 @@ export type SlackGuestQuestion = SlackChannelRef & { teamId: string };
 const REFRESH_AHEAD_MS = 10 * 60_000;
 // An install whose read failed is not read again for this long.
 const READ_FAILED_HOLD_MS = 60_000;
+// How long a caller that can wait does, for the lists it needs.
+const SLACK_GUESTS_WAIT_MS = 5_000;
 
 /**
  * Every person of the install's team, page after page, as `slackUserKindOf`
@@ -192,11 +194,43 @@ export function createSlackChannelGuests(deps: {
     }
   }
 
+  async function idle(): Promise<void> {
+    while (reads.size > 0) await Promise.all([...reads.values()]);
+  }
+
   return {
     guests,
     /** Settles once no background read is running. */
-    async idle(): Promise<void> {
-      while (reads.size > 0) await Promise.all([...reads.values()]);
+    idle,
+    /**
+     * `guests` for a caller that can wait: an `unknown` whose lists are being
+     * read is asked again once they are in, for `waitMs` in all.
+     * `membersIdle` settles once the member lists being read are in.
+     */
+    async settledGuests(
+      question: SlackGuestQuestion,
+      membersIdle: () => Promise<void>,
+      waitMs = SLACK_GUESTS_WAIT_MS,
+    ): Promise<ChannelGuests> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let late = false;
+      const deadline = new Promise<void>((done) => {
+        timer = setTimeout(() => {
+          late = true;
+          done();
+        }, waitMs);
+      });
+      try {
+        let answer = await guests(question);
+        // The first read brings the members, the second the people's kinds.
+        for (let read = 0; read < 2 && answer === "unknown" && !late; read++) {
+          await Promise.race([Promise.all([membersIdle(), idle()]), deadline]);
+          answer = await guests(question);
+        }
+        return answer;
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

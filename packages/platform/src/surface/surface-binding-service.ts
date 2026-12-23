@@ -30,6 +30,7 @@ import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
 import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
 import type { ChannelJoinable } from "./ports/channel-joinable.ts";
 import type {
+  ChannelGuestsReadable,
   ChannelKindReadable,
   ChannelSharingReadable,
 } from "./ports/channel-kind-readable.ts";
@@ -100,6 +101,8 @@ export function surfaceBindingView(
     home: record.home,
     memory_write_policy: record.memoryWritePolicy,
     agent_account: record.agentAccount,
+    agent_account_guest_paused_at:
+      record.agentAccountGuestPausedAt?.toISOString() ?? null,
     status: record.status,
     ...(record.approvedAt === null
       ? {}
@@ -140,6 +143,7 @@ export function createSurfaceBindingService(deps: {
   store: SurfaceBindingAdmin &
     Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
   channels: ChannelKindReadable & ChannelSharingReadable;
+  guests: ChannelGuestsReadable;
   /** Joins a bound channel; absent where no bot token can be read. */
   join?: ChannelJoinable;
   welcome?: Pick<AgentWelcomable, "welcome">;
@@ -271,7 +275,8 @@ export function createSurfaceBindingService(deps: {
       // new binding that names no setting starts at mention. Unknown, the
       // save goes on: what is held is judged again on every post. The agent's
       // account is for the agent's own people, so it is turned on only where
-      // Slack says no other organization shares the channel.
+      // Slack says no other organization shares the channel and no guest is
+      // in it.
       const sharing =
         request.channel_id === null ||
         (request.listen !== undefined &&
@@ -290,6 +295,21 @@ export function createSurfaceBindingService(deps: {
             ? "agentAccountExternal"
             : "agentAccountSharingUnknown",
         );
+      }
+      if (request.agent_account === true && request.channel_id !== null) {
+        const guests = await deps.guests.guestsIn(
+          caller.ownerId,
+          agentId,
+          request.channel_id,
+        );
+        if (guests !== "absent") {
+          throw bindingError(
+            "BAD_REQUEST",
+            guests === "present"
+              ? "agentAccountGuest"
+              : "agentAccountGuestUnknown",
+          );
+        }
       }
       const externalShared = sharing === "external";
       if (externalShared && request.listen === "free") {

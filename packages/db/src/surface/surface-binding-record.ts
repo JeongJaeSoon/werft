@@ -66,8 +66,22 @@ export function isLiveConflict(error: unknown): boolean {
 }
 
 /**
- * The switch as a save writes it: unsent keeps the channel's (a new row takes
- * the column's default, off), and it is never turned on where Slack last said
+ * Whether a channel's agent account is on, as SQL over `surface_bindings`: as
+ * an admin set the channel, or, on a public channel no one set, as the agent's
+ * "every public channel" says. Never where Slack last said another
+ * organization shares the channel. A guest's pause is apart from this.
+ */
+export const agentAccountOn = () => sql<boolean>`(
+  NOT ${surfaceBindings.externalShared}
+  AND COALESCE(${surfaceBindings.agentAccount},
+    ${surfaceBindings.surfaceKind} = 'public_channel' AND (
+      SELECT a.agent_account_public_channels FROM agents a
+      WHERE a.id = ${surfaceBindings.agentId}),
+    false))`;
+
+/**
+ * The switch as a save writes it: unsent keeps the channel's (a new row is
+ * set by no one), and it is never turned on where Slack last said
  * another organization shares the channel. Turning it on is the one thing that
  * ends a pause a guest caused; any other save leaves the pause as it is.
  */
@@ -156,6 +170,8 @@ export const bindingColumns = {
   ceilingDisclosure: surfaceBindings.ceilingDisclosure,
   home: surfaceBindings.home,
   memoryWritePolicy: surfaceBindings.memoryWritePolicy,
+  agentAccount: agentAccountOn(),
+  agentAccountGuestPausedAt: surfaceBindings.agentAccountGuestPausedAt,
   status: surfaceBindings.status,
   approvedAt: surfaceBindings.approvedAt,
   membershipState: surfaceBindings.membership,

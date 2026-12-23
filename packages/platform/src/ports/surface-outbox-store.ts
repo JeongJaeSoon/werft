@@ -93,7 +93,8 @@ import type {
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them.
+ * operator run that widened them; and the one telling a channel that a guest
+ * paused its agent account, keyed once per pause.
  * `listen_change`: Werft's own line, in the thread of a proposal, telling that
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
@@ -103,7 +104,8 @@ import type {
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`).
+ * person and run of lowered launches (`isolationLoweredDmKey`), or once per
+ * person and guest pause of a channel's agent account.
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card
@@ -391,6 +393,11 @@ export type SurfaceOutboxBody = {
    * its [Block] names and its link opens.
    */
   docker_agent_id?: string;
+  /**
+   * On an `agent_admin_dm` about a channel's agent account: the agent whose
+   * channel settings its link opens.
+   */
+  channels_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
    * for runs ignored in a row: the routine its [Turn back on] names.

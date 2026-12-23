@@ -111,8 +111,17 @@ export type SurfaceBindingRecord = {
   ceiling: SurfaceCeiling;
   home: boolean;
   memoryWritePolicy: MemoryWritePolicy;
-  /** Whether the channel's MCP calls may use the agent's own account. */
+  /**
+   * Whether the channel's MCP calls may use the agent's own account: as an
+   * admin set the channel, or as the agent's "every public channel" says of a
+   * public channel no one set. Never where another organization shares it.
+   */
   agentAccount: boolean;
+  /**
+   * When a guest in the channel paused `agentAccount`; null while not. Only
+   * an admin's turn-on ends it.
+   */
+  agentAccountGuestPausedAt: Date | null;
   status: SurfaceBindingStatus;
   approvedAt: Date | null;
   /** Null until Slack was asked; always null on the DM binding. */
@@ -247,8 +256,8 @@ export interface SurfaceBindingStore {
     /** Absent keeps the channel's; null, or a new channel, picks none. */
     reportMode?: ReportModeChoice | null;
     /**
-     * Absent keeps the channel's; a new channel starts without the agent's
-     * account. True is refused on a channel seen shared with another
+     * Absent keeps the channel's; a new channel follows the agent's "every
+     * public channel". True is refused on a channel seen shared with another
      * organization.
      */
     agentAccount?: boolean;

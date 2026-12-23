@@ -171,6 +171,7 @@ export function agentOf(
     packages_enabled: row.packagesEnabled,
     security_level: row.securityLevel as Agent["security_level"],
     docker_policy: row.dockerPolicy as Agent["docker_policy"],
+    agent_account_public_channels: row.agentAccountPublicChannels,
     dm_enabled: row.dmEnabled,
     model_migration_failure: null,
     ownerless,
@@ -954,6 +955,26 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             docker = input.dockerPolicy;
           }
         }
+        let account: boolean | null = null;
+        if (input.agentAccountPublicChannels !== undefined) {
+          const flipped = await tx
+            .update(agents)
+            .set({
+              agentAccountPublicChannels: input.agentAccountPublicChannels,
+              updatedAt: DB_NOW,
+            })
+            .where(
+              and(
+                eq(agents.id, agent.id),
+                sql`${agents.agentAccountPublicChannels} IS DISTINCT FROM ${input.agentAccountPublicChannels}`,
+              ),
+            )
+            .returning({ id: agents.id });
+          if (flipped.length > 0) {
+            changed = true;
+            account = input.agentAccountPublicChannels;
+          }
+        }
         if (input.card !== undefined) {
           const [latest] = await tx
             .select({ versionNo: max(agentVersions.versionNo) })
@@ -1036,10 +1057,16 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(packages === null && level === null && docker === null
+            ...(packages === null &&
+            level === null &&
+            docker === null &&
+            account === null
               ? {}
               : {
                   result: {
+                    ...(account === null
+                      ? {}
+                      : { agent_account_public_channels: account }),
                     ...(docker === null
                       ? {}
                       : {

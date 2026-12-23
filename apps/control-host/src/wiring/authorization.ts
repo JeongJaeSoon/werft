@@ -7,7 +7,9 @@ import {
   createPostgresPermissionStore,
   createPostgresSessionShareStore,
   createPostgresSlackGuestSetting,
+  createPostgresSlackPeopleKindStore,
   createPostgresSurfaceBindingStore,
+  createPostgresSurfaceGuestPauseStore,
   createPostgresTeamStore,
   type Database,
 } from "@werft-ai/db";
@@ -22,6 +24,7 @@ import { isStorageUnavailable } from "../api/app.ts";
 import {
   type SecretStoreSource,
   slackApiOptions,
+  wireSlackChannelGuests,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
 
@@ -65,9 +68,22 @@ export function wireAuthorization(deps: {
     storageUnavailable: isStorageUnavailable,
     logger,
   });
+  const guestPauses = createPostgresSurfaceGuestPauseStore(db);
   return {
     authorization,
     channelMembers,
+    guestPauses,
+    channelGuests: wireSlackChannelGuests({
+      ...slackApiOptions(deps),
+      appStore: deps.appStore,
+      secrets: deps.secrets,
+      members,
+      channelMembers,
+      installOf: guestPauses.installOf,
+      people: createPostgresSlackPeopleKindStore(db),
+      storageUnavailable: isStorageUnavailable,
+      logger,
+    }),
     permissionReader,
     permissions: createPermissionService({
       authorization,

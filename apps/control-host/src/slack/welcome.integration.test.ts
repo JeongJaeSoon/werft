@@ -250,6 +250,7 @@ async function installedAgent(
       }),
       sharingOf: async () => "internal",
     },
+    guests: { guestsIn: async () => "absent" },
     join,
     welcome,
   });

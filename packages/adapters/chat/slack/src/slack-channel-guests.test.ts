@@ -399,6 +399,29 @@ describe("Slack channel guests", () => {
     expect(await t.warm("team")).toBe("absent");
   });
 
+  test("a caller that waits is told from the first question, both lists read behind it; one Slack keeps waiting is told unknown", async () => {
+    const t = setup(
+      { U0MEMBER: MEMBER, U0GUEST: { teamId: TEAM, isRestricted: true } },
+      { team: ["U0MEMBER"], open: ["U0MEMBER", "U0GUEST"] },
+    );
+    const settled = (name: string, waitMs?: number) =>
+      t.guests.settledGuests(t.refOf(name), () => t.members.idle(), waitMs);
+    expect(await settled("team")).toBe("absent");
+    expect(await settled("open")).toBe("present");
+
+    const slow = setup({ U0MEMBER: MEMBER }, { team: ["U0MEMBER"] });
+    slow.slack.rateLimit("users.list", 30, 0, 1);
+    expect(
+      await slow.guests.settledGuests(
+        slow.refOf("team"),
+        () => slow.members.idle(),
+        20,
+      ),
+    ).toBe("unknown");
+    slow.wake();
+    await slow.guests.idle();
+  });
+
   test("Slack's 429 on users.list waits out its Retry-After and reads on from the same page; unknown meanwhile", async () => {
     const people: Record<string, FakeSlackUser> = {};
     for (let i = 0; i < 450; i += 1) people[`U0P${i}`] = MEMBER;
