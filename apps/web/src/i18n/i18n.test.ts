@@ -99,6 +99,11 @@ import {
 } from "./budget-time-zone.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
+import {
+  conversationRuntimesEn,
+  conversationRuntimesJa,
+  conversationRuntimesKo,
+} from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
@@ -467,6 +472,7 @@ describe("i18n", () => {
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",
     "waits.next.connection",
+    "agent.followUps.reason.provider_refused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
@@ -777,6 +783,7 @@ describe("i18n", () => {
       ko: [
         slackKo,
         commonKo,
+        conversationRuntimesKo,
         shellKo,
         authKo,
         homeKo,
@@ -849,6 +856,7 @@ describe("i18n", () => {
       ja: [
         slackJa,
         commonJa,
+        conversationRuntimesJa,
         shellJa,
         authJa,
         homeJa,
@@ -921,6 +929,7 @@ describe("i18n", () => {
       en: [
         slackEn,
         commonEn,
+        conversationRuntimesEn,
         shellEn,
         authEn,
         homeEn,

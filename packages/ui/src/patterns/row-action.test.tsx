@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
 
-const { render } = await setupDom();
+const { render, fireEvent } = await setupDom();
 const { RowAction } = await import("../index.ts");
 
 const FLOOR = "min-w-[var(--werft-row-action-button-min-width)]";
@@ -15,6 +15,22 @@ describe("RowAction", () => {
     expect(button.getAttribute("data-size")).toBe("sm");
     expect(button.className).toContain("border-border");
     expect(button.className).toContain(FLOOR);
+  });
+
+  test("두 번 누름의 둘째 클릭은 받지 않는다", () => {
+    let pressed = 0;
+    const { getByRole } = render(
+      <RowAction
+        onClick={() => {
+          pressed += 1;
+        }}
+      >
+        연결 해제
+      </RowAction>,
+    );
+    fireEvent.click(getByRole("button"), { detail: 1 });
+    fireEvent.click(getByRole("button"), { detail: 2 });
+    expect(pressed).toBe(1);
   });
 
   test("danger와 default를 받는다", () => {

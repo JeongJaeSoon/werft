@@ -17,10 +17,8 @@ export const readByOutsider = ({
   slackUserId,
   judgedKind,
 }: Reader): SQL<boolean> => sql<boolean>`(
-  EXISTS (SELECT 1 FROM surface_bindings b
-    WHERE b.installation_id = ${installationId}
-      AND b.external_surface_id = ${channelId}
-      AND b.external_shared)
+  -- A channel not heard to be internal is one others may read.
+  NOT ${channelInside(installationId, channelId)}
   OR EXISTS (SELECT 1 FROM slack_people_kinds k
     WHERE k.installation_id = ${installationId}
       AND k.slack_user_id = ${slackUserId}
@@ -30,15 +28,14 @@ export const readByOutsider = ({
 
 /**
  * Whether a line everyone in the place reads is known to be read by members
- * alone. In a channel a sharing never heard, no list of who is in it (a void
- * empties the list) or a person of no kind is not that.
+ * alone. In a channel no list of who is in it (a void empties the list) or a
+ * person of no kind is not that.
  */
 export const readByMembersAlone = (reader: Reader): SQL<boolean> => {
   const { installationId, channelId, judgedKind } = reader;
   return sql<boolean>`(coalesce(${judgedKind} = 'member', false)
     AND NOT ${readByOutsider(reader)}
-    AND ${channelInside(installationId, channelId)}
-    AND (${channelId} LIKE 'D%' OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+    AND (left(${channelId}, 1) = 'D' OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
         WHERE mc.installation_id = ${installationId}
           AND mc.channel_id = ${channelId}
           AND cardinality(mc.member_ids) > 0

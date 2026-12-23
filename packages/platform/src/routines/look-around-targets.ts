@@ -54,21 +54,25 @@ export type LookAroundProposal = {
   target: LookAroundTargetKey;
   state: TaskProposalState;
   expiresAt: number;
+  /** When a person started its task; null when none opened. */
+  startedAt: number | null;
 };
 
-/** Work running now that a look-around target led to. */
+/** Work a look-around target led to, not closed yet. */
 export type LookAroundOpenWork = { target: LookAroundTargetKey };
 
 export type LookAroundProposalSkip =
   | "open_proposal"
   | "open_work"
-  | "expired_without_change";
+  | "expired_without_change"
+  | "started_without_change";
 
 /**
  * Why not to propose `target` now, or null to go ahead. `changedAt` is when
- * the target last changed, as its place reports it; after an expired proposal
- * only a change made later than it expired is a reason to propose again. A
- * row still `open` past its time counts as expired, before any pass closes it.
+ * the target last changed, as its place reports it; after a proposal that
+ * expired or was started, only a change made later than that is a reason to
+ * propose again. A row still `open` past its time counts as expired, before
+ * any pass closes it.
  */
 export function lookAroundProposalSkip(input: {
   target: LookAroundTargetKey;
@@ -80,18 +84,19 @@ export function lookAroundProposalSkip(input: {
   if (input.openWork.some((w) => w.target === input.target)) {
     return "open_work";
   }
-  let lastExpiry: number | null = null;
+  let lastExpiry = Number.NEGATIVE_INFINITY;
+  let lastStart = Number.NEGATIVE_INFINITY;
   for (const proposal of input.proposals) {
     if (proposal.target !== input.target) continue;
     const expired =
       proposal.state === "expired" ||
       (proposal.state === "open" && input.now >= proposal.expiresAt);
     if (proposal.state === "open" && !expired) return "open_proposal";
-    if (expired && (lastExpiry === null || proposal.expiresAt > lastExpiry)) {
-      lastExpiry = proposal.expiresAt;
+    if (expired) lastExpiry = Math.max(lastExpiry, proposal.expiresAt);
+    if (proposal.startedAt !== null) {
+      lastStart = Math.max(lastStart, proposal.startedAt);
     }
   }
-  return lastExpiry !== null && input.changedAt <= lastExpiry
-    ? "expired_without_change"
-    : null;
+  if (input.changedAt <= lastStart) return "started_without_change";
+  return input.changedAt <= lastExpiry ? "expired_without_change" : null;
 }

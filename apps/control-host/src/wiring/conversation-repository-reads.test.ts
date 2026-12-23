@@ -89,6 +89,8 @@ function wired() {
       sharingObservedAt: new Date(NOW - 60_000),
     } as ConversationChannelBinding | null,
     slack: "internal" as "internal" | "external",
+    /** What the binding heard while Slack was asked; null for nothing. */
+    heardMeanwhile: null as "internal" | "external" | null,
   };
   const issued: unknown[] = [];
   const receipts: GitHubGateReceipt[] = [];
@@ -167,6 +169,7 @@ function wired() {
     gate,
     store: {
       channelBinding: async () => state.binding,
+      markInternalRead: async () => true,
       recordRepositoryRead: async (_turnId, place) => {
         places.push(place);
         return "recorded";
@@ -188,7 +191,7 @@ function wired() {
       bindings: {
         recordExternalShared: async (agentId, channelId, shared) => {
           written.push([agentId, channelId, shared]);
-          return true;
+          return state.heardMeanwhile ?? (shared ? "external" : "internal");
         },
       },
     }),
@@ -290,6 +293,21 @@ describe("wireConversationRepositoryReads", () => {
     expect(w.places).toEqual([]);
   });
 
+  test("a share heard while Slack was still answering that there is none refuses the read that asked", async () => {
+    const w = wired();
+    w.state.binding = {
+      channelId: "C1",
+      externalShared: false,
+      sharingObservedAt: null,
+    };
+    w.state.heardMeanwhile = "external";
+    expect(await w.readFile()).toEqual({
+      outcome: "refused",
+      reason: "external_shared_channel",
+    });
+    expect(w.issued).toEqual([]);
+  });
+
   test("Slack's word from 4 minutes 59 seconds ago is not asked again, and nothing is written", async () => {
     const w = wired();
     w.state.binding = {
@@ -371,7 +389,13 @@ describe("wireConversationReads", () => {
         true,
       );
       topicSessionChecks.ended(turnId, true);
-      last = { turnId, ended: true, sources: [], overflow: false };
+      last = {
+        turnId,
+        ended: true,
+        sources: [],
+        overflow: false,
+        readInternal: false,
+      };
       return {
         started: out.fresh_input.text,
         notice: out.instructions_notice?.split("\n\n")[1],

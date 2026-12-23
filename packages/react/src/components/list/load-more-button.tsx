@@ -19,8 +19,8 @@ export interface LoadMoreButtonProps {
 
 /** The body rows of the tables in `scope`; header rows hold no cells. */
 function bodyRows(scope: HTMLElement): HTMLElement[] {
-  return [...scope.querySelectorAll<HTMLElement>("[role=row]")].filter(
-    (row) => row.querySelector("[role=cell]") !== null,
+  return [...scope.querySelectorAll<HTMLElement>("tr, [role=row]")].filter(
+    (row) => row.querySelector("td, [role=cell]") !== null,
   );
 }
 

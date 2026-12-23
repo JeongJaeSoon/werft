@@ -1,6 +1,6 @@
 {
-  "id": "3f3ca95e-986c-4e8b-b5c2-83d933d4fb40",
-  "prevId": "d48e973b-7e2c-4340-86f5-117e0eab140a",
+  "id": "7a5caa35-3a12-45e2-a0ac-21b78132c805",
+  "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8355,6 +8355,13 @@
           "notNull": false,
           "default": "'{}'::text[]"
         },
+        "read_internal": {
+          "name": "read_internal",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "repository_reads_closed_at": {
           "name": "repository_reads_closed_at",
           "type": "timestamp with time zone",
@@ -10394,7 +10401,7 @@
         },
         "conversation_follow_ups_end_reason_check": {
           "name": "conversation_follow_ups_end_reason_check",
-          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','conversation_off','budget_refused','waits_for_person','server_down','thread_quiet')"
+          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','channel_shared','sharing_unconfirmed','conversation_off','budget_refused','provider_refused','waits_for_person','server_down','thread_quiet')"
         },
         "conversation_follow_ups_asked_by_check": {
           "name": "conversation_follow_ups_asked_by_check",
@@ -11123,7 +11130,7 @@
         },
         "task_proposals_withdrawn_check": {
           "name": "task_proposals_withdrawn_check",
-          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed'))"
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed','unposted'))"
         },
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
@@ -17076,6 +17083,32 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.applied_deletion_records": {
+      "name": "applied_deletion_records",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.memory_candidate_releases": {
       "name": "memory_candidate_releases",
       "schema": "",
@@ -18458,7 +18491,7 @@
         },
         "memory_revisions_erased_check": {
           "name": "memory_revisions_erased_check",
-          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
+          "value": "(\"memory_revisions\".\"erased_by\" IS NULL OR \"memory_revisions\".\"erased_at\" IS NOT NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",
@@ -19035,7 +19068,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','channel_shared','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -28431,6 +28464,12 @@
         "reported_at": {
           "name": "reported_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

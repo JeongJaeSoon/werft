@@ -1,17 +1,19 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
   slackNoticeText,
   type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  ConversationTaskDraft,
-  SurfaceOutboxWriter,
+import {
+  type ConversationTaskDraft,
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+  type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { startsOf } from "./conversation-proposals.ts";
 import { noticeLocale } from "./notice-locale.ts";
 
 export const lookAroundPostKey = (runId: string) => `look_around_post:${runId}`;
@@ -34,12 +36,28 @@ type Owed = {
   post_ts: string | null;
 };
 
-/** A card's words: the draft's goal, and how a person would know it is done. */
-export function lookAroundCardText(
-  locale: UserLocale,
-  draft: ConversationTaskDraft,
-): string {
-  return `${draft.goal}\n\n${SLACK_NOTICE_MESSAGES[locale].lookAroundDoneWhen} ${draft.doneWhen}`;
+/** What the channel reads of a draft: never how its task ends. */
+const offered = (draft: ConversationTaskDraft) => draft.offer ?? draft.goal;
+
+/**
+ * Withdraws the open proposals whose card, or the post it was to go under,
+ * Slack did not take: nobody saw them, and an open one would keep a later run
+ * from proposing the same thing. One held back for who shares the channel
+ * stays, as does one whose send may have reached Slack: `missing_ts` is one
+ * Slack took without naming its post.
+ */
+async function withdrawUnposted(db: Database): Promise<void> {
+  await db.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'unposted'
+    FROM slack_outbox o
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND o.dedupe_key IN ('look_around_proposal:' || p.id::text,
+        'look_around_post:' || p.routine_run_id::text)
+      AND o.status = 'failed'
+      AND coalesce(o.error_code, '') NOT IN ('missing_ts',
+        ${LOOK_AROUND_CHANNEL_SHARED_CODE},
+        ${LOOK_AROUND_SHARING_UNCONFIRMED_CODE})`);
 }
 
 /**
@@ -56,6 +74,7 @@ export function createPostgresLookAroundPosts(
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): (limit: number) => Promise<void> {
   return async (limit) => {
+    await withdrawUnposted(db);
     const owed = rowsOf<Owed>(
       await db.execute(sql`
         SELECT p.id, p.routine_run_id AS run_id, p.draft, p.workspace_id,
@@ -103,8 +122,9 @@ export function createPostgresLookAroundPosts(
           kind: "look_around_proposal",
           threadTs,
           body: {
-            text: lookAroundCardText(locale, row.draft),
+            text: offered(row.draft),
             proposal_id: row.id,
+            starts: startsOf(row.draft, threadTs !== ""),
             locale,
           },
           dedupeKey: lookAroundProposalKey(row.id),
@@ -114,9 +134,9 @@ export function createPostgresLookAroundPosts(
         continue;
       }
       // Every proposal of the run asks for the one post: its key keeps it one.
-      const goals = owed
+      const offers = owed
         .filter((other) => other.run_id === row.run_id)
-        .map((other, index) => `${index + 1}. ${other.draft.goal}`);
+        .map((other, index) => `${index + 1}. ${offered(other.draft)}`);
       const heading = slackNoticeText(locale, {
         message: "lookAroundPostHeading",
         count: row.run_count,
@@ -125,7 +145,7 @@ export function createPostgresLookAroundPosts(
         ...place,
         kind: "look_around_post",
         threadTs: "",
-        body: { text: [heading, "", ...goals].join("\n"), locale },
+        body: { text: [heading, "", ...offers].join("\n"), locale },
         dedupeKey: lookAroundPostKey(row.run_id),
       });
     }

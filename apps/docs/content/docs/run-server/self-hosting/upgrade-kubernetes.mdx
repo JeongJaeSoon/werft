@@ -73,14 +73,14 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. 지금 대화 런타임이 떠 있는 설치는 제어 영역 교체 전에 런타임을 먼저 내리고 종료를 기다린다(최대 `165`초).
+3. 지금 응답 서버가 떠 있는 설치는 제어 영역 교체 전에 런타임을 먼저 내리고 종료를 기다린다(최대 `165`초).
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
   && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
-4. 제어 영역을 교체한다. 여기서는 대화 런타임을 두지 않고(`--set conversationRuntime.enabled=false`), `2`단계에서 새 worker 이미지로 띄운다.
+4. 제어 영역을 교체한다. 여기서는 응답 서버를 두지 않고(`--set conversationRuntime.enabled=false`), `2`단계에서 새 worker 이미지로 띄운다.
 
 ```bash
 KNOWN='{}'
@@ -253,9 +253,9 @@ api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초,
 
 Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
 
-### 대화 런타임이 기본으로 켜지는 릴리스
+### 응답 서버가 기본으로 켜지는 릴리스 [#대화-런타임이-기본으로-켜지는-릴리스]
 
-`conversationRuntime.enabled`의 기본값이 `true`가 되었다. 값을 두지 않은 설치는 올리면 대화 런타임 Pod가 새로 뜬다. 런타임은 시작할 때 api에 등록해 자기 bearer를 받는다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 위 단계 순서가 이미 api(제어 영역)를 런타임보다 먼저 올린다.
+`conversationRuntime.enabled`의 기본값이 `true`가 되었다. 값을 두지 않은 설치는 올리면 응답 서버 Pod가 새로 뜬다. 런타임은 시작할 때 api에 등록해 자기 bearer를 받는다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 위 단계 순서가 이미 api(제어 영역)를 런타임보다 먼저 올린다.
 
 - 메모리 요청이 런타임 몫만큼 늘어난다(기본 `2560Mi`). 자리가 없으면 런타임 Pod가 Pending으로 남는다. 네임스페이스의 ResourceQuota나 LimitRange에 걸리면 Pod 생성이 거절되고 `helm --wait`가 실패할 수 있다.
 - Secret에 넣을 값이 없다. `CONVERSATION_RUNTIME_TOKEN`은 이제 선택 값이고, 이미 둔 설치는 그대로 동작한다.

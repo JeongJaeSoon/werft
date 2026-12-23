@@ -26,7 +26,6 @@ import {
   deleteChannelSummary,
   holdChannelSummary,
 } from "../conversations/channel-summaries.ts";
-import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
@@ -39,7 +38,10 @@ import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { createPostgresM1JudgmentStore } from "./m1-judgments.ts";
+import {
+  createPostgresM1JudgmentStore,
+  requestReplyJudgment,
+} from "./m1-judgments.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 

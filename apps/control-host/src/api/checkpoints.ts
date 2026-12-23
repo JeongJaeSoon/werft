@@ -7,8 +7,10 @@ import {
   createCheckpointHistorySource,
   createPostgresCheckpointStore,
   createPostgresExtensionBundleStore,
+  forgetLostCheckpointsAtStart,
+  hasUncollectedCheckpoint,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, type StructuredLogger } from "@werft-ai/observability";
 import {
   type CheckpointHistorySource,
   type CheckpointProtocol,
@@ -413,7 +415,10 @@ export function extensionBundleSource(
   };
 }
 
-/** Where bundle tars live: the checkpoint bucket, or nowhere when it is off. */
+/**
+ * Where bundle tars and deletion records live: the checkpoint bucket, or
+ * nowhere when it is off.
+ */
 export function extensionBundleObjects(
   config: CheckpointStorageConfig | "disabled",
 ) {
@@ -656,6 +661,29 @@ export async function checkpointObjectsAtStart(
   } finally {
     client.destroy();
   }
+}
+
+/** checkpointObjectsAtStart on the API's own database, saying what it gave up. */
+export async function giveUpLostCheckpointsAtStart(
+  config: CheckpointStorageConfig,
+  db: Database,
+  logger: Pick<StructuredLogger, "warn">,
+): Promise<void> {
+  const lost = await checkpointObjectsAtStart(config, {
+    hasUncollectedCheckpoint: () => hasUncollectedCheckpoint(db),
+    forget: (stillLost) =>
+      forgetLostCheckpointsAtStart(db, new Date(), stillLost),
+  });
+  if (lost === undefined) return;
+  logger.warn(
+    "The object store came back empty, so the checkpoints it held were given up at start (CHECKPOINT_OBJECTS_LOST=forget); the recovery_required sessions wait for a recovery decision",
+    {
+      bucket: config.bucket,
+      sessions: lost.held.length + lost.unchanged.length,
+      recovery_required: lost.held,
+      unchanged: lost.unchanged,
+    },
+  );
 }
 
 /**

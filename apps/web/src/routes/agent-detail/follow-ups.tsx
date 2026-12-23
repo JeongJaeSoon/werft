@@ -73,8 +73,11 @@ const REASON_LABEL = {
   agent_stopped: "agent.followUps.reason.agent_stopped",
   no_admin: "agent.followUps.reason.no_admin",
   channel_unreachable: "agent.followUps.reason.channel_unreachable",
+  channel_shared: "agent.followUps.reason.channel_shared",
+  sharing_unconfirmed: "agent.followUps.reason.sharing_unconfirmed",
   conversation_off: "agent.followUps.reason.conversation_off",
   budget_refused: "agent.followUps.reason.budget_refused",
+  provider_refused: "agent.followUps.reason.provider_refused",
   waits_for_person: "agent.followUps.reason.waits_for_person",
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",
@@ -302,6 +305,7 @@ function TurnOffButton({
         name,
         time: new Date(lineOf(watch).created_at).toLocaleString(locale),
       })}
+      once={true}
       onClick={onClick}
     >
       {t("waits.off")}

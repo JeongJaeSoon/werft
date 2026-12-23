@@ -277,7 +277,7 @@ Kubernetes 설치의 worker는 실행 격리 수준에 따라 다른 runtime에�
 
 설치는 worker가 뜰 가장 낮은 수준도 정한다. Helm chart에서는 `worker.lowestIsolation`(기본 `reduced`), Docker Compose에서는 `EXECUTION_WORKER_LOWEST_ISOLATION`이다. 이보다 낮은 에이전트의 세션은 이 수준으로 올려 띄우고, 에이전트의 수준은 그대로이며 계획에는 설치가 정했다고 남는다. 이 수준의 runtime이 설치에 없어 그보다 약한 runtime으로만 뜰 수 있는 세션은 worker를 띄우지 않고 위와 같이 줄에 남는다. `highest`로 정하고 `worker.vm.runtimeClassName`을 비우면 전용 VM이 표준 runtime으로 내려가는 길도 막혀 모든 세션이 기다리고, `standard` 이상으로 정한 Docker Compose 설치도 그렇다. chart는 이 경우를 `helm install`과 `helm upgrade` 출력에 경고로 적는다. 다른 runtime 값과 같이 Helm 설치에서는 `api.extraEnv`, `scheduler.extraEnv`, `config.limits`에 `EXECUTION_WORKER_LOWEST_ISOLATION`을 적으면 렌더를 거절한다.
 
-실행 격리 수준은 worker에 적용된다. 대화 런타임 Pod는 명령을 돌리는 도구가 없고, 에이전트의 수준과 무관하게 표준 runtime(gVisor)으로 돈다. 전용 VM 수준의 runtime으로는 띄우지 않는다. `worker.runtimeClassName`을 비운 설치에서는 이 Pod도 노드의 기본 runtime으로 돈다. 가장 낮은 수준을 `highest`로 정해도 이 Pod는 그대로다.
+실행 격리 수준은 worker에 적용된다. 응답 서버 Pod는 명령을 돌리는 도구가 없고, 에이전트의 수준과 무관하게 표준 runtime(gVisor)으로 돈다. 전용 VM 수준의 runtime으로는 띄우지 않는다. `worker.runtimeClassName`을 비운 설치에서는 이 Pod도 노드의 기본 runtime으로 돈다. 가장 낮은 수준을 `highest`로 정해도 이 Pod는 그대로다.
 
 chart는 RuntimeClass를 만들지 않고 이름만 받는다. 어느 수준도 NetworkPolicy를 대신하지 않으므로 worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다. 설치 값에 적은 이름이 클러스터에 없으면 worker Pod 생성이 거절돼 세션이 시작되지 않으며, 더 낮은 수준으로 조용히 낮춰 띄우지 않는다. scheduler와 `isolationCheck.enabled`(기본 켬)가 켜진 설치는 설치·업그레이드 뒤 격리 확인 Job이 표준 수준의 runtime(값이 비면 노드의 기본 runtime)으로 한 번 돌고, `worker.vm.runtimeClassName`을 채웠으면 그 runtime으로 한 번 더 돈다. 두 값의 준비물과 이름 규칙, EKS 노드 안내는 [Kubernetes 설치의 더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)를 따른다.
 
