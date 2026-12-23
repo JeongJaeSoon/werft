@@ -2,6 +2,7 @@ import type { SessionReader } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
+import { resultParts } from "./result-parts.ts";
 import {
   pendingRequests,
   sessions,
@@ -64,11 +65,11 @@ export async function auditHiddenTitles(
 }
 
 /**
- * The stored instruction and end reason of the session's turns named, by turn
- * id. Every other read leaves them out once Slack deleted the instruction;
- * only an audit read asks here.
+ * The stored instruction, end reason and answer of the session's turns named,
+ * by turn id. Every other read leaves them out once Slack deleted the
+ * instruction; only an audit read asks here.
  */
-async function auditDeletedTexts(
+async function auditStoredTexts(
   db: Database,
   ownerId: string,
   sessionId: string,
@@ -80,6 +81,7 @@ async function auditDeletedTexts(
       sequence: turns.sequence,
       message: turns.message,
       terminalReason: turns.terminalReason,
+      resultJson: turns.resultJson,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
@@ -91,9 +93,13 @@ async function auditDeletedTexts(
       ),
     );
   return new Map(
-    rows.map(({ sequence, message, terminalReason }) => [
+    rows.map(({ sequence, message, terminalReason, resultJson }) => [
       String(sequence),
-      { message, terminal_reason: terminalReason },
+      {
+        message,
+        terminal_reason: terminalReason,
+        result: resultParts(resultJson).result,
+      },
     ]),
   );
 }
@@ -147,12 +153,12 @@ export const auditReads = (
   db: Database,
 ): Pick<
   SessionReader,
-  "auditHiddenTitles" | "auditDeletedTexts" | "auditAnsweredInSlack"
+  "auditHiddenTitles" | "auditStoredTexts" | "auditAnsweredInSlack"
 > => ({
   auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>
     auditAnsweredInSlack(db, ownerId, sessionId, turnIds),
   auditHiddenTitles: (ownerId, sessionIds) =>
     auditHiddenTitles(db, ownerId, sessionIds),
-  auditDeletedTexts: (ownerId, sessionId, turnIds) =>
-    auditDeletedTexts(db, ownerId, sessionId, turnIds),
+  auditStoredTexts: (ownerId, sessionId, turnIds) =>
+    auditStoredTexts(db, ownerId, sessionId, turnIds),
 });

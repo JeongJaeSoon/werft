@@ -15764,6 +15764,16 @@
                       "default": false,
                       "description": "True when `audit_slack_text_hidden` emptied `message`.",
                       "type": "boolean"
+                    },
+                    "result": {
+                      "default": null,
+                      "description": "The agent's answer, as `getTurn` gives it. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null while the turn has none, and from a server before the field.",
+                      "anyOf": [
+                        {},
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -15786,7 +15796,8 @@
                     "ended_at",
                     "context",
                     "timing",
-                    "message_hidden"
+                    "message_hidden",
+                    "result"
                   ],
                   "additionalProperties": false
                 }

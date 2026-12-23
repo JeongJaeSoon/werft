@@ -11337,6 +11337,11 @@ export interface components {
                      * @default false
                      */
                     message_hidden: boolean;
+                    /**
+                     * @description The agent's answer, as `getTurn` gives it. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null while the turn has none, and from a server before the field.
+                     * @default null
+                     */
+                    result: unknown | null;
                 }[];
                 next_cursor: string | null;
             };

@@ -49,16 +49,29 @@ function auditRead(
       },
       reader: {
         listTurns: async () => ({ items, next_cursor: null }),
-        auditDeletedTexts: async (
+        auditStoredTexts: async (
           _owner: string,
           _session: string,
           ids: string[],
         ) =>
           new Map(
-            ids.map((id) => [
-              id,
-              { message: "deleted in Slack", terminal_reason: "because" },
-            ]),
+            ids.map((id) => {
+              const read = items.find((item) => item.turn_id === id);
+              return [
+                id,
+                read?.source_deleted_at
+                  ? {
+                      message: "deleted in Slack",
+                      terminal_reason: "because",
+                      result: "answer",
+                    }
+                  : {
+                      message: read?.message,
+                      terminal_reason: null,
+                      result: "answer",
+                    },
+              ];
+            }),
           ),
         auditAnsweredInSlack: async () => new Map(answered),
         auditHiddenTitles: async (_owner: string, ids: string[]) => {
@@ -133,6 +146,22 @@ test("an audit read shows what Slack deleted, unless the setting hides it", asyn
     message_hidden: true,
     terminal_reason: "because",
   });
+});
+
+test("the agent's answer stays while Slack instructions are hidden", async () => {
+  const answer = await auditRead(new Set([SESSION]), [
+    ...LINK_ITEMS,
+    deletedTurn,
+  ]).read;
+  expect(
+    answer.turns.items.map((item) => [item.message_hidden, item.result]),
+  ).toEqual([
+    [true, "answer"],
+    [true, "answer"],
+    [false, "answer"],
+    [true, "answer"],
+    [true, "answer"],
+  ]);
 });
 
 test("where answers were typed decides over the turn's channel", async () => {

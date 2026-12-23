@@ -203,7 +203,7 @@ function setup(options: {
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
-      auditDeletedTexts: unreached,
+      auditStoredTexts: unreached,
       auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },

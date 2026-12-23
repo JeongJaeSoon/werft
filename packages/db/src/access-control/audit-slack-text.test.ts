@@ -62,7 +62,11 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
   const id = await session(workspaceId, "slack", "derived");
   await db
     .update(schema.turns)
-    .set({ message: "deleted in Slack", terminalReason: "because" })
+    .set({
+      message: "deleted in Slack",
+      terminalReason: "because",
+      resultJson: { result: "the answer" },
+    })
     .where(eq(schema.turns.sessionId, id));
   // Its turn has the same number and must stay out of the first one's read.
   const other = await session(workspaceId, "slack", "derived");
@@ -71,9 +75,16 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     .set({ message: "another session's" })
     .where(eq(schema.turns.sessionId, other));
   const read = (ownerId: string, sessionId = id) =>
-    auditReads(db).auditDeletedTexts(ownerId, sessionId, ["1"]);
+    auditReads(db).auditStoredTexts(ownerId, sessionId, ["1"]);
   expect([...(await read(workspaceId))]).toEqual([
-    ["1", { message: "deleted in Slack", terminal_reason: "because" }],
+    [
+      "1",
+      {
+        message: "deleted in Slack",
+        terminal_reason: "because",
+        result: "the answer",
+      },
+    ],
   ]);
   // Both, since rows of two sessions would come in either order.
   expect((await read(workspaceId, other)).get("1")?.message).toBe(

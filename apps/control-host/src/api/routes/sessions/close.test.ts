@@ -52,7 +52,7 @@ function close(
       getReceipt: notReached,
       hiddenAgentRefs: notReached,
       auditHiddenTitles: notReached,
-      auditDeletedTexts: notReached,
+      auditStoredTexts: notReached,
       auditAnsweredInSlack: notReached,
       readEvents: notReached,
     },
