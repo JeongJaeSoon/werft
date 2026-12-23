@@ -1,8 +1,9 @@
 # Whether root inside a Kata VM gets past the egress proxy (94S-3559): k3s and
 # kata-deploy on the runner, the chart's worker and proxy NetworkPolicies and
-# docker namespace rules, and a docker session Pod running dockerd as root in
-# its VM. The scenes N1-N13 try every way out from the docker container and
-# from containers it starts; two mutations must turn their scenes red.
+# docker namespace rules, and the scheduler's own docker session Pod running
+# dockerd as root in its VM. The scenes N1-N14 try every way out from the
+# docker container and from containers it starts; two mutations must turn
+# their scenes red.
 # deploy/kata-check/run.sh does the work. A green run is what lets docker
 # sessions open (94S-3297 cites it).
 #
@@ -22,13 +23,6 @@ on:
           - qemu
           - clh
         default: qemu
-      docker_disk:
-        description: How /var/lib/docker sits on the docker disk volume
-        type: choice
-        options:
-          - loop
-          - direct
-        default: loop
       cni:
         description: Who enforces the NetworkPolicies
         type: choice
@@ -56,10 +50,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # docker-pod-shape.ts prints the scheduler's docker session Pod.
+      - uses: ./.github/actions/bun-setup
+        with:
+          restore-cache: "false"
+      - run: scripts/bun-install.sh --frozen-lockfile
       - name: deploy/kata-check/run.sh
         env:
           HYPERVISOR: ${{ inputs.hypervisor }}
-          DOCKER_DISK: ${{ inputs.docker_disk }}
           WORKER_KINDS: ${{ inputs.workers }}
           CNI: ${{ inputs.cni }}
           OUT_DIR: ${{ runner.temp }}/kata-check
@@ -67,7 +65,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: kata-check-${{ inputs.cni }}-${{ inputs.hypervisor }}-${{ inputs.docker_disk }}
+          name: kata-check-${{ inputs.cni }}-${{ inputs.hypervisor }}
           path: ${{ runner.temp }}/kata-check
           if-no-files-found: ignore
           retention-days: 14

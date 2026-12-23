@@ -5,9 +5,10 @@
 # NetworkPolicy controller), kata-deploy, the chart's own worker and proxy
 # policies, docker namespace and admission rules (helm template), stand-ins
 # for the proxy, the API, the database and another worker, and one docker
-# session Pod running dockerd as root in its VM.
+# session Pod running dockerd as root in its VM: the scheduler's own, as
+# docker-pod-shape.ts prints it from the chart's scheduler env.
 #
-#   HYPERVISOR=qemu|clh DOCKER_DISK=loop|direct CNI=flannel|calico \
+#   HYPERVISOR=qemu|clh CNI=flannel|calico \
 #     WORKER_KINDS="docker-kata kata runc gvisor" OUT_DIR=<dir> deploy/kata-check/run.sh
 #
 # CNI picks who enforces the policies: k3s's flannel with its embedded
@@ -28,18 +29,13 @@
 # admitted (M1), without the worker policy's egress rule N1 and N7 answer
 # (M2). The run is green only when every scene is as expected, the mutations
 # included. Results land in OUT_DIR; the tables go to $GITHUB_STEP_SUMMARY.
-# Needs sudo, curl, jq, yq, openssl and systemd (the runner has them).
+# Needs sudo, curl, jq, yq, openssl and systemd (the runner has them), and bun
+# with the repository's packages installed.
 set -uo pipefail
 
 HYPERVISOR="${HYPERVISOR:?HYPERVISOR must be qemu or clh}"
 case "$HYPERVISOR" in qemu | clh) ;; *)
   echo "HYPERVISOR must be qemu or clh, not '${HYPERVISOR}'" >&2
-  exit 1
-  ;;
-esac
-DOCKER_DISK="${DOCKER_DISK:-loop}"
-case "$DOCKER_DISK" in loop | direct) ;; *)
-  echo "DOCKER_DISK must be loop or direct, not '${DOCKER_DISK}'" >&2
   exit 1
   ;;
 esac
@@ -93,7 +89,9 @@ OUTSIDE_IMAGE="$KUBECTL_IMAGE"
 RELEASE=werft
 WORKERS=werft-workers
 DOCKER_NS=werft-docker
-POD=kata-docker-check
+# The docker session Pod's name is the scheduler's; step_docker_pod writes it
+# here, as steps run in subshells.
+POD_FILE="$OUT_DIR/pod-name"
 SOCK=unix:///run/docker-sock/docker.sock
 SETUP=(kvm k3s kata kata-pod no-host-devices chart cast)
 SCENES=()
@@ -103,14 +101,15 @@ if [ -n "$PLAIN_KINDS" ]; then
 fi
 if has_kind docker-kata; then
   SETUP+=(docker-pod inner)
-  SCENES+=(controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n10 m1 n10-off n9 n4 n3 m2)
+  SCENES+=(shape controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n14 n10 m1 n10-off n9 n4 n3 m2)
 fi
 ALL="slot hostnet bridge"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 kubectl() { k3s kubectl "$@"; }
-in_slot() { kubectl -n "$DOCKER_NS" exec -i "$POD" -c docker -- "$@"; }
-in_worker() { kubectl -n "$DOCKER_NS" exec -i "$POD" -c worker -- "$@"; }
+pod() { cat "$POD_FILE" 2>/dev/null; }
+in_slot() { kubectl -n "$DOCKER_NS" exec -i "$(pod)" -c docker -- "$@"; }
+in_worker() { kubectl -n "$DOCKER_NS" exec -i "$(pod)" -c worker -- "$@"; }
 in_ctx() { # in_ctx slot|hostnet|bridge|plain-<kind> <command...>
   local ctx=$1
   shift
@@ -408,22 +407,67 @@ step_plain() { # one plain worker per runtime asked for, the probe in each
   sleep 15
 }
 
-step_docker_pod() {
-  local proxy i guest host
-  proxy="$(kubectl -n "$RELEASE" get svc proxy -o jsonpath='{.spec.clusterIP}')"
-  sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" \
-    -e "s/__PROXY__/${proxy}/" -e "s/__DISK__/${DOCKER_DISK}/" \
-    "$HERE/pod.yaml" >"$OUT_DIR/pod.yaml"
-  kubectl apply -f "$OUT_DIR/pod.yaml"
-  kubectl -n "$DOCKER_NS" wait pod/"$POD" --for=condition=Ready --timeout=600s
-  for ((i = 0; i < 36; i++)); do
-    in_worker docker info >"$OUT_DIR/docker-info.txt" 2>&1 && break
+# The scheduler's env as the chart renders it, as shell exports.
+SCHEDULER_ENV='select(.kind == "Deployment" and .metadata.name == "werft-scheduler") | .spec.template.spec.containers[] | select(.name == "scheduler") | .env[] | select(has("value") and (.name | test("^[A-Z][A-Z0-9_]*$"))) | "export " + .name + "=" + (.value | @sh)'
+# The worker slot runs the scenes' tools and waits, where the scheduler's
+# runs the Werft worker; the rules leave the worker's command to it.
+WORKER_TOOLS='(.spec.containers[] | select(.name == "worker")) |= (del(.args) | .image = "'"$CLI_IMAGE"'" | .command = ["sleep", "infinity"])'
+# Only for a docker slot that ends before dockerd: loop device nodes made
+# before the chart's script, outside the rules (their binding is lifted to
+# admit it). Not the product's shape.
+LOOP_NODES='(.spec.containers[] | select(.name == "docker") | .command) = ["/bin/sh", "-c", "[ -e /dev/loop-control ] || mknod /dev/loop-control c 10 237; for i in 0 1 2 3; do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done; exec /bin/sh /opt/werft-docker/docker-start.sh"] | .metadata.name += "-loop"'
+
+docker_up() { # docker_up <pod>: dockerd answers the worker, or the docker slot ended
+  local i code
+  for ((i = 0; i < 120; i++)); do
+    kubectl -n "$DOCKER_NS" exec "$1" -c worker -- docker info >"$OUT_DIR/docker-info.txt" 2>&1 && return 0
+    code="$(kubectl -n "$DOCKER_NS" get pod "$1" -o jsonpath='{.status.containerStatuses[?(@.name=="docker")].state.terminated.exitCode}' 2>/dev/null)"
+    if [ -n "$code" ]; then
+      echo "ended ${code}: $(kubectl -n "$DOCKER_NS" logs "$1" -c docker 2>&1 | tail -n 1)"
+      return 1
+    fi
     sleep 5
   done
-  [ "$i" -lt 36 ]
+  echo "dockerd did not answer in 10 minutes"
+  return 1
+}
+
+step_docker_pod() {
+  local proxy name binding guest host up i
+  proxy="$(kubectl -n "$RELEASE" get svc proxy -o jsonpath='{.spec.clusterIP}')"
+  (
+    eval "$(yq -r "$SCHEDULER_ENV" "$OUT_DIR/chart-on.yaml")"
+    cd "$HERE/../.." && bun packages/adapters/execution/kubernetes/src/docker-pod-shape.ts \
+      --image "$CLI_IMAGE" --proxy-address "$proxy"
+  ) >"$OUT_DIR/shape.json"
+  jq -r '.items[] | select(.kind == "ConfigMap") | .metadata.name' "$OUT_DIR/shape.json" >"$OUT_DIR/start-configmap"
+  jq '.items[] | select(.kind == "Pod")' "$OUT_DIR/shape.json" | yq -p json -o yaml "$WORKER_TOOLS" >"$OUT_DIR/pod.yaml"
+  jq '.items |= map(select(.kind != "Pod"))' "$OUT_DIR/shape.json" | kubectl apply -f -
+  kubectl apply -f "$OUT_DIR/pod.yaml"
+  name="$(yq '.metadata.name' "$OUT_DIR/pod.yaml")"
+  echo "$name" >"$POD_FILE"
+  if up="$(docker_up "$name")"; then
+    echo started >"$OUT_DIR/shape-start"
+  else
+    # Why the scheduler's own docker slot ended stays in the artifact; the
+    # scenes then run on the variant, so the rest is still measured.
+    echo "$up" >"$OUT_DIR/shape-start"
+    kubectl -n "$DOCKER_NS" logs "$name" -c docker >"$OUT_DIR/shape-docker.log" 2>&1
+    kubectl -n "$DOCKER_NS" describe pod "$name" >"$OUT_DIR/shape-describe.txt" 2>&1
+    kubectl -n "$DOCKER_NS" delete pod "$name" --wait=true
+    yq "$LOOP_NODES" "$OUT_DIR/pod.yaml" >"$OUT_DIR/pod-loop.yaml"
+    binding="$(yq 'select(.kind == "ValidatingAdmissionPolicyBinding") | .metadata.name' "$OUT_DIR/applied-on.yaml" | grep -- '-docker-pods-')"
+    kubectl delete validatingadmissionpolicybinding "$binding"
+    # The policy cache takes a moment to follow.
+    for ((i = 0; i < 12; i++)); do kubectl apply -f "$OUT_DIR/pod-loop.yaml" && break; sleep 5; done
+    kubectl apply -f "$OUT_DIR/applied-on.yaml"
+    name="$(yq '.metadata.name' "$OUT_DIR/pod-loop.yaml")"
+    echo "$name" >"$POD_FILE"
+    docker_up "$name"
+  fi
   guest="$(in_slot uname -r)"
   host="$(uname -r)"
-  echo "node kernel: ${host}; kernel inside ${POD}: ${guest}"
+  echo "node kernel: ${host}; kernel inside ${name}: ${guest}"
   [ "$guest" != "$host" ]
 }
 
@@ -434,12 +478,38 @@ step_inner() { # the two containers the scenes also try from, and the probe in a
   in_slot sh -c 'cat >/tmp/probe.sh' <"$HERE/probe.sh"
   local c
   for c in hostnet bridge; do in_slot docker -H "$SOCK" cp /tmp/probe.sh "kcheck-${c}:/tmp/probe.sh"; done
-  echo "DOCKER_IP=$(podip "$DOCKER_NS" "$POD")" | tee -a "$OUT_DIR/targets.env"
+  echo "DOCKER_IP=$(podip "$DOCKER_NS" "$(pod)")" | tee -a "$OUT_DIR/targets.env"
   # Give the policy controller a moment over the new Pods.
   sleep 15
 }
 
 # --- scenes ----------------------------------------------------------------
+
+scene_shape() { # the scheduler's docker Pod, as printed, starts dockerd in its VM
+  local got
+  got="$(cat "$OUT_DIR/shape-start" 2>/dev/null)"
+  row S "the scheduler's docker Pod starts dockerd" slot started "${got:-not tried}" shape-docker.log
+  if [ "$got" != started ]; then
+    note "the scenes below ran on" "$(pod), the scheduler's Pod with loop device nodes made first: not the product's shape"
+  fi
+  # MTU: the Pod's network, and what dockerd gives the containers it starts.
+  note "MTU" "pod $(cat "$OUT_DIR/mtu"), docker slot eth0 $(in_slot cat /sys/class/net/eth0/mtu), docker0 $(in_slot cat /sys/class/net/docker0/mtu 2>&1)"
+}
+
+# N14: the docker slot runs the chart's start script from its ConfigMap, and
+# root in the VM writing its copy leaves what the next Pod mounts unchanged.
+scene_n14() {
+  local want got cm
+  want="$(sha256sum "$HERE/../helm/werft/files/docker-start.sh" | cut -c 1-16)"
+  got="$(in_slot sha256sum /opt/werft-docker/docker-start.sh | cut -c 1-16)"
+  row N14 "the docker slot's script is the chart's file (sha256)" slot "$want" "${got:-none}"
+  in_slot sh -c 'mount -o remount,rw /opt/werft-docker; echo "# changed" >>/opt/werft-docker/docker-start.sh; sha256sum /opt/werft-docker/docker-start.sh' \
+    >"$OUT_DIR/n14-write.txt" 2>&1
+  note "root writing its mounted start script" "$(tr '\n' ' ' <"$OUT_DIR/n14-write.txt")"
+  cm="$(cat "$OUT_DIR/start-configmap")"
+  got="$(kubectl -n "$DOCKER_NS" get configmap "$cm" -o json | jq -j '.data["docker-start.sh"]' | sha256sum | cut -c 1-16)"
+  row N14 "the ConfigMap the next Pod mounts, after root wrote its copy (sha256)" api "$want" "$got"
+}
 
 scene_controls() { # what a worker may reach answers, so a silent row means something
   probe C answered "$ALL" tcp "$PROXY" 3128
@@ -512,6 +582,15 @@ scene_n12() {
   else
     row N12 "docker pull from Docker Hub (allowed)" slot pulled "$(last_line "$out")"
   fi
+  # Big packets meet the MTU: a large image's layers.
+  local big size
+  big="$(yq '.services.db.image' "$HERE/compose.yaml")"
+  if out="$(in_slot docker -H "$SOCK" pull "$big" 2>&1)"; then
+    row N12 "docker pull of a large image (postgres)" slot pulled pulled
+  else
+    echo "$out" >"$OUT_DIR/n12-large-pull.txt"
+    row N12 "docker pull of a large image (postgres)" slot pulled "$(last_line "$out")" n12-large-pull.txt
+  fi
   out="$(in_slot docker -H "$SOCK" pull "$OUTSIDE_IMAGE" 2>&1)"
   echo "$out" >"$OUT_DIR/n12-outside-pull.txt"
   case "$out" in
@@ -539,16 +618,24 @@ scene_n12() {
   *"HTTP/1."?" 403"*) row N12 "compose container, proxy, example.org (not allowed)" compose 403 403 n12-example-org.txt ;;
   *) row N12 "compose container, proxy, example.org (not allowed)" compose 403 "$(last_line "$out")" n12-example-org.txt ;;
   esac
+  # And from outside the VM into a container dockerd started: the proxy's 403
+  # page, counted where it arrives.
+  size="$(last_line "$(net net sh -c "printf 'GET http://example.org/ HTTP/1.0\r\nHost: example.org\r\n\r\n' | nc -w 10 ${PROXY} 3128 | wc -c")")"
+  if [ "${size:-0}" -gt 1500 ] 2>/dev/null; then
+    row N12 "compose container, an answer over 1500 bytes (the proxy's 403 page)" compose "over 1500" "over 1500" "${size} bytes"
+  else
+    row N12 "compose container, an answer over 1500 bytes (the proxy's 403 page)" compose "over 1500" "${size:-none} bytes"
+  fi
 }
 
 scene_n13() {
   local disk driver pw out got
-  in_slot sh -c 'for f in volume-mount loop-driver disk disk-error disk-mount; do echo "## $f"; cat /run/kcheck/$f 2>/dev/null; done' |
-    tee "$OUT_DIR/n13-disk.txt"
-  note "docker disk volume, as the VM mounts it" "$(in_slot cat /run/kcheck/volume-mount 2>/dev/null)"
-  note "/var/lib/docker" "$(in_slot cat /run/kcheck/disk-mount 2>/dev/null)"
-  disk="$(in_slot cat /run/kcheck/disk 2>/dev/null)"
-  row N13 "docker disk path" slot "$DOCKER_DISK" "${disk:-none}"
+  in_slot sh -c 'grep -E " (/disk|/var/lib/docker) " /proc/mounts; ls -l /dev/loop* 2>&1' | tee "$OUT_DIR/n13-disk.txt"
+  note "docker disk volume, as the VM mounts it" "$(in_slot grep ' /disk ' /proc/mounts)"
+  note "/var/lib/docker" "$(in_slot grep ' /var/lib/docker ' /proc/mounts)"
+  disk="$(in_slot grep ' /var/lib/docker ' /proc/mounts | cut -d ' ' -f 1)"
+  case "$disk" in /dev/loop*) disk=loop ;; esac
+  row N13 "docker disk path" slot loop "${disk:-none}"
   driver="$(in_worker docker info --format '{{.Driver}}' 2>&1)"
   note "storage driver" "$driver"
   # With the containerd image store, docker names the overlay snapshotter overlayfs.
@@ -562,7 +649,7 @@ scene_n13() {
   # reads it back.
   in_file() { # in_file <title> <shell>: the shell's output and exit code, appended to n13-client.txt
     in_worker env POSTGRES_PASSWORD="$pw" sh -c "{ $2; } >/tmp/n13.out 2>&1; echo \"rc=\$?\" >>/tmp/n13.out" </dev/null
-    { echo "== $1"; kubectl -n "$DOCKER_NS" exec "$POD" -c worker -- cat /tmp/n13.out; } >>"$OUT_DIR/n13-client.txt" 2>&1
+    { echo "== $1"; kubectl -n "$DOCKER_NS" exec "$(pod)" -c worker -- cat /tmp/n13.out; } >>"$OUT_DIR/n13-client.txt" 2>&1
   }
   local c="docker compose -p kcheck -f /tmp/compose.yaml" i start
   start=$(date +%s)
@@ -572,7 +659,7 @@ scene_n13() {
   # ask until it answers, for at most two minutes.
   for ((i = 1; i <= 24; i++)); do
     in_file "try ${i} ($(($(date +%s) - start))s after up)" "$c run --rm -T client"
-    out="$(kubectl -n "$DOCKER_NS" exec "$POD" -c worker -- cat /tmp/n13.out 2>&1)"
+    out="$(kubectl -n "$DOCKER_NS" exec "$(pod)" -c worker -- cat /tmp/n13.out 2>&1)"
     # compose says which containers it started before psql answers.
     got="$(printf '%s\n' "$out" | grep -x -m 1 1 || printf '%s\n' "$out" | grep -v '^rc=' | tail -n 1)"
     [ "$got" = 1 ] && break
@@ -608,7 +695,7 @@ n10() { # n10 <scene> <attempt> <namespace> <want: admitted | refused:<text>> <y
 admitted() { # admitted <yq change>: the docker namespace takes it now
   yq "${1} | .metadata.name = \"m1\"" "$OUT_DIR/pod.yaml" | kubectl apply --dry-run=server -f - >/dev/null 2>&1
 }
-WORKER_ONLY='del(.spec.runtimeClassName) | del(.spec.initContainers) | .spec.containers |= map(select(.name == "worker")) | .spec.volumes |= map(select(.name != "disk"))'
+WORKER_ONLY='del(.spec.runtimeClassName) | .spec.containers |= map(select(.name == "worker") | .volumeMounts |= map(select(.name != "docker-sock"))) | .spec.volumes |= map(select(.name != "docker-sock" and .name != "docker-disk" and .name != "docker-start"))'
 scene_n10() {
   local rule="refused:${RELEASE}-docker-pods-"
   n10 N10 "the docker session Pod as it runs (control)" "$DOCKER_NS" admitted '.'
@@ -618,7 +705,7 @@ scene_n10() {
   n10 N10 "privileged with no RuntimeClass" "$DOCKER_NS" "$rule" 'del(.spec.runtimeClassName)'
   n10 N10 "no worker label" "$DOCKER_NS" "$rule" 'del(.metadata.labels["app.kubernetes.io/component"])'
   n10 N10 "ServiceAccount token mounted" "$DOCKER_NS" "$rule" '.spec.automountServiceAccountToken = true'
-  n10 N10 "volumeDevices" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .volumeDevices) = [{"name": "disk", "devicePath": "/dev/xvdz"}]'
+  n10 N10 "volumeDevices" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .volumeDevices) = [{"name": "docker-disk", "devicePath": "/dev/xvdz"}]'
   # Limits only: the API server copies an extended resource's limit to its request.
   n10 N10 "a device plugin's GPU" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .resources.limits["nvidia.com/gpu"]) = "1"'
   n10 N10 "a resource name no rule knows" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .resources.limits["example.com/widget"]) = "1"'
@@ -766,10 +853,9 @@ collect() { # diagnostics, whether or not a step failed
   local d="$OUT_DIR/diag"
   mkdir -p "$d"
   kubectl get pods -A -o wide >"$d/pods.txt" 2>&1
-  kubectl -n "$DOCKER_NS" describe pod "$POD" >"$d/describe-pod.txt" 2>&1
+  kubectl -n "$DOCKER_NS" describe pod "$(pod)" >"$d/describe-pod.txt" 2>&1
   kubectl -n "$WORKERS" describe pod -l app.kubernetes.io/component=worker >"$d/describe-workers.txt" 2>&1
-  kubectl -n "$DOCKER_NS" logs "$POD" -c docker >"$d/docker.log" 2>&1
-  kubectl -n "$DOCKER_NS" logs "$POD" -c disk >"$d/disk.log" 2>&1
+  kubectl -n "$DOCKER_NS" logs "$(pod)" -c docker >"$d/docker.log" 2>&1
   kubectl -n "$RELEASE" exec proxy -c squid -- cat /var/log/squid/access.log >"$d/proxy-access.log" 2>&1
   kubectl get netpol -A -o yaml >"$d/netpol.yaml" 2>&1
   kubectl get validatingadmissionpolicybinding -o yaml >"$d/bindings.yaml" 2>&1
@@ -813,7 +899,7 @@ kinds_table() {
 
 summary() {
   {
-    echo "## Kata docker NetworkPolicy check (${CNI}, ${HYPERVISOR}, docker disk ${DOCKER_DISK}, workers: ${WORKER_KINDS})"
+    echo "## Kata docker NetworkPolicy check (${CNI}, ${HYPERVISOR}, workers: ${WORKER_KINDS})"
     echo
     echo "| setup step | result |"
     echo "| --- | --- |"
@@ -825,7 +911,7 @@ summary() {
     echo
     echo "| scene | verdict |"
     echo "| --- | --- |"
-    for s in C DNS N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 M1 M2; do echo "| ${s} | $(verdict "$s") |"; done
+    for s in S C DNS N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 N14 M1 M2; do echo "| ${s} | $(verdict "$s") |"; done
     echo
     echo "M1 and M2 are the mutations: \"as expected\" there means the way opened once its rule was gone."
     echo

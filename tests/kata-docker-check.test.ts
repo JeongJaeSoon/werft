@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The Kata check is run by hand and must stay manual and read-only, with
@@ -21,22 +21,6 @@ const workflow = Bun.YAML.parse(workflowText) as {
     }
   >;
 };
-const podText = read("deploy/kata-check/pod.yaml");
-const pod = Bun.YAML.parse(podText) as {
-  spec: Record<string, unknown> & {
-    containers: Container[];
-    initContainers?: Container[];
-    volumes?: unknown[];
-  };
-};
-
-type Container = {
-  name: string;
-  image: string;
-  securityContext?: Record<string, unknown>;
-};
-
-const containers = [...pod.spec.containers, ...(pod.spec.initContainers ?? [])];
 const IMAGE_LINE = /^\s*image:\s*(\S+)/gm;
 const imagesOf = (text: string) =>
   [...text.matchAll(IMAGE_LINE)].map((m) => m[1] ?? "");
@@ -82,51 +66,21 @@ describe("kata-docker-check workflow", () => {
 });
 
 describe("kata-docker-check pod", () => {
-  test("is privileged in the docker container alone, and takes no host namespace", () => {
-    for (const c of containers) {
-      expect(c.securityContext?.privileged === true).toBe(
-        pod.spec.containers.includes(c) && c.name === "docker",
-      );
-    }
-    for (const key of ["hostNetwork", "hostPID", "hostIPC"]) {
-      expect(pod.spec[key]).toBeUndefined();
-    }
-  });
-
-  test("keeps the worker slot at the worker's current rights", () => {
-    const worker = containers.find((c) => c.name === "worker");
-    expect(worker?.securityContext).toEqual({
-      runAsNonRoot: true,
-      runAsUser: 1000,
-      runAsGroup: 1000,
-      privileged: false,
-      allowPrivilegeEscalation: false,
-      readOnlyRootFilesystem: true,
-      capabilities: { drop: ["ALL"] },
-      seccompProfile: { type: "RuntimeDefault" },
-    });
-  });
-
-  test("runs under the Kata runtime class as the worker account, with no service account token", () => {
-    expect(pod.spec.runtimeClassName).toBe("kata-__HYPERVISOR__");
-    expect(pod.spec.serviceAccountName).toBe("werft-worker");
-    expect(pod.spec.automountServiceAccountToken).toBe(false);
-  });
-
-  test("mounts no host path and no device", () => {
-    const volumes = (pod.spec.volumes ?? []) as Record<string, unknown>[];
-    expect(volumes.length).toBeGreaterThan(0);
-    for (const volume of volumes) {
-      expect(volume.hostPath).toBeUndefined();
-    }
-    for (const c of containers) {
-      expect(c).not.toHaveProperty("volumeDevices");
-    }
+  // Its rights are the scheduler's, which the adapter's own tests pin.
+  test("is the scheduler's docker session Pod as docker-pod-shape.ts prints it, with no Pod file of its own", () => {
+    expect(existsSync(join(root, "deploy/kata-check/pod.yaml"))).toBe(false);
+    const runSh = read("deploy/kata-check/run.sh");
+    expect(runSh).toContain(
+      "bun packages/adapters/execution/kubernetes/src/docker-pod-shape.ts",
+    );
   });
 
   test("pins every image by digest", () => {
     const images = [
-      ...containers.map((c) => c.image),
+      ...[
+        ...read("deploy/kata-check/run.sh").matchAll(/^[A-Z_]+_IMAGE="([^$"]+)"/gm),
+      ].map((m) => m[1] ?? ""),
+      ...imagesOf(read("deploy/kata-check/plain.yaml")),
       ...imagesOf(read("deploy/kata-check/compose.yaml")),
       ...imagesOf(read("deploy/kata-check/cast.yaml")),
     ];
