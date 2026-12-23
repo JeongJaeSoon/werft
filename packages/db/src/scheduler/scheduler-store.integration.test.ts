@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { hashWorkerToken } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   acquireSchedulerPassLock,
   createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -20,6 +22,7 @@ import {
   planLaunchFor,
   TEST_QUEUE,
 } from "../testing/launches.ts";
+import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
  * Real PostgreSQL only: PGlite has a single connection, so it cannot show
@@ -147,6 +150,113 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
     expect((await store.inspectDemand({ limit: 0 })).activeExecutionCount).toBe(
       10,
     );
+  }, 60_000);
+
+  test("a warm worker given to two sessions, retired and asking for one, all at once, goes to one session or is retired, and claims only the one it was given", async () => {
+    const store = createPostgresSchedulerStore(db, {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      connectForLock: () => pool.connect(),
+    });
+    const work = createPostgresWorkerUnitOfWork(db);
+    const inLine = async () => {
+      const id = crypto.randomUUID();
+      await db.insert(sessions).values({
+        ...sessionPinColumns(),
+        branch: "main",
+        id,
+        ownerId: "warm-race",
+        repoUrl: "https://example.invalid/repo.git",
+        repositoryId: "repo-a",
+      });
+      await db.insert(turns).values({
+        message: "hi",
+        sequence: 1,
+        sessionId: id,
+        status: "queued",
+      });
+      await db.insert(unassignedSessions).values({ sessionId: id });
+      await planLaunchFor(db, id);
+      return id;
+    };
+    const ways = new Set<string>();
+    for (let round = 0; round < 20; round += 1) {
+      const both = [await inLine(), await inLine()];
+      const warm = await store.reserveWarm({
+        ...SPEC,
+        backend: "local_docker",
+        now: new Date(),
+        runtime: "standard",
+        slotLimit: 1_000,
+        warmSeats: 1,
+      });
+      if (!warm) throw new Error("no warm launch reserved");
+      const ref = { executionId: warm.executionId, generation: 0 };
+      const nonce = await store.issueBootstrapNonce(ref);
+      const claim = () =>
+        work.claimAtomic({
+          attemptId: `att-${crypto.randomUUID()}`,
+          settingsGeneration: null,
+          unsettledRepositoryIds: new Set(),
+          unsettledConnectionIds: new Set(),
+          budget: { costUsd: 1_000, tokens: null },
+          credentialHash: hashWorkerToken(crypto.randomUUID()),
+          credentialTtlMs: 60_000,
+          egress: {
+            providerHash: hashWorkerToken(crypto.randomUUID()),
+            repositoryHash: hashWorkerToken(crypto.randomUUID()),
+            objectStoreHash: hashWorkerToken(crypto.randomUUID()),
+            bindingsOf: () => ({
+              provider: "provider",
+              repository: "repository",
+              object_store: "sessions/s/",
+            }),
+          },
+          executionGeneration: ref.generation,
+          executionId: ref.executionId,
+          leaseTtlMs: 60_000,
+          nonceHash: hashWorkerToken(nonce),
+          now: new Date(),
+          runnable: testClaimCatalog([
+            {
+              repositoryId: "repo-a",
+              url: "https://example.invalid/repo.git",
+              branch: "main",
+            },
+          ]),
+        });
+      const give = (sessionId: string) =>
+        store.giveWarm({
+          ...SPEC,
+          backend: "local_docker",
+          launchPlan: { installed: { standard: true, highest: false } },
+          now: new Date(),
+          sessionId,
+        });
+      const [first, second, retired, ...claims] = await Promise.all([
+        give(both[0] as string),
+        give(both[1] as string),
+        // Later in some rounds, so each side wins some.
+        Bun.sleep(round % 4).then(() => store.retireWarm(warm.executionId)),
+        claim(),
+        claim(),
+      ]);
+
+      const given = [first, second].filter((launch) => launch !== null);
+      expect(given).toHaveLength(retired ? 0 : 1);
+      ways.add(retired ? "retired" : "given");
+      for (const answer of claims) {
+        if ("binding" in answer) {
+          expect<string | undefined>(answer.binding.sessionId).toBe(
+            given[0]?.sessionId,
+          );
+        }
+      }
+      await confirmExecutionGone(db, warm.executionId, new Date());
+      await db
+        .delete(unassignedSessions)
+        .where(inArray(unassignedSessions.sessionId, both));
+    }
+    expect([...ways]).toContain("given");
   }, 60_000);
 
   test("recordStillRunning does not wait on a row another transaction holds, and the next call records it", async () => {

@@ -17,6 +17,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import fc from "fast-check";
 import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -219,7 +220,7 @@ const launchOf = async (sessionId: string) =>
       .where(eq(workerLaunches.sessionId, sessionId))
   ).at(-1);
 
-beforeEach(async () => {
+async function freshInstallation() {
   client = await migratedPGlite();
   db = drizzle(client, {
     logger: {
@@ -242,7 +243,9 @@ beforeEach(async () => {
       off: () => undefined,
     }),
   });
-});
+}
+
+beforeEach(freshInstallation);
 
 afterEach(async () => {
   await client.close();
@@ -636,4 +639,74 @@ describe("when the nodes have no room", () => {
     for (const pod of backend.pods.values()) pod.seen = {};
     expect((await warmPass(2)).warmStarted).toHaveLength(2);
   });
+});
+
+describe("in any order of passes, sessions, settings and losses", () => {
+  const SLOTS = 2;
+  const event = fc.oneof(
+    { weight: 4, arbitrary: fc.constantFrom(0, 1, 2) },
+    {
+      weight: 5,
+      arbitrary: fc.constantFrom("session", "warm dies", "no room", "room"),
+    },
+  );
+
+  test("no more stand than the seats, each serves one session once, and none leaves a row or a Pod behind", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(event, { minLength: 4, maxLength: 9 }),
+        async (events) => {
+          await client.close();
+          await freshInstallation();
+          const inLine: string[] = [];
+          for (const step of events) {
+            if (step === "session") inLine.push(await sessionInLine());
+            if (step === "warm dies") {
+              for (const pod of backend.warm()) {
+                pod.seen = { exitCode: 1, state: "terminated" };
+              }
+            }
+            if (step === "no room") backend.startsAs = NO_ROOM;
+            if (step === "room") {
+              backend.startsAs = {};
+              for (const pod of backend.pods.values()) {
+                if (pod.seen === NO_ROOM) pod.seen = {};
+              }
+            }
+            if (typeof step !== "number") continue;
+
+            await warmPass(step, { slotLimit: SLOTS });
+
+            const rows = await db.select().from(workerLaunches);
+            const given = rows.filter((row) => row.sessionId !== null);
+            expect(rows.length - given.length).toBeLessThanOrEqual(step);
+            expect(new Set(given.map((row) => row.sessionId)).size).toBe(
+              given.length,
+            );
+            expect(given.filter((row) => !row.warm).length).toBeLessThanOrEqual(
+              SLOTS,
+            );
+            for (const row of given) expect(row.generation).toBe(1);
+            // Every Pod up is a launch's, marked as the session's it serves.
+            for (const { intent, sessionId } of backend.pods.values()) {
+              const row = rows.find(
+                (r) => r.executionId === intent.executionId,
+              );
+              expect<string | null | undefined>(row?.sessionId).toBe(sessionId);
+            }
+            // Until its worker claims it, a session stays active and in line.
+            const waiting = (await db.select().from(unassignedSessions)).map(
+              (row): string => row.sessionId,
+            );
+            expect(waiting.sort()).toEqual([...inLine].sort());
+            const states = await db
+              .select({ state: sessions.admissionState })
+              .from(sessions);
+            expect(states.every((row) => row.state === "active")).toBe(true);
+          }
+        },
+      ),
+      { numRuns: 25 },
+    );
+  }, 180_000);
 });
