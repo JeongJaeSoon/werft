@@ -276,6 +276,16 @@ export const executionLimitsKo = {
   "limits.closeLinks.refused": "스레드 연결을 닫지 않습니다.",
   "limits.closeLinks.applies": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.saved": "Slack 스레드 연결 설정을 저장했습니다.",
+  "limits.workspaceReuse.title": "쉬었다 돌아온 세션의 작업 폴더",
+  "limits.workspaceReuse.hint":
+    "켜면 남아 있는 작업 폴더가 저장본과 같을 때 지우지 않고 그대로 씁니다.",
+  "limits.workspaceReuse.detail":
+    "그대로 쓰면 git이 무시하는 파일(node_modules, 빌드 캐시)이 남습니다. 끄면 이미 표시해 둔 폴더도 쓰지 않고 저장본에서 다시 세웁니다. 사용자가 멈춘 세션, 긴급 정지와 복구 뒤에는 늘 다시 세웁니다.",
+  "limits.workspaceReuse.label": "남은 작업 폴더를 그대로 쓰기",
+  "limits.workspaceReuse.refused": "작업 폴더를 그대로 쓰지 않습니다.",
+  "limits.workspaceReuse.applies":
+    "저장하면 10초 안에 다음 작업자부터 적용됩니다.",
+  "limits.workspaceReuse.saved": "작업 폴더 설정을 저장했습니다.",
   "limits.replayBytes.title": "이벤트 다시 보내기 묶음",
   "limits.replayBytes.hint":
     "다시 붙은 이벤트 스트림에 지난 이벤트를 한 번에 보내는 크기입니다.",
@@ -757,6 +767,16 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.refused": "no thread link is closed.",
     "limits.closeLinks.applies": "A save applies within 10 seconds.",
     "limits.closeLinks.saved": "Saved the Slack thread link setting.",
+    "limits.workspaceReuse.title": "Work folder of a session that rested",
+    "limits.workspaceReuse.hint":
+      "When on, a work folder still matching its checkpoint is used as it is instead of being emptied.",
+    "limits.workspaceReuse.detail":
+      "A folder used as it is keeps what git ignores, such as node_modules and build caches. When off, folders already marked are not used either and are restored from the checkpoint. A session a person stopped, and one after an emergency stop or a recovery, is always restored.",
+    "limits.workspaceReuse.label": "Reuse the work folder left behind",
+    "limits.workspaceReuse.refused": "no work folder is reused.",
+    "limits.workspaceReuse.applies":
+      "A save applies within 10 seconds, from the next worker on.",
+    "limits.workspaceReuse.saved": "Saved the work folder setting.",
     "limits.replayBytes.title": "Event replay batch",
     "limits.replayBytes.hint":
       "How much of the missed events a reconnected event stream is sent at once.",
@@ -1255,6 +1275,16 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.refused": "スレッドの紐付けを閉じません。",
     "limits.closeLinks.applies": "保存すると 10 秒以内に適用されます。",
     "limits.closeLinks.saved": "Slack スレッドの紐付けの設定を保存しました。",
+    "limits.workspaceReuse.title": "休んで戻ったセッションの作業フォルダー",
+    "limits.workspaceReuse.hint":
+      "オンにすると、残っている作業フォルダーがチェックポイントと同じなら、消さずにそのまま使います。",
+    "limits.workspaceReuse.detail":
+      "そのまま使うと git が無視するファイル(node_modules、ビルドキャッシュ)が残ります。オフにすると印を付けたフォルダーも使わず、チェックポイントから作り直します。ユーザーが止めたセッション、緊急停止と復旧のあとは常に作り直します。",
+    "limits.workspaceReuse.label": "残った作業フォルダーをそのまま使う",
+    "limits.workspaceReuse.refused": "作業フォルダーは再利用しません。",
+    "limits.workspaceReuse.applies":
+      "保存すると 10 秒以内に次の worker から適用されます。",
+    "limits.workspaceReuse.saved": "作業フォルダーの設定を保存しました。",
     "limits.replayBytes.title": "イベントの再送のまとまり",
     "limits.replayBytes.hint":
       "つなぎ直したイベントストリームに、届かなかったイベントを一度に送る大きさです。",

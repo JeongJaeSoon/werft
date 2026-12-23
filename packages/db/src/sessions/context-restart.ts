@@ -8,6 +8,7 @@ import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
+import { workspaceReuseOn } from "./workspace-stamp.ts";
 
 /**
  * What giving a session's context up writes on its row, whoever decides it
@@ -154,23 +155,26 @@ export function holdsWorkspaceRestore(
 /** The claim's `workspace_restore`: that checkpoint, or nothing. */
 /**
  * What a claim hands its worker of the seal on `session`: only to one that
- * asks, for the revision it restores, on the image that made it.
+ * asks, for the revision it restores, on the image that made it, and only
+ * while the installation has reuse on.
  */
-export function reusableStamp(
+export async function reusableStamp(
+  tx: Database,
   session: Pick<SessionRow, "workspaceStamp">,
   input: {
     restore: CheckpointRef | null;
     image: string | null;
     asked: boolean;
   },
-): WorkerBinding["workspaceReuse"] {
+): Promise<WorkerBinding["workspaceReuse"]> {
   const stamp = session.workspaceStamp;
   if (
     !input.asked ||
     stamp === null ||
     input.restore?.revision !== stamp.revision ||
     input.restore.manifest_sha256 !== stamp.manifestSha256 ||
-    input.image !== stamp.image
+    input.image !== stamp.image ||
+    !(await workspaceReuseOn(tx))
   ) {
     return undefined;
   }

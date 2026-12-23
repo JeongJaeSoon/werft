@@ -45,9 +45,6 @@ import {
 } from "./workspace.ts";
 import { workspaceFingerprint } from "./workspace-capture.ts";
 
-/** Whether a volume is sealed on the way out, and a sealed one reused. */
-export const WORKSPACE_REUSE: boolean = false;
-
 /** Says which seal this disk is; the server alone says whether it holds. */
 export const stampPath = (root: string): string =>
   join(root, ".git", "werft-workspace-stamp");

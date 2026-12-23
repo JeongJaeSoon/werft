@@ -2107,7 +2107,7 @@ export function createPostgresWorkerUnitOfWork(
           .where(eq(unassignedSessions.sessionId, session.id));
         const binding = await bindingOf(tx, session, attempt, at, restore);
         // Read before the clear above: `session` no longer holds it.
-        const workspaceReuse = reusableStamp(locked, {
+        const workspaceReuse = await reusableStamp(tx, locked, {
           restore,
           image: launch.image,
           asked: input.workspaceReuse === true,

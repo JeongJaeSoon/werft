@@ -127,6 +127,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       session_allow_check: true,
       workspace_restore: true,
       remote_base_restore: true,
+      workspace_reuse: true,
     });
   });
 
@@ -166,6 +167,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -193,6 +195,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
     ]);
   });
@@ -244,6 +247,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -271,6 +275,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -298,6 +303,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
     ]);
   });
@@ -388,6 +394,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -416,6 +423,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
     ]);
   });
@@ -456,6 +464,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -483,6 +492,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
     ]);
   });
@@ -541,6 +551,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -569,6 +580,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -597,6 +609,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -624,6 +637,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
     ]);
   });
@@ -664,6 +678,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
       {
         approval_remember: true,
@@ -692,6 +707,7 @@ describe("claim against a control-host older than user_env", () => {
         session_allow_check: true,
         workspace_restore: true,
         remote_base_restore: true,
+        workspace_reuse: true,
       },
     ]);
   });
@@ -712,10 +728,11 @@ describe("claim against a control-host older than user_env", () => {
     "agents_md",
     "session_environment",
     "session_shell_environment",
+    "workspace_reuse",
   ] as const;
 
-  test("the table of keys refused alone has fifteen rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(15);
+  test("the table of keys refused alone has sixteen rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(16);
   });
 
   test.each(REFUSED_ALONE)(

@@ -54,7 +54,16 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   gateway = testWorkerGateway(db, CATALOG);
+  await db
+    .insert(schema.installationConfig)
+    .values({ key: "workspace_reuse", value: true });
 });
+
+const switchOff = () =>
+  db
+    .update(schema.installationConfig)
+    .set({ value: false })
+    .where(eq(schema.installationConfig.key, "workspace_reuse"));
 
 afterEach(async () => {
   await client.close();
@@ -128,6 +137,14 @@ describe("a workspace stamp is sealed", () => {
     expect((await row(worker.sessionId)).workspaceStamp).toBeNull();
   });
 
+  test("not while the installation has reuse off", async () => {
+    const worker = await claimed();
+    await commit(worker);
+    await switchOff();
+
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
+  });
+
   test("not past the lease", async () => {
     const worker = await claimed();
     await commit(worker);
@@ -185,6 +202,7 @@ describe("a workspace stamp is sealed", () => {
 async function nextClaim(
   stamp: typeof STAMP,
   capabilities?: { workspace_reuse: true },
+  before: () => Promise<unknown> = async () => {},
 ) {
   const worker = await claimed();
   const { sessionId } = worker;
@@ -213,6 +231,7 @@ async function nextClaim(
   expect(appended.outcome).toBe("accepted");
   expect((await row(sessionId)).workspaceStamp).toEqual(stamp);
   const next = await launchSession(db, { sessionId });
+  await before();
   const claim = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
@@ -233,6 +252,13 @@ describe("a claim is handed the seal", () => {
 
     expect(claim.workspace_reuse).toEqual({ nonce: "n", fingerprint: "f" });
     expect((await row(sessionId)).workspaceStamp).toBeNull();
+  });
+
+  test("not one sealed before the installation switched reuse off", async () => {
+    const { claim } = await nextClaim(STAMP, asking, switchOff);
+
+    expect(claim.restore).not.toBeNull();
+    expect(claim.workspace_reuse).toBeUndefined();
   });
 
   test.each([

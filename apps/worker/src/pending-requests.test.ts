@@ -520,6 +520,7 @@ describe("PendingRequestRegistry", () => {
           session_shell_environment: true,
           workspace_restore: true,
           remote_base_restore: true,
+          workspace_reuse: true,
         });
       }
     });
