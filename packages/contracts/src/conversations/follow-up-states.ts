@@ -29,9 +29,15 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "agent_stopped",
   "no_admin",
   "channel_unreachable",
+  // Another organization shares its channel, or is invited to.
+  "channel_shared",
+  // Slack would not say whether one does until its time was past.
+  "sharing_unconfirmed",
   // The agent's conversation switch is off.
   "conversation_off",
   "budget_refused",
+  // Its time passed while the model provider refused the agent's connection.
+  "provider_refused",
   // Woken turns came back the same way three times with no person between.
   "waits_for_person",
   // Its time passed by more than the grace while the server was down.

@@ -37,7 +37,7 @@ function observer(
       shared: boolean,
     ) => {
       recorded.push([channelId, shared]);
-      return true;
+      return shared ? ("external" as const) : ("internal" as const);
     },
     unconfirmExternalShared: async (_agentId: string, channelId: string) => {
       unconfirmed.push(channelId);

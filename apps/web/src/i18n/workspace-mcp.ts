@@ -315,7 +315,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Remote MCP servers agents call, registered and signed in to by the workspace's admins.",
   "workspaceMcp.title": "Workspace servers",
   "workspaceMcp.description":
-    "Servers an admin registered and signed in to. Every agent calls it through this one connection by default and never see its token.",
+    "Servers an admin registered and signed in to. Every agent calls it through this one connection by default and never sees its token.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.readOnly":

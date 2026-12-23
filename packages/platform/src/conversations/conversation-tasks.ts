@@ -44,6 +44,16 @@ export type ConversationTaskDraft = {
   doneWhen: string;
   /** The model's pick; null for the release's own. */
   repository: string | null;
+  /**
+   * What a look-around's card tells its channel in place of the goal, which
+   * is the task's instructions; absent on one drafted before cards had it.
+   */
+  offer?: string;
+  /**
+   * Whether a proposed task would change files, GitHub or another service, as
+   * the model says: its card tells whoever may start it. Absent when unsaid.
+   */
+  changes?: boolean | undefined;
 };
 
 /**

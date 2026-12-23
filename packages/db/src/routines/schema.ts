@@ -76,6 +76,7 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "budget_zero",
   "provider_refused",
   "membership_unconfirmed",
+  "channel_shared",
   "sharing_unconfirmed",
   "unchanged",
   "source_unreadable",
