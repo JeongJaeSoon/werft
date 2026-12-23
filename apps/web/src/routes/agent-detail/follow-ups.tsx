@@ -414,6 +414,7 @@ function FollowUpTable({
                         })
                   }
                   aria-disabled={cancelling === row.id || undefined}
+                  once={true}
                   onClick={() => onCancel(row.id)}
                 >
                   {t("agent.followUps.cancel")}
