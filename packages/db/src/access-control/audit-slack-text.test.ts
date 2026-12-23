@@ -90,7 +90,16 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     .update(schema.turns)
     .set({ message: "another session's" })
     .where(eq(schema.turns.sessionId, other));
-  const read = (ownerId: string, sessionId = id) =>
+  const [otherTurn] = await db
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, other));
+  await db.insert(schema.events).values({
+    ...said("assistant", "another session's answer"),
+    sessionId: other,
+    turnId: otherTurn?.id,
+  });
+  const read =(ownerId: string, sessionId = id) =>
     auditReads(db).auditStoredTexts(ownerId, sessionId, ["1"]);
   expect([...(await read(workspaceId))]).toEqual([
     [
