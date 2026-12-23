@@ -80,18 +80,29 @@ async function run(looks: Look[], refuse?: string) {
         case `POST ${JOBS}`:
           expect(old).toBe(0);
           made = JSON.parse(body ?? "");
-          return Response.json(made, { status: 201 });
+          return Response.json(
+            { ...made, metadata: { ...made?.metadata, uid: "new-job" } },
+            { status: 201 },
+          );
+        // By uid: a deleted Job's Pod and events are still there under its name.
         case `GET ${CORE}/pods`:
-          expect(url.searchParams.get("labelSelector")).toBe(`job-name=${VM}`);
+          expect(url.searchParams.get("labelSelector")).toBe(
+            "batch.kubernetes.io/controller-uid=new-job",
+          );
           return items(
             look().pod
-              ? [{ metadata: { name: `${VM}-x` }, spec: { nodeName: "n1" } }]
+              ? [
+                  {
+                    metadata: { name: `${VM}-x`, uid: "new-pod" },
+                    spec: { nodeName: "n1" },
+                  },
+                ]
               : [],
           );
         case `GET ${CORE}/events`: {
           const { pod, warning } = look();
           expect(url.searchParams.get("fieldSelector")).toBe(
-            `type=Warning,involvedObject.name=${pod ? `${VM}-x` : VM}`,
+            `type=Warning,involvedObject.uid=${pod ? "new-pod" : "new-job"}`,
           );
           return items(warning ? [{ message: warning }] : []);
         }

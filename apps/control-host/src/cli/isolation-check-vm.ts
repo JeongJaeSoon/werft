@@ -36,7 +36,10 @@ export type Job = {
   };
   status?: { conditions?: { type: string; status: string }[] };
 };
-type Pod = { metadata: { name: string }; spec: { nodeName?: string } };
+type Pod = {
+  metadata: { name: string; uid: string };
+  spec: { nodeName?: string };
+};
 
 /** `job` as a new Job `name` under `runtimeClass`, without what the Job controller added. */
 export function underRuntimeClass(
@@ -130,9 +133,12 @@ export async function isolationCheckVmMain(
     while ((await send("GET", `${jobs}/${name}`, old)).status !== 404) {
       await io.sleep(CHECK_INTERVAL_MS);
     }
-    await send("POST", jobs, {
+    const posted = await send("POST", jobs, {
       body: JSON.stringify(underRuntimeClass(copied, name, runtimeClass)),
     });
+    // The old Job's Pod and events outlive it, under the same Job name.
+    const { uid } = ((await posted.json()) as { metadata: { uid: string } })
+      .metadata;
 
     let pod: Pod | undefined;
     let said = "no event says why";
@@ -151,7 +157,7 @@ export async function isolationCheckVmMain(
         return 1;
       }
       const [found] = await list<Pod>(`${core}/pods`, {
-        labelSelector: `job-name=${name}`,
+        labelSelector: `batch.kubernetes.io/controller-uid=${uid}`,
       });
       pod = found ?? pod;
       if (ended("Complete") && pod) {
@@ -161,7 +167,7 @@ export async function isolationCheckVmMain(
       }
       // With no Pod, the Job's own events say why none was made.
       const events = await list<{ message?: string }>(`${core}/events`, {
-        fieldSelector: `type=Warning,involvedObject.name=${pod?.metadata.name ?? name}`,
+        fieldSelector: `type=Warning,involvedObject.uid=${pod?.metadata.uid ?? uid}`,
       });
       said = events.at(-1)?.message ?? said;
       if (events.some((event) => NO_HANDLER.test(event.message ?? ""))) {
