@@ -417,6 +417,7 @@ domains:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
+      - tests/package-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
