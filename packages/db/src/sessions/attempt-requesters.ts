@@ -57,11 +57,13 @@ const ROOTED = sql.join(
 /**
  * Who asked for the turns an attempt has run, read in one statement: the
  * running one's requester, and all of them together. What a turn started may
- * outlive it, so a call is judged on every turn of its attempt. Two of them
+ * outlive it, so a call is judged on every turn of its attempt. Three of them
  * count a turn that may be of an earlier attempt too: the agent's own counts
- * the last input before it that was not the agent's (`causeOfTurn`), and one
- * delivered with a cut-off turn's input first (`cutOffInput`) counts that
- * turn, whose own input it was given and not what was put before it.
+ * the last input before it that was not the agent's (`causeOfTurn`), one
+ * that goes on from another (`carried_from`) counts that turn with all it was
+ * delivered with, and one delivered with a cut-off turn's input first
+ * (`cutOffInput`) counts that turn, whose own input it was given and not what
+ * was put before it.
  */
 export async function attemptRequestersOf(
   db: Database,
@@ -90,6 +92,14 @@ export async function attemptRequestersOf(
         WHERE counted.delivered
           AND t.prepended_turn < t.sequence
           AND t.prepend_skip_reason IS NULL
+        UNION ALL
+        SELECT source.sequence, true FROM turns source
+        WHERE source.session_id = t.session_id
+          AND source.sequence < t.sequence
+          AND source.sequence::text = t.requester_auth #>> '{carried_from,turn}'
+          AND lower(COALESCE(
+            t.requester_auth #>> '{carried_from,session_id}',
+            t.session_id::text)) = t.session_id::text
         UNION ALL
         SELECT (
           SELECT asked.sequence FROM turns asked
