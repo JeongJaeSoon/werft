@@ -549,6 +549,11 @@ if [ -n "$FROM_RELEASE" ]; then
   printf 'runtimes on %s:\n%s\nruntimes now:\n%s\n' "$FROM_RELEASE" "$runtimes_before" "$runtimes_after"
   [ "$(grep -c "${image_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
     fail "not ${RUNTIME_REPLICAS} runtimes on this checkout's worker image"
+  # A log followed before its Pod was ready stays empty; the runtimes are
+  # still up, so theirs are read again.
+  for pod in $(k get pods -l app.kubernetes.io/component=conversation-runtime -o name); do
+    k logs "$pod" >"$work/pod-${pod#pod/}.log"
+  done
   # dm_turns: what became of each message sent, one JSON line each.
   dm_turns() {
     local message

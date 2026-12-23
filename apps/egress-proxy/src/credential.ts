@@ -1951,7 +1951,10 @@ export function startCredentialProxy(
       // at their next regrant. `stopped` is not aborted: a usage report is
       // still tried.
       draining = true;
-      while (!stopped.signal.aborted && server.pendingRequests > 0) {
+      while (!stopped.signal.aborted) {
+        // A kept connection's next call is opened anew, to another proxy.
+        server.closeIdleConnections();
+        if (server.pendingRequests === 0) break;
         await Bun.sleep(DRAIN_LOOK_MS);
       }
       await Promise.allSettled(sending);

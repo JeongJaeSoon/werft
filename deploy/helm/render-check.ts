@@ -2697,7 +2697,7 @@ const errors = [
       "ap-werft-scheduler",
       "ap-werft-slack",
     ],
-    grace: API_GRACE_SECONDS,
+    grace: EGRESS_PROXY_GRACE_SECONDS,
   }),
   ...checkCutTurnRetrySinceHook(
     "scheduler and slack off, metrics on",
@@ -2720,7 +2720,7 @@ const errors = [
         "ap-werft-egress-proxy",
         "ap-werft-metrics",
       ],
-      grace: API_GRACE_SECONDS,
+      grace: EGRESS_PROXY_GRACE_SECONDS,
     },
   ),
   ...check("default", render(["-f", ciDigests]), true),

@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -223,6 +224,28 @@ describe("a stopping proxy", () => {
     expect(log.warned).toEqual([
       { credential_requests: 1, forward_connections: 0 },
     ]);
+  });
+
+  test("closes the kept connections that ask nothing, to be asked of another proxy", async () => {
+    const up = upstream();
+    const proxy = credentialProxy(up.port);
+    const kept = connect(proxy.server.port, "127.0.0.1");
+    stops.push(() => kept.destroy());
+    const closed = new Promise<void>((done) => kept.once("close", () => done()));
+    kept.on("error", () => undefined);
+    kept.write("GET /healthz HTTP/1.1\r\nhost: proxy\r\n\r\n");
+    await new Promise((done) => kept.once("data", done));
+    const text = outcome((await proxy.call()).text());
+    const stopping = drainThenStop({
+      credential: proxy.server,
+      forward: noForward,
+      logger: silent,
+    });
+    await Promise.race([closed, Bun.sleep(1_000)]);
+    expect(kept.destroyed).toBe(true);
+    up.finish();
+    await stopping;
+    expect(await text).toBe("first,last");
   });
 
   test("gives a tunnel no grace once the calls used the whole cap", async () => {
