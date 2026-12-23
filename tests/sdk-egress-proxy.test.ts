@@ -5,6 +5,7 @@ import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
   textReply,
+  toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import { startModelCallFakes } from "@werft-ai/testkit/fakes/model-calls";
 import {
@@ -102,9 +103,12 @@ describe("SDK child process behind the egress proxy", () => {
     );
   }, 30_000);
 
-  test("a session's events carry the message number its call is recorded with", async () => {
+  test("a tool's event carries the message number the call that asked for it is recorded with", async () => {
     isolated = await createIsolatedWorkspace({ prefix: "model-calls-" });
-    server = startFakeAnthropicServer(textReply("numbered"));
+    server = startFakeAnthropicServer([
+      toolReply("Read", { file_path: "a" }),
+      textReply("done"),
+    ]);
     const upstreamHost = "upstream.test";
     const fakes = startModelCallFakes({
       answers: [],
@@ -138,7 +142,11 @@ describe("SDK child process behind the egress proxy", () => {
       });
       await reporter.settled();
       expect(said).toEqual([expect.stringMatching(/^msg_/)]);
-      expect(fakes.calls.map((call) => call.provider_message_id)).toEqual(said);
+      expect(fakes.calls.map((call) => call.provider_message_id)).toEqual([
+        ...said,
+        expect.stringMatching(/^msg_/),
+      ]);
+      expect(fakes.calls[1]?.provider_message_id).not.toBe(said[0]);
     } finally {
       routes.stop();
       reporter.stop();
@@ -204,7 +212,7 @@ async function startProxyFor(
   return { allowed, denied };
 }
 
-/** The turn's `message.id`s, as its session's events are stored with them. */
+/** The `message.id`s of the turn's tool calls, as its events are stored with them. */
 async function runOneTurn(
   workspace: IsolatedWorkspace,
   endpoint: Pick<FakeAnthropicServer, "url">,
@@ -221,7 +229,7 @@ async function runOneTurn(
       correlationId: "94s-245-proxy",
       cwd: workspace.workspace,
       home,
-      maxTurns: 1,
+      maxTurns: 2,
       mode: "new",
       model: "claude-sonnet-4-5",
       profile: {
@@ -248,7 +256,7 @@ async function runOneTurn(
   for await (const frame of run) {
     if (frame.envelope.message.type === "result") results += 1;
     for (const { event, data } of frame.events) {
-      if (event !== "assistant") continue;
+      if (event !== "tool_use") continue;
       messageIds.push((data as { message?: { id?: unknown } }).message?.id);
     }
   }
