@@ -1025,7 +1025,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           bundleId: pending.id,
           principal: owner,
-          managerRoles: ["admin", "admin"],
         }),
       ).toMatchObject({ outcome: "archived" });
       expect((await attach("forbidden")).outcome).toBe("archived");
@@ -1055,7 +1054,6 @@ integration("extension bundles on PostgreSQL", () => {
             : { scope: "agent" as const, agentId }),
           kind: "attach",
           principal: member,
-          managerRoles: ["admin", "admin"],
         });
       expect((await attach(mine)).outcome).toBe("recorded");
       expect((await attach(theirs)).outcome).toBe("outranked");
@@ -1077,7 +1075,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           bundleId,
           principal: by,
-          managerRoles: ["admin", "admin"],
         });
       const attached = bundleOf(
         await registerSkill(service, owner, "research"),
@@ -1120,7 +1117,6 @@ integration("extension bundles on PostgreSQL", () => {
         workspaceId,
         agentId,
         deletedBy: owner.actor?.userId ?? "",
-        managerRoles: ["admin", "admin"],
       });
       expect(deleted.outcome).toBe("archived");
       const [deletion] = await receiptsOf(workspaceId, "delete_agent");
@@ -1261,7 +1257,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           bundleId,
           principal: admin,
-          managerRoles: ["admin", "admin"],
         });
       expect(await archive(versions[3]?.id ?? "")).toEqual({
         outcome: "current",
@@ -1273,7 +1268,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           name: "research",
           principal: by,
-          managerRoles: ["admin", "admin"],
         });
       expect(await revert(member)).toEqual({ outcome: "outranked" });
       expect(await revert()).toMatchObject({
@@ -1309,7 +1303,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           name: "missing",
           principal: admin,
-          managerRoles: ["admin", "admin"],
         }),
       ).toEqual({ outcome: "not_found" });
     });
@@ -1413,7 +1406,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           name: "research",
           principal: admin,
-          managerRoles: ["admin", "admin"],
         });
       expect(await revert()).toMatchObject({
         outcome: "reverted",
@@ -1456,7 +1448,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           name: "research",
           principal: admin,
-          managerRoles: ["admin", "admin"],
         }),
       ).toMatchObject({ outcome: "reverted", to: { id: v2.id, version: 2 } });
       expect((await reviewsOf(workspaceId, "research"))[0]).toEqual({
@@ -1489,7 +1480,6 @@ integration("extension bundles on PostgreSQL", () => {
           ...(kind === "attach" ? { mode } : {}),
           kind,
           principal: admin,
-          managerRoles: ["admin", "admin"],
         });
       expect((await follow("attach")).outcome).toBe("recorded");
       expect(await store.listAttachments({ workspaceId })).toEqual([
@@ -1530,7 +1520,6 @@ integration("extension bundles on PostgreSQL", () => {
           workspaceId,
           bundleId: pending.id,
           principal: admin,
-          managerRoles: ["admin", "admin"],
         }),
       ).toMatchObject({ outcome: "archived" });
 

@@ -31,6 +31,27 @@ export async function lockedNotRunnable(
 }
 
 /**
+ * Whether the session's agent was deleted, so the session is only read. The
+ * caller holds the session's row, which a deletion takes to stop it before
+ * the agent's: an act that found the agent there is stopped by the deletion
+ * after it. The agent's row is not locked here, for a deletion that holds it
+ * waits for the sessions made as it ran.
+ */
+export async function agentIsDeleted(
+  tx: Database,
+  releaseId: string | null,
+): Promise<boolean> {
+  if (releaseId === null) return false;
+  const [row] = await tx
+    .select({ status: agents.status })
+    .from(agentReleases)
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(eq(agentReleases.id, releaseId))
+    .limit(1);
+  return row?.status === "archived";
+}
+
+/**
  * Whether the workspace's emergency stop refuses a session start, the
  * refusal on record on the workspace. The workspace's row, shared: an
  * emergency stop of the workspace writes it, so one that commits later

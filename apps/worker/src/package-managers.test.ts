@@ -1,36 +1,32 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startFakePackageRegistry } from "@werft-ai/testkit/fakes/package-registry";
+import { CredentialRelay } from "./credential-relay.ts";
 import {
   PACKAGE_MANAGER_FILES,
   packageManagerFiles,
   writePackageManagerConfig,
 } from "./package-managers.ts";
 
-const ROUTE = "http://egress-proxy:3129";
-const TOKEN = "wek_attempt-token";
+const RELAY = "http://127.0.0.1:41000";
 
 describe("packageManagerFiles", () => {
-  const files = packageManagerFiles(ROUTE, TOKEN);
+  const files = packageManagerFiles(RELAY);
 
-  test("npm reads the route as its registry with the token as a bearer", () => {
-    expect(files.npm).toBe(
-      [
-        "registry=http://egress-proxy:3129/packages/npm/",
-        "//egress-proxy:3129/packages/npm/:_authToken=wek_attempt-token",
-        "",
-      ].join("\n"),
-    );
+  test("npm reads the relay as its registry", () => {
+    expect(files.npm).toBe("registry=http://127.0.0.1:41000/packages/npm/\n");
   });
 
-  test("Bundler mirrors rubygems.org to the route", () => {
+  test("Bundler mirrors rubygems.org to the relay", () => {
     expect(files.bundler).toContain(
-      'BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "http://werft:wek_attempt-token@egress-proxy:3129/packages/rubygems"',
+      'BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "http://127.0.0.1:41000/packages/rubygems"',
     );
   });
 
-  test("Go has one proxy and no direct, and its checksum database goes through the route", () => {
+  test("Go has one proxy and no direct, and its checksum database goes through the relay", () => {
     const env = Object.fromEntries(
       files.go
         .trim()
@@ -41,78 +37,43 @@ describe("packageManagerFiles", () => {
         ]),
     );
     expect(env).toEqual({
-      // Go refuses userinfo on an http URL; the route reads this segment.
-      GOPROXY: "http://egress-proxy:3129/packages/go/_token/wek_attempt-token",
-      GOSUMDB:
-        "sum.golang.org http://egress-proxy:3129/packages/gosum/_token/wek_attempt-token",
+      GOPROXY: "http://127.0.0.1:41000/packages/go",
+      GOSUMDB: "sum.golang.org http://127.0.0.1:41000/packages/gosum",
       GOFLAGS: "-mod=readonly",
     });
-    expect(env.GOPROXY).not.toContain(",");
-    expect(env.GOPROXY).not.toContain("|");
-    expect(Object.keys(env)).not.toContain("GONOSUMDB");
-    expect(Object.keys(env)).not.toContain("GOPRIVATE");
-    expect(Object.keys(env)).not.toContain("GONOSUMCHECK");
   });
 
   test("the session's own modules skip the proxy and the checksum database", () => {
-    const go = packageManagerFiles(ROUTE, "t", undefined, [
+    const go = packageManagerFiles(RELAY, undefined, [
       "github.com/o/a",
       "github.com/o/b",
     ]).go.split("\n");
     expect(go).toContain("GOPRIVATE=github.com/o/a,github.com/o/b");
-    expect(go).toContain(
-      "GOPROXY=http://egress-proxy:3129/packages/go/_token/t",
-    );
+    expect(go).toContain("GOPROXY=http://127.0.0.1:41000/packages/go");
   });
 
-  test("pip reads PyPI's index through the route, trusting the route's http host alone", () => {
-    expect(packageManagerFiles(ROUTE, "tok").pip).toBe(
-      [
-        "[global]",
-        "index-url = http://werft:tok@egress-proxy:3129/packages/pypi/simple/",
-        "trusted-host = egress-proxy:3129",
-        "",
-      ].join("\n"),
+  test("pip reads PyPI's index through the relay", () => {
+    expect(files.pip).toBe(
+      "[global]\nindex-url = http://127.0.0.1:41000/packages/pypi/simple/\n",
     );
-    // Over https pip checks the certificate; nothing is trusted unchecked.
-    expect(
-      packageManagerFiles("https://egress-proxy:3129", "tok").pip,
-    ).not.toContain("trusted-host");
-  });
-
-  test("a token that would break a URL is escaped", () => {
-    const files = packageManagerFiles(ROUTE, "a@b/c");
-    expect(files.bundler).toContain(
-      "http://werft:a%40b%2Fc@egress-proxy:3129/packages/rubygems",
-    );
-    expect(files.go).toContain("/packages/go/_token/a%40b%2Fc\n");
-    expect(files.pip).toContain("http://werft:a%40b%2Fc@egress-proxy:3129/");
   });
 
   test("GitHub owners send their scopes and Gemfile sources to the GitHub routes", () => {
-    const github = packageManagerFiles(ROUTE, "tok", {
+    const github = packageManagerFiles(RELAY, {
       npm: ["acme", "acme-labs"],
       rubygems: ["acme"],
     });
     expect(github.npm).toBe(
       [
-        "registry=http://egress-proxy:3129/packages/npm/",
-        "//egress-proxy:3129/packages/npm/:_authToken=tok",
+        "registry=http://127.0.0.1:41000/packages/npm/",
         "replace-registry-host=always",
-        "@acme:registry=http://egress-proxy:3129/packages/github-npm/",
-        "@acme-labs:registry=http://egress-proxy:3129/packages/github-npm/",
-        "//egress-proxy:3129/packages/github-npm/:_authToken=tok",
+        "@acme:registry=http://127.0.0.1:41000/packages/github-npm/",
+        "@acme-labs:registry=http://127.0.0.1:41000/packages/github-npm/",
         "",
       ].join("\n"),
     );
     expect(github.bundler).toContain(
-      'BUNDLE_MIRROR__HTTPS://RUBYGEMS__PKG__GITHUB__COM/ACME/: "http://werft:tok@egress-proxy:3129/packages/github-rubygems/acme"',
-    );
-  });
-
-  test("without GitHub owners npm keeps the default tarball hosts", () => {
-    expect(packageManagerFiles(ROUTE, "tok").npm).not.toContain(
-      "replace-registry-host",
+      'BUNDLE_MIRROR__HTTPS://RUBYGEMS__PKG__GITHUB__COM/ACME/: "http://127.0.0.1:41000/packages/github-rubygems/acme"',
     );
   });
 });
@@ -126,12 +87,83 @@ describe("writePackageManagerConfig", () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  test("writes each file under HOME, readable by the worker alone", async () => {
-    await writePackageManagerConfig(home, ROUTE, TOKEN);
+  test("replaces each file under HOME, an earlier address gone, readable by the worker alone", async () => {
+    await writePackageManagerConfig(home, "http://127.0.0.1:40999");
+    await writePackageManagerConfig(home, RELAY);
     for (const relative of Object.values(PACKAGE_MANAGER_FILES)) {
       const path = join(home, relative);
-      expect(await readFile(path, "utf8")).toContain(TOKEN);
+      const written = await readFile(path, "utf8");
+      expect(written).toContain(RELAY);
+      expect(written).not.toContain("40999");
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     }
+  });
+});
+
+describe("the relay's packages route", () => {
+  const fixture = () => randomBytes(32).toString("base64url");
+  let proxy: ReturnType<typeof startFakePackageRegistry>;
+  let relay: CredentialRelay;
+  beforeEach(() => {
+    proxy = startFakePackageRegistry({
+      "/packages/rubygems/info/rake": {
+        body: "rake",
+        headers: { digest: "sha-256=x", etag: '"v1"', "set-cookie": "a=b" },
+      },
+    });
+    relay = new CredentialRelay(`http://127.0.0.1:${proxy.port}`);
+  });
+  afterEach(() => {
+    relay.stop();
+    proxy.stop();
+  });
+
+  test("reads with the packages token in place of the caller's, on loopback alone", async () => {
+    const token = fixture();
+    const origin = relay.packagesOriginFor(token);
+    expect(new URL(origin).hostname).toBe("127.0.0.1");
+    const answer = await fetch(`${origin}/packages/rubygems/info/rake`, {
+      headers: { authorization: "Bearer caller", "user-agent": "Bun/1" },
+    });
+    expect(await answer.text()).toBe("rake");
+    // What Bundler checks an index file by, and nothing of a session's.
+    expect(answer.headers.get("digest")).toBe("sha-256=x");
+    expect(answer.headers.get("set-cookie")).toBeNull();
+    const again = await fetch(`${origin}/packages/rubygems/info/rake`, {
+      headers: { "if-none-match": answer.headers.get("etag") ?? "" },
+    });
+    expect(again.status).toBe(304);
+    const [first] = proxy.requests;
+    expect(first?.headers.get("authorization") === `Bearer ${token}`).toBe(
+      true,
+    );
+    // The proxy fits npm's document to Bun by it.
+    expect(first?.headers.get("user-agent")).toBe("Bun/1");
+  });
+
+  test("takes no method but GET and HEAD, and no path outside the route", async () => {
+    const origin = relay.packagesOriginFor(fixture());
+    const asked = (method: string, path: string) =>
+      fetch(`${origin}${path}`, { method }).then(({ status }) => status);
+    for (const method of ["PUT", "POST", "DELETE", "PATCH"]) {
+      expect(await asked(method, "/packages/npm/left-pad")).toBe(404);
+    }
+    expect(await asked("GET", "/packages-other")).toBe(404);
+    expect(await asked("GET", "/packages/../provider")).toBe(404);
+    expect(proxy.requests).toEqual([]);
+    expect(await asked("HEAD", "/packages/rubygems/info/rake")).toBe(200);
+  });
+
+  test("each route sends its own token, and one without a token is refused here", async () => {
+    const repository = fixture();
+    const origin = relay.originFor(repository);
+    expect((await fetch(`${origin}/packages/npm/left-pad`)).status).toBe(401);
+    expect(proxy.requests).toEqual([]);
+    relay.packagesOriginFor(fixture());
+    await fetch(`${origin}/repository/app/.git/info/refs`);
+    expect(
+      proxy.requests[0]?.headers.get("authorization") ===
+        `Bearer ${repository}`,
+    ).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { GitHubRefusal } from "@werft-ai/contracts";
 import { createAuthorizationPolicy } from "../../access-control/policy.ts";
 import { repositoryBinding } from "../../catalog/bindings.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
@@ -87,7 +88,7 @@ function harness(
     compareFails?: boolean;
     lookupFails?: boolean;
     createFails?: boolean;
-    refuse?: boolean;
+    refuse?: GitHubRefusal;
     /** The repository's files; a template among them is read for the body. */
     files?: Record<string, FakeFile>;
     /** How long the template read takes before it answers. */
@@ -164,7 +165,7 @@ function harness(
   const gate: GitHubGate = {
     grant: async (work) => {
       calls.push(`grant ${work.purpose}`);
-      if (options.refuse) throw new GitHubGateError("github_disabled", "r-1");
+      if (options.refuse) throw new GitHubGateError(options.refuse, "r-1");
       return {
         role: "author",
         repo: { owner: "acme", name: "app" },
@@ -596,12 +597,16 @@ describe("opening a pull request for a pushed request", () => {
   });
 
   test("a gate refusal ends the stage; a changed catalog entry never reaches the forge", async () => {
-    const refused = harness({ refuse: true });
-    expect(
-      await refused.service.openForPushRequest(job(), {
-        deadline: deadline(),
-      }),
-    ).toMatchObject({ kind: "stop", error: "github_refused" });
+    for (const [refuse, error] of [
+      ["github_disabled", "github_refused"],
+      ["agent_deleted", "agent_deleted"],
+    ] as const) {
+      expect(
+        await harness({ refuse }).service.openForPushRequest(job(), {
+          deadline: deadline(),
+        }),
+      ).toMatchObject({ kind: "stop", stage: "failed", error });
+    }
     const changed = harness();
     expect(
       await changed.service.openForPushRequest(

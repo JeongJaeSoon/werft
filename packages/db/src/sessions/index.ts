@@ -90,7 +90,6 @@ export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
   CREATE_SESSION,
   lockConversationTurnInput,
-  receiptFromRow,
   SESSIONS_RESOURCE,
 } from "./postgres-unit-of-work.ts";
 export {
@@ -111,6 +110,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { receiptFromRow } from "./receipt-reads.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,

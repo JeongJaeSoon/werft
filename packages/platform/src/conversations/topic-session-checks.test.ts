@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_FRESH_TEXT_MAX,
   type ConversationRuntimeTurn,
   type ConversationTurnId,
@@ -62,6 +63,7 @@ function contexts() {
     deleted: new Set<string>(),
     assembled: [] as TopicRef[],
     instructions: [] as string[],
+    rooms: [] as (number | undefined)[],
     leftOut: false,
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
@@ -74,6 +76,7 @@ function contexts() {
     async assemble(topic, input) {
       state.assembled.push(topic);
       state.instructions.push(input.instructions);
+      state.rooms.push(input.room);
       if (state.result === "throw") throw new Error("database down");
       if (state.result !== null) return state.result;
       return {
@@ -110,7 +113,13 @@ function setup(options: { repositoryReads?: false } = {}) {
     asked: [] as string[],
   };
   // The agent's instructions now, and what the runtime said it takes.
-  const agent = { instructions: "" as string | "throw", takesNotice: true };
+  const agent = {
+    instructions: "" as string | "throw",
+    takesNotice: true,
+    takesBytes: false,
+  };
+  // What each turn's requests were let to be, by its id.
+  const allowed = { bytes: [] as [string, number][], throws: false };
   const warned: Record<string, unknown>[] = [];
   // The turns' rows, oldest first, as every API process sees them.
   const rows: (ConversationTopicTurn & { topicId: string })[] = [];
@@ -140,6 +149,10 @@ function setup(options: { repositoryReads?: false } = {}) {
       if (agent.instructions === "throw") throw new Error("database down");
       return agent.instructions;
     },
+    async allowRequestBytes(turnId, bytes) {
+      if (allowed.throws) throw new Error("database down");
+      allowed.bytes.push([turnId, bytes]);
+    },
     logger: {
       warn: (message, fields) => warned.push({ message, ...fields }),
     },
@@ -157,6 +170,7 @@ function setup(options: { repositoryReads?: false } = {}) {
     ...c,
     readable,
     agent,
+    allowed,
     warned,
     checks,
     rows,
@@ -165,7 +179,12 @@ function setup(options: { repositoryReads?: false } = {}) {
     },
     async handOut(turn: ConversationRuntimeTurn, runtimeId = runtimeA) {
       row(turn);
-      return checks.handOut(turn, runtimeId, agent.takesNotice);
+      return checks.handOut(
+        turn,
+        runtimeId,
+        agent.takesNotice,
+        agent.takesBytes,
+      );
     },
     /** What a turn's tools read, into its row. */
     read(turn: ConversationRuntimeTurn, keys: SourceKey[]) {
@@ -377,6 +396,66 @@ describe("a topic session and its agent's instructions", () => {
     fits.state.leftOut = true;
     expect(await next(fits)).toEqual(["drop", undefined]);
     expect(fits.warned.map(({ reason }) => reason)).toEqual(["no_room"]);
+  });
+
+  test("a runtime that takes their size is handed the longest whole, on every turn's own permit; one byte more is left out, and adds nothing", async () => {
+    const s = setup();
+    s.agent.takesBytes = true;
+    s.agent.instructions = "가".repeat(40_000);
+    const first = await s.serve();
+    const second = await s.serve();
+    expect([first, second].map((out) => out.instructions_bytes)).toEqual([
+      120_000, 120_000,
+    ]);
+    expect(s.state.rooms).toEqual([120_000, 120_000]);
+    expect([second.topic_session, second.instructions_notice]).toEqual([
+      "keep",
+      undefined,
+    ]);
+    const most = CONVERSATION_TOPIC_SESSION_MAX_BYTES + 120_000;
+    expect(s.allowed.bytes).toEqual([
+      [first.turn_id, most],
+      [second.turn_id, most],
+    ]);
+    expect(s.warned).toEqual([]);
+
+    const changed = "나".repeat(40_000);
+    s.agent.instructions = changed;
+    expect(await next(s)).toEqual(["keep", `${CHANGED}${changed}`]);
+
+    const past = setup();
+    past.agent.takesBytes = true;
+    past.agent.instructions = `${"가".repeat(40_000)}a`;
+    past.state.leftOut = true;
+    expect(await past.serve()).not.toHaveProperty("instructions_bytes");
+    expect(past.state.rooms).toEqual([0]);
+    expect(past.allowed.bytes).toEqual([]);
+    expect(past.warned.map(({ reason }) => reason)).toEqual(["too_long"]);
+  });
+
+  test("a runtime that does not take their size is handed no more than before, its permit unchanged", async () => {
+    const s = setup();
+    s.agent.instructions = "가".repeat(40_000);
+    s.state.leftOut = true;
+    expect(await s.serve()).not.toHaveProperty("instructions_bytes");
+    expect(s.state.rooms).toEqual([0]);
+    expect(s.allowed.bytes).toEqual([]);
+    expect(s.warned.map(({ reason }) => reason)).toEqual(["too_long"]);
+  });
+
+  test("a permit that cannot be raised for them starts the turn anew without them, and the next turn is told them", async () => {
+    const s = setup();
+    s.agent.takesBytes = true;
+    s.agent.instructions = "Answer in Korean.";
+    s.allowed.throws = true;
+    expect(await s.serve()).not.toHaveProperty("instructions_bytes");
+    expect(s.state.instructions).toEqual([""]);
+    expect(s.warned.map(({ reason }) => reason)).toEqual(["unread"]);
+    s.allowed.throws = false;
+    expect(await next(s)).toEqual([
+      "keep",
+      conversationInstructions("Answer in Korean."),
+    ]);
   });
 
   test("ones that cannot be read start the turn anew without them, and the next turn is told them", async () => {

@@ -24,6 +24,9 @@ import { createPostgresSessionShareStore } from "./access-control/session-shares
 import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
+  createPostgresSessionControl,
+  createPostgresSessionForks,
+  createPostgresSessionStops,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import { createPostgresRoutineStore } from "./routines/routine-store.ts";
@@ -60,7 +63,6 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 // A write whose turn or answer carries this pauses inside its transaction,
 // every lock it took held (the trigger installed in beforeAll).
 const HOLD = "hold-locks";
@@ -294,6 +296,38 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       limits: LIMITS,
     });
 
+  const stop = (by: Caller, sessionId: string) =>
+    createPostgresSessionStops(db).cancelQueued({
+      principal: by,
+      sessionId,
+      idempotencyKey: randomUUID(),
+    });
+
+  const fork = (by: Caller, sessionId: string) =>
+    createPostgresSessionForks(db).request({
+      asker: { ownerId: by.ownerId, userId: idOf(by) },
+      principal: by,
+      firstInput: "go on",
+      requestKey: randomUUID(),
+      sourceSessionId: sessionId,
+    });
+
+  const recover = (by: Caller, sessionId: string) =>
+    createPostgresSessionControl(db).decideRecoveryAtomic({
+      principal: by,
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: "recover",
+      asWriter: true,
+      now: new Date(),
+      decision: {
+        decision: "abandon",
+        expected_revision: 0,
+        target_turn_id: "1",
+        reason: "gave up",
+      },
+    });
+
   const share = (
     by: Caller,
     sessionId: string,
@@ -343,7 +377,6 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject,
-      managerRoles: MANAGERS,
     });
 
   const revokeKey = (by: Caller, keyId: string) =>
@@ -357,7 +390,6 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       workspaceId: by.ownerId,
       keyId,
       receiptId: randomUUID(),
-      revokerRoles: MANAGERS,
     });
 
   const unlink = (who: Caller, linkedAccountId: string) =>
@@ -1144,6 +1176,34 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
         client.release();
       }
     }, 30_000);
+
+    test("a control, a fork and a recovery that wait for a disable are refused by it", async () => {
+      const ws = await workspace();
+      const sessionId = await session(await person(ws));
+      for (const write of [stop, fork, recover]) {
+        const who = await person(ws);
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const { rows } = await client.query(
+            "UPDATE memberships SET disabled_at = clock_timestamp() WHERE user_id = $1 RETURNING pg_backend_pid() AS pid",
+            [idOf(who)],
+          );
+          const written = write(who, sessionId);
+          expect(
+            await backend(
+              written,
+              "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+              [rows[0]?.pid],
+            ),
+          ).not.toBeNull();
+          await client.query("COMMIT");
+          expect(await written).toEqual({ outcome: "actor_inactive" });
+        } finally {
+          client.release();
+        }
+      }
+    }, 30_000);
   });
 
   test("concurrent uses record a key once, and a revoke in flight leaves it unrecorded", async () => {
@@ -1205,6 +1265,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
         append(service.caller, sessionId),
         append(personal.caller, sessionId),
         append(slack.caller, sessionId),
+        stop(helper, sessionId),
+        fork(viewer, sessionId),
+        recover(helper, sessionId),
         create(service.caller, releaseId),
         create(slack.caller),
         answer(helper, sessionId, requestId),

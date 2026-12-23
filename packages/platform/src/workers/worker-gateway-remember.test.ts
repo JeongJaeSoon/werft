@@ -15,6 +15,7 @@ import {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { APPROVER_CHANGED_MESSAGE } from "./answer-recheck.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
@@ -102,10 +103,13 @@ function wired(
     after?: "lease_expired" | null;
     /** A caller limit the store finds: before the policy, or only after. */
     callerLimited?: { dimension: "tool" | "mcp_server"; after?: true };
+    /** The stored answer, an allow kept for the session when left out. */
+    stored?: PostSessionAnswerRequest;
   } = {},
 ) {
   const reads: { allow: string; grantRequestId: string }[] = [];
-  const stored: PostSessionAnswerRequest = {
+  const unjudged: unknown[] = [];
+  const stored: PostSessionAnswerRequest = options.stored ?? {
     request_id: "req_1",
     kind: "permission",
     decision: "allow",
@@ -161,6 +165,7 @@ function wired(
           answer: stored,
           inputHash: HASH,
           answerSurface: "slack",
+          allow: { ownerScope: "owner-a", subject: SLACK_SUBJECT },
         },
       ],
     }),
@@ -211,6 +216,7 @@ function wired(
     pending,
     checkpoints: acceptAllCheckpoints,
     ...(options.authorization === false ? {} : { authorization }),
+    onAnswerJudgeError: (...told) => unjudged.push(told),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -249,7 +255,7 @@ function wired(
       tool_call_id: "toolu_2",
       input_hash: HASH,
     });
-  return { claim, poll, check, allowCheck, asked, reads };
+  return { claim, poll, check, allowCheck, asked, reads, unjudged };
 }
 
 describe("an answer remembered for the session, across worker versions", () => {
@@ -293,6 +299,44 @@ describe("an answer remembered for the session, across worker versions", () => {
     for (const response of [await wired().poll(), await wired().poll(BOUND)]) {
       expect(response.answers[0]).not.toHaveProperty("answer_surface");
     }
+  });
+
+  test.each([
+    ["the policy says no", { outcome: "deny" }, []],
+    [
+      "the policy cannot be read, which is told apart",
+      { failure: new Error("storage") },
+      [[new Error("storage"), { sessionId: SESSION, requestId: "req_1" }]],
+    ],
+    ["there is no policy to ask", { authorization: false }, []],
+  ] as const)(
+    "an allow goes out as a denial that asks for a new one when %s",
+    async (_when, options, told) => {
+      const { poll, unjudged } = wired(options);
+      const response = pendingControlResponseSchema.parse(await poll(BOUND));
+      expect(unjudged).toEqual([...told]);
+      expect(response.answers.map(({ answer }) => answer)).toEqual([
+        {
+          request_id: "req_1",
+          kind: "permission",
+          decision: "deny",
+          reason: APPROVER_CHANGED_MESSAGE,
+        },
+      ]);
+    },
+  );
+
+  test("a denial keeps its own words when whoever gave it may no longer approve", async () => {
+    const stored = {
+      request_id: "req_1",
+      kind: "permission",
+      decision: "deny",
+      reason: "not on main",
+    } as const;
+    const response = pendingControlResponseSchema.parse(
+      await wired({ stored, outcome: "deny" }).poll(BOUND),
+    );
+    expect(response.answers.map(({ answer }) => answer)).toEqual([stored]);
   });
 
   test("a claim that announces it carries the rules a parked allow keeps", async () => {

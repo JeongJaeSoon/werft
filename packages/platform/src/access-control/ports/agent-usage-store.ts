@@ -80,8 +80,8 @@ export type AgentUsageState = {
  * `unchanged`: the same scope and teams were already stored (no receipt, no
  * revision move). `version_mismatch`: `ifMatch` is not the stored revision;
  * `current` is. `team_not_found`: a listed team is not a live team of the
- * agent's workspace. `team_not_allowed`: an actor outside `managerRoles`
- * listed a team they are not in. `actor_inactive`: the actor no longer
+ * agent's workspace. `team_not_allowed`: an actor whose role does not
+ * hold the right listed a team they are not in. `actor_inactive`: the actor no longer
  * manages the agent, read in the write's transaction.
  */
 export type PutAgentUsageResult =
@@ -98,9 +98,8 @@ export type PutAgentUsageResult =
 export interface AgentUsageStore {
   get(workspaceId: string, agentId: string): Promise<AgentUsageState | null>;
   /**
-   * Replaces the whole setting. `managerRoles` hold the right outright;
-   * anyone else must administer the agent, and may list only teams they are
-   * in.
+   * Replaces the whole setting. Anyone whose role does not hold the right
+   * must administer the agent, and may list only teams they are in.
    */
   put(input: {
     actor: TeamActor;
@@ -109,6 +108,5 @@ export interface AgentUsageStore {
     scope: AgentUsageScope;
     teamIds: readonly string[];
     ifMatch: number;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<PutAgentUsageResult>;
 }

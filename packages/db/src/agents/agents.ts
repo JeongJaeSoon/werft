@@ -14,7 +14,6 @@ import {
   type ReceiptOperation,
   storedAgentCardSchema,
   type UnreadableRelease,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   ActivateResult,
@@ -23,7 +22,11 @@ import type {
   Principal,
   SavedBehavior,
 } from "@werft-ai/platform";
-import { receiptActorOf, storedRuntimeRuns } from "@werft-ai/platform";
+import {
+  receiptActorOf,
+  roleHolds,
+  storedRuntimeRuns,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -43,6 +46,7 @@ import {
   actorStillMember,
   administers,
   agentUsable,
+  callerHoldsRight,
   holdsRight,
   insideAgent,
   liveMember,
@@ -55,7 +59,11 @@ import {
   revokeAgentIdentities,
   teamKeepsAdmin,
 } from "../access-control/index.ts";
-import { containsPattern, UUID } from "../control-shared.ts";
+import {
+  containsPattern,
+  transactionWithBindingRetry,
+  UUID,
+} from "../control-shared.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -85,6 +93,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
+import { stopForDeletion } from "./agent-deletion.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
@@ -499,11 +508,7 @@ export async function agentDeleted(
  */
 export async function lockAgentToChange(
   tx: Database,
-  input: {
-    principal: Principal;
-    workspaceId: string;
-    managerRoles: readonly WorkspaceRole[];
-  },
+  input: { principal: Principal; workspaceId: string },
   agentId: string,
 ): Promise<
   | { agent: NonNullable<Awaited<ReturnType<typeof lockAgent>>> }
@@ -520,7 +525,7 @@ export async function lockAgentToChange(
     role !== null &&
     !(await holdsRight(tx, input.workspaceId, userId, {
       role,
-      roles: input.managerRoles,
+      action: "agent.manage",
       agentId: agent.id,
     }))
   ) {
@@ -788,7 +793,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           input.managingTeam.id,
           {
             userId: input.createdBy,
-            manager: input.managingTeam.managerRoles.includes(role),
+            manager: roleHolds(role, "agent.admin.manage"),
           },
         );
         if (allowed !== "ok") return { outcome: allowed };
@@ -1069,10 +1074,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
     },
 
     archive(input) {
-      return db.transaction(async (tx) => {
-        // Membership, then the agent's keys, then the agent: the order a
-        // session start takes them in (requester-locks.ts). The issue lock
-        // first keeps a new key out of the set locked here.
+      return transactionWithBindingRetry(db, async (tx, attempt) => {
+        // Membership, then the agent's keys, its sessions, then the agent: the
+        // order a session start takes them in (requester-locks.ts). The issue
+        // lock first keeps a new key out of the set locked here, and one
+        // deletion of the agent behind another.
         await lockAgentKeyIssue(tx, input.agentId);
         const userId = input.principal.actor?.userId;
         if (userId) await lockedRole(tx, input.workspaceId, userId);
@@ -1088,9 +1094,33 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           )
           .orderBy(apiKeys.id)
           .for("update");
-        const locked = await lockAgentToChange(tx, input, input.agentId);
-        if ("outcome" in locked) return locked;
-        const { agent } = locked;
+        // Judged before anything is stopped, the agent's row not held yet: an
+        // input holds its session and then reads the agent.
+        const [there] = await tx
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, input.agentId),
+              eq(agents.workspaceId, input.workspaceId),
+              notDeleted(agents),
+            ),
+          );
+        if (!there) return { outcome: "not_found" };
+        const right = await callerHoldsRight(
+          tx,
+          input.principal,
+          input.workspaceId,
+          input.agentId,
+          "agent.manage",
+        );
+        if ("outcome" in right) return right;
+        const { agent, stopped, cancelledRequests } = await stopForDeletion(
+          tx,
+          input,
+          attempt,
+          () => lockAgent(tx, input.workspaceId, input.agentId),
+        );
         await tx
           .update(agents)
           .set({
@@ -1153,6 +1183,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             agent_identity_ids: identityIds,
             surface_binding_ids: bindings.map((row) => row.id),
             api_key_ids: keys.map((row) => row.id),
+            stopped,
+            cancelled_requests: cancelledRequests,
             ...(attachments.length === 0
               ? {}
               : { extension_attachment_ids: attachments.map((row) => row.id) }),

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Caller } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -27,8 +26,6 @@ import { createPostgresWorkspaceKeyStore } from "./api-keys.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 integration("teams as agent admins on PostgreSQL", () => {
   let database: TempDatabase;
@@ -115,7 +112,6 @@ integration("teams as agent admins on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "team", id: team.id },
-      managerRoles: MANAGERS,
     });
     expect(assigned).toMatchObject({
       outcome: "added",
@@ -181,7 +177,6 @@ integration("teams as agent admins on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId,
         subject,
-        managerRoles: MANAGERS,
       });
 
     // A plain member does not hold the right; an owner does.
@@ -224,7 +219,6 @@ integration("teams as agent admins on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId: randomUUID(),
         subject: { kind: "user", id: idOf(plain) },
-        managerRoles: MANAGERS,
       }),
     ).toEqual({ outcome: "not_found" });
 
@@ -294,7 +288,6 @@ integration("teams as agent admins on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId,
         subject,
-        managerRoles: MANAGERS,
       });
     const receiptCount = async () =>
       (
@@ -355,7 +348,6 @@ integration("teams as agent admins on PostgreSQL", () => {
           receiptId: randomUUID(),
           agentId,
           subject: { kind: "user", id: idOf(who) },
-          managerRoles: MANAGERS,
         });
       await change(owner, a);
       await change(owner, b);
@@ -379,7 +371,6 @@ integration("teams as agent admins on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "team", id: team.id },
-      managerRoles: MANAGERS,
     });
     const keys = createPostgresWorkspaceKeyStore(db);
     const issue = () =>
@@ -400,13 +391,12 @@ integration("teams as agent admins on PostgreSQL", () => {
         scopes: ["sessions:read"],
         expiresAt: null,
         receiptId: randomUUID(),
-        issuerRoles: MANAGERS,
       });
     const visible = async () =>
       (
         await keys.list(
           workspaceId,
-          { personalOf: idOf(managed), allAgentKeysFor: MANAGERS },
+          { personalOf: idOf(managed) },
           { limit: 50 },
         )
       ).items.map((k) => k.id);
@@ -432,7 +422,6 @@ integration("teams as agent admins on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "team", id: team.id },
-      managerRoles: MANAGERS,
     });
 
     // Replays the team delete's lock order by hand so the key issue is
@@ -461,7 +450,6 @@ integration("teams as agent admins on PostgreSQL", () => {
         scopes: ["sessions:read"],
         expiresAt: null,
         receiptId: randomUUID(),
-        issuerRoles: MANAGERS,
       });
       const waiting = async () =>
         (

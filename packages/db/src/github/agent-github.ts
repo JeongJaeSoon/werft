@@ -450,7 +450,6 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
                 actor,
                 requestId: input.principal.requestId ?? null,
                 agentId,
-                managerRoles: input.managerRoles,
                 ...pick.resolve,
               },
               tx,

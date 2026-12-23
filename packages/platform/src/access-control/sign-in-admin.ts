@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AuthorizationAction,
-  InstallationConfigKey,
-} from "@werft-ai/contracts";
+import type { InstallationConfigKey } from "@werft-ai/contracts";
+import type { RoleAction } from "./permission-policy.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { LoginProviderAudit } from "./ports/login-provider-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
@@ -59,11 +57,11 @@ const configActions = {
   budget_time_zone: manage,
   slack_channel_kind_check_utc_minute: manage,
   slack_channel_kind_check_interval_hours: manage,
-} satisfies Record<InstallationConfigKey, AuthorizationAction>;
+} satisfies Record<InstallationConfigKey, RoleAction>;
 
 /** A mixed save needs every action. Even an empty one returns the admin view. */
 export function installationConfigActions(keys: readonly string[]) {
-  const actions = new Set<AuthorizationAction>([manage]);
+  const actions = new Set<RoleAction>([manage]);
   for (const key of keys) {
     if (!Object.hasOwn(configActions, key))
       throw new SessionServiceError(

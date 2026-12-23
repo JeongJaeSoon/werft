@@ -7,7 +7,6 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -18,7 +17,6 @@ import type { AgentEmergencyStopStore } from "./ports/agent-emergency-stop-store
 // The one place who may stop the agent is decided: the policy's rule for
 // this action, and the same roles read again under the store's locks.
 const ACTION = "agent.emergency_stop";
-const MANAGERS = MANAGEMENT_ROLES[ACTION] ?? [];
 
 /**
  * Stopping all of an agent's work at once, and turning it on again, by a
@@ -55,7 +53,6 @@ export function createAgentEmergencyStopService(deps: {
         agentId,
         reason: request.reason,
         principal: caller,
-        managerRoles: MANAGERS,
       });
       if (result.outcome === "already_stopped") {
         throw new SessionServiceError(
@@ -82,7 +79,6 @@ export function createAgentEmergencyStopService(deps: {
         agentId,
         reason: request.reason,
         principal: caller,
-        managerRoles: MANAGERS,
       });
       if (result.outcome !== "reenabled") return refused(result.outcome);
       return { agent_id: agentId.toLowerCase(), receipt_id: result.receiptId };

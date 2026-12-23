@@ -3,7 +3,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import {
   callerFor,
-  MANAGEMENT_ROLES,
   type SecretAudit,
   SecretDecryptError,
   SecretKey,
@@ -28,7 +27,6 @@ import {
 import { createPostgresSecretStore } from "./secret-values.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 // Made per run: a fixed token-shaped string has no place in a file.
 const fakeToken = () => `xoxe-1-${randomBytes(24).toString("hex")}`;
@@ -80,7 +78,6 @@ integration("secret values on PostgreSQL", () => {
         randomUUID(),
       ),
       receiptId: randomUUID(),
-      roles: MANAGERS,
     };
     return { userId, audit };
   }

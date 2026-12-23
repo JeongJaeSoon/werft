@@ -1,6 +1,6 @@
 import { permissionModeOf, specSourceSchema } from "@werft-ai/contracts";
 import { type CallApproval, permissionEffect } from "@werft-ai/platform";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import {
   readPermissionSources,
   requestPlace,
@@ -137,7 +137,10 @@ export async function spendCallApproval(
           carried,
         ),
       ),
-    );
+    )
+    // The newest first: an older one may have been withheld from the worker
+    // because its giver no longer stands, and is still unspent.
+    .orderBy(desc(pendingRequests.answeredAt));
   for (const row of once) {
     if (row.carried && (await callerLimited())) return { kind: "none" };
     // The insert is the spend: of two calls on one allow, one runs.

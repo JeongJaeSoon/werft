@@ -11,7 +11,6 @@ import {
   createGitHubSettingsService,
   type GitHubAppDirectory,
   type GitHubAppStore,
-  MANAGEMENT_ROLES,
   type SecretAudit,
   SecretKey,
 } from "@werft-ai/platform";
@@ -49,7 +48,6 @@ import { fixtureTeam } from "./testing/fixture-team.ts";
 import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 
 const pemOf = () =>
   generateKeyPairSync("rsa", { modulusLength: 2048 })
@@ -127,7 +125,6 @@ integration("the GitHub App on PostgreSQL", () => {
         randomUUID(),
       ),
       receiptId: randomUUID(),
-      roles: MANAGERS,
     });
   }
 

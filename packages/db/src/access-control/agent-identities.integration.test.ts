@@ -39,7 +39,6 @@ import {
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 // binding.manage's roles.
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
@@ -139,7 +138,6 @@ integration("agent identities on PostgreSQL", () => {
       agentId,
       key,
       credentialRef,
-      managerRoles: MANAGERS,
     });
 
   const revokeAs = (caller: Caller, agentId: string, identityId: string) =>
@@ -148,7 +146,6 @@ integration("agent identities on PostgreSQL", () => {
       workspaceId: caller.ownerId,
       agentId,
       identityId,
-      managerRoles: MANAGERS,
     });
 
   test("an event's app and team resolve to the one linked agent", async () => {

@@ -4,7 +4,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, UserId } from "@werft-ai/contracts";
 import {
   type Caller,
-  MANAGEMENT_ROLES,
   SecretKey,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,
@@ -273,7 +272,6 @@ describe("a workspace MCP connection's subject", () => {
       principal: admin,
       workspaceId: ws,
       agentId,
-      managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
       deletedBy: idOf(admin),
     });
     expect(archived.outcome).toBe("archived");

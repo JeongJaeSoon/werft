@@ -81,6 +81,30 @@ export function useCan(scope: SessionScope): boolean {
   return useMe()?.scopes.includes(scope) ?? false;
 }
 
+/** Whether a workspace admin denied the signed-in person this action. */
+export function useRestricted(action: AuthorizationAction): boolean {
+  return useMe()?.restricted?.includes(action) ?? false;
+}
+
+const SCOPE_ACTIONS = {
+  "sessions:write": "session.submit",
+  "sessions:control": "session.control",
+  "sessions:approve": "session.approve",
+} as const satisfies Partial<Record<SessionScope, AuthorizationAction>>;
+
+/** Why an action that needs `scope` is withheld, or undefined when it is not. */
+export function useScopeReason(
+  scope: keyof typeof SCOPE_ACTIONS,
+): string | undefined {
+  const { t } = useI18n();
+  const can = useCan(scope);
+  const restricted = useRestricted(SCOPE_ACTIONS[scope]);
+  if (can) return undefined;
+  return restricted
+    ? t("guard.restricted")
+    : t("guard.missingScope", { scope });
+}
+
 /**
  * Management powers the server checks by role, not by session scope: the
  * ones a screen withholds, each with words in the catalog (`permission.*`).
@@ -177,6 +201,15 @@ export function refusalText(
   permission: ManagedPermission,
   role: string | undefined,
 ): string {
+  if (isRestricted(error)) return t("guard.restricted");
   if (error.code === "FORBIDDEN") return permissionReason(t, permission, role);
   return t(errorKey(error.code));
+}
+
+/** Whether a call was refused because a workspace admin denied it. */
+export function isRestricted(error: ApiError): boolean {
+  return (
+    (error.details as { reason_code?: unknown } | null)?.reason_code ===
+    "restricted_by_admin"
+  );
 }

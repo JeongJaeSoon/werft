@@ -16,7 +16,7 @@ import {
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
