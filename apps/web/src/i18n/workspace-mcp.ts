@@ -317,7 +317,7 @@ export const workspaceMcpKo = {
   "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
   "agentMcpConnection.title": "에이전트 계정",
   "agentMcpConnection.use":
-    "에이전트 계정을 켠 채널, DM, 나만 보거나 관리 팀만 보는 웹 세션의 호출은 누가 시켰든 이 계정으로 나갑니다. 나머지는 워크스페이스 연결로 나갑니다.",
+    "에이전트 계정을 켠 채널, DM, 나만 보거나 담당 팀만 보는 웹 세션의 호출은 누가 시켰든 이 계정으로 나갑니다. 나머지는 워크스페이스 연결로 나갑니다.",
   "agentMcpConnection.notTaken":
     "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 어드민이 서버 설정에서 정합니다.",
   "agentMcpConnection.connectedBy": "{name}이(가) 연결함",
@@ -669,7 +669,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Saved the channels that use the agent's account.",
   "agentMcpConnection.title": "Agent's own account",
   "agentMcpConnection.use":
-    "Calls from channels with the agent account on, DMs, and web sessions only you or the managing team sees go out on this account, whoever asked. The rest use the workspace connection.",
+    "Calls from channels with the agent account on, DMs, and web sessions only you or the responsible team sees go out on this account, whoever asked. The rest use the workspace connection.",
   "agentMcpConnection.notTaken":
     "This server does not take an agent account. A workspace admin decides that in the server's settings.",
   "agentMcpConnection.connectedBy": "Connected by {name}",
@@ -1025,7 +1025,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントのアカウントを使うチャンネルを保存しました。",
   "agentMcpConnection.title": "エージェントのアカウント",
   "agentMcpConnection.use":
-    "エージェントのアカウントをオンにしたチャンネル、DM、自分だけまたは管理チームだけが見る Web セッションの呼び出しは、誰が頼んでもこのアカウントで送られます。それ以外はワークスペースの接続を使います。",
+    "エージェントのアカウントをオンにしたチャンネル、DM、自分だけまたは担当チームだけが見る Web セッションの呼び出しは、誰が頼んでもこのアカウントで送られます。それ以外はワークスペースの接続を使います。",
   "agentMcpConnection.notTaken":
     "このサーバーはエージェントのアカウントを受け付けません。ワークスペースのアドミンがサーバーの設定で決めます。",
   "agentMcpConnection.connectedBy": "{name} が接続",
