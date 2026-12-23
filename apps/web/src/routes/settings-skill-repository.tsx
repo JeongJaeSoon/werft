@@ -1154,6 +1154,10 @@ function RepositoryInfo({
       typeof sentAccessAt === "number" ? sentAccessAt + 1 : sentAccessAt,
     );
   const busy = checking || changingRef || changingAccess;
+  const current = () => ({
+    seen: lastSyncAt(repository),
+    generation: repository.generation,
+  });
   return (
     <SettingsSection
       title={t("skills.repos.info.title")}
@@ -1242,11 +1246,7 @@ function RepositoryInfo({
                   aria-disabled={busy || undefined}
                   once={true}
                   onClick={() => {
-                    if (!busy)
-                      check.mutate({
-                        seen: lastSyncAt(repository),
-                        generation: repository.generation,
-                      });
+                    if (!busy) check.mutate(current());
                   }}
                 >
                   {checking
@@ -1280,11 +1280,7 @@ function RepositoryInfo({
                   aria-disabled={busy || undefined}
                   once={true}
                   onClick={() => {
-                    if (!busy)
-                      setAccess.mutate({
-                        seen: lastSyncAt(repository),
-                        generation: repository.generation,
-                      });
+                    if (!busy) setAccess.mutate(current());
                   }}
                 >
                   {changingAccess
