@@ -1475,7 +1475,7 @@ jobs:
           STATE_DIR: ${{ runner.temp }}/kind
           # crun as containerd's runtime: runc cannot make a user namespace
           # Pod's sandbox inside this runner's kind node.
-          KIND_NODE_IMAGE: ${{ inputs.runc_kind_node && 'ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5' || 'ghcr.io/jeongjaesoon/werft-ci/kind-node-crun@sha256:22a9166a22938a4d5a35b6a0fd8c94c1577285590de345399dbbca6cae13ce61' }}
+          KIND_NODE_IMAGE: ${{ inputs.runc_kind_node && 'ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5' || 'ghcr.io/jeongjaesoon/werft-ci/kind-node-crun@sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3' }}
           SMOKE_USER_NAMESPACE: "1"
           REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18

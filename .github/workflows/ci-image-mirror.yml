@@ -120,8 +120,8 @@ jobs:
           # (ci-kind-node.yml pushes it); listed so the release check knows it.
           - name: kind-node-crun
             source: ghcr.io/jeongjaesoon/werft-ci/kind-node-crun
-            tag: "v1.37.0-crun-1.32-r1"
-            digest: sha256:22a9166a22938a4d5a35b6a0fd8c94c1577285590de345399dbbca6cae13ce61
+            tag: "v1.37.0-crun-1.32-r2"
+            digest: sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3
           # registry:2 when pinned; the full tag, since images.yml's
           # comments name `registry:2` (tests/ci-images.test.ts).
           - name: registry
