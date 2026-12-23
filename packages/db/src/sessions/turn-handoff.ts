@@ -1,8 +1,11 @@
+import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
+import { eq } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import type { turns } from "../schema.ts";
+import { turns } from "../schema.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
+import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
 import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
 import {
@@ -16,7 +19,31 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
   Pick<SessionPlaceParticipation, "place"> &
-  CutTurnRequesterParticipation;
+  CutTurnRequesterParticipation &
+  AskerKindParticipation;
+
+/**
+ * A woken turn with the person it carries on as they are now, not as they
+ * were when it was queued: `turn` keeps it, for all that reads their kind
+ * while it runs, and `judged` is what they are judged on.
+ */
+async function wokenTurnNow(
+  tx: Database,
+  sources: AskerKindParticipation,
+  workspaceId: string | null,
+  turn: typeof turns.$inferSelect,
+) {
+  const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
+  if (auth?.method !== "wait") return { turn, judged: turn };
+  const now = await askerNow(tx, workspaceId, auth.root, sources);
+  if (now.root === auth.root) return { turn, judged: turn };
+  const requesterAuth: RequesterAuth = { ...auth, root: now.root };
+  await tx.update(turns).set({ requesterAuth }).where(eq(turns.id, turn.id));
+  return {
+    turn: { ...turn, requesterAuth },
+    judged: { ...turn, requesterAuth: { ...auth, root: now.judged } },
+  };
+}
 
 /** Recheck the first delivery under the session lock. A redelivery repeats
  * the same attempt's decision, including its original memory access.
@@ -27,7 +54,7 @@ export async function prepareTurnHandoff(
   {
     session,
     attempt,
-    turn,
+    turn: queued,
     redelivery,
     now,
   }: {
@@ -38,6 +65,9 @@ export async function prepareTurnHandoff(
     now: Date;
   },
 ) {
+  const { turn, judged } = redelivery
+    ? { turn: queued, judged: queued }
+    : await wokenTurnNow(tx, sources, session.workspaceId, queued);
   const delivered = await deliveredTurnInput(
     tx,
     {
@@ -56,7 +86,7 @@ export async function prepareTurnHandoff(
     !redelivery &&
     session.workspaceId !== null &&
     (turn.requesterKind !== null || turn.actorId !== null) &&
-    !(await requesterStands(tx, session, turn, sources));
+    !(await requesterStands(tx, session, judged, sources));
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
   if (!revoked) return { delivered, memoryAccess, preface };

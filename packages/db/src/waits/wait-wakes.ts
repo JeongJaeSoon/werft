@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   type InboundDropReason,
+  type PushRoot,
   type RequesterAuth,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
@@ -46,6 +47,8 @@ import { budgetNextMonthStart } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, sessions, turns } from "../schema.ts";
 import {
+  type AskerKindParticipation,
+  askerNow,
   budgetRefusedOnTurn,
   type CutTurnRequesterParticipation,
   enqueueWithin,
@@ -76,15 +79,16 @@ import {
 // (next_check_at null) until the reconciler's pass judges it.
 
 /** What a wait asks other domains to judge a wake. */
-export type WaitWakeParts = CutTurnRequesterParticipation & {
-  /** The agent's own budget as it stands, null for none. */
-  budgetOf(
-    tx: Database,
-    workspaceId: string,
-    agentId: string,
-  ): Promise<Parameters<typeof budgetTakesAgentWork>[0]>;
-  tell: WaitNotices;
-};
+export type WaitWakeParts = CutTurnRequesterParticipation &
+  AskerKindParticipation & {
+    /** The agent's own budget as it stands, null for none. */
+    budgetOf(
+      tx: Database,
+      workspaceId: string,
+      agentId: string,
+    ): Promise<Parameters<typeof budgetTakesAgentWork>[0]>;
+    tell: WaitNotices;
+  };
 
 type SessionRow = typeof sessions.$inferSelect;
 
@@ -115,7 +119,8 @@ async function agentActive(tx: Database, agentId: string): Promise<boolean> {
  * Whether the person who asked could have the agent carry on now: the root
  * of the turn that armed the wait, as a cut-off turn's requester is judged,
  * and as the caller limits would take an input of theirs. No one stands
- * while the agent is paused, which says nothing of them.
+ * while the agent is paused, which says nothing of them. `root` is who they
+ * are now, for the turn that carries their request on.
  */
 async function askerStands(
   tx: Database,
@@ -123,21 +128,27 @@ async function askerStands(
   session: Pick<SessionRow, "id" | "workspaceId" | "agentReleaseId">,
   armedBy: typeof turns.$inferSelect,
   parts: WaitWakeParts,
-): Promise<"yes" | "no" | "agent_paused"> {
-  const root = requesterRootOf(armedBy);
+): Promise<{ stands: "yes" | "no" | "agent_paused"; root: PushRoot }> {
+  const { root, judged } = await askerNow(
+    tx,
+    session.workspaceId,
+    requesterRootOf(armedBy),
+    parts,
+  );
   const stands = await requesterStands(
     tx,
     session,
     {
       actorId: null,
-      requesterKind: root.requester_kind,
-      requesterId: root.requester_id,
-      requesterAuth: root.requester_auth,
+      requesterKind: judged.requester_kind,
+      requesterId: judged.requester_id,
+      requesterAuth: judged.requester_auth,
     },
     parts,
   );
   if (!stands) {
-    return (await agentActive(tx, wait.agentId)) ? "no" : "agent_paused";
+    const active = await agentActive(tx, wait.agentId);
+    return { stands: active ? "no" : "agent_paused", root };
   }
   const place = await turnRowPlace(tx, async () => [], armedBy.id);
   const refused = await turnCallerRefusal(
@@ -146,7 +157,7 @@ async function askerStands(
     String(armedBy.sequence),
     place?.requesterUserId ?? null,
   );
-  return refused === null ? "yes" : "no";
+  return { stands: refused === null ? "yes" : "no", root };
 }
 
 /** Locks the wait while it is open; null when it has ended or is not there. */
@@ -445,9 +456,9 @@ export function createPostgresWaitReadStore(
           }
         : null,
     };
-    const asker = await askerStands(db, wait, session, armedBy, parts);
-    if (asker === "no") await endLeased(claimed, "asker_gone");
-    if (asker !== "yes") return null;
+    const { stands } = await askerStands(db, wait, session, armedBy, parts);
+    if (stands === "no") await endLeased(claimed, "asker_gone");
+    if (stands !== "yes") return null;
     const look = await lookOf(claimed, wait);
     return look === null ? null : { ...claimed, look };
   }
@@ -629,14 +640,14 @@ type WaitStep = "woken" | "held" | "ended" | "waiting" | null;
 async function queueWokenTurn(
   tx: Database,
   wait: SessionWait,
-  armedBy: typeof turns.$inferSelect,
+  { armedBy, root }: { armedBy: typeof turns.$inferSelect; root: PushRoot },
   event: InboundEvent,
 ): Promise<number> {
   const { sessionId } = wait.place;
   const requesterAuth: RequesterAuth = {
     method: "wait",
     wait_id: wait.id,
-    root: requesterRootOf(armedBy),
+    root,
     carried_from: { turn: String(armedBy.sequence), reason: "wait" },
   };
   // The agent's own turn: no person sent it.
@@ -748,7 +759,8 @@ async function afterWokenTurn(
     case "cancelled":
     case "outcome_unknown": {
       const armedBy = await armingTurnOf(tx, wait);
-      if ((await askerStands(tx, wait, session, armedBy, parts)) === "no") {
+      const { stands } = await askerStands(tx, wait, session, armedBy, parts);
+      if (stands === "no") {
         await endWait(tx, wait, "asker_gone", parts, now);
         return "ended";
       }
@@ -845,7 +857,7 @@ async function judgeHappened(
   if (facts === undefined || !(facts.idle || facts.stopped)) return null;
   const armedBy = await armingTurnOf(tx, wait);
   const asker = await askerStands(tx, wait, session, armedBy, parts);
-  if (asker === "agent_paused") return null;
+  if (asker.stands === "agent_paused") return null;
   const counted = await shapesSinceArmed(tx, wait, shapes);
   const seen = nextFailureShapes(
     counted,
@@ -855,7 +867,11 @@ async function judgeHappened(
     now,
     expiresAt: wait.expiresAt,
     place:
-      asker === "no" ? "asker_gone" : facts.stopped ? "work_stopped" : "open",
+      asker.stands === "no"
+        ? "asker_gone"
+        : facts.stopped
+          ? "work_stopped"
+          : "open",
     budgetTakesAgentWork: budgetTakesAgentWork(
       await parts.budgetOf(tx, workspaceId, agentId),
     ),
@@ -890,7 +906,12 @@ async function judgeHappened(
       // No call nobody asked for goes there: the wait goes on with this same
       // event once the refusal is over, or ends on its date.
       if (await callRefusedNow(tx, wait.place.sessionId)) return null;
-      const sequence = await queueWokenTurn(tx, wait, armedBy, event);
+      const sequence = await queueWokenTurn(
+        tx,
+        wait,
+        { armedBy, root: asker.root },
+        event,
+      );
       await events.settle(workspaceId, event.id, {
         state: "delivered",
         turn: { sessionId: wait.place.sessionId, sequence },

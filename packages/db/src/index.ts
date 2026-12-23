@@ -66,6 +66,7 @@ import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
 } from "./surface/approval-wait-notices.ts";
+import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
 import {
@@ -555,6 +556,7 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...routineCutTurnRequester,
+  ...slackAskerKind,
   notices: slackSessionThreadNotices,
   ...routineRunTokens,
 };
@@ -590,6 +592,7 @@ export const createPostgresAgentBudgetStore = (db: Database) =>
 
 const waitWakeParts: WaitWakeParts = {
   ...routineCutTurnRequester,
+  ...slackAskerKind,
   budgetOf: readAgentBudget,
   tell: slackWaitNotices,
 };

@@ -119,6 +119,7 @@ function gatewayAt(
             ...conversationSessionSourceParticipation,
             place: async () => place,
             routineOn: async () => false,
+            askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
             routineRunTokensDue: async () => () => false,
           }),
