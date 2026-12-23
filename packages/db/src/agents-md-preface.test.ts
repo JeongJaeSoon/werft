@@ -22,6 +22,7 @@ import {
 } from "./schema.ts";
 import { cancelQueuedInput } from "./sessions/control-unit-of-work.ts";
 import {
+  checkpointOf,
   finishTurn,
   runNextTurn,
   type TestWorker,
@@ -282,6 +283,43 @@ describe("a turn's preface", () => {
       CAPABLE,
     );
     expect((await next(replacing)).preface).toEqual({ agents_md: after });
+  });
+
+  test("a turn that server shutdowns cut again and again carries its preface once: not its continuations, nor the person's reply once it is held", async () => {
+    const after = `Be thorough. ${randomUUID()}`;
+    const { sessionId, worker } = await secondTurn("Be brief.", after);
+    let current = worker;
+    const handed = [];
+    // The turn and its three continuations; the fourth shutdown holds it.
+    for (let revision = 1; revision <= 4; revision += 1) {
+      const { turn_id, preface } = await next(current);
+      handed.push(preface);
+      await gateway.finalize(current.principal, {
+        ...current.scope,
+        turn_id,
+        finalize_key: `${current.scope.attempt_id}:${turn_id}`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "interrupted",
+          reason: "worker_drained",
+          result: null,
+          usage: null,
+        },
+        checkpoint: checkpointOf(sessionId, revision),
+      });
+      await confirmExecutionGone(db, current.executionId);
+      if (revision === 4) await sendInput(db, OWNER, sessionId, "go on");
+      current = (await claimLaunch(db, gateway, sessionId, CAPABLE)).worker;
+    }
+    const reply = await next(current);
+    expect(reply.message).toBe("go on");
+    expect([...handed, reply.preface]).toEqual([
+      { agents_md: after },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   test("when a lost worker took the session's only turn, the next worker's claim has the instructions and its first turn carries none", async () => {
