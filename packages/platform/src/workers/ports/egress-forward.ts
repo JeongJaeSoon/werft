@@ -125,12 +125,16 @@ export type EgressForwardMark = {
   }): Promise<EgressForwardMarkOutcome>;
 };
 
-/** What the token's source address finds: held to the first one that asked. */
+/** What the token's source address finds: held to its worker's alone. */
 export type EgressForwardBindFinding =
-  /** The first question bound it here, or an earlier one did. */
+  /** The worker's own bind held it to this address. */
   | { outcome: "held" }
-  /** Bound to another address: the token is the attempt's no longer. */
-  | { outcome: "moved"; first: EgressClientAddress }
+  /** Held to another address, which keeps it; this one is refused. */
+  | {
+      outcome: "elsewhere";
+      attemptId: string;
+      bound: EgressClientAddress;
+    }
   /** Unknown, revoked, expired, or a token of another purpose. */
   | { outcome: "gone" }
   /**
@@ -139,45 +143,22 @@ export type EgressForwardBindFinding =
    */
   | { outcome: "unbound" };
 
-/**
- * Where a token was revoked: a question about host:port, or its worker's
- * bind at the attempt's start, which asks about none.
- */
-export type EgressRevokeEntrance =
-  | { via: "forward"; host: string; port: number }
-  | { via: "start_bind" };
-
-export type EgressForwardRevocation =
-  | { revoked: true; attemptId: string; sessionId: string }
-  /** Another question revoked it first, or it was revoked otherwise. */
-  | { revoked: false };
-
 export type EgressForwardBinding = {
   /**
-   * Binds a token issued unbound to `client`, else compares the two; a token
-   * waiting for its worker's own bind is left so (`unbound`).
+   * Compares the address the token is held to with `client`; a token waiting
+   * for its worker's own bind is left so (`unbound`). Writes nothing.
    */
-  bind(input: {
+  heldAt(input: {
     tokenHash: Uint8Array;
     client: EgressClientAddress;
   }): Promise<EgressForwardBindFinding>;
   /**
    * The worker's own bind, before its engine holds the token: binds only a
-   * token waiting for it, else compares as `bind` does. A token issued to
-   * be bound by the first question is not bound here (`gone`).
+   * token waiting for it, else compares as `heldAt` does. A token
+   * from before workers bound their own is not bound here (`gone`).
    */
   start(input: {
     tokenHash: Uint8Array;
     client: EgressClientAddress;
   }): Promise<Exclude<EgressForwardBindFinding, { outcome: "unbound" }>>;
-  /**
-   * Revokes the token still bound to `first` and writes the receipt, in one
-   * transaction; a question's host:port goes on the session's refused list
-   * too.
-   */
-  revoke(input: {
-    tokenHash: Uint8Array;
-    first: EgressClientAddress;
-    entrance: EgressRevokeEntrance;
-  }): Promise<EgressForwardRevocation>;
 };

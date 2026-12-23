@@ -32,7 +32,7 @@ The link is shown only once, right after you create it (the response is `Cache-C
 | --- | --- |
 | `invite_id` | Invite ID used for revocation |
 | `invite_token` | Single-use acceptance token |
-| `accept_path` | Accept screen path (`/invite/<invite_token>`) |
+| `accept_path` | Accept screen path (`/invite#token=<invite_token>`). What follows `#` is in no request address the browser sends |
 | `accept_url` | Full link (`CONSOLE_ORIGIN` + `accept_path`), or `null` when `CONSOLE_ORIGIN` is unset |
 | `expires_at` | Expiry timestamp |
 

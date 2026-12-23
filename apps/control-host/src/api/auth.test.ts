@@ -34,6 +34,7 @@ import {
   type TransferPrimaryOwnerInput,
   type TransferPrimaryOwnerResult,
 } from "@werft-ai/platform";
+import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { Hono } from "hono";
 import { issueTestSetupToken as issueSetupToken } from "../testing/setup-link.ts";
 import { BODY_IDLE_TIMEOUT_SECONDS } from "./app.ts";
@@ -625,7 +626,10 @@ describe("bootstrap", () => {
   test("issuing a link again replaces the one not yet used", async () => {
     const h = harness();
     const fresh = await issueSetupToken(h.identity);
-    expect(fresh).toHaveLength(43);
+    // Shown as a yes or no: a failure prints no token.
+    expect(/^apb_[A-Za-z0-9_-]{43}$/.test(fresh ?? "")).toBe(true);
+    const logged = sanitizeText(`setup link ${fresh} was opened`);
+    expect(logged === `setup link ${REDACTED} was opened`).toBe(true);
     expect((await h.bootstrap()).status).toBe(401);
     expect((await h.bootstrap({ setup_token: fresh })).status).toBe(201);
   });

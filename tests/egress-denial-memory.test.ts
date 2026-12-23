@@ -18,10 +18,8 @@ import {
   insertEgressBundleEntries,
   placedBundle,
 } from "../packages/db/src/sessions/egress-destinations.ts";
-import {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-} from "../packages/db/src/sessions/egress-forward.ts";
+import { createPostgresEgressForwardRead } from "../packages/db/src/sessions/egress-forward.ts";
+import { createPostgresEgressForwardBinding } from "../packages/db/src/sessions/egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "../packages/db/src/sessions/forward-allowed-turn.ts";
 import { testWorkerGateway } from "../packages/db/src/testing/gateway.ts";
 import { claimedSession } from "../packages/db/src/testing/sessions.ts";
@@ -94,9 +92,9 @@ async function scene(
     [sessionId],
   );
   await client.query(
-    `UPDATE worker_credentials SET token_hash = $1
+    `UPDATE worker_credentials SET token_hash = $1, binding = $3
       WHERE attempt_id = $2 AND purpose = 'egress_report'`,
-    [hashToken(WORKER_TOKEN), attemptId],
+    [hashToken(WORKER_TOKEN), attemptId, PEER],
   );
 
   /** Each address the API let through: the host and the wildcard that did. */
@@ -109,7 +107,7 @@ async function scene(
       recordAccess: async (access) => {
         accesses.push([access.host, access.allowedBy]);
       },
-      revoked: () => {},
+      shownElsewhere: () => {},
       credentialRoute: async () => false,
       modelEndpoint: async () => false,
       credentialHosts: async () => [],
@@ -212,9 +210,9 @@ async function scene(
       [other.sessionId],
     );
     await client.query(
-      `UPDATE worker_credentials SET token_hash = $1
+      `UPDATE worker_credentials SET token_hash = $1, binding = $3
         WHERE attempt_id = $2 AND purpose = 'egress_report'`,
-      [hashToken(token), otherAttempt],
+      [hashToken(token), otherAttempt, PEER],
     );
     await client.query(
       `UPDATE turns SET status = 'completed', ended_at = now()
