@@ -1995,10 +1995,8 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       .update(schema.budgetLimits)
       .set({ costUsd: 0 })
       .where(eq(schema.budgetLimits.subjectId, fixture.agentId));
-    await db
-      .update(surfaceBindings)
-      .set({ externalShared: true })
-      .where(eq(surfaceBindings.id, fixture.bindingId));
+    // Only Slack says so: the refusal reads what this mention made it answer.
+    slack.channels.set(CHANNEL, { isExtShared: true });
     const { handle, notices } = handler();
     await deliver(fixture, mention("100.000100"));
     await drain(handle);

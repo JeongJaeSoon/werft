@@ -229,10 +229,15 @@ integration("budget accounts on PostgreSQL", () => {
       unmetered: true,
     });
     if (reserved.outcome !== "reserved") throw new Error(reserved.outcome);
-    expect((await accountOf(reserved.accountId))?.reservedCostUsd).toBe(0);
+    // Held like any other call until its converted amount is known.
+    expect((await accountOf(reserved.accountId))?.reservedCostUsd).toBe(6);
     await ledger().settle({ callId, actual: { costUsd: 4, tokens: 400 } });
     const account = await accountOf(reserved.accountId);
-    expect([account?.spentCostUsd, account?.spentTokens]).toEqual([0, 400]);
+    expect([
+      account?.spentCostUsd,
+      account?.spentTokens,
+      account?.reservedCostUsd,
+    ]).toEqual([0, 400, 0]);
   });
 
   test("a person with no limit always reserves, and the record stays", async () => {
@@ -366,7 +371,6 @@ integration("budget accounts on PostgreSQL", () => {
 
   test("a NaN or negative amount is refused before it reaches a row, and by the table", async () => {
     await expect(reserveFor(person(), Number.NaN)).rejects.toThrow(RangeError);
-    // Checked as given: an unmetered call's cost is dropped only after.
     await expect(reserveFor(person(), Number.NaN, 10, true)).rejects.toThrow(
       RangeError,
     );
@@ -518,7 +522,7 @@ integration("budget accounts on PostgreSQL", () => {
     );
   });
 
-  test("an agent with no limit: an agent key's reserve always gets in", async () => {
+  test("an agent with no budget set reads as 0: an agent key's reserve never gets in", async () => {
     const choice = chooseBudgetAccount(
       { kind: "key", keyKind: "agent", createdByUserId: null },
       crypto.randomUUID(),
@@ -527,7 +531,7 @@ integration("budget accounts on PostgreSQL", () => {
       Array.from({ length: 5 }, () => reserveFor(choice, 1_000)),
     );
     expect(results.map((result) => result.outcome)).toEqual(
-      Array(5).fill("reserved"),
+      Array(5).fill("refused"),
     );
   });
 });
