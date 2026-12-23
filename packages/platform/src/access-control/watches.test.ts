@@ -240,6 +240,21 @@ describe("what a person sees watched", () => {
     ]);
   });
 
+  test("a wait says who asked and links the thread it was asked in, when there is one", async () => {
+    const [threaded, bare] = [wait(), wait({ thread: null })];
+    const { watches } = service([at("300.5", threaded), at("100.5", bare)]);
+    const { items } = await watches.list(person(ADMIN), QUERY);
+    expect(items).toMatchObject([
+      {
+        wait: {
+          asked_by: { kind: "user", user_id: ASKER },
+          slack_thread: { channel_id: "C0WAIT", thread_ts: "1700000000.0001" },
+        },
+      },
+      { wait: { slack_thread: null } },
+    ]);
+  });
+
   test("two armed at one time are ordered by id, as the stores page them", async () => {
     const [low, high] = [wait(), wait()].sort((a, b) => (a.id < b.id ? -1 : 1));
     if (low === undefined || high === undefined) throw new Error("no waits");

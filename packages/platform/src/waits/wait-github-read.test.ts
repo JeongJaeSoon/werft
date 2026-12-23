@@ -460,7 +460,8 @@ describe("reading to arm a wait", () => {
     const { state, reader, spent } = world();
     const earlier = new Date(NOW.getTime() - MINUTE);
     state.reviewPages = [
-      [review(6, person("stranger"))],
+      // Two left at one time: the newer is the one numbered later.
+      [review(6, person("stranger")), review(5, person("mina"))],
       [review(3, person("mina"), earlier)],
     ];
     expect(await reader.readToArm(arming("pr_review"))).toEqual({
