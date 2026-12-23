@@ -274,6 +274,17 @@ export const INSTALLATION_CONFIG = {
     default: CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   },
   /**
+   * Whether a checkpoint leaves out the history the repository has, and
+   * carries the index and stash. Read at each capture. Once on, do not roll
+   * back to a release before this setting: turn it off first, and sessions
+   * saved while it was on may not open on the older release. Turned off, what
+   * was saved while on still restores.
+   */
+  checkpoint_light_write_enabled: {
+    schema: z.boolean(),
+    default: false,
+  },
+  /**
    * A permission or question unanswered this long parks its turn and frees
    * the worker; sooner when every slot is taken and a session waits for
    * one. A session's own `park_after_seconds` only shortens it; one no
@@ -633,6 +644,9 @@ export const installationConfigEntriesSchema = z
     checkpoint_workspace_limit_bytes: entrySchema(
       rule("checkpoint_workspace_limit_bytes"),
     ),
+    checkpoint_light_write_enabled: entrySchema(
+      rule("checkpoint_light_write_enabled"),
+    ),
     slack_events_global_per_minute: entrySchema(
       rule("slack_events_global_per_minute"),
     ),
@@ -762,6 +776,9 @@ export const updateInstallationConfigRequestSchema = z
     parked_request_ttl_sec: rule("parked_request_ttl_sec").optional(),
     checkpoint_workspace_limit_bytes: rule(
       "checkpoint_workspace_limit_bytes",
+    ).optional(),
+    checkpoint_light_write_enabled: rule(
+      "checkpoint_light_write_enabled",
     ).optional(),
     slack_events_global_per_minute: rule(
       "slack_events_global_per_minute",

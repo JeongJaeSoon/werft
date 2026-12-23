@@ -74,6 +74,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 入力の保管（`STORAGE_LIMIT_BYTES`） | `1073741824`（`1` GiB） | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`（`retryable:false`） |
 | 作業領域の容量（`WORKSPACE_ENFORCE`） | `warn` | `warn`・`fail`・`off` | `warn` ログ、`fail` ターン停止、`off` 計測なし |
 | チェックポイントの保存量（`checkpoint_workspace_limit_bytes`） | `10737418240`（`10` GiB） | `268435456`–`1099511627776` bytes | checkpoint 保存スキップ・Slack スレッド警告 |
+| 軽いチェックポイント（`checkpoint_light_write_enabled`、API 専用） | `false` | `true`·`false` | 有効にすると、リポジトリにある履歴を除いて保存し、index と stash も保存する。巻き戻しの制約は表の下 |
 | セッション記録の保管: 保管までの未使用期間（`SESSION_ARCHIVE_AFTER_DAYS`） | `180` | `0`（オフ）または `30`–`3650` 日 | 経過セッションイベントを bucket へ保管（[セッションイベント保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)） |
 | セッション記録の保管: 保管ジョブの動作（`SESSION_ARCHIVE_DRY_RUN`） | `true`（件数のみ） | `true`・`false` | `true` は移動せず件数のみ記録 |
 | checkpoint 整理の試し実行（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
@@ -109,6 +110,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 - **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
 - **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`1.2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。ただし Slack がそのチャンネルを見つけられないと答えた場合（アプリが外された非公開チャンネルや削除されたチャンネル）は、非公開とみなして公開範囲を狭めます。時刻を変えても、前回の確認から `50` 分が経つまでは次の確認を始めません。一回の確認は `50` 分を超えず、届かなかったチャンネルは `channels_left` に数えます。チャンネルごとに最後に確認した時刻を DB に残すため、次回は、どの replica でも再起動の後でも、最も長く確認していないチャンネル（一度も確認していないものが先）から続けます。チャンネルが多いと、数日かけてすべてのチャンネルに届きます。Slack が答えなかったチャンネルも確認済みとして残ります。この確認は自動で動くため、運用者コマンド `private-channel-sessions` を手で実行する場面は減りました。
 - **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、トレース内容は `metadata` へ縮退、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
+- **軽いチェックポイントを有効にした後の巻き戻し**: `checkpoint_light_write_enabled` を一度有効にしたら、この設定が入る前のリリースには戻さないでください。戻す必要がある場合は先に設定を無効にします。有効だった間に保存されたセッションは、古いリリースでは開けないことがあります。無効にするだけなら、有効だった間の保存もそのまま復元できます。
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 

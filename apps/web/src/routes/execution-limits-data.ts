@@ -11,6 +11,8 @@ export type NumberKey = Exclude<
   | "session_archive_dry_run"
   | "session_cleanup_after_days"
   | "turn_yield_enabled"
+  // Turned on through the API only.
+  | "checkpoint_light_write_enabled"
   | "packages_redirect_hosts"
   | "trace_content_mode"
   | "budget_time_zone"

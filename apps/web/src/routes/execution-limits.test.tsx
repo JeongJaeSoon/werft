@@ -70,6 +70,7 @@ const DEFAULTS: InstallationConfig = {
   reconciler_dry_run: entry(false),
   slack_close_links: entry(true),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
+  checkpoint_light_write_enabled: entry(false),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
   slack_events_global_per_minute: entry(1000),

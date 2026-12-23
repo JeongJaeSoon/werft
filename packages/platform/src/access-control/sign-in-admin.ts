@@ -28,6 +28,7 @@ const configActions = {
   workspace_detached_ttl_sec: manage,
   workspace_gc_min_age_sec: manage,
   checkpoint_workspace_limit_bytes: manage,
+  checkpoint_light_write_enabled: manage,
   pending_request_park_after_sec: manage,
   parked_request_ttl_sec: manage,
   slack_events_global_per_minute: manage,

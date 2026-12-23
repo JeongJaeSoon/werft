@@ -2488,6 +2488,7 @@ describe("WorkerGateway", () => {
 
   test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
     let workspaceLimit = 10 * 1024 ** 3;
+    let lightWrite = false;
     const instance = createWorkerGateway({
       work: work({
         async checkpointStateAtomic() {
@@ -2520,6 +2521,7 @@ describe("WorkerGateway", () => {
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        checkpointLightWrite: async () => lightWrite,
         leaseTtlMs: 30_000,
       },
     });
@@ -2531,9 +2533,12 @@ describe("WorkerGateway", () => {
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
+    expect(await ask()).not.toHaveProperty("remote_base");
     workspaceLimit = 20 * 1024 ** 3;
+    lightWrite = true;
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+      remote_base: true,
     });
   });
 
