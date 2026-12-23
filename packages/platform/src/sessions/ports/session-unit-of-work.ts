@@ -398,6 +398,13 @@ export interface SessionReader {
   ): Promise<
     ReadonlyMap<string, { message: string; terminal_reason: string | null }>
   >;
+  // Of the turns named, those that carry answers: whether a person wrote any
+  // in Slack. One whose surfaces do not say is left out.
+  auditAnsweredInSlack(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<ReadonlyMap<string, boolean>>;
   // null when the session is not visible to the owner.
   listTurns(
     ownerId: string,

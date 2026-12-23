@@ -310,6 +310,8 @@ export const RESOURCE_KIND_VALUES = [
   "extension_bundle",
   // An agent's main conversation: a channel it is in, or a person's DM.
   "conversation",
+  // A person whose audit targets were listed; no grant is made on one.
+  "user",
 ] as const;
 export const resourceKindSchema = z.enum(RESOURCE_KIND_VALUES);
 export const resourceRefSchema = z
@@ -514,7 +516,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.rename": new Set(["session"]),
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
-  "audit_target.list": new Set(["workspace"]),
+  "audit_target.list": new Set(["user"]),
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),

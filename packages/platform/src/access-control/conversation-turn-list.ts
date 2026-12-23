@@ -337,16 +337,24 @@ export function createConversationTurnListService(deps: {
       wanted.set(keyOf(thread), known);
     }
     const read = new Map<string, Map<string, ThreadPostText>>();
-    for (const [key, { thread, dm, posts }] of wanted) {
-      read.set(
-        key,
-        await postTexts.texts({
-          workspaceId,
-          agentId,
-          thread,
-          dm,
-          posts: [...posts].map(([ts, sentAt]) => ({ ts, sentAt })),
-        }),
+    // One after another, a page of slow threads outlasts the request.
+    const threads = [...wanted];
+    for (let from = 0; from < threads.length; from += THREADS_AT_ONCE) {
+      await Promise.all(
+        threads
+          .slice(from, from + THREADS_AT_ONCE)
+          .map(async ([key, { thread, dm, posts }]) => {
+            read.set(
+              key,
+              await postTexts.texts({
+                workspaceId,
+                agentId,
+                thread,
+                dm,
+                posts: [...posts].map(([ts, sentAt]) => ({ ts, sentAt })),
+              }),
+            );
+          }),
       );
     }
     return (row: StoredConversationTurnDetail) =>
@@ -407,6 +415,8 @@ export function createConversationTurnListService(deps: {
     };
   }
 }
+
+const THREADS_AT_ONCE = 8;
 
 // A proposal's words are kept as a reply's answer is.
 const hasAnswer = ({ item }: StoredConversationTurnDetail) =>

@@ -191,7 +191,6 @@ describe("createSlackThreadReader", () => {
         { ts: "103.0", author: { kind: "bot" }, text: "bot said" },
       ],
       withheld: 3,
-      outsiders: ["101.0", "102.0"],
     });
     expect(calls).toEqual([
       "sharing C0OPS",

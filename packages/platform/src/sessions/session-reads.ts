@@ -417,6 +417,16 @@ export function sessionReads(
           turn.source_deleted_at === null ? [] : [turn.turn_id],
         ),
       );
+      // A turn that carries answers on holds what was typed where they were
+      // given, whatever channel its request came from.
+      const answeredInSlack =
+        hiddenTitles === null
+          ? new Map<string, boolean>()
+          : await reader.auditAnsweredInSlack(
+              actor.ownerId,
+              sessionId,
+              page.items.map((turn) => turn.turn_id),
+            );
       const shownTitle = (id: string | null, title: string | null) =>
         id !== null && hiddenTitles?.has(id) ? null : title;
       return {
@@ -444,7 +454,8 @@ export function sessionReads(
           items: page.items.map((turn) => {
             // A platform rerun keeps the channel and drops the link.
             const fromSlack =
-              turn.channel === "slack" || turn.slack_permalink !== null;
+              answeredInSlack.get(turn.turn_id) ??
+              (turn.channel === "slack" || turn.slack_permalink !== null);
             const hidden = hiddenFromAudit(
               hiddenTitles !== null,
               fromSlack ? "slack_instruction" : "web_text",

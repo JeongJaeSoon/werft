@@ -506,7 +506,13 @@ describe("design 4.1 role table", () => {
           }).authorize({
             subject: subject("admin").caller.subject,
             action,
-            resource: { ...onWorkspace, owner_scope: WORKSPACE },
+            resource: {
+              // The target list is judged on the person looked up.
+              ...(action === "audit_target.list"
+                ? ({ kind: "user", id: WORKSPACE } as const)
+                : onWorkspace),
+              owner_scope: WORKSPACE,
+            },
             request_id: "r",
           }),
         ).outcome;

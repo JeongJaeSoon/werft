@@ -31,9 +31,16 @@ const LINK_ITEMS = [
   // A platform rerun of a Slack input: no link.
   turn("slack", null),
   turn("web", null),
+  // A link alone marks Slack words too.
+  turn("web", LINK),
 ];
+const FORK = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2f";
 
-function auditRead(hiddenTitles: Set<string> | null, items = LINK_ITEMS) {
+function auditRead(
+  hiddenTitles: Set<string> | null,
+  items = LINK_ITEMS,
+  answered: [string, boolean][] = [],
+) {
   const asked: string[][] = [];
   const reads = sessionReads(
     {
@@ -53,6 +60,7 @@ function auditRead(hiddenTitles: Set<string> | null, items = LINK_ITEMS) {
               { message: "deleted in Slack", terminal_reason: "because" },
             ]),
           ),
+        auditAnsweredInSlack: async () => new Map(answered),
         auditHiddenTitles: async (_owner: string, ids: string[]) => {
           asked.push(ids);
           return hiddenTitles;
@@ -63,7 +71,7 @@ function auditRead(hiddenTitles: Set<string> | null, items = LINK_ITEMS) {
       detailOf: async () => ({
         title: "from slack",
         forked_from: { session_id: SOURCE, title: "source" },
-        forks: [],
+        forks: [{ id: FORK, title: "fork" }],
       }),
     } as never,
   );
@@ -75,9 +83,9 @@ function auditRead(hiddenTitles: Set<string> | null, items = LINK_ITEMS) {
 }
 
 test("an audit read of a session leaves out Slack instructions and their titles while the setting is on", async () => {
-  const { asked, read } = auditRead(new Set([SESSION]));
+  const { asked, read } = auditRead(new Set([SESSION, SOURCE, FORK]));
   const answer = await read;
-  expect(asked).toEqual([[SESSION, SOURCE]]);
+  expect(asked).toEqual([[SESSION, SOURCE, FORK]]);
   expect(
     answer.turns.items.map((item) => [
       item.message,
@@ -88,10 +96,12 @@ test("an audit read of a session leaves out Slack instructions and their titles 
     ["", true, LINK],
     ["", true, null],
     ["from web", false, null],
+    ["", true, LINK],
   ]);
   expect(answer.title_hidden).toBe(true);
   expect(answer.session.title).toBeNull();
-  expect(answer.session.forked_from?.title).toBe("source");
+  expect(answer.session.forked_from?.title).toBeNull();
+  expect(answer.session.forks?.map((fork) => fork.title)).toEqual([null]);
 });
 
 test("an audit read shows what Slack deleted, unless the setting hides it", async () => {
@@ -109,11 +119,27 @@ test("an audit read shows what Slack deleted, unless the setting hides it", asyn
   });
 });
 
+test("where answers were typed decides over the turn's channel", async () => {
+  const { read } = auditRead(
+    new Set(),
+    [turn("web", null, "1"), turn("slack", null, "2")],
+    [
+      ["1", true],
+      ["2", false],
+    ],
+  );
+  expect((await read).turns.items.map((item) => item.message_hidden)).toEqual([
+    true,
+    false,
+  ]);
+});
+
 test("with the setting off an audit read of a session shows it all", async () => {
   const answer = await auditRead(null).read;
   expect(answer.turns.items.map((item) => item.message)).toEqual([
     "from slack",
     "from slack",
+    "from web",
     "from web",
   ]);
   expect(answer.title_hidden).toBe(false);

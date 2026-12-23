@@ -261,8 +261,6 @@ export type ConversationThreadRead =
       messages: ConversationThreadMessage[];
       /** Left out: a guest's, a stranger's, or one whose author was not confirmed. */
       withheld: number;
-      /** The ts of those left out as a guest's or a stranger's. */
-      outsiders?: string[];
       /** Set when the range goes on past this page: pass it as `cursor`. */
       next?: string;
     }

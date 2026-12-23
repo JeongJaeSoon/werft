@@ -485,22 +485,12 @@ describe("createThreadPostTexts", () => {
     ]);
   });
 
-  test("a post that will not come says why: a channel the app cannot read, or a guest's or another organization's text", async () => {
+  test("a post in a channel the app can no longer read says so", async () => {
     const ts = "1765083600.000100";
-    const cases: [ConversationThreadRead, "no_access" | "outsider"][] = [
-      [{ outcome: "unavailable", noAccess: true }, "no_access"],
-      [{ outcome: "external_shared" }, "outsider"],
-      [
-        { ...read([], 1), outsiders: [ts] } as ConversationThreadRead,
-        "outsider",
-      ],
-    ];
-    for (const [answer, why] of cases) {
-      const { ask } = setup(() => answer);
-      expect(await ask([{ ts }])).toEqual({
-        [ts]: { state: "unavailable", why },
-      });
-    }
+    const { ask } = setup(() => ({ outcome: "unavailable", noAccess: true }));
+    expect(await ask([{ ts }])).toEqual({
+      [ts]: { state: "unavailable", why: "no_access" },
+    });
   });
 
   test("a post missing from a read is deleted only when the read reached past it with no one withheld", async () => {

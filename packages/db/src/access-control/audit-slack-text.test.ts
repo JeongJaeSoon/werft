@@ -64,11 +64,81 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     .update(schema.turns)
     .set({ message: "deleted in Slack", terminalReason: "because" })
     .where(eq(schema.turns.sessionId, id));
-  const read = (ownerId: string) =>
-    auditReads(db).auditDeletedTexts(ownerId, id, ["1"]);
+  // Its turn has the same number and must stay out of the first one's read.
+  const other = await session(workspaceId, "slack", "derived");
+  await db
+    .update(schema.turns)
+    .set({ message: "another session's" })
+    .where(eq(schema.turns.sessionId, other));
+  const read = (ownerId: string, sessionId = id) =>
+    auditReads(db).auditDeletedTexts(ownerId, sessionId, ["1"]);
   expect([...(await read(workspaceId))]).toEqual([
     ["1", { message: "deleted in Slack", terminal_reason: "because" }],
   ]);
+  // Both, since rows of two sessions would come in either order.
+  expect((await read(workspaceId, other)).get("1")?.message).toBe(
+    "another session's",
+  );
+  expect(await read(randomUUID())).toEqual(new Map());
+});
+
+test("a turn that carries answers on counts as Slack text by where they were typed", async () => {
+  const workspaceId = randomUUID();
+  const sessionId = await session(workspaceId, "web", "derived");
+  let sequence = 1;
+  const newTurn = async () => {
+    sequence += 1;
+    const [row] = await db
+      .insert(schema.turns)
+      .values({ sessionId, sequence, message: "m", status: "completed" })
+      .returning({ id: schema.turns.id });
+    return { id: row?.id ?? 0, turnId: String(sequence) };
+  };
+  // A parked turn with one answer per surface, and the turn carrying them on.
+  const carrying = async (surfaces: ("web" | "slack" | null)[]) => {
+    const parked = await newTurn();
+    const next = await newTurn();
+    await db
+      .insert(schema.turnContinuations)
+      .values({ turnId: next.id, parkedTurnId: parked.id });
+    for (const surface of surfaces) {
+      await db.insert(schema.pendingRequests).values({
+        requestId: randomUUID(),
+        sessionId,
+        turnId: parked.id,
+        attemptId: "attempt",
+        kind: "question",
+        payload: {},
+        inputHash: "hash",
+        expiresAt: new Date(),
+        answer: {},
+        answeredAt: new Date(),
+        answerSurface: surface,
+        answerDecisionId: surface === null ? null : randomUUID(),
+      });
+    }
+    return next.turnId;
+  };
+  const slack = await carrying(["slack"]);
+  const web = await carrying(["web"]);
+  const mixed = await carrying(["web", "slack", null]);
+  const unknown = await carrying(["web", null]);
+  const read = (ownerId: string) =>
+    auditReads(db).auditAnsweredInSlack(ownerId, sessionId, [
+      "1",
+      slack,
+      web,
+      mixed,
+      unknown,
+    ]);
+
+  expect(await read(workspaceId)).toEqual(
+    new Map([
+      [slack, true],
+      [web, false],
+      [mixed, true],
+    ]),
+  );
   expect(await read(randomUUID())).toEqual(new Map());
 });
 

@@ -1,8 +1,13 @@
 import type { SessionReader } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
-import { sessions, turns } from "./schema.ts";
+import {
+  pendingRequests,
+  sessions,
+  turnContinuations,
+  turns,
+} from "./schema.ts";
 
 /** A title cut or made from a deleted first message reads as none. */
 export function withheldTitle(
@@ -93,10 +98,59 @@ async function auditDeletedTexts(
   );
 }
 
+/**
+ * Whether the answers a turn carries on with were written in Slack, by turn
+ * id: the channel of that turn says where its request came from, not where a
+ * person answered. A turn that carries no answers is left out, and so is one
+ * with an answer whose surface was never kept, unless another came from Slack.
+ */
+async function auditAnsweredInSlack(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnIds: readonly string[],
+): Promise<Map<string, boolean>> {
+  if (turnIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      sequence: turns.sequence,
+      slack: sql<boolean>`bool_or(${pendingRequests.answerSurface} = 'slack') IS TRUE`,
+      unknown: sql<boolean>`bool_or(${pendingRequests.answerSurface} IS NULL)`,
+    })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .innerJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
+    .innerJoin(
+      pendingRequests,
+      and(
+        eq(pendingRequests.turnId, turnContinuations.parkedTurnId),
+        isNotNull(pendingRequests.answer),
+      ),
+    )
+    .where(
+      and(
+        eq(sessions.ownerId, ownerId),
+        eq(sessions.id, sessionId),
+        inArray(turns.sequence, turnIds.map(Number)),
+      ),
+    )
+    .groupBy(turns.sequence);
+  return new Map(
+    rows.flatMap(({ sequence, slack, unknown }) =>
+      slack || !unknown ? [[String(sequence), slack]] : [],
+    ),
+  );
+}
+
 /** The session reader's reads that only an audit read makes. */
 export const auditReads = (
   db: Database,
-): Pick<SessionReader, "auditHiddenTitles" | "auditDeletedTexts"> => ({
+): Pick<
+  SessionReader,
+  "auditHiddenTitles" | "auditDeletedTexts" | "auditAnsweredInSlack"
+> => ({
+  auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>
+    auditAnsweredInSlack(db, ownerId, sessionId, turnIds),
   auditHiddenTitles: (ownerId, sessionIds) =>
     auditHiddenTitles(db, ownerId, sessionIds),
   auditDeletedTexts: (ownerId, sessionId, turnIds) =>

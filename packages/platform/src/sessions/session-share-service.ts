@@ -172,9 +172,10 @@ export function createSessionShareService(deps: {
       caller: Caller,
       query: AuditTargetsQuery,
     ): Promise<ListAuditTargetsResponse> {
+      // The record names the person looked up, not what the list held.
       await requirePermitted(authorization, caller, "audit_target.list", {
-        kind: "workspace",
-        id: caller.ownerId,
+        kind: "user",
+        id: query.user_id,
       });
       // The policy allows only a person.
       const viewerUserId = caller.actor?.userId;

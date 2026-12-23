@@ -200,7 +200,6 @@ export function createSlackThreadReader(deps: {
     }
     const messages: ConversationThreadMessage[] = [];
     let withheld = 0;
-    const outsiders: string[] = [];
     for (const post of page.messages) {
       if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) {
         continue;
@@ -224,9 +223,6 @@ export function createSlackThreadReader(deps: {
       });
       if (unheard !== null) {
         withheld += 1;
-        if (unheard === "guest_author" || unheard === "external_author") {
-          outsiders.push(post.ts);
-        }
         continue;
       }
       messages.push({
@@ -239,7 +235,6 @@ export function createSlackThreadReader(deps: {
       outcome: "read",
       messages,
       withheld,
-      ...(outsiders.length > 0 && { outsiders }),
       ...(page.nextCursor === null ? {} : { next: page.nextCursor }),
     };
   }

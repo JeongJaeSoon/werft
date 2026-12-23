@@ -299,12 +299,11 @@ export const readConversationTurnResponseSchema = z
   })
   .strict();
 
-// The route's description says what the three added values mean.
+// The route's description says what the two added values mean.
 const auditedBodyStateSchema = z.enum([
   ...CONVERSATION_TURN_BODY_STATE_VALUES,
   "hidden",
   "no_access",
-  "outsider",
 ]);
 
 /**

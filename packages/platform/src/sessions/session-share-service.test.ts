@@ -72,7 +72,7 @@ describe("listAuditTargets: the primary owner's alone", () => {
         decisions: {
           async record({ request, decision }) {
             recorded.push(
-              `${request.subject.principal?.kind} ${decision.outcome}`,
+              `${request.subject.principal?.kind} ${decision.outcome} ${request.resource.kind} ${request.resource.id}`,
             );
           },
         },
@@ -118,13 +118,18 @@ describe("listAuditTargets: the primary owner's alone", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
     expect(read).toEqual([]);
-    expect(recorded).toEqual(["user deny", "user deny", "api_key deny"]);
+    const looked = `user ${person}`;
+    expect(recorded).toEqual([
+      `user deny ${looked}`,
+      `user deny ${looked}`,
+      `api_key deny ${looked}`,
+    ]);
 
     await service.listAuditTargets(caller("admin", primary), query);
     expect(read).toMatchObject([
       { ownerId: workspace, workspaceId: workspace, userId: person },
     ]);
-    expect(recorded.at(-1)).toBe("user allow");
+    expect(recorded.at(-1)).toBe(`user allow ${looked}`);
   });
 });
 

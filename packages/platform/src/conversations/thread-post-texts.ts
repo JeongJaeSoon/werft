@@ -39,7 +39,6 @@ type Read =
       to: string;
       texts: Map<string, string>;
       withheld: number;
-      outsiders: Set<string>;
       /** The newest ts the read reached. */
       reached: string | null;
       /** The chat said the range had no more: it was read through `to`. */
@@ -49,7 +48,7 @@ type Read =
       kind: "failed";
       at: number;
       standsMs: number;
-      why?: "no_access" | "outsider";
+      why?: "no_access";
     };
 
 type Range = { at: number; from: string; to: string };
@@ -79,7 +78,6 @@ function textOf(read: Read, ts: string): ThreadPostText {
   }
   const text = read.texts.get(ts);
   if (text !== undefined) return { state: "read", text };
-  if (read.outsiders.has(ts)) return { state: "unavailable", why: "outsider" };
   // A post left out by the audience is not known to be gone.
   if (read.withheld > 0) return { state: "unavailable" };
   const passed = read.reached !== null && tsAfter(read.reached, ts);
@@ -137,7 +135,6 @@ export function createThreadPostTexts(deps: {
   ): Promise<Read> {
     const texts = new Map<string, string>();
     let withheld = 0;
-    const outsiders = new Set<string>();
     let reached: string | null = null;
     let cursor: string | undefined;
     for (let page = 0; page < THREAD_POST_TEXT_PAGES; page += 1) {
@@ -161,16 +158,12 @@ export function createThreadPostTexts(deps: {
         };
       }
       if (thread.outcome !== "read") {
-        // A channel another organization shares is left out as theirs.
-        const why =
-          thread.outcome === "external_shared"
-            ? "outsider"
-            : thread.noAccess && "no_access";
         return {
           kind: "failed",
           at,
           standsMs: timing.failedMs,
-          ...(why && { why }),
+          ...(thread.outcome === "unavailable" &&
+            thread.noAccess && { why: "no_access" as const }),
         };
       }
       for (const message of thread.messages) {
@@ -182,7 +175,6 @@ export function createThreadPostTexts(deps: {
         }
       }
       withheld += thread.withheld;
-      for (const ts of thread.outsiders ?? []) outsiders.add(ts);
       cursor = thread.next;
       if (
         cursor === undefined ||
@@ -197,7 +189,6 @@ export function createThreadPostTexts(deps: {
       ...range,
       texts,
       withheld,
-      outsiders,
       reached,
       ended: cursor === undefined,
     };

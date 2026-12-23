@@ -74,7 +74,7 @@ function turnRow(
   };
 }
 
-function world(slackTextHidden = false, recordFails = false) {
+function world(slackTextHidden = false, recordFails = false, ownThreads = 0) {
   const web = randomUUID() as ConversationInputId;
   const rows = [
     turnRow(
@@ -94,6 +94,18 @@ function world(slackTextHidden = false, recordFails = false) {
       slackOnly: { post: { channelId: "D0DIRECT", ts: "6.000100" } },
     }),
   ];
+  for (let index = 0; index < ownThreads; index += 1) {
+    rows.push(
+      turnRow(slackMessage("2.000100"), {
+        thread: {
+          teamId: "T0TEAM",
+          channelId: "D0DIRECT",
+          ts: `${index + 10}.000100`,
+        },
+      }),
+    );
+  }
+  const reading = { now: 0, peak: 0 };
   const slack = new Map<string, ThreadPostText>([
     ["2.000100", { state: "read", text: "from Slack" }],
     ["3.000100", { state: "loading" }],
@@ -156,6 +168,10 @@ function world(slackTextHidden = false, recordFails = false) {
     postTexts: {
       texts: async ({ posts }) => {
         slackReads.push(posts.map((post) => post.ts));
+        reading.now += 1;
+        reading.peak = Math.max(reading.peak, reading.now);
+        await Bun.sleep(1);
+        reading.now -= 1;
         return new Map(
           posts.map((post) => [post.ts, slack.get(post.ts) as ThreadPostText]),
         );
@@ -176,7 +192,7 @@ function world(slackTextHidden = false, recordFails = false) {
       CONVERSATION,
       { ...reason, limit: 50 } as never,
     );
-  return { read, reads, slack, slackReads, recorded };
+  return { read, reads, slack, slackReads, reading, recorded };
 }
 
 describe("the primary owner's audit read of a conversation", () => {
@@ -222,12 +238,19 @@ describe("the primary owner's audit read of a conversation", () => {
   test("a Slack text that will not come says why, a held message's and a let go one's", async () => {
     const { read, slack } = world();
     slack.set("4.000100", { state: "unavailable", why: "no_access" });
-    slack.set("6.000100", { state: "unavailable", why: "outsider" });
+    slack.set("6.000100", { state: "unavailable", why: "no_access" });
     const page = conversationAuditReadResponseSchema.parse(
       await read(OWNER, "admin"),
     );
     expect(page.items[3]?.messages[0]?.body_state).toBe("no_access");
-    expect(page.items[5]?.slack_only?.body_state).toBe("outsider");
+    expect(page.items[5]?.slack_only?.body_state).toBe("no_access");
+  });
+
+  test("a page of many threads reads eight of them at a time", async () => {
+    const { read, slackReads, reading } = world(false, false, 12);
+    await read(OWNER, "admin");
+    expect(slackReads).toHaveLength(13);
+    expect(reading.peak).toBe(8);
   });
 
   test("a hidden Slack text is not read from Slack", async () => {

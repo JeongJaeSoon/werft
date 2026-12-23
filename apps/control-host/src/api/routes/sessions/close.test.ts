@@ -53,6 +53,7 @@ function close(
       hiddenAgentRefs: notReached,
       auditHiddenTitles: notReached,
       auditDeletedTexts: notReached,
+      auditAnsweredInSlack: notReached,
       readEvents: notReached,
     },
   });

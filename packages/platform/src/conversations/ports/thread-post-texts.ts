@@ -11,11 +11,8 @@ export type ThreadPostText =
   | { state: "read"; text: string }
   | {
       state: "loading" | "unavailable" | "deleted" | "not_loaded";
-      /**
-       * Set on `unavailable` when it will stay so: the app can no longer read
-       * the channel, or the post is a guest's or another organization's.
-       */
-      why?: "no_access" | "outsider";
+      /** Set on `unavailable` when the app can no longer read the channel. */
+      why?: "no_access";
     };
 
 /**

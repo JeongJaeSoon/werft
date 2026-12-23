@@ -205,6 +205,7 @@ function setup(options: {
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
       auditDeletedTexts: unreached,
+      auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },
     limits: {

@@ -1460,6 +1460,15 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(second?.items.map((row) => String(row.item.id))).toEqual([older]);
     expect(second?.nextCursor).toBeNull();
     expect(await page(dm, randomUUID())).toBeNull();
+
+    expect(first?.slackTextHidden).toBe(false);
+    await db.insert(schema.workspaces).values({
+      id: WORKSPACE,
+      slug: "audit-page",
+      name: "ws",
+      settings: { audit_slack_text_hidden: true },
+    });
+    expect((await page(dm))?.slackTextHidden).toBe(true);
   });
 
   test("a routine's run is not listed, nor read by its id; a person's turn beside it is", async () => {

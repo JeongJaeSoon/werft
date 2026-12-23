@@ -328,6 +328,7 @@ function setup(
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
       auditDeletedTexts: unreached,
+      auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },
     ...(options.launchable === undefined
