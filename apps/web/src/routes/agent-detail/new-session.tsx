@@ -132,7 +132,11 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   if (scopeReason !== undefined) return blocked(scopeReason);
   if (stopped !== null) return blocked(t(AGENT_REASONS[stopped]));
   // The agent's page says why in its banner, so no line repeats it.
-  if (budgetZero !== null) return { ...blocked(budgetZero), line: undefined };
+  if (detail.agent.awaiting_budget)
+    return {
+      ...blocked(budgetZero ?? t("budgetZero.state")),
+      line: undefined,
+    };
   if (unreadable !== null) {
     const say = (copy: boolean) =>
       releaseLine(

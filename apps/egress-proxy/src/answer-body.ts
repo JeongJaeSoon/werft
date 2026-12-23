@@ -9,6 +9,8 @@
  * with the unreached mark, though: the upstream's head did come.
  */
 
+import type { UsageMeter } from "./usage.ts";
+
 /**
  * A body that frees its slot once it ends, errors or is cancelled, handed
  * over once its first chunk has come. Rejects, the slot left to the caller,
@@ -40,6 +42,54 @@ export async function tracked(
           controller.close();
           return;
         }
+        controller.enqueue(next.value);
+      } catch (error) {
+        done();
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      done();
+      return reader.cancel(reason);
+    },
+  });
+}
+
+/**
+ * A body read through `meter`, which is settled once however the exchange ends:
+ * the body in full, broken or cancelled, or the exchange cut, which is all a
+ * worker that hung up leaves behind (Bun neither reads nor cancels the body
+ * after that, ). A cut stream was still billed for what the upstream had done.
+ */
+export function metered(
+  body: ReadableStream<Uint8Array> | null,
+  meter: UsageMeter,
+  ended: AbortSignal,
+  settle: () => void,
+): ReadableStream<Uint8Array> | null {
+  let settled = false;
+  const done = () => {
+    if (settled) return;
+    settled = true;
+    ended.removeEventListener("abort", done);
+    settle();
+  };
+  if (body === null || ended.aborted) {
+    done();
+    if (body === null) return null;
+  }
+  ended.addEventListener("abort", done);
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (next.done) {
+          done();
+          controller.close();
+          return;
+        }
+        meter.observe(next.value);
         controller.enqueue(next.value);
       } catch (error) {
         done();

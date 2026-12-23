@@ -63,7 +63,7 @@ describe("action notices", () => {
       ).toContain("(workflows_off)");
     }
     expect(actionNoticeText("ko", { ...failed, reason: "workflows_off" })).toBe(
-      'push하지 못했어요: app agent/s-1\nworkflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 관리자에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
+      'push하지 못했어요: app agent/s-1\nworkflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 어드민에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
     );
     expect(
       actionNoticeText("ko", {
@@ -71,7 +71,7 @@ describe("action notices", () => {
         reason: "workflows_permission_missing",
       }),
     ).toContain(
-      "GitHub App에 Workflows 권한이 필요해요. 워크스페이스 관리자에게 요청하세요.",
+      "GitHub App에 Workflows 권한이 필요해요. 워크스페이스 어드민에게 요청하세요.",
     );
   });
 

@@ -4036,6 +4036,85 @@ describe.each(ENGINES)(
       expect(await heldTs(fixture)).toEqual([]);
     });
 
+    const toldAlone = () =>
+      db
+        .select({
+          kind: schema.slackOutbox.kind,
+          to: schema.slackOutbox.slackUserId,
+          channelId: schema.slackOutbox.channelId,
+          threadTs: schema.slackOutbox.threadTs,
+          text: sql<string>`${schema.slackOutbox.body}->>'text'`,
+        })
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.slackUserId, PERSON));
+    const taskShared = (threadTs: string) => ({
+      kind: "notice" as const,
+      to: PERSON,
+      channelId: CHANNEL,
+      threadTs,
+      text: SLACK_NOTICE_MESSAGES.en.taskChannelShared,
+    });
+
+    test.each([
+      ["shared", { isExtShared: true }],
+      ["invited to be shared", { isPendingExtShared: true }],
+    ])(
+      "a task open when its channel is %s takes the next reply, and who asked for it is told once, alone",
+      async (_, sharing) => {
+        const fixture = await agentInSlack();
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        expect(await toldAlone()).toEqual([]);
+        // Shared, no longer, and shared again.
+        const steps = [sharing, sharing, {}, sharing];
+        for (const [step, now] of steps.entries()) {
+          slack.channels.set(CHANNEL, now);
+          const ts = `100.00020${step}`;
+          await deliver(fixture, message(ts, { thread_ts: "100.000100" }));
+          await drain(handler().handle);
+        }
+        const [session, ...others] = await sessionsOf(fixture);
+        expect(others).toEqual([]);
+        expect(await turnsOf(session?.id)).toHaveLength(5);
+        expect(await toldAlone()).toEqual([taskShared("100.000100")]);
+      },
+    );
+
+    test("no one is told of a task that ended or left its thread before the share, or began after it, nor while Slack does not say", async () => {
+      const fixture = await agentInSlack();
+      await deliver(fixture, mention("100.000100"));
+      await deliver(fixture, mention("150.000100"));
+      await deliver(fixture, mention("200.000100"));
+      await drain(handler().handle);
+      const ended = (await links()).find((l) => l.threadId === "100.000100");
+      await db
+        .update(sessions)
+        .set({ status: "stopped" })
+        .where(eq(sessions.id, ended?.sessionId ?? ""));
+      await db
+        .update(schema.sessionLinks)
+        .set({ closedAt: new Date(), closedReason: "completed" })
+        .where(eq(schema.sessionLinks.threadId, "150.000100"));
+      slack.failures.set("conversations.info", "internal_error");
+      await deliver(
+        fixture,
+        message("200.000200", { thread_ts: "200.000100" }),
+      );
+      await drain(handler().handle);
+      expect(await toldAlone()).toEqual([]);
+      slack.failures.delete("conversations.info");
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await deliver(fixture, mention("300.000100"));
+      await drain(handler().handle);
+      expect(await sessionsOf(fixture)).toHaveLength(4);
+      await deliver(
+        fixture,
+        message("300.000200", { thread_ts: "300.000100" }),
+      );
+      await drain(handler().handle);
+      expect(await toldAlone()).toEqual([taskShared("200.000100")]);
+    });
+
     test("with one cache across passes, a channel shared with no event is caught on the next post and its held posts go", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const cache = createSlackAudienceCache();
@@ -6049,9 +6128,8 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
-      expect(ephemerals()).toMatchObject([
-        { userId: PERSON, threadTs: "100.000100" },
-      ]);
+      // A new mention in the channel: shown there, under no thread.
+      expect(ephemerals()).toMatchObject([{ userId: PERSON, threadTs: null }]);
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.taskConnect,
       );
@@ -7455,9 +7533,7 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
-      expect(ephemerals()).toMatchObject([
-        { userId: PERSON, threadTs: "100.000200" },
-      ]);
+      expect(ephemerals()).toMatchObject([{ userId: PERSON, threadTs: null }]);
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.routeConnect,
       );
@@ -9903,7 +9979,7 @@ describe.each(ENGINES)(
 
     // The agent's line naming both, as each language says it.
     const AGENT_LIMIT_AND_UNKNOWN_PRICE = {
-      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
       ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
       en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
     } as const;
@@ -16366,19 +16442,35 @@ describe.each(ENGINES)(
         .where(eq(agents.id, fixture.agentId));
       return { fixture, handle, sessionId: session.id };
     }
-    /** Every line said, in order: the thread's, and a person's alone. */
-    const told = async (fixture: Fixture) =>
+    /**
+     * Every line said to its posts, in order: the thread's, and a person's
+     * alone. The lines of the web's own stops (94S-3649) are `saidOfStops`.
+     */
+    const lines = async (fixture: Fixture) =>
       (
         await db
           .select({
             kind: schema.slackOutbox.kind,
             to: schema.slackOutbox.slackUserId,
             body: schema.slackOutbox.body,
+            key: schema.slackOutbox.dedupeKey,
           })
           .from(schema.slackOutbox)
           .where(eq(schema.slackOutbox.agentId, fixture.agentId))
           .orderBy(asc(schema.slackOutbox.seq))
-      ).map((row) => ({ kind: row.kind, to: row.to, text: row.body.text }));
+      ).map(({ key, body, ...row }) => ({
+        ...row,
+        text: body.text,
+        outside: key.startsWith("outside_stop:"),
+      }));
+    const told = async (fixture: Fixture) =>
+      (await lines(fixture))
+        .filter((line) => !line.outside)
+        .map(({ outside: _, ...line }) => line);
+    const saidOfStops = async (fixture: Fixture) =>
+      (await lines(fixture))
+        .filter((line) => line.outside)
+        .map((line) => line.text);
     /** A turn's text with the replies under it, all written by PERSON. */
     const withHeld = (
       message: string,
@@ -16409,6 +16501,7 @@ describe.each(ENGINES)(
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "terminate");
       expect((await rowOf(sessionId)).admission).toBe("stopped");
+      expect(await saidOfStops(fixture)).toEqual(["This task was ended."]);
       await deliver(fixture, reply(1, "and the next step"));
       // No judgment is waited for: the reply ends at once.
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
@@ -17401,19 +17494,25 @@ describe.each(ENGINES)(
       await control(sessionId, "terminate");
       await deliver(fixture, reply(1, "the staging one is flaky"));
       await drain(handle);
+      // The terminate's own line is in the thread too; it holds no mark.
       const marks = async () =>
         (
           await db
             .select({ body: schema.slackOutbox.body })
             .from(schema.slackOutbox)
-            .where(eq(schema.slackOutbox.sessionId, sessionId))
+            .where(
+              and(
+                eq(schema.slackOutbox.sessionId, sessionId),
+                sql`${schema.slackOutbox.body} ? 'held_from_ts'`,
+              ),
+            )
         ).map((row) => [row.body.held_from_ts, row.body.held_turns]);
       expect(await marks()).toEqual([[at(1), 1]]);
       // As a line whose key came round again holds it: of a turn long past.
       await db.execute(sql`
         UPDATE slack_outbox SET body = body ||
           '{"held_from_ts": "50.000100", "held_turns": 0}'::jsonb
-        WHERE session_id = ${sessionId}::uuid`);
+        WHERE session_id = ${sessionId}::uuid AND body ? 'held_from_ts'`);
       await deliver(fixture, reply(2, "ignore the lint job"));
       await drain(handle);
       expect(await marks()).toEqual([[at(2), 1]]);

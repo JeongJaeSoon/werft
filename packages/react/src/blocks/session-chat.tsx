@@ -102,6 +102,8 @@ export type ChatItem =
       /** Markdown as the model wrote it, or the error's words. */
       readonly text: string;
       readonly error: boolean;
+      /** The error is that the agent's monthly budget is 0. */
+      readonly budgetZero?: true;
       /** The turn's instruction was deleted in Slack: its replies are held back. */
       readonly withheld?: true;
       /** The run stopped the turn for outgrowing its workspace; no event says so. */
@@ -310,6 +312,14 @@ export function chatItems(
           at: frame.occurredAt,
           text,
           error: true,
+          ...(presentation.summary.some(
+            (part) =>
+              typeof part === "object" &&
+              "key" in part &&
+              part.key === "session.event.error.agentBudgetZero",
+          )
+            ? { budgetZero: true as const }
+            : {}),
         });
       }
       continue;
@@ -635,6 +645,11 @@ export interface SessionChatProps {
   readonly ended?: boolean;
   /** Turns off the wakeups of an attempt; without it no line offers to. */
   readonly onTurnOff?: (attemptId: string | null) => void;
+  /**
+   * The page already says that the agent's monthly budget is 0: a turn that
+   * failed on it says only that it failed.
+   */
+  readonly budgetZeroSaid?: boolean;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -787,6 +802,7 @@ export function SessionChat({
   routine,
   ended = false,
   onTurnOff,
+  budgetZeroSaid = false,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
@@ -1025,8 +1041,9 @@ export function SessionChat({
                     className="me-1.5 inline-block align-middle"
                   />
                   <span className="whitespace-pre-wrap">
-                    {t("session.chat.turnFailed")} · {item.text} (
-                    {when(item.at)})
+                    {t("session.chat.turnFailed")}
+                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
+                    ({when(item.at)})
                   </span>
                 </Text>
               ) : (
