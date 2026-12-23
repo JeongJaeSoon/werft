@@ -678,19 +678,37 @@ describe("a light checkpoint whose base commit is gone", () => {
   });
 
   test.skipIf(!procfs)(
-    "is refused, not quietly short, when an untracked file cannot be written back",
+    "keeps an untracked file beside a link the branch now has on its path",
     async () => {
       const from = await session(everyKindOfChange);
       await rewriteRemote(rewritten);
-      // The branch now has a link where the session's folder was.
       await symlink(scratch, join(other, "notes"));
       await git(other, "add", "--all");
       await git(other, "commit", "--quiet", "-m", "a link");
       await git(other, "push", "--quiet", origin, "rewritten:main");
-      const next = await replacement(from);
 
-      await expect(next.restore()).rejects.toThrow();
+      const plan = await (await replacement(from)).restore();
+
+      expect(await read("notes.recovered/new.txt")).toBe("never added\n");
+      expect(plan.replacedBase?.kept).toContain("notes/new.txt");
       expect(existsSync(join(scratch, "new.txt"))).toBe(false);
+    },
+  );
+
+  test.skipIf(!procfs)(
+    "keeps an untracked file beside a folder the branch now has at its name",
+    async () => {
+      const from = await session(everyKindOfChange);
+      await rewriteRemote({
+        ...rewritten,
+        "notes/new.txt/inner.txt": "the remote's\n",
+      });
+
+      const plan = await (await replacement(from)).restore();
+
+      expect(await read("notes/new.txt.recovered")).toBe("never added\n");
+      expect(await read("notes/new.txt/inner.txt")).toBe("the remote's\n");
+      expect(plan.replacedBase?.kept).toContain("notes/new.txt");
     },
   );
 

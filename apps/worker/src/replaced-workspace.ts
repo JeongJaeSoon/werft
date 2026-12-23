@@ -348,10 +348,11 @@ export async function mergeOntoClone(input: {
     }
   }
 
-  // `update-index --replace` would drop the branch's side of such a clash.
+  // `update-index --replace` would drop the branch's side of such a clash,
+  // and an untracked file could not be written through one.
   const place = placer(
     new Set([...current.keys()].filter((path) => written.get(path) !== null)),
-    written.keys(),
+    [...written.keys(), ...plain.map(({ path }) => path)],
   );
   for (const [path, entry] of [...written]) {
     if (entry === null || current.has(path)) continue;
@@ -402,10 +403,12 @@ export async function mergeOntoClone(input: {
 
   for (const file of plain) {
     signal.throwIfAborted();
+    const path = place(file.path);
+    if (path !== file.path) result.kept.push(file.path);
     const refusal = await writeWorkspaceFile({
       bytes: file.bytes(),
       executable: file.executable,
-      path: file.path,
+      path,
       workspaceRoot: root,
     });
     if (refusal !== undefined) {
