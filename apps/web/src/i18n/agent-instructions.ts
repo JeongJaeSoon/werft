@@ -21,7 +21,7 @@ export const agentInstructionsKo = {
     "비밀처럼 보이는 줄이 있습니다({lines}번째 줄). 비밀은 연결 설정에 넣으세요.",
   "agent.instructions.reflect":
     "열린 세션에도 다음 턴부터 반영됩니다. 도구와 모델도 같습니다.",
-  "agent.instructions.current": "지금 판",
+  "agent.instructions.current": "지금 지침",
   "agent.instructions.draft": "초안",
   "agent.instructions.history": "변경 이력에서 지난 지침 보기",
 };
@@ -83,7 +83,7 @@ export const agentInstructionsJa: Record<
     "シークレットのように見える行があります（{lines} 行目）。シークレットは接続の設定に入れてください。",
   "agent.instructions.reflect":
     "開いているセッションにも次のターンから反映されます。ツールとモデルも同じです。",
-  "agent.instructions.current": "現在の版",
+  "agent.instructions.current": "現在の指示",
   "agent.instructions.draft": "下書き",
   "agent.instructions.history": "変更履歴で以前の指示を見る",
 };

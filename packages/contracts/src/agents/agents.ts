@@ -607,7 +607,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it.",
+    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. False is for an agent not published yet, one with no active release, which only its admins and the workspace's admins see: the release is made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
 });
 
 /** Creates the agent and its first version; nothing is released. */

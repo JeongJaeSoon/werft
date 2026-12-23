@@ -142,8 +142,8 @@ export const LIST_REPOSITORIES_LIMIT_MAX = 500;
  * One repository `list_repositories` names: the session's own or one on its
  * attached list (`attached`, or the fetch's `pending`/`failed`), one the
  * release allows that `attach_repository` would add (`not_attached`), or one
- * only the agent's active release allows, which the session cannot attach
- * because it stays on the release it started with
+ * only the agent's active release allows, which this turn cannot attach
+ * because it runs on the release it started with
  * (`allowed_in_newer_release`). `name` is the URL's path, never its
  * credentials.
  *
@@ -168,7 +168,8 @@ export const LISTED_REPOSITORY_STATUS_VALUES = [
 /**
  * `details.reason_code` of an `attach_repository` refused with
  * `GITHUB_REFUSED`: off the session's release, or off it but allowed by the
- * agent's active release (a new session can attach it; nothing needs to be
+ * agent's active release (the session's next turn can attach it, or a new
+ * session when this one does not take that release; nothing needs to be
  * allowed again).
  */
 export const REPOSITORY_ATTACH_REFUSAL_VALUES = [
@@ -186,13 +187,20 @@ export const LISTED_REPOSITORY_MEANING = {
   failed: "attaching it to this session failed",
   available: "not attached yet; it can be attached on request",
   allowed_in_newer_release:
-    "allowed only for new sessions; this session cannot attach it",
+    "allowed from this session's next turn; it can be attached after the requester's next message, not in this turn",
   not_attached: "allowed, but nothing is fetched into this session yet",
   revoked: "was attached, but is no longer allowed",
 } as const satisfies Record<
   (typeof LISTED_REPOSITORY_STATUS_VALUES)[number],
   string
 >;
+
+/**
+ * `allowed_in_newer_release` in a session that does not take the agent's
+ * active release: a preview, or one that release could not be applied to.
+ */
+export const LISTED_REPOSITORY_NEW_SESSION_MEANING =
+  "allowed only for new sessions; this session cannot attach it";
 
 /**
  * Why a `failed` repository is not there, when the list knows: the session
@@ -763,7 +771,7 @@ export const GITHUB_MCP_TOOLS = {
     feature: null,
     actionClass: "repository.read",
     writesAtOnce: false,
-    description: `List the repositories this session works with, ${LIST_REPOSITORIES_LIMIT_DEFAULT} a page (\`limit\` 1 to ${LIST_REPOSITORIES_LIMIT_MAX}): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's current release allows it) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. Each repository's \`meaning\` is its status in plain words.`,
+    description: `List the repositories this session works with, ${LIST_REPOSITORIES_LIMIT_DEFAULT} a page (\`limit\` 1 to ${LIST_REPOSITORIES_LIMIT_MAX}): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's newer settings allow it, not the ones this turn runs on) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. Each repository's \`meaning\` is its status in plain words.`,
     refusals: GITHUB_WORK_REFUSALS,
   },
   attach_repository: {
