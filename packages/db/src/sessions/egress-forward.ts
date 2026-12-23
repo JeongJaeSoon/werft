@@ -4,7 +4,7 @@ import type {
   EgressForwardFinding,
   EgressForwardRead,
 } from "@werft-ai/platform";
-import { egressHostsOpening } from "@werft-ai/platform";
+import { apiConnectionHeaderOf, egressHostsOpening } from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
   and,
@@ -27,6 +27,7 @@ import {
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
+import { agentApiConnectionFields } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -54,10 +55,13 @@ const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
  * The address judged for a proxy that holds an entry's methods and paths:
  * a block of the whole address shuts it; with an allow it is listed, and when
  * any entry names methods or paths every entry for it goes along, for the
- * proxy to judge each request by. With no allow it is unlisted, unless public
- * web read is on and the host is a name: then it opens read-only, its
- * narrowed blocks still holding. Whether the name's addresses are public is
- * the proxy's to judge, as for any public row.
+ * proxy to judge each request by. An API connection a workspace admin
+ * registered opens its own address where no entry names it; one an agent's
+ * administrator registered opens none. With no allow it is otherwise
+ * unlisted, unless public web read is on and the host is a name: then it
+ * opens read-only and with no connection's key, its narrowed blocks still
+ * holding. Whether the name's addresses are public is the proxy's to judge,
+ * as for any public row.
  */
 async function findForEntryRules(
   db: Database,
@@ -66,6 +70,7 @@ async function findForEntryRules(
     agentId: string | null;
     host: string;
     port: number;
+    apiConnections: boolean;
     publicWebRead: boolean;
   },
 ): Promise<EgressForwardFinding> {
@@ -104,6 +109,30 @@ async function findForEntryRules(
   ];
   if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
     return { outcome: "unlisted", blocked: true };
+  }
+  const fields =
+    where.apiConnections && where.agentId !== null
+      ? (
+          await agentApiConnectionFields(db, {
+            workspaceId: where.workspaceId,
+            agentId: where.agentId,
+            address: where,
+          })
+        ).filter((field) => apiConnectionHeaderOf(field) !== null)
+      : [];
+  const headers = fields.flatMap((field) => apiConnectionHeaderOf(field) ?? []);
+  const connection =
+    headers.length === 0
+      ? {}
+      : { connectionHeaders: [...new Set(headers)].sort() };
+  if (entries.length === 0 && fields.some((field) => field.opensAddress)) {
+    return {
+      outcome: "listed",
+      workspaceId: where.workspaceId,
+      network: "public",
+      connectionOnly: true,
+      ...connection,
+    };
   }
   const ruleOf = (entry: (typeof entries)[number]) => ({
     kind: entry.kind,
@@ -145,6 +174,7 @@ async function findForEntryRules(
     outcome: "listed",
     workspaceId: where.workspaceId,
     network: allow.network,
+    ...connection,
     ...(allow.host === where.host ? {} : { allowedBy: allow.host }),
     ...(entries.some(narrowed) ? { rules } : {}),
     ...(exact === undefined ? {} : { exact }),
@@ -162,7 +192,7 @@ export function createPostgresEgressForwardRead(
   db: Database,
 ): EgressForwardRead {
   return {
-    async find({ tokenHash, host, port, entryRules }) {
+    async find({ tokenHash, host, port, entryRules, apiConnections }) {
       const [token] = await db
         .select({
           live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
@@ -207,13 +237,15 @@ export function createPostgresEgressForwardRead(
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
       // Only a proxy that holds methods can keep an address read-only, so an
-      // older one is never told public web read's addresses.
+      // older one is never told public web read's addresses, nor a
+      // connection's.
       if (entryRules) {
         return findForEntryRules(db, {
           workspaceId,
           agentId,
           host,
           port,
+          apiConnections: apiConnections === true,
           publicWebRead: token.publicWebRead,
         });
       }
