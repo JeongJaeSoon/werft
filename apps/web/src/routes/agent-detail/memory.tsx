@@ -60,6 +60,7 @@ import {
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
@@ -364,10 +365,6 @@ function HeldSection({
   );
 }
 
-// A phone stacks every cell, each on a line of its own, so none is dropped.
-const PHONE_ROW = "max-md:flex-wrap max-md:gap-y-1";
-const PHONE_LINE =
-  "max-md:group-data-[stack]/table:basis-full max-md:whitespace-normal";
 // A reason is a sentence and a path has no spaces: both wrap.
 const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
 

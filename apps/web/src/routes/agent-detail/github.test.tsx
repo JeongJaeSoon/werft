@@ -315,11 +315,11 @@ describe("에이전트 GitHub 탭", () => {
     expect(api77.getAttribute("aria-checked")).toBe("false");
     expect(
       within(
-        repoSwitch("werft-sandbox").closest('[role="row"], li') as HTMLElement,
+        repoSwitch("werft-sandbox").closest('[role="row"], tr, li') as HTMLElement,
       ).getByText("비공개"),
     ).toBeTruthy();
     expect(
-      within(api77.closest('[role="row"], li') as HTMLElement).queryByText(
+      within(api77.closest('[role="row"], tr, li') as HTMLElement).queryByText(
         "비공개",
       ),
     ).toBeNull();
@@ -524,7 +524,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     const rowOf = (name: string) =>
-      switchNamed(name).closest('[role="row"], li') as HTMLElement;
+      switchNamed(name).closest('[role="row"], tr, li') as HTMLElement;
     const expectLocked = (name: string, text: RegExp) => {
       expect(switchNamed(name).disabled).toBe(true);
       expect(within(rowOf(name)).getByText(text)).toBeTruthy();
@@ -589,7 +589,7 @@ describe("에이전트 GitHub 탭", () => {
     );
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     const rowOf = (name: string) =>
-      switchNamed(name).closest('[role="row"], li') as HTMLElement;
+      switchNamed(name).closest('[role="row"], tr, li') as HTMLElement;
     expect(
       within(rowOf("acme/docs-site 사용")).getByText("App 미설치"),
     ).toBeTruthy();
@@ -680,18 +680,10 @@ describe("에이전트 GitHub 탭", () => {
     });
     for (const row of within(repositories).getAllByRole("row"))
       expect(
-        [
-          ...row.querySelectorAll<HTMLElement>(
-            "[role=columnheader], [role=cell]",
-          ),
-        ].map((cell) => [
-          cell.dataset.align,
-          /\bjustify-end\b/.test(cell.className),
-        ]),
-      ).toEqual([
-        ["start", false],
-        ["end", true],
-      ]);
+        [...row.querySelectorAll<HTMLElement>("th, td")].map(
+          (cell) => cell.dataset.variant,
+        ),
+      ).toEqual(["default", "switch"]);
     expect(
       screen.getByRole("table", { name: "Actions 허용 목록" }),
     ).toBeTruthy();
@@ -813,12 +805,12 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByText("저장하지 않은 변경 2건");
     const added = screen
       .getByText("deploy.yml")
-      .closest('[role="row"], li') as HTMLElement;
+      .closest('[role="row"], tr, li') as HTMLElement;
     expect(within(added).getByText("저장 전")).toBeTruthy();
     // A held entry carries no such badge.
     const held = screen
       .getByText("ci.yml")
-      .closest('[role="row"], li') as HTMLElement;
+      .closest('[role="row"], tr, li') as HTMLElement;
     expect(within(held).queryByText("저장 전")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "되돌리기" }));
@@ -1470,7 +1462,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
-      '[role="row"], li',
+      '[role="row"], tr, li',
     ) as HTMLElement;
     expect(
       await within(row).findByText(/저장소를 바꾸지 못했습니다/),
@@ -1478,7 +1470,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("false");
     expect(
       within(
-        repoSwitch("werft-sandbox").closest('[role="row"], li') as HTMLElement,
+        repoSwitch("werft-sandbox").closest('[role="row"], tr, li') as HTMLElement,
       ).queryByText(/저장소를 바꾸지 못했습니다/),
     ).toBeNull();
     // The refusal stays reachable from the switch after the alert is read.
@@ -1504,7 +1496,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
-      '[role="row"], li',
+      '[role="row"], tr, li',
     ) as HTMLElement;
     expect(
       await within(row).findByText(
@@ -1526,7 +1518,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
-      '[role="row"], li',
+      '[role="row"], tr, li',
     ) as HTMLElement;
     expect(
       await within(row).findByText(
@@ -1665,7 +1657,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
     await user.click(repoSwitch("docs-site"));
     const row = repoSwitch("docs-site").closest(
-      '[role="row"], li',
+      '[role="row"], tr, li',
     ) as HTMLElement;
     expect(
       await within(row).findByText(/저장소를 바꾸지 못했습니다/),
@@ -1712,7 +1704,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(repoSwitch("docs-site"));
     release();
     const row = repoSwitch("docs-site").closest(
-      '[role="row"], li',
+      '[role="row"], tr, li',
     ) as HTMLElement;
     expect(
       await within(row).findByText(/저장소를 바꾸지 못했습니다/),
@@ -1892,7 +1884,7 @@ describe("에이전트 GitHub 탭", () => {
     renderAt(DETAIL, routesFor(server, TAB));
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     const row = repoSwitch("docs-site").closest(
-      '[role="row"], li',
+      '[role="row"], tr, li',
     ) as HTMLElement;
     const link = within(row).getByRole("link", { name: "acme/docs-site" });
     expect(link.getAttribute("href")).toBe("https://github.com/acme/docs-site");
