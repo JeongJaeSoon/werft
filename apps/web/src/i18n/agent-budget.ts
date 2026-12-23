@@ -17,8 +17,7 @@ export const agentBudgetKo = {
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
   "agentBudget.spent.tokensHint":
     "과금 없는 세션은 돈을 0으로 세고 토큰만 셉니다.",
-  "agentBudget.stop.ask":
-    "에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
+  "agentBudget.stop.ask": "에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
   "agentBudget.stop.raise": "월 예산 올리기",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "{part} 예산 사용률",
