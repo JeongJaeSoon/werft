@@ -4867,6 +4867,7 @@ describe("architecture", () => {
       return found.sort();
     };
     expect(await callers("attemptRequesterRefusal")).toEqual([
+      "packages/db/src/github/mcp-egress.ts",
       "packages/platform/src/extensions/api-connections/request-service.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",

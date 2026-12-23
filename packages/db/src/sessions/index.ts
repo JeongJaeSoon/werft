@@ -67,7 +67,11 @@ export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
-export { creatorOf, runningTurnId } from "./mcp-egress.ts";
+export {
+  creatorOf,
+  recordMcpRefusal,
+  runningTurnId,
+} from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,

@@ -149,6 +149,31 @@ describe("routeOf", () => {
     }
   });
 
+  test("a repository's route carries git alone, no call of the GitHub API", () => {
+    for (const root of ["/repository", "/repository/docs"]) {
+      for (const path of [
+        "/pulls",
+        "/pulls/1",
+        "/pulls/1/files",
+        "/pulls/1/comments",
+        "/issues/1/comments",
+        "/commits/main/check-runs",
+        "/actions/runs",
+        "/graphql",
+        "/api/v3/repos/example/docs/pulls",
+        "/api/graphql",
+      ]) {
+        for (const method of ["GET", "POST"]) {
+          expect(routeOf(method, `${root}${path}`, "")).toBeNull();
+        }
+      }
+    }
+    for (const path of ["/repos/example/docs/pulls/1", "/graphql"]) {
+      expect(routeOf("GET", path, "")).toBeNull();
+      expect(routeOf("POST", path, "")).toBeNull();
+    }
+  });
+
   test("knows a push's advertisement on every repository route, nothing else", () => {
     for (const path of [
       "/repository/info/refs",
