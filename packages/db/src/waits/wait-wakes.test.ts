@@ -26,12 +26,19 @@ import {
   agentUsage,
   events,
   memberships,
+  providerRefusals,
   sessions,
   turns,
 } from "../schema.ts";
 import { idOf } from "../testing/people.ts";
 import { sendInput } from "../testing/sessions.ts";
-import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import {
+  activatedRelease,
+  makeFixtureRelease,
+  releaseAgent,
+  TEST_CONNECTION_ID,
+  TEST_MODEL,
+} from "../testing/spec-pins.ts";
 import {
   armedWait,
   askedPush,
@@ -718,6 +725,113 @@ describe("the four things that stop a wait", () => {
     expect((await waitOf(held)).endReason).toBe("expired");
     expect(await eventsOf(held)).toEqual(["expired"]);
     expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+  });
+});
+
+describe("a provider that refuses", () => {
+  const OTHER = { connectionId: "other-connection", model: "claude-other-9" };
+  const HELD = { connectionId: TEST_CONNECTION_ID, model: TEST_MODEL };
+  type Call = { connectionId: string; model: string };
+
+  /** No model: the connection's key is refused, for every model of it. */
+  const refuses = async (connectionId: string, model?: string) => {
+    const now = await dbNow(db);
+    await db.insert(providerRefusals).values({
+      connectionId,
+      model: model ?? "",
+      status: model === undefined ? 401 : 403,
+      firstRefusedAt: now,
+      lastRefusedAt: now,
+    });
+  };
+  /** The agent's settings name another connection and model since. */
+  const agentMoved = () =>
+    activatedRelease(
+      db,
+      world.releaseId,
+      { model: OTHER.model },
+      { connectionId: OTHER.connectionId },
+    );
+  const onSession = (set: Partial<typeof sessions.$inferInsert>) =>
+    db.update(sessions).set(set).where(eq(sessions.id, world.sessionId));
+
+  test("its connection refused queues no turn and says nothing; the wait goes on once it is over", async () => {
+    const id = await armedWait(db, world);
+    await read(id);
+    await refuses(TEST_CONNECTION_ID);
+    for (const _ of [1, 2]) expect((await wake()).woken).toBe(0);
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+    expect(await waitOf(id)).toMatchObject({
+      state: "waiting",
+      heldReason: null,
+    });
+    expect(await eventsOf(id)).toEqual(["received"]);
+
+    await db.delete(providerRefusals);
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+    expect(await eventsOf(id)).toEqual(["delivered"]);
+  });
+
+  test("a wait whose connection stays refused still ends on its date", async () => {
+    const id = await armedWait(db, world);
+    await read(id);
+    await refuses(TEST_CONNECTION_ID);
+    await waitPastEnd(db, id);
+    expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
+    expect((await waitOf(id)).endReason).toBe("expired");
+  });
+
+  /** Only a refusal of exactly what the next turn calls holds the wake. */
+  const callsOnly = async (called: Call, not: Call) => {
+    const id = await armedWait(db, world);
+    await read(id);
+    for (const refusal of [
+      [called.connectionId],
+      [called.connectionId, called.model],
+    ] as const) {
+      await refuses(...refusal);
+      expect((await wake()).woken).toBe(0);
+      await db.delete(providerRefusals);
+    }
+    await refuses(called.connectionId, "claude-neither-1");
+    if (not.connectionId === called.connectionId) {
+      await refuses(not.connectionId, not.model);
+    } else {
+      await refuses(not.connectionId);
+    }
+    expect((await wake()).woken).toBe(1);
+  };
+
+  test("a session on its agent's settings is judged by its own connection and model", () =>
+    callsOnly(HELD, OTHER));
+
+  test("settings the agent has since are judged, for the next turn takes them", async () => {
+    await agentMoved();
+    await callsOnly(OTHER, HELD);
+  });
+
+  test("a model its asker chose stays with the session on the agent's new settings", async () => {
+    await onSession({ model: "claude-chosen-3" });
+    await agentMoved();
+    await callsOnly(
+      { ...OTHER, model: "claude-chosen-3" },
+      { ...OTHER, model: OTHER.model },
+    );
+  });
+
+  test("a preview session keeps the release it tries", async () => {
+    await onSession({ preview: true });
+    await agentMoved();
+    await callsOnly(HELD, OTHER);
+  });
+
+  test("a session that could not take the new settings is judged by those it holds", async () => {
+    await onSession({
+      releaseUnappliedId: await agentMoved(),
+      releaseUnappliedReason: "engine_changed",
+    });
+    await callsOnly(HELD, OTHER);
   });
 });
 

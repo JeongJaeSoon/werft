@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   type InboundDropReason,
   type RequesterAuth,
+  type SessionId,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
   WAIT_TARGET_KIND_VALUES,
@@ -42,7 +43,7 @@ import { transactionWithBindingRetry } from "../control-shared.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
-import { budgetNextMonthStart } from "../limits/index.ts";
+import { budgetNextMonthStart, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, sessions, turns } from "../schema.ts";
 import {
@@ -54,6 +55,8 @@ import {
   personWaitsOnTurn,
   requesterRootOf,
   requesterStands,
+  sessionAlias,
+  sessionCallTarget,
   turnAwaitsInput,
   turnCallerRefusal,
 } from "../sessions/index.ts";
@@ -755,6 +758,34 @@ async function resumeHeld(
   return "waiting";
 }
 
+/**
+ * Whether the provider refuses what the session's next turn would call: the
+ * connection and model of its agent's active release, which a turn's start
+ * moves the session to (followActiveRelease), or its own where it holds them.
+ */
+async function providerRefuses(
+  tx: Database,
+  sessionId: SessionId,
+): Promise<boolean> {
+  const own = sessionCallTarget(sessionAlias("s"));
+  const [row] = rowsOf<{ refused: boolean }>(
+    await tx.execute(sql`
+      SELECT EXISTS (${providerRefusalsOf(
+        sql`coalesce(next.connection_id, ${own.connection})`,
+        sql`CASE WHEN s.model = held.spec_source ->> 'model'
+          THEN coalesce(next.spec_source ->> 'model', ${own.model})
+          ELSE ${own.model} END`,
+      )}) AS refused
+      FROM sessions s
+      LEFT JOIN agent_releases held ON held.id = s.agent_release_id
+      LEFT JOIN agents a ON a.id = held.agent_id
+      LEFT JOIN agent_releases next ON next.id = a.active_release_id
+        AND NOT s.preview AND s.release_unapplied_id IS DISTINCT FROM next.id
+      WHERE s.id = ${sessionId}::uuid`),
+  );
+  return row?.refused === true;
+}
+
 /** A wait whose thing happened: wakes its session's agent, or says why not. */
 async function judgeHappened(
   tx: Database,
@@ -817,6 +848,9 @@ async function judgeHappened(
       );
       return "held";
     case "wake": {
+      // No call nobody asked for goes there. The workspace's admins see the
+      // refusal; the wait goes on once it is over, or ends on its date.
+      if (await providerRefuses(tx, wait.place.sessionId)) return null;
       const sequence = await queueWokenTurn(tx, wait, armedBy, event);
       await events.settle(workspaceId, event.id, {
         state: "delivered",
