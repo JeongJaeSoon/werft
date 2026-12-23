@@ -141,6 +141,13 @@ let scratch: string;
 let workspace: string;
 const git = isolatedGit(() => scratch);
 
+/** The reasons of the `workspace_reuse_declined` metric lines. */
+const declines = (lines: ReadonlyArray<{ fields?: unknown }>) =>
+  lines.flatMap(({ fields }) => {
+    const line = fields as { metric?: string; reason?: string } | undefined;
+    return line?.metric === "workspace_reuse_declined" ? [line.reason] : [];
+  });
+
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "94s-246-publish-"));
   workspace = join(scratch, "workspace");
@@ -3776,9 +3783,9 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     expect(existsSync(join(workspace, ".git", "werft-workspace-stamp"))).toBe(
       false,
     );
-    expect(h.infos.map(({ event }) => event)).not.toContain(
-      "worker.workspace.reuse_declined",
-    );
+    expect(declines(h.infos)).toEqual([]);
+    // What the worker counts the start as.
+    expect(plan.reusedVolume).toBe(true);
   });
 
   test("is kept after a change of model", async () => {
@@ -3802,9 +3809,24 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     expect(existsSync(ignored())).toBe(true);
   });
 
+  /** An object nothing refers to, holding what its name does not say. */
+  async function spoiledObject() {
+    const loose = async (body: string) => {
+      const source = join(workspace, ".git", "werft-loose");
+      await writeFile(source, body);
+      const oid = (await git(workspace, "hash-object", "-w", source)).trim();
+      await rm(source);
+      return join(workspace, ".git", "objects", oid.slice(0, 2), oid.slice(2));
+    };
+    const [spoiled, other] = [await loose("one\n"), await loose("two\n")];
+    await rm(spoiled);
+    await writeFile(spoiled, await readFile(other));
+  }
+
   test.each([
     [
       "a disk under another seal",
+      "other_seal",
       () =>
         writeFile(
           join(workspace, ".git", "werft-workspace-stamp"),
@@ -3813,25 +3835,31 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     ],
     [
       "a disk without one",
+      "no_seal",
       () => rm(join(workspace, ".git", "werft-workspace-stamp")),
     ],
     [
       "a tracked file changed since",
+      "workspace_changed",
       () => writeFile(join(workspace, "README.md"), "later\n"),
     ],
     [
       "a new file since",
+      "workspace_changed",
       () => writeFile(join(workspace, "later.txt"), "later\n"),
     ],
     [
       "a restore that never finished",
+      "unfinished_restore",
       () => mkdir(join(workspace, ".werft-restore-abc123")),
     ],
     [
       "a git directory git may not be run on",
+      "git_directory",
       () => mkdir(join(workspace, ".git", "modules")),
     ],
-  ])("restores over %s", async (_name, change) => {
+    ["an object that is not sound", "unsound_objects", spoiledObject],
+  ])("restores over %s", async (_name, reason, change) => {
     const volume = await sealed();
     await change();
 
@@ -3842,9 +3870,7 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
       "edited\n",
     );
-    expect(h.infos.map(({ event }) => event)).toContain(
-      "worker.workspace.reuse_declined",
-    );
+    expect(declines(h.infos)).toEqual([reason]);
   });
 
   test("offers no seal once the workspace has moved on from the checkpoint", async () => {

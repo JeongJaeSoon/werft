@@ -2001,6 +2001,7 @@ export function createPostgresWorkerUnitOfWork(
           restore,
           image: launch.image,
           asked: input.workspaceReuse === true,
+          attemptId: attempt.id,
         });
         await noteRetiredCatalogMcp(tx, {
           sessionId: session.id,

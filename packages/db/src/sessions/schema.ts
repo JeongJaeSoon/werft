@@ -67,6 +67,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
+import { sessionWorkspaceColumns } from "./workspace-columns.ts";
 
 /**
  * As much of a turn's stored source set as the session runtime knows: its
@@ -206,24 +207,7 @@ export const sessions = pgTable(
     workspaceReclaimClaimedAt: timestamp("workspace_reclaim_claimed_at", {
       withTimezone: true,
     }),
-    // The stopped session's workspace is gone; a resume comes back on a new
-    // one restored from the checkpoint. Cleared by that resume.
-    workspaceReclaimedAt: timestamp("workspace_reclaimed_at", {
-      withTimezone: true,
-    }),
-    // Set by a worker on its way out: its workspace volume, which holds
-    // `nonce`, is what `revision` restores. Good for one claim, and cleared by
-    // whatever moves the pointer, removes the volume or ends the session.
-    workspaceStamp: jsonb("workspace_stamp").$type<{
-      nonce: string;
-      revision: number;
-      manifestSha256: string;
-      /** `workspaceFingerprint` of the volume as it was sealed. */
-      fingerprint: string;
-      instructionsCommit?: string;
-      /** The worker image that sealed it; another one restores. */
-      image: string;
-    }>(),
+    ...sessionWorkspaceColumns,
     // A closed session's workspace is kept until then; reclaim reads only
     // this. Set when a task's rules close it undecided from recovery_required,
     // the one close that sets it, which is how the Slack closing line tells

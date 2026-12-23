@@ -1,11 +1,12 @@
 import { readdir } from "node:fs/promises";
 import type { CheckpointRef, RestorePlanWire } from "@werft-ai/contracts";
-import type {
-  CheckpointTranscripts,
-  ObjectRef,
-  TranscriptRevision,
-  WorkerGatewayClient,
-  WorkspaceArtifact,
+import {
+  AppError,
+  type CheckpointTranscripts,
+  type ObjectRef,
+  type TranscriptRevision,
+  type WorkerGatewayClient,
+  type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -16,7 +17,7 @@ import { messageOf } from "./message-of.ts";
  * session that has a checkpoint is what the pointer exists to stop. `code` is
  * the restore plan's, when the gateway gave one.
  */
-export class RestoreRefused extends Error {
+export class RestoreRefused extends AppError {
   constructor(
     readonly code:
       | "CHECKPOINT_UNAVAILABLE"
@@ -24,8 +25,7 @@ export class RestoreRefused extends Error {
       | "REMOTE_BASE_REFUSED",
     reason: string,
   ) {
-    super(`Checkpoint restore refused (${code}): ${reason}`);
-    this.name = "RestoreRefused";
+    super("conflict", `Checkpoint restore refused (${code}): ${reason}`);
   }
 }
 

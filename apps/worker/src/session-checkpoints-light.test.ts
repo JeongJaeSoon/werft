@@ -493,6 +493,11 @@ describe("a light checkpoint", () => {
 
 describe("a sealed volume of a repository session", () => {
   const nonce = "ab".repeat(32);
+  const declinedFor = (reason: string) => ({
+    metric: "workspace_reuse_declined",
+    reason,
+    value: 1,
+  });
 
   /** A checkpointed volume left in place, sealed as the exit leaves it. */
   async function sealed(tracked = "CLAUDE.md") {
@@ -594,12 +599,58 @@ describe("a sealed volume of a repository session", () => {
   test("is restored over where the instructions commit was never sealed", async () => {
     const volume = await sealed();
 
-    await reopen({
+    const { logged } = await reopen({
       ...volume,
       offer: { ...volume.offer, instructions_commit: undefined },
     });
 
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("instructions_unavailable"));
+  });
+
+  test("holds no instruction file the engine before it left", async () => {
+    const volume = await sealed("notes.txt");
+    await writeFile(
+      join(workspace, ".git", "info", "exclude"),
+      "kept.log\nCLAUDE.md\n",
+    );
+    await writeFile(join(workspace, "CLAUDE.md"), "planted rules\n");
+
+    await reopen(volume);
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(true);
+    expect(existsSync(join(workspace, "CLAUDE.md"))).toBe(false);
+  });
+
+  test("keeps which branch of origin each branch followed", async () => {
+    const volume = await sealed();
+    const set = (key: string, value: string) =>
+      git(workspace, "config", `branch.${key}`, value);
+    await set("side.v2.remote", "origin");
+    await set("side.v2.merge", "refs/heads/feature");
+    await set("elsewhere.remote", "other");
+    await set("elsewhere.merge", "refs/heads/main");
+    // The session branch follows another branch than its own name.
+    await git(workspace, "update-ref", "refs/remotes/origin/feature", "HEAD");
+    await set("main.remote", "origin");
+    await set("main.merge", "refs/heads/feature");
+
+    await reopen(volume);
+
+    // What the next checkpoint reads the upstream from.
+    const followed = await git(
+      workspace,
+      "for-each-ref",
+      "--format=%(upstream)",
+      "refs/heads/main",
+    );
+    expect(followed.trim()).toBe("refs/remotes/origin/feature");
+
+    const config = await git(workspace, "config", "--local", "--list");
+    expect(config).toContain("branch.side.v2.remote=origin\n");
+    expect(config).toContain("branch.side.v2.merge=refs/heads/feature\n");
+    expect(config).not.toContain("branch.elsewhere.");
+    expect(existsSync(join(workspace, ".git", "config.previous"))).toBe(false);
   });
 
   test("is restored over where the instructions commit cannot be fetched", async () => {
@@ -612,17 +663,16 @@ describe("a sealed volume of a repository session", () => {
     });
 
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
-    expect(logged).toContainEqual({
-      reason: "the instructions commit was not fetched",
-    });
+    expect(logged).toContainEqual(declinedFor("instructions_unfetched"));
   });
 
   test("is restored over where the restore falls back to it from a later one", async () => {
     const volume = await sealed();
 
-    await reopen(volume, volume.from.ref.revision + 1);
+    const { logged } = await reopen(volume, volume.from.ref.revision + 1);
 
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("other_checkpoint"));
   });
 
   test("is restored over where the remote dropped the commit it builds on", async () => {
@@ -637,6 +687,41 @@ describe("a sealed volume of a repository session", () => {
     });
 
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+  });
+
+  const left = async (path: string) => {
+    await mkdir(join(workspace, path, ".."), { recursive: true });
+    await writeFile(join(workspace, path), "left behind\n");
+  };
+  test.each([
+    ["a lock on the git config", () => left(".git/config.lock")],
+    [
+      "a hook folder nothing can be unlinked from",
+      async () => {
+        await left(".git/hooks/held/one");
+        await chmod(join(workspace, ".git", "hooks", "held"), 0o500);
+      },
+    ],
+    [
+      "an ignored folder under an instruction file's name",
+      async () => {
+        await left("CLAUDE.md/one");
+        await writeFile(
+          join(workspace, ".git", "info", "exclude"),
+          "kept.log\nCLAUDE.md/\n",
+        );
+      },
+    ],
+    ["a remote in the old file form", () => left(".git/remotes/origin")],
+  ])("starts restored over %s", async (_name, leave) => {
+    const volume = await sealed("notes.txt");
+    await leave();
+
+    const { plan, logged } = await reopen(volume);
+
+    expect(plan.mode).toBe("resume");
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual(declinedFor("error"));
   });
 });
 

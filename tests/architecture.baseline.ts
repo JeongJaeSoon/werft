@@ -110,7 +110,7 @@ export const baseline: Baseline = {
     "apps/egress-proxy/src/request-bodies.ts": 2,
     "apps/worker/src/checkpoint-restore.ts": 1,
     "apps/worker/src/extension-bundles.ts": 1,
-    "apps/worker/src/session-checkpoints.ts": 2,
+    "apps/worker/src/session-checkpoints.ts": 1,
     "apps/worker/src/workspace.ts": 1,
     "packages/adapters/chat/slack/src/slack-inbox.ts": 2,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 1,

@@ -50,6 +50,8 @@ describe("opening a sealed disk", () => {
   test("spends the seal and points origin at the session's repository", async () => {
     await writeFile(stampPath(root), nonce);
     await git(root, "remote", "add", "origin", "https://elsewhere.test/x.git");
+    await git(root, "config", "branch.main.remote", "origin");
+    await git(root, "config", "branch.main.merge", "refs/heads/main");
 
     expect(
       await openSealedDisk({ root, nonce, repository, signal }),
@@ -71,7 +73,7 @@ describe("opening a sealed disk", () => {
 
     expect(
       await openSealedDisk({ root, nonce, repository: null, signal }),
-    ).toBe("the disk carries no seal");
+    ).toBe("no_seal");
     expect(await readFile(elsewhere, "utf8")).toBe(nonce);
   });
 });

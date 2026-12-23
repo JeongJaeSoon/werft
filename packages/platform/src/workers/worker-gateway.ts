@@ -1991,7 +1991,7 @@ export function createWorkerGateway(
             ...egressTrust.response,
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
-            ...workspaceRestoreOnWire(binding),
+            ...workspaceRestoreOnWire(binding, additional),
             ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An

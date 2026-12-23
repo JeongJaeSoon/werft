@@ -53,6 +53,8 @@ export type RuntimeResumePlan =
        * recorded system prompt still carries the old ones.
        */
       instructionsChanged?: true;
+      /** Set where the volume was taken as it is, nothing restored onto it. */
+      reusedVolume?: true;
       /**
        * The checkpoint revision this run resumes from, set by a restore:
        * what the worker reports as restored rather than the claim's pointer.

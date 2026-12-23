@@ -133,7 +133,7 @@ import {
   type OutputIndex,
   type OutputLimits,
 } from "./workspace-outputs.ts";
-import { resumeSealedVolume } from "./workspace-reuse.ts";
+import { reportReuseDeclined, resumeSealedVolume } from "./workspace-reuse.ts";
 
 const UPLOAD_CONCURRENCY = 8;
 /** One read of an untracked part on its way to the store. */
@@ -633,11 +633,23 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           transcriptsDirectory: () => this.#transcriptsDirectory(),
         },
         signal,
-      );
+      ).catch((error: unknown) => {
+        // Whatever the volume holds that stops it being taken: the restore
+        // below empties it.
+        if (signal.aborted) throw error;
+        this.#options.logger.warn("worker.workspace.reuse_failed", {
+          reason: describe(error),
+        });
+        reportReuseDeclined(this.#options.logger, "error");
+        return undefined;
+      });
       if (reused !== undefined) {
         this.#bound = { claim, runtime, store, ...reused.bound };
         return reused.plan;
       }
+    } else if (seal) {
+      // Sealed for a checkpoint this restore does not end up on.
+      reportReuseDeclined(this.#options.logger, "other_checkpoint");
     }
     await clearWorkspace(workspaceRoot, signal);
     if (replaced) await remote?.clone(claim.workspace, signal);

@@ -57,7 +57,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
 | `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、席の引き渡し依頼、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
-| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
+| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用。印が一致して復元しなかった起動を含む）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
 | `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（スロット確保から worker の claim まで、DB の時計）、`workspace`（作業フォルダの準備から復元と追加リポジトリまで）、`engine`（そこからエンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
 | `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っている人にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
@@ -178,9 +178,25 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
 | `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
+| `workspace_reuse_declined` | worker | 残った作業フォルダーを使うよう渡されたが復元し直したときに `1` | `reason`（下表） |
 | `context_gaps_total` | control-host | `1` | `detected_at`（`claim`、`execution_gone`） |
 | `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
 | `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `route_template` |
+
+`workspace_reuse_declined` の `reason` は次の値だけです。そのまま使った起動はこの行を残さず、`start_kind="reuse"` としてだけ数えます。
+
+| `reason` | 意味 |
+|---|---|
+| `no_seal` | ディスクに印がない |
+| `other_seal` | ディスクの印がサーバーの渡したものと違う |
+| `git_directory` | `.git` がそのまま使えない形になっている |
+| `unfinished_restore` | 終わらなかった復元が残っている |
+| `unsound_objects` | git オブジェクトが `git fsck` を通らなかった |
+| `instructions_unavailable` | 指示の commit を取得する手段がない |
+| `instructions_unfetched` | 指示の commit を取得できなかった |
+| `workspace_changed` | 作業フォルダーが印を付けた時点と違う |
+| `other_checkpoint` | 今回復元するチェックポイントが印のものではない |
+| `error` | 確認や整理に失敗した（worker ログの `worker.workspace.reuse_failed`） |
 
 <a id="compose-지표와의-대응" />
 ## compose メトリクスとの対応

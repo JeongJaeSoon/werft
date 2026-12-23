@@ -67,7 +67,13 @@ export function sealWorkspaceStamp(
     await tx
       .update(sessions)
       .set({
-        workspaceStamp: { ...request, nonce, image: launch.image },
+        workspaceStamp: {
+          ...request,
+          nonce,
+          image: launch.image,
+          sessionRevision: session.revision,
+          attemptId: fence.attemptId,
+        },
       })
       .where(eq(sessions.id, session.id));
     return nonce;

@@ -33,6 +33,7 @@ import { repositoryAccess } from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
 import { fetchCommitAlone } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
+import { restoreUpstreams, unsoundObjects } from "./reused-git-checks.ts";
 import { settleReusedGitDirectory } from "./reused-git-directory.ts";
 import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
 import { settledWithin } from "./waits.ts";
@@ -50,6 +51,33 @@ export const stampPath = (root: string): string =>
   join(root, ".git", "werft-workspace-stamp");
 
 /**
+ * Why a volume offered for reuse was restored over: the `reason` of the
+ * `workspace_reuse_declined` metric line, a closed list.
+ */
+export type ReuseDeclined =
+  | "no_seal"
+  | "other_seal"
+  | "git_directory"
+  | "unfinished_restore"
+  | "unsound_objects"
+  | "instructions_unavailable"
+  | "instructions_unfetched"
+  | "workspace_changed"
+  | "other_checkpoint"
+  | "error";
+
+export function reportReuseDeclined(
+  logger: Pick<WorkerLogger, "info">,
+  reason: ReuseDeclined,
+): void {
+  logger.info("workspace_metric", {
+    metric: "workspace_reuse_declined",
+    reason,
+    value: 1,
+  });
+}
+
+/**
  * Makes the disk safe for git to read where it carries the seal `nonce`
  * names, or says why it is restored over. File operations alone until the git
  * directory is settled.
@@ -59,45 +87,34 @@ export async function openSealedDisk(input: {
   nonce: string;
   repository: WorkspaceDescriptor["repository"];
   signal: AbortSignal;
-}): Promise<string | undefined> {
+}): Promise<ReuseDeclined | undefined> {
   const { root, repository, signal } = input;
   const path = stampPath(root);
   const found = await lstat(path).catch(() => null);
   if (found?.isFile() !== true || found.size !== input.nonce.length) {
-    return "the disk carries no seal";
+    return "no_seal";
   }
-  if ((await readFile(path, "utf8")) !== input.nonce) {
-    return "the disk carries another seal";
-  }
+  if ((await readFile(path, "utf8")) !== input.nonce) return "other_seal";
   // Spent: a disk this attempt goes on to change is not the sealed one.
   await rm(path);
-  const unsettled = await settleReusedGitDirectory(root);
-  if (unsettled !== undefined) return unsettled;
+  if ((await settleReusedGitDirectory(root)) !== undefined) {
+    return "git_directory";
+  }
   if (
     (await readdir(root)).some((name) => name.startsWith(RESTORE_SPOOL_PREFIX))
   ) {
-    return "a restore did not finish";
+    return "unfinished_restore";
   }
   await sweepWorkerScratch(root);
-  if (repository === null) return undefined;
   const git = localGit(root, signal, {});
-  await check(
-    git(["remote", "add", "origin", storableRepositoryUrl(repository.url)]),
-    "remote add",
-  );
-  const head = await git(["symbolic-ref", "--quiet", "HEAD"]);
-  const ref = `refs/heads/${repository.branch}`;
-  if (head.stdout.trim() === ref) {
+  if (repository !== null) {
     await check(
-      git(["config", `branch.${repository.branch}.remote`, "origin"]),
-      "config",
+      git(["remote", "add", "origin", storableRepositoryUrl(repository.url)]),
+      "remote add",
     );
-    await check(
-      git(["config", `branch.${repository.branch}.merge`, ref]),
-      "config",
-    );
+    await restoreUpstreams(git, root);
   }
-  return undefined;
+  return (await unsoundObjects(git)) ? "unsound_objects" : undefined;
 }
 
 /**
@@ -114,6 +131,8 @@ export async function removePlacedInstructions(input: {
   for (const name of input.files) {
     if (input.carried.has(name)) continue;
     const tracked = await git(["ls-files", "--error-unmatch", "--", name]);
+    // Throws for a directory under the name, which nothing could be placed
+    // over: the volume is then restored.
     if (tracked.code !== 0) {
       await rm(join(input.root, name), { force: true });
     }
@@ -143,8 +162,8 @@ export async function resumeSealedVolume(
   const { instructionFiles, logger, workspaceRoot: root } = options;
   const { repository } = claim.workspace;
   const { manifest, restoring, store } = from;
-  const declined = (reason: string) => {
-    logger.info("worker.workspace.reuse_declined", { reason });
+  const declined = (reason: ReuseDeclined) => {
+    reportReuseDeclined(logger, reason);
     return undefined;
   };
   const refused = await openSealedDisk({
@@ -160,7 +179,7 @@ export async function resumeSealedVolume(
     const { remoteBase } = options;
     const access = remoteBase && repositoryAccess(remoteBase, claim);
     if (access === undefined || commit === undefined) {
-      return declined("the instructions commit cannot be fetched");
+      return declined("instructions_unavailable");
     }
     const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
     const fetched = await fetchCommitAlone(access, into, commit, signal).catch(
@@ -169,7 +188,7 @@ export async function resumeSealedVolume(
         return false;
       },
     );
-    if (!fetched) return declined("the instructions commit was not fetched");
+    if (!fetched) return declined("instructions_unfetched");
     current = await currentInstructions(
       options,
       { instructions: commit, repository: into },
@@ -193,7 +212,7 @@ export async function resumeSealedVolume(
     capture,
   );
   if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
-    return declined("the workspace changed since it was sealed");
+    return declined("workspace_changed");
   }
   await removePlacedInstructions({
     root,
@@ -213,6 +232,7 @@ export async function resumeSealedVolume(
   const plan: RuntimeResumePlan = {
     mode: "resume",
     resume: manifest.resume,
+    reusedVolume: true,
     ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
     ...(file && { committedInstructions: () => committedInstructionsOf(file) }),
     ...(current?.changed ? { instructionsChanged: true as const } : {}),

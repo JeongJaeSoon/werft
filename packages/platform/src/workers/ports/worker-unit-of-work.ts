@@ -118,6 +118,8 @@ export type WorkerBinding = {
   workspaceRestore?: CheckpointRef;
   // The volume's seal for `restore`, handed to this claim alone.
   workspaceReuse?: {
+    // Every additional repository the session ever had.
+    heldRepositoryIds: string[];
     nonce: string;
     fingerprint: string;
     instructionsCommit?: string;

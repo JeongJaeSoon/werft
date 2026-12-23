@@ -356,6 +356,8 @@ export class WorkerStartup {
       () => {},
     );
     const plan = await this.deps.untilStopped(restoring);
+    // One start, one kind: a volume taken as it is was not restored.
+    if (plan?.mode === "resume" && plan.reusedVolume) this.startKind = "reuse";
     const extra = claim.workspace.additional_repositories ?? [];
     const attach = this.deps.options.workspace.attachRepositories;
     if (plan === undefined || extra.length === 0 || attach === undefined) {

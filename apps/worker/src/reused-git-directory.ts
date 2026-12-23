@@ -32,6 +32,8 @@ const NEVER_RESTORED = [
   "shallow",
 ];
 
+export const PREVIOUS_CONFIG = "config.previous";
+
 /** Removed: a restore makes none of them. */
 const DROPPED = ["config.worktree", "hooks", "info/attributes"];
 
@@ -73,7 +75,13 @@ export async function settleReusedGitDirectory(
   for (const path of DROPPED) {
     await rm(join(directory, path), { force: true, recursive: true });
   }
-  // Renamed over the old one, so a config that is half written is never read.
+  // Kept aside for the upstreams it names, read as a file and then removed.
+  const previous = join(directory, PREVIOUS_CONFIG);
+  await rm(previous, { force: true, recursive: true });
+  if ((await found("config")) !== undefined) {
+    await rename(join(directory, "config"), previous);
+  }
+  // Renamed into place, so a config that is half written is never read.
   const next = join(directory, `config.${randomUUID()}`);
   await writeFile(next, FRESH_CONFIG, { flag: "wx" });
   await rename(next, join(directory, "config"));

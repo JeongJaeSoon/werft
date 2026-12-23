@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { type FileHandle, lstat, rm, writeFile } from "node:fs/promises";
+import { lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT } from "@werft-ai/contracts";
 import {
@@ -30,6 +30,7 @@ import {
   unrepresentable,
 } from "./capture-checks.ts";
 import { CHECKPOINT_STASH_WRITE, readStashes } from "./checkpoint-stash.ts";
+import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import {
@@ -955,8 +956,7 @@ async function captureWorkspaceOnce(
         ? undefined
         : { ...digest, incremental: false, tips: refs.map(([, oid]) => oid) };
     };
-    // No bundle where only the fingerprint is asked: writing one is most of
-    // what a capture costs.
+    // Writing a bundle is most of what a capture costs: none for a fingerprint.
     let built = input.fingerprintOnly
       ? { bytes: 0, sha256: "", tips: [], incremental: false }
       : await build();
@@ -1424,18 +1424,6 @@ async function originUpstream(
   ];
 }
 
-async function digestFile(
-  path: string,
-): Promise<{ bytes: number; sha256: string }> {
-  const hash = createHash("sha256");
-  let bytes = 0;
-  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
-    hash.update(chunk);
-    bytes += chunk.byteLength;
-  }
-  return { bytes, sha256: hash.digest("hex") };
-}
-
 /**
  * Every tracked file on disk against `maxFileBytes`, and what staging would
  * write into the scratch object store against `maxStagedBytes`: the tracked
@@ -1505,39 +1493,6 @@ async function trackedSizes(
     }
   }
   return undefined;
-}
-
-const HASH_CHUNK_BYTES = 1024 * 1024;
-
-/**
- * The sha256 of each `partBytes` slice of a file `size` bytes long, or
- * undefined when it did not end at `size`. An empty file is one empty part.
- */
-async function hashParts(
-  file: FileHandle,
-  size: number,
-  partBytes: number,
-): Promise<UntrackedCapture["parts"] | undefined> {
-  const parts: UntrackedCapture["parts"] = [];
-  const buffer = new Uint8Array(Math.min(HASH_CHUNK_BYTES, partBytes) + 1);
-  let position = 0;
-  do {
-    const bytes = Math.min(partBytes, size - position);
-    const hash = createHash("sha256");
-    let filled = 0;
-    while (filled < bytes) {
-      const want = Math.min(buffer.byteLength - 1, bytes - filled);
-      const { bytesRead } = await file.read(buffer, 0, want, position + filled);
-      if (bytesRead === 0) return undefined;
-      hash.update(buffer.subarray(0, bytesRead));
-      filled += bytesRead;
-    }
-    parts.push({ bytes, offset: position, sha256: hash.digest("hex") });
-    position += bytes;
-  } while (position < size);
-  // One byte past what fstat said, so a file that grew is not cut short.
-  const { bytesRead } = await file.read(buffer, 0, 1, size);
-  return bytesRead === 0 ? parts : undefined;
 }
 
 function lastLine(result: GitResult): string {

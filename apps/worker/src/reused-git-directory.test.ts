@@ -102,6 +102,7 @@ describe("a git directory kept from a previous engine", () => {
     "hooks",
     "info",
     "objects",
+    "objects/info",
     "refs",
     "packed-refs",
   ]) {

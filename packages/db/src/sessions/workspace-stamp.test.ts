@@ -40,6 +40,8 @@ const STAMP = {
   manifestSha256: "a".repeat(64),
   fingerprint: "f",
   image: "sha256:worker",
+  sessionRevision: 0,
+  attemptId: "att",
 };
 const SEAL = {
   revision: 0,
@@ -124,6 +126,8 @@ describe("a workspace stamp is sealed", () => {
     expect((await row(worker.sessionId)).workspaceStamp).toEqual({
       ...STAMP,
       nonce: nonce as string,
+      sessionRevision: (await row(worker.sessionId)).revision,
+      attemptId: fenceOf(worker).attemptId,
     });
   });
 
@@ -201,9 +205,10 @@ describe("a workspace stamp is sealed", () => {
  * new input waiting.
  */
 async function nextClaim(
-  stamp: typeof STAMP,
+  // Over a seal of the session as it stands.
+  over: Partial<typeof STAMP>,
   capabilities?: { workspace_reuse: true },
-  before: () => Promise<unknown> = async () => {},
+  before: (sessionId: string) => Promise<unknown> = async () => {},
 ) {
   const worker = await claimed();
   const { sessionId } = worker;
@@ -212,6 +217,12 @@ async function nextClaim(
     executionId: worker.executionId,
     now: new Date(),
   });
+  const stamp = {
+    ...STAMP,
+    sessionRevision: (await row(sessionId)).revision,
+    attemptId: fenceOf(worker).attemptId,
+    ...over,
+  };
   await db
     .update(sessions)
     .set({
@@ -232,7 +243,7 @@ async function nextClaim(
   expect(appended.outcome).toBe("accepted");
   expect((await row(sessionId)).workspaceStamp).toEqual(stamp);
   const next = await launchSession(db, { sessionId });
-  await before();
+  await before(sessionId);
   const claim = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
@@ -249,30 +260,100 @@ describe("a claim is handed the seal", () => {
   const asking = { workspace_reuse: true as const };
 
   test("of the checkpoint it restores, once", async () => {
-    const { sessionId, claim } = await nextClaim(STAMP, asking);
+    const { sessionId, claim } = await nextClaim({}, asking);
 
     expect(claim.workspace_reuse).toEqual({ nonce: "n", fingerprint: "f" });
     expect((await row(sessionId)).workspaceStamp).toBeNull();
   });
 
   test("not one sealed before the installation switched reuse off", async () => {
-    const { claim } = await nextClaim(STAMP, asking, switchOff);
+    const { claim } = await nextClaim({}, asking, switchOff);
+
+    expect(claim.restore).not.toBeNull();
+    expect(claim.workspace_reuse).toBeUndefined();
+  });
+
+  // This gateway hands no additional repository, so any on record is one the
+  // claim is without.
+  test.each([
+    [
+      "pinned",
+      (sessionId: string) =>
+        db.insert(schema.sessionRepositoryPins).values({
+          sessionId,
+          repositoryId: "other",
+          gitCommit: "a".repeat(40),
+        }),
+    ],
+    [
+      "attached and since detached",
+      // The row alone: no attempt or receipt behind it.
+      (sessionId: string) =>
+        client.exec(`SET session_replication_role = replica;
+          INSERT INTO session_repository_attachments
+            (session_id, repository_id, attempt_id, branch, status, git_commit, receipt_id, settled_at)
+          VALUES ('${sessionId}', 'other', 'att', 'b', 'attached', '${"a".repeat(40)}', gen_random_uuid(), now());
+          SET session_replication_role = origin;`),
+    ],
+  ])("not where a repository was %s", async (_name, record) => {
+    const { claim } = await nextClaim({}, asking, record);
 
     expect(claim.restore).not.toBeNull();
     expect(claim.workspace_reuse).toBeUndefined();
   });
 
   test.each([
-    ["a worker that does not ask", STAMP, undefined],
-    ["another revision", { ...STAMP, revision: 1 }, asking],
-    ["another manifest", { ...STAMP, manifestSha256: "b".repeat(64) }, asking],
-    ["another worker image", { ...STAMP, image: "sha256:other" }, asking],
+    ["a worker that does not ask", {}, undefined],
+    ["another revision", { revision: 1 }, asking],
+    ["another manifest", { manifestSha256: "b".repeat(64) }, asking],
+    ["another worker image", { image: "sha256:other" }, asking],
+    // What a stop by a control-host that knows no stamp leaves behind.
+    ["a session moved on since", { sessionRevision: -1 }, asking],
+    // Another claim since, by a control-host that clears no stamp.
+    ["a seal older than the last attempt", { attemptId: "att-older" }, asking],
   ])("not for %s", async (_name, stamp, capabilities) => {
     const { sessionId, claim } = await nextClaim(stamp, capabilities);
 
     expect(claim.restore).not.toBeNull();
     expect(claim.workspace_reuse).toBeUndefined();
     expect((await row(sessionId)).workspaceStamp).toBeNull();
+  });
+});
+
+describe("a seal through a resume", () => {
+  test.each([
+    ["follows the revision of a resume from a park", "awaiting_input", 1],
+    ["stays behind a resume from a person's pause", null, 0],
+  ] as const)("%s", async (_name, pauseReason, moved) => {
+    const worker = await claimed();
+    const { sessionId } = worker;
+    await commit(worker);
+    await stamped(sessionId, {
+      admissionState: "paused",
+      pauseReason,
+      status: "idle",
+      executionId: null,
+      podId: null,
+    });
+    const held = await row(sessionId);
+    await db
+      .update(sessions)
+      .set({ workspaceStamp: { ...STAMP, sessionRevision: held.revision } })
+      .where(eq(sessions.id, sessionId));
+
+    const resumed = await createPostgresSessionControl(db).resumeAtomic({
+      principal: { ownerId: held.ownerId as string },
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      expectedRevision: held.revision,
+      now: new Date(),
+    });
+
+    expect(resumed.outcome).toBe("accepted");
+    const after = await row(sessionId);
+    expect(after.revision).toBe(held.revision + 1);
+    expect(after.workspaceStamp?.sessionRevision).toBe(held.revision + moved);
   });
 });
 

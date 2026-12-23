@@ -685,32 +685,29 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
     });
 
     // A key born in the console has no variable to be blocked by.
-    const blockable = test.skipIf(each.env === undefined);
-    blockable(
-      `${each.title}: 막히면 옮겨 오지 못한 변수 이름과 멈추는 일을 알리고, 보이는 값 그대로 저장할 수 있다`,
-      async () => {
-        const { api } = renderAt(PAGE, {
-          ...routes(() => ({
-            ...DEFAULTS,
-            [each.key]: entry(DEFAULTS[each.key].value, false, true),
-          })),
-          [`PATCH ${API}`]: () =>
-            json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
-        });
-        const user = await setupUser();
-        const area = await sectionOf(each.title);
-        const status = within(area).getByRole("status").textContent ?? "";
-        expect(status).toContain(each.env as string);
-        expect(status).toContain(each.refused);
-        await user.click(saveButton());
-        await screen.findByText(each.saved);
-        expect(
-          api.calls
-            .filter((call) => call.method === "PATCH")
-            .map((call) => call.body),
-        ).toEqual([{ [each.key]: DEFAULTS[each.key].value }]);
-      },
-    );
+    if (each.env === undefined) continue;
+
+    test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 멈추는 일을 알리고, 보이는 값 그대로 저장할 수 있다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => ({
+          ...DEFAULTS,
+          [each.key]: entry(DEFAULTS[each.key].value, false, true),
+        })),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const status = within(area).getByRole("status").textContent ?? "";
+      expect(status).toContain(each.env);
+      expect(status).toContain(each.refused);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: DEFAULTS[each.key].value }]);
+    });
   }
 
   test("새 작업 공간 보호는 0을 받고, 범위 밖은 보내지 않으며, 그 키만 보낸다", async () => {
