@@ -209,6 +209,48 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
+## Wait for a pull request and carry on [#waits]
+
+When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
+
+An agent can wait for these three things only.
+
+| Waits for | Carries on when |
+|---|---|
+| CI | Every check on the pull request's newest commit has finished, passed or failed |
+| Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
+| Merge | The pull request is merged or closed |
+
+To set a wait:
+
+- The turn must come from a person or a routine. A turn sent with an agent API key or by a Slack bot cannot set one.
+- The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
+- The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
+
+A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work.
+
+### When a wait stops or ends
+
+| Reason | To carry on |
+|---|---|
+| The same failure came three times in a row | Write in the session or its Slack thread |
+| The agent's budget for this month ran short | An admin raises the monthly budget, or the next month starts |
+| The end date passed. It is seven days unless you name another | Ask again |
+| The person who asked can no longer give this agent work | Someone who can asks again |
+| Someone pressed **Turn off** | Ask again |
+
+Nothing carries on while the workspace is under an emergency stop or the agent is stopped. Once the stop is lifted, the server looks at what happened in the meantime and carries on from there.
+
+### See and turn off waits
+
+- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access.
+- **Web console**: **Watching** on the agent's **Conversations** tab shows the status and end date of each wait. Expand a row to see what has come in. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
+- **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
+
+The console calls [`GET /v1/watches`](/reference/http-api/agents/listWatches) and [`POST /v1/waits/{wait_id}/cancel`](/reference/http-api/agents/cancelWait). Both take a web sign-in only and refuse API keys.
+
+The worker of a session that waits for CI stays up to 30 minutes past its usual idle time, so the work carries on with everything still installed. It leaves at once when another session needs its slot. A worker that waits for a review or a merge leaves as usual.
+
 ## Sessions auto-paused for heavy token use
 
 Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause. Metered or not, a session holding an open routine run also takes the same pause (`heavy_token_use`) between turns once the run has used its routine's max tokens per run ([Scheduled runs](/integrations/slack-use#routine)).

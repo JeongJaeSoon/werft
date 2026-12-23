@@ -21,9 +21,9 @@ import type {
 
 /**
  * Whether agents can wait at all. `off`: sessions get no tool to arm a wait,
- * and neither pass reads or wakes one armed before.
+ * neither pass reads or wakes one armed before, and none holds a worker.
  */
-export const WAITS: "off" | "on" = "off";
+export const WAITS: "off" | "on" = "on";
 
 const READ_PASS_EVERY_MS = 15_000;
 /** Past any read's own time; a wait a dead process held is read again after. */
