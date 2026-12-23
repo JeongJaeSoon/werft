@@ -15,11 +15,10 @@ import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { heardListen } from "../surface/index.ts";
+import { heardListen, requestReplyJudgment } from "../surface/index.ts";
 import {
   awaitingReplyJudgment,
   heldForReply,
-  requestReplyJudgment,
 } from "./conversation-judgments.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 import { noteProposalReply } from "./task-proposals.ts";

@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   bodyBytes,
+  type DeletionRecords,
   lowestMemoryAccess,
   type MemoryActionResult,
   type MemoryFile,
@@ -28,6 +29,7 @@ import { memoryDocuments, memoryMounts, memoryRevisions } from "../schema.ts";
 import { markMemoryMounted, memorySessionOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { recordDeletion } from "./deletion-records.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
 import { folderRows, lockFolder } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
@@ -58,6 +60,7 @@ async function eraserOf(tx: Database, userId: string) {
  */
 export function eraseMemoryRevision(
   db: Database,
+  deletions: DeletionRecords,
   input: Parameters<MemoryRefusalListStore["erase"]>[0],
 ): Promise<MemoryRevisionErasure> {
   return db.transaction(async (tx) => {
@@ -83,11 +86,12 @@ export function eraseMemoryRevision(
         ),
       );
     if (row === undefined) return { outcome: "not_found" };
-    if (row.erasedAt !== null && row.erasedBy !== null) {
+    if (row.erasedAt !== null) {
       return {
         outcome: "erased",
         erasedAt: row.erasedAt,
-        erasedBy: await eraserOf(tx, row.erasedBy),
+        erasedBy:
+          row.erasedBy === null ? null : await eraserOf(tx, row.erasedBy),
       };
     }
     if (row.currentRevision === input.revision) return { outcome: "current" };
@@ -112,11 +116,17 @@ export function eraseMemoryRevision(
       workspaceId: input.workspaceId,
       result: { document_id: input.documentId, revision: input.revision },
     });
-    return {
-      outcome: "erased",
-      erasedAt: done?.erasedAt ?? new Date(),
-      erasedBy: await eraserOf(tx, input.erasedBy),
-    };
+    const erasedBy = await eraserOf(tx, input.erasedBy);
+    const erasedAt = done?.erasedAt ?? new Date();
+    await recordDeletion(tx, deletions, {
+      workspace_id: input.workspaceId,
+      kind: "revision_erased",
+      at: erasedAt,
+      items: [
+        { document_id: input.documentId, up_to_revision: input.revision },
+      ],
+    });
+    return { outcome: "erased", erasedAt, erasedBy };
   });
 }
 
@@ -128,6 +138,7 @@ const receiptTarget = (input: MemoryFileAction) => ({
 /** `merge` is how two sessions' versions of one file become one. */
 export function createPostgresMemoryStore(
   db: Database,
+  deletions: DeletionRecords,
   merge = mergeMemoryLines,
 ): MemoryStore {
   async function revisionRow(
@@ -185,7 +196,9 @@ export function createPostgresMemoryStore(
     },
 
     harvest: (turn, files, unread) =>
-      db.transaction((tx) => harvestIn(tx, turn, files, unread, merge)),
+      db.transaction((tx) =>
+        harvestIn(tx, turn, files, unread, merge, deletions),
+      ),
 
     async sessionAgent(sessionId) {
       const row = await memorySessionOf(db, sessionId);
@@ -386,6 +399,12 @@ export function createPostgresMemoryStore(
             document_id: doc.id,
             body_sha256: doc.bodySha256 ?? last?.bodySha256 ?? null,
           },
+        });
+        await recordDeletion(tx, deletions, {
+          workspace_id: input.workspaceId,
+          kind: "file_purged",
+          at: new Date(),
+          items: [{ document_id: doc.id, up_to_revision: doc.lastRevision }],
         });
         return { outcome: "done", receiptId };
       });

@@ -41,7 +41,7 @@ Creating an agent, editing its card, changing its managing team, saving settings
 
 Saving binds the card to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_release_id: null`). Updating only the name or description leaves the settings as they are. On a published agent, saving a changed card or connection makes it the current settings immediately. Settings cannot be saved for later use, so a request with `activate: false` is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Before publishing, saving only saves, and you can [test first](#try-it-before-you-publish).
 
-The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second).
+The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second). The console shows the date and time of the save instead of this name.
 
 ### Use as the current settings [#activate]
 

@@ -332,6 +332,7 @@ describe("routine store", () => {
       "thread_work_stopped",
       "budget_refused",
       "membership_unconfirmed",
+      "channel_shared",
       "sharing_unconfirmed",
       "unchanged",
       "source_unreadable",

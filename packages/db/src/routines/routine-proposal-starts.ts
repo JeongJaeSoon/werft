@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  type ConversationId,
+  type ConversationTopicId,
   type ConversationTurnId,
   type LookAroundSource,
   normalizeSessionTitle,
@@ -16,6 +18,37 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { CREATE_OPERATION, insertRoutine } from "./routine-store.ts";
+
+export async function openRoutineProposal(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: ConversationId;
+    topicId: ConversationTopicId;
+    turnId: ConversationTurnId;
+    installationId: string;
+    channelId: string;
+    threadTs: string | null;
+    draft: ConversationRoutineDraft;
+    nowMs: number;
+    openForMs: number;
+  },
+) {
+  const proposalId = randomUUID();
+  await tx.execute(sql`
+    INSERT INTO routine_proposals (id, workspace_id, agent_id,
+      conversation_id, topic_id, turn_id, installation_id, channel_id,
+      thread_ts, draft, state, opened_at, expires_at)
+    VALUES (${proposalId}::uuid, ${input.workspaceId}::uuid,
+      ${input.agentId}::uuid, ${input.conversationId}::uuid,
+      ${input.topicId}::uuid, ${input.turnId}::uuid,
+      ${input.installationId}::uuid, ${input.channelId},
+      ${input.threadTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
+      ${new Date(input.nowMs).toISOString()}::timestamptz,
+      ${new Date(input.nowMs + input.openForMs).toISOString()}::timestamptz)`);
+  return proposalId;
+}
 
 type ProposalRow = {
   id: string;

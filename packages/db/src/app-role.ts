@@ -181,6 +181,9 @@ const AUDIT_EXPORT_REVOKES: readonly {
     rights: "INSERT, UPDATE, DELETE",
   },
   { kind: "SEQUENCE", name: "audit_export_version_seq", rights: "UPDATE" },
+  // Not the audit export's: a row taken away would have the next start carry
+  // the deletion out again.
+  { kind: "TABLE", name: "applied_deletion_records", rights: "UPDATE, DELETE" },
 ];
 
 /**

@@ -36,8 +36,10 @@ import {
 import { budgetAccountAttention } from "./budget-account-attention.ts";
 import {
   keepsBudgetAmounts,
+  receiptKeepsBudget,
   seesBudgetAmounts,
   withoutBudgetAmounts,
+  withoutReceiptBudget,
 } from "./budget-amounts.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
@@ -654,7 +656,11 @@ export function sessionReads(
       if (!receipt) {
         throw NOT_FOUND();
       }
-      return hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const shown = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      return receiptKeepsBudget(receipt) &&
+        !(await seesBudgetAmounts(authorization, actor, agentId))
+        ? withoutReceiptBudget(shown)
+        : shown;
     },
   };
 }

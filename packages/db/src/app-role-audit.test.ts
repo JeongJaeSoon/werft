@@ -278,6 +278,22 @@ describe("audit rows and the role the apps connect as", () => {
     );
   });
 
+  test("a deletion record once applied is not its to unmark, though it marks one and finds one marked", async () => {
+    const db = await prepared();
+    const mark =
+      "INSERT INTO applied_deletion_records (record_id) VALUES ('memory/one') ON CONFLICT DO NOTHING RETURNING record_id";
+    expect(await refusal(db, mark)).toBeNull();
+    for (const statement of [
+      "DELETE FROM applied_deletion_records",
+      "UPDATE applied_deletion_records SET record_id = 'memory/two'",
+    ]) {
+      expect(await refusal(db, statement), statement).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+    }
+    expect((await asApps(db, () => db.query(mark))).rows).toEqual([]);
+  });
+
   test("an egress access is not its to delete, though it reads, writes and adds counts there", async () => {
     const db = await prepared();
     expect(await refusal(db, "DELETE FROM egress_accesses")).toBe(

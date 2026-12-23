@@ -204,6 +204,7 @@ test("only names cross the API connection boundary and history holds no commands
     "createdAt",
     "moment",
     "outcome",
+    "reason",
     "reportedAt",
     "repositoryId",
     "sessionId",
@@ -384,6 +385,32 @@ async function deliver(sequence: number, canReport = true) {
   await claimRepositoryEnvironment(db, scope, true, canReport, null);
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
+
+test.each([
+  ["refused", true],
+  ["failed", false],
+] as const)(
+  "the agent's reason is kept, masked, only on a refusal (%s)",
+  async (outcome, kept) => {
+    await deliver(1);
+    const value = crypto.randomUUID();
+    const store = createPostgresRepositoryCommandStore(db);
+    await store.record(grant, {
+      repository: "web",
+      outcome,
+      reason: ` it wants token=${value} first `,
+    });
+    await closeTurn();
+    const [result] = (await db.select().from(schema.events))
+      .map((event) => event.payload as Record<string, unknown>)
+      .filter((data) => data.subtype === "repository_command_result");
+    expect(result?.reason).toBe(
+      kept ? "it wants token=[REDACTED] first" : undefined,
+    );
+    const rows = await db.select().from(schema.sessionRepositoryCommands);
+    expect(JSON.stringify([rows, result])).not.toContain(value);
+  },
+);
 
 test("a new worker still gets the setup of a delivery whose turn was cut before it was judged", async () => {
   expect(await deliver(1)).toContain("prepare");

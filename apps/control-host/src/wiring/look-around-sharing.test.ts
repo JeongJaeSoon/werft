@@ -248,7 +248,7 @@ const SHARED = {
   console: "BAD_REQUEST look_around_shared_channel",
   draft: "look_around_not_here",
   start: "unavailable",
-  run: "place_unreachable",
+  run: "channel_shared",
 };
 const UNKNOWN = {
   console: "BACKEND_UNAVAILABLE sharing_unconfirmed",
@@ -264,12 +264,17 @@ const heardAgo = (ms: number) => ({
 });
 const fresh = heardAgo(SLACK_CHANNEL_INTERNAL_FRESH_MS);
 const old = heardAgo(SLACK_CHANNEL_INTERNAL_FRESH_MS + 1);
-const shared = { externalShared: true, sharingObservedAt: new Date(NOW) };
+const shared = { ...fresh, externalShared: true };
+const oldShared = { ...old, externalShared: true };
 
 describe("a look-around set up in the console, drafted in Slack, turned on by [Start] and run", () => {
   test.each([
     ["not shared, heard in the last five minutes", fresh, "unasked", INTERNAL],
-    ["shared", shared, "unasked", SHARED],
+    ["shared, heard in the last five minutes", shared, "unasked", SHARED],
+    ["shared longer ago, and no longer", oldShared, "internal", INTERNAL],
+    ["shared longer ago, and still", oldShared, "external", SHARED],
+    ["shared longer ago, and Slack does not say", oldShared, null, SHARED],
+    ["shared longer ago, and asking Slack fails", oldShared, "fails", SHARED],
     ["never heard, and Slack says not shared", never, "internal", INTERNAL],
     ["never heard, and Slack says shared", never, "external", SHARED],
     ["never heard, and Slack does not say", never, null, UNKNOWN],

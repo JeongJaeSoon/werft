@@ -37,6 +37,8 @@ export async function memoryTurnOf(
           AND later.sequence > ${turns.sequence}
           AND later.started_at IS NOT NULL)`,
       sources: turns.sources,
+      startedAt: turns.startedAt,
+      createdAt: turns.createdAt,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
