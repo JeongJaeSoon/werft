@@ -60,8 +60,8 @@ import {
 } from "./network-access-presets.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
 import {
-  DenialLines,
   blockedOver,
+  DenialLines,
   IpNarrowedWarning,
   NEW_ENTRY_RULES,
   narrowsNothing,
