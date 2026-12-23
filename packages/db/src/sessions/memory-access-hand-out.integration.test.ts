@@ -643,6 +643,69 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     ]);
   });
 
+  /** A session of the workspace's agent whose turn kept `note.md`. */
+  async function noted(gateway: WorkerGateway) {
+    const worker = await claimWith(gateway, "read_write", asks);
+    const at = await placed(worker.sessionId, "read_write");
+    await gateway.memoryFiles(worker.principal, worker.scope);
+    const { turn_id } = await handOut(gateway, worker);
+    await finish(gateway, { ...worker, ...at }, turn_id);
+    await gateway.memoryHarvest(worker.principal, {
+      ...worker.scope,
+      turn_id,
+      files: [{ path: "note.md", base_revision: null, body: "Tuesdays.\n" }],
+      unread: [],
+    });
+    return at;
+  }
+
+  test("a turn of someone in no team of the agent, in a session shared with them, is handed what the place table says", async () => {
+    const gateway = gatewayAt("internal");
+    const { workspaceId } = await noted(gateway);
+    const beside = idOf(await person(db, workspaceId, "member"));
+    const worker = await claimWith(gateway, "read_write", asks);
+    await placed(worker.sessionId, "read_write");
+    await db.insert(sessionShares).values({
+      sessionId: worker.sessionId,
+      ownerId: OWNER.ownerId,
+      workspaceId,
+      scope: "people",
+    });
+    await db.insert(schema.sessionShareTargets).values({
+      id: crypto.randomUUID(),
+      sessionId: worker.sessionId,
+      workspaceId,
+      userId: beside,
+    });
+    await askedBy(worker.sessionId, {
+      kind: "user",
+      id: beside,
+      auth: { method: "web_session", web_session_id: crypto.randomUUID() },
+    });
+    const { files } = await gateway.memoryFiles(worker.principal, worker.scope);
+    await handOut(gateway, worker);
+    expect(files.map((file) => file.path)).toEqual([]);
+  });
+
+  test.each(["external", "unconfirmed", "stale"] as const)(
+    "a session in a place that is %s is handed what the place table says",
+    async (place) => {
+      await noted(gatewayAt("internal"));
+      const gateway = gatewayAt(place);
+      const worker = await claimWith(gateway, "read_write", asks);
+      await placed(worker.sessionId, "read_write");
+      const { files } = await gateway.memoryFiles(
+        worker.principal,
+        worker.scope,
+      );
+      const { memory_access } = await handOut(gateway, worker);
+      expect({
+        files: files.map((file) => file.path),
+        memory_access,
+      }).toEqual({ files: [], memory_access: "off" });
+    },
+  );
+
   test("a folder is handed to no attempt but the one the token is of, to none once the agent's memory is off, and by no gateway that serves none", async () => {
     const gateway = gatewayAt();
     const worker = await claimWith(gateway, "read_write", asks);
