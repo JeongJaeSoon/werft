@@ -4,7 +4,7 @@ import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
 const PAGE = `/agents/${AGENT_ID}?tab=settings`;
 const LABEL = "모든 공개 채널에서 에이전트 계정 사용";
@@ -66,8 +66,10 @@ test("a refused save leaves the switch as it was and says why", async () => {
   const { api } = routes(false, { refuse: true });
   renderAt(PAGE, api);
   const user = await setupUser();
-  await user.click(await screen.findByRole("switch", { name: LABEL }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/권한/);
+  const toggle = await screen.findByRole("switch", { name: LABEL });
+  await user.click(toggle);
+  const section = within(toggle.closest("section") as HTMLElement);
+  expect((await section.findByRole("alert")).textContent).toMatch(/권한/);
   expect(
     screen.getByRole("switch", { name: LABEL }).getAttribute("aria-checked"),
   ).toBe("false");

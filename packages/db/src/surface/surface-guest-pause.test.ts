@@ -11,6 +11,9 @@ import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
+import { agentAdminDmHolds } from "../access-control/approval-wait-recipients.ts";
+import { createPostgresAgentStore } from "../agents/agents.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -24,9 +27,6 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
-import { agentAdminDmHolds } from "../access-control/approval-wait-recipients.ts";
-import { createPostgresAgentStore } from "../agents/agents.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import {
   fixtureTeam,
@@ -44,8 +44,6 @@ import { createPostgresSurfaceGuestPauseStore } from "./surface-guest-pause.ts";
 // one of the agent's admins turns it on, there or in every public channel,
 // never where another organization shares the channel, and paused once a guest
 // is in it.
-
-const MANAGERS: readonly WorkspaceRole[] = ["admin"];
 
 let client: PGlite;
 let db: Database;
@@ -111,7 +109,6 @@ async function world() {
     agentId,
     key,
     credentialRef: `slack-bot-${agentId.slice(0, 8)}`,
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const admin = await person(workspaceId, "member");
@@ -144,7 +141,6 @@ function set(
     ...(agentAccount === undefined ? {} : { agentAccount }),
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
 }
 
@@ -349,7 +345,6 @@ describe("the agent's account in every public channel", () => {
       principal: caller,
       workspaceId: caller.ownerId,
       agentId,
-      managerRoles: MANAGERS,
       updatedBy: caller.userId,
       agentAccountPublicChannels: on,
     });
@@ -381,9 +376,9 @@ describe("the agent's account in every public channel", () => {
     expect(await reads(installationId, "C0AFTER")).toBe(true);
     expect(await reads(installationId, "C0SHARED")).toBe(false);
     expect(closed?.agentAccount).toBe(false);
-    expect(
-      (await store().ensureDmBinding(installationId))?.agentAccount,
-    ).toBe(false);
+    expect((await store().ensureDmBinding(installationId))?.agentAccount).toBe(
+      false,
+    );
 
     await everyPublicChannel(admin, agentId, false);
     expect(await reads(installationId, "C0BEFORE")).toBe(false);

@@ -16,6 +16,11 @@ export {
   sessionExtensionsOf,
 } from "./bundles/session-extensions.ts";
 export {
+  chooseMcpAccount,
+  type McpAccountPlace,
+  type McpChannelGuests,
+} from "./mcp/account-choice.ts";
+export {
   decideMcpCall,
   MCP_TOOL_METHODS,
   type McpCallRule,
@@ -26,11 +31,6 @@ export {
   type SessionAttachment,
   sessionAttachments,
 } from "./mcp/session-attachments.ts";
-export {
-  chooseMcpAccount,
-  type McpAccountPlace,
-  type McpChannelGuests,
-} from "./mcp/account-choice.ts";
 export {
   type InstallationHostsCause,
   installationHostsRetry,

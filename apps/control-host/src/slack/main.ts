@@ -424,8 +424,13 @@ export function slackSessionHandler(deps: {
 }): SlackInboundHandler {
   const { db, environment, logger } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
-  const { authorization, sessions, channelMembers, guestPauses, channelGuests } =
-    slackSessionServices({ ...deps, catalog });
+  const {
+    authorization,
+    sessions,
+    channelMembers,
+    guestPauses,
+    channelGuests,
+  } = slackSessionServices({ ...deps, catalog });
 
   const agentStore = createPostgresAgentStore(db);
   const { secretKey } = deps;

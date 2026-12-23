@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { callerFor, MANAGEMENT_ROLES } from "@werft-ai/platform";
+import { callerFor } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -132,7 +132,6 @@ integration("a channel's listen change on PostgreSQL", () => {
           { kind: "web" },
           randomUUID(),
         ),
-        managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
         slackUserId: "U0PRESSER",
         locale: "en",
         press: { kind: "mention_only", proposalId: s.proposalId },

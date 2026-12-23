@@ -12,7 +12,6 @@ import type {
   RepositoryConfigStatus,
   SecurityLevel,
   UnreadableRelease,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -46,11 +45,6 @@ export type NewAgentRelease = Omit<
 // that won it.
 type Inactive = { outcome: "actor_inactive" };
 type Outranked = { outcome: "outranked" };
-
-/** Roles holding the right outright; anyone else must administer the agent. */
-type ManagerRoles = {
-  managerRoles: readonly WorkspaceRole[];
-};
 
 /**
  * An agent as the store reads it. `effective_behavior` needs the catalog, so
@@ -222,10 +216,10 @@ export interface AgentStore {
     name: string;
     description?: string;
     /**
-     * `managerRoles` name any live team; anyone else only a team they are
-     * in, re-read under share locks.
+     * Who manages agent admins names any live team; anyone else only a team
+     * they are in, re-read under share locks.
      */
-    managingTeam: { id: string } & ManagerRoles;
+    managingTeam: { id: string };
     card: AgentCard;
     contentSha256: string;
     createdBy: string;
@@ -234,42 +228,40 @@ export interface AgentStore {
    * Renames, describes and/or adds a version. A card whose hash matches an
    * existing version of the agent adds nothing.
    */
-  update(
-    input: ManagerRoles & {
-      principal: Principal;
-      workspaceId: string;
-      agentId: string;
-      name?: string;
-      /** `null` clears it. */
-      description?: string | null;
-      packagesEnabled?: boolean;
-      /** Row only, like `packagesEnabled`: no release, no revision. */
-      securityLevel?: SecurityLevel;
+  update(input: {
+    principal: Principal;
+    workspaceId: string;
+    agentId: string;
+    name?: string;
+    /** `null` clears it. */
+    description?: string | null;
+    packagesEnabled?: boolean;
+    /** Row only, like `packagesEnabled`: no release, no revision. */
+    securityLevel?: SecurityLevel;
+    /**
+     * With `securityLevel`: called with the level of the locked row before
+     * any write, and throws to refuse the whole save.
+     */
+    checkSecurityLevel?: (current: SecurityLevel) => void;
+    /** Row only, like `packagesEnabled`: no release, no revision. */
+    dockerPolicy?: DockerPolicy;
+    /** Row only, like `packagesEnabled`: no release, no revision. */
+    agentAccountPublicChannels?: boolean;
+    card?: { card: AgentCard; contentSha256: string };
+    /**
+     * Makes the save a change of behavior (needs `card`): it takes a
+     * `behavior_revision` and is judged against the active release.
+     */
+    behavior?: {
+      connectionId: string;
       /**
-       * With `securityLevel`: called with the level of the locked row before
-       * any write, and throws to refuse the whole save.
+       * The agent as the request's omitted values were read from it:
+       * `stale` when it has moved since. Absent when nothing was left out.
        */
-      checkSecurityLevel?: (current: SecurityLevel) => void;
-      /** Row only, like `packagesEnabled`: no release, no revision. */
-      dockerPolicy?: DockerPolicy;
-      /** Row only, like `packagesEnabled`: no release, no revision. */
-      agentAccountPublicChannels?: boolean;
-      card?: { card: AgentCard; contentSha256: string };
-      /**
-       * Makes the save a change of behavior (needs `card`): it takes a
-       * `behavior_revision` and is judged against the active release.
-       */
-      behavior?: {
-        connectionId: string;
-        /**
-         * The agent as the request's omitted values were read from it:
-         * `stale` when it has moved since. Absent when nothing was left out.
-         */
-        basedOn?: { behaviorRevision: number; activationRevision: number };
-      };
-      updatedBy: string;
-    },
-  ): Promise<UpdateAgentResult>;
+      basedOn?: { behaviorRevision: number; activationRevision: number };
+    };
+    updatedBy: string;
+  }): Promise<UpdateAgentResult>;
   /**
    * Deletes the agent: the row is kept as `archived` with who deleted it, and
    * every read treats it as missing. Its identities, surface bindings and
@@ -277,14 +269,12 @@ export interface AgentStore {
    * `delete_agent` receipt written in the same transaction. A deleted agent
    * is `not_found`.
    */
-  archive(
-    input: ManagerRoles & {
-      principal: Principal;
-      workspaceId: string;
-      agentId: string;
-      deletedBy: string;
-    },
-  ): Promise<ArchiveAgentResult>;
+  archive(input: {
+    principal: Principal;
+    workspaceId: string;
+    agentId: string;
+    deletedBy: string;
+  }): Promise<ArchiveAgentResult>;
   /**
    * Writes `failure` on the agent's draft, only while the agent's
    * `behavior_revision` and draft are the save's own. False: a newer save
@@ -313,41 +303,37 @@ export interface AgentStore {
    * transaction, or returns the row already stored under that id.
    * `not_found` when the version is not the agent's.
    */
-  insertRelease(
-    input: ManagerRoles & {
-      principal: Principal;
-      workspaceId: string;
-      release: NewAgentRelease;
-      /**
-       * The request carried `github`: `github_settings_exist` instead of a
-       * release when the agent has a settings row, judged under the lock.
-       */
-      refuseGitHubWhenSettings?: boolean;
-      reason?: ReleaseReason;
-    },
-  ): Promise<InsertReleaseResult>;
+  insertRelease(input: {
+    principal: Principal;
+    workspaceId: string;
+    release: NewAgentRelease;
+    /**
+     * The request carried `github`: `github_settings_exist` instead of a
+     * release when the agent has a settings row, judged under the lock.
+     */
+    refuseGitHubWhenSettings?: boolean;
+    reason?: ReleaseReason;
+  }): Promise<InsertReleaseResult>;
   /** Whether the agent has an `agent_github_settings` row. */
   hasGitHubSettings(agentId: string): Promise<boolean>;
   /**
    * `UPDATE agents … WHERE activation_revision = expected`, the release's
    * first approval, an `activated` event and a receipt in one transaction.
    */
-  activate(
-    input: ManagerRoles & {
-      principal: Principal;
-      workspaceId: string;
-      agentId: string;
-      releaseId: string;
-      expectedRevision: number;
-      approvedBy: string;
-      intent?: ActivationIntent;
-      reason?: ReleaseReason;
-      /**
-       * The runtime kinds this build installs: a release whose stored
-       * runtime is none of them is not activated, judged under the agent's
-       * lock. Absent, any is.
-       */
-      runtimeKinds?: readonly string[];
-    },
-  ): Promise<ActivateResult>;
+  activate(input: {
+    principal: Principal;
+    workspaceId: string;
+    agentId: string;
+    releaseId: string;
+    expectedRevision: number;
+    approvedBy: string;
+    intent?: ActivationIntent;
+    reason?: ReleaseReason;
+    /**
+     * The runtime kinds this build installs: a release whose stored
+     * runtime is none of them is not activated, judged under the agent's
+     * lock. Absent, any is.
+     */
+    runtimeKinds?: readonly string[];
+  }): Promise<ActivateResult>;
 }

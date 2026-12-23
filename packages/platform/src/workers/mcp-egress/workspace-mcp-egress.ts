@@ -72,32 +72,34 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
 const AGENT_NEEDS_REAUTH =
   "The agent's own connection to the MCP server has to be connected again by an admin of the agent";
 
-export function createWorkspaceMcpEgress(deps: {
-  store: WorkspaceMcpEgressStore;
-  /** Refreshed first when near expiry; null when there is none to use. */
-  credentialFor: (
-    workspaceId: string,
-    serverId: string,
-    subject: WorkspaceMcpSubject,
-  ) => Promise<WorkspaceMcpCallCredential | null>;
-  /**
-   * The installation's own hosts for a server registered as private. Absent,
-   * such a server is refused.
-   */
-  privateUpstream?: PrivateUpstreamGate;
-  /**
-   * A server registered as public, judged again on every exchange: what it
-   * resolves to now is none of the installation's own hosts. Absent, it is
-   * left to the proxy's public rules.
-   */
-  publicUpstream?: PublicUpstreamGate;
-  /**
-   * Asks Slack again about a session's channels whose word that they are
-   * not shared has grown old. Absent, such a place is unconfirmed.
-   */
-  observePlace?: SessionPlaceObserver;
-  onReceiptError?: (error: unknown) => void;
-} & WorkspaceMcpConnectionDeps) {
+export function createWorkspaceMcpEgress(
+  deps: {
+    store: WorkspaceMcpEgressStore;
+    /** Refreshed first when near expiry; null when there is none to use. */
+    credentialFor: (
+      workspaceId: string,
+      serverId: string,
+      subject: WorkspaceMcpSubject,
+    ) => Promise<WorkspaceMcpCallCredential | null>;
+    /**
+     * The installation's own hosts for a server registered as private. Absent,
+     * such a server is refused.
+     */
+    privateUpstream?: PrivateUpstreamGate;
+    /**
+     * A server registered as public, judged again on every exchange: what it
+     * resolves to now is none of the installation's own hosts. Absent, it is
+     * left to the proxy's public rules.
+     */
+    publicUpstream?: PublicUpstreamGate;
+    /**
+     * Asks Slack again about a session's channels whose word that they are
+     * not shared has grown old. Absent, such a place is unconfirmed.
+     */
+    observePlace?: SessionPlaceObserver;
+    onReceiptError?: (error: unknown) => void;
+  } & WorkspaceMcpConnectionDeps,
+) {
   const { store } = deps;
   /** Null when the route is not one of the session's workspace servers. */
   return async function decide(

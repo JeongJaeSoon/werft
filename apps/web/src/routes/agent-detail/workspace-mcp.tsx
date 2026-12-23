@@ -41,7 +41,10 @@ import {
   MCP_LEFT_OUT_MESSAGE,
   MCP_STATE_BADGE,
 } from "../workspace-mcp-servers.tsx";
-import { AgentConnection, useAgentMcpConnected } from "./agent-mcp-connection.tsx";
+import {
+  AgentConnection,
+  useAgentMcpConnected,
+} from "./agent-mcp-connection.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>

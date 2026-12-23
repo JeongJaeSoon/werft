@@ -4,7 +4,6 @@ import {
   type ConversationTurnId,
   listenChangedText,
   type UserLocale,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceOutboxBody } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -41,7 +40,6 @@ export type ListenChangeInput = {
   messageTs: string;
   /** The presser, as the policy decided them. */
   principal: Principal;
-  managerRoles: readonly WorkspaceRole[];
   slackUserId: string;
   locale: UserLocale;
   press: ListenPress;

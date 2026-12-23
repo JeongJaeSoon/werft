@@ -659,7 +659,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.tool_unknown":
     "That tool is not in the server's tool list. Reload.",
   "agentAccountChannels.title": "Channels that use the agent's account",
-  "agentAccountChannels.label": "Use the agent's account in all public channels",
+  "agentAccountChannels.label":
+    "Use the agent's account in all public channels",
   "agentAccountChannels.hint":
     "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest is present or Slack can't say whether one is. Turn single channels on or off in the Slack tab.",
   "agentAccountChannels.on": "On",

@@ -1,4 +1,3 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** An agent's monthly budget limit; an unset part limits nothing. */
@@ -61,14 +60,13 @@ export interface AgentBudgetStore {
   /**
    * Neither part set takes the agent's limit off. With `expectedRevision`
    * (null: no row was read), only that revision is replaced. The acting
-   * person's right is read again under the agent's lock: one of
-   * `managerRoles`, or the agent's admin when `agentAdmins`.
+   * person's right is read again under the agent's lock: by
+   * their role, or as the agent's admin when `agentAdmins`.
    */
   set(input: {
     workspaceId: string;
     agentId: string;
     principal: Principal;
-    managerRoles: readonly WorkspaceRole[];
     agentAdmins: boolean;
     receiptId: string;
     limit: AgentBudgetLimitValue;

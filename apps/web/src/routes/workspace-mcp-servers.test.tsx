@@ -1195,7 +1195,7 @@ describe("OAuth 콜백", () => {
     ]);
   });
 
-  test("an agent's sign-in completes on the agent and returns to its access tab", async () => {
+  test("an agent's sign-in completes on the agent and returns to its settings", async () => {
     const AGENT_SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
     const row = {
       server_id: WIKI,

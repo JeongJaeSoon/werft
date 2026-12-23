@@ -548,8 +548,12 @@ export function createPostgresCallLedger(
             eq(conversationCalls.tokenHash, input.tokenHash),
             inArray(conversationCalls.state, ["reserved", "in_flight"]),
             gt(conversationCalls.expiresAt, DB_NOW),
-            // No call goes out for an emergency-stopped workspace.
-            sql`NOT ${workspaceStoppedOf(sql`${conversationCalls.workspaceId}`)}`,
+            // No call goes out for an emergency-stopped workspace, or for a
+            // deleted agent.
+            sql`NOT ${workspaceStoppedOf(
+              sql`${conversationCalls.workspaceId}`,
+              sql`${conversationCalls.agentId}`,
+            )}`,
           ),
         )
         .limit(1);

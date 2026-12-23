@@ -158,7 +158,9 @@ describe("whose connection a workspace MCP call goes out on", () => {
   });
 
   test("a channel that is off uses the workspace's, asks about no guest, and says so in the receipt", async () => {
-    const at = world({ audience: inChannels(channel({ agentAccount: "off" })) });
+    const at = world({
+      audience: inChannels(channel({ agentAccount: "off" })),
+    });
     expect(await at.goesOutOn()).toBe("workspace");
     expect(at.asked).toEqual([]);
     expect(at.calls[0]?.result).toMatchObject({

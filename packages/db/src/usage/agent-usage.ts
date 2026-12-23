@@ -6,11 +6,16 @@ import {
   decideUsage,
   type PutAgentUsageResult,
   relationOf,
+  roleHolds,
   type UsageFacts,
   type UsageReading,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { adminByManagingRole, lockPeople } from "../access-control/index.ts";
+import {
+  adminByManagingRole,
+  lockPeople,
+  notifyPermissionChange,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -384,7 +389,6 @@ export async function lockAgentUsageForWrite(
     workspaceId: string;
     agentId: string;
     actorUserId: string;
-    managerRoles: readonly string[];
   },
 ): Promise<
   | { outcome: "actor_inactive" | "not_found" }
@@ -394,7 +398,7 @@ export async function lockAgentUsageForWrite(
   const people = await lockPeople(tx, workspaceId, [input.actorUserId]);
   const me = people.find((p) => p.userId === input.actorUserId);
   if (!me?.live) return { outcome: "actor_inactive" };
-  const manager = input.managerRoles.includes(me.role);
+  const manager = roleHolds(me.role, "agent.usage.manage");
 
   const [agent] = await tx
     .select({ id: agents.id })
@@ -436,7 +440,6 @@ async function put(
       workspaceId,
       agentId,
       actorUserId: actor.userId,
-      managerRoles: input.managerRoles,
     });
     if ("outcome" in locked) return locked;
     const { manager, usage } = locked;
@@ -523,6 +526,7 @@ async function put(
         revision: next.revision,
       },
     });
+    await notifyPermissionChange(tx, workspaceId);
     return { outcome: "set", usage: next };
   });
 }

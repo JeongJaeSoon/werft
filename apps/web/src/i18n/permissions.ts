@@ -10,7 +10,7 @@ export const permissionsKo = {
   "permissions.hint":
     "세션 공유 범위와 에이전트 관계는 요청마다 확인합니다. 고정된 동작은 역할에 추가할 수 없습니다.",
   "permissions.scope": "범위 내",
-  "permissions.reason": "주 소유자 · 사유 필요",
+  "permissions.reason": "프라이머리 오너 · 사유 필요",
   "permissions.agentAdmin": "에이전트 관리자",
   "permissions.assignable": "가능",
   "permissions.locked": "고정",
@@ -28,7 +28,7 @@ export const permissionsKo = {
   "permissions.rules": "개별 권한",
   "permissions.exceptions": "예외 설정",
   "permissions.conflict":
-    "미지정은 다른 출처의 판정을 따릅니다. 허용과 거부가 겹치면 거부가 우선합니다.",
+    "미지정은 다른 출처의 판정을 따릅니다. 허용과 거부가 겹치면 거부가 우선합니다. 프라이머리 오너만 예외로, 어떤 거부도 적용되지 않습니다.",
   "permissions.allow": "허용",
   "permissions.deny": "거부",
   "permissions.unset": "미지정",
@@ -52,11 +52,15 @@ export const permissionsKo = {
   "permissions.remove": "삭제",
   "permissions.invalid":
     "문서 버전, 워크스페이스, 대상, 중복과 할당할 수 있는 권한을 확인하세요.",
+  "permissions.primaryOwnerDenied":
+    "프라이머리 오너에게는 거부를 직접 지정할 수 없습니다. 프라이머리 오너의 거부를 빼고 다시 검토하세요.",
   "permissions.stale":
     "다른 곳에서 권한이 바뀌었습니다. 최신 권한을 불러온 뒤 다시 검토하세요.",
   "permissions.saved": "권한을 저장했습니다.",
   "permissions.pending": "저장하지 않은 변경이 있습니다.",
   "permissions.reset": "변경 취소",
+  "permissions.leaveConsequence":
+    "저장하지 않은 권한 변경은 사라집니다. 남기려면 돌아가서 '변경 검토'를 거쳐 저장하세요.",
   "permission.api_connection.manage": "API 연결 관리",
   "permission.audit_log.read": "감사 기록 목록과 내보내기",
   "permission.session.submit": "세션에 글 보내기",
@@ -136,7 +140,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.rules": "Individual actions",
   "permissions.exceptions": "Exceptions",
   "permissions.conflict":
-    "Unset actions inherit other rules. A denial overrides any grant.",
+    "Unset actions inherit other rules. A denial overrides any grant. The one exception is the primary owner, whom no denial applies to.",
   "permissions.allow": "Allow",
   "permissions.deny": "Deny",
   "permissions.unset": "Unset",
@@ -160,11 +164,15 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.remove": "Remove",
   "permissions.invalid":
     "Check the version, workspace, targets, duplicate entries and assignable actions.",
+  "permissions.primaryOwnerDenied":
+    "The primary owner cannot be denied a permission directly. Remove that denial and review again.",
   "permissions.stale":
     "Permissions changed. Reload the latest version and review your edits again.",
   "permissions.saved": "Permissions saved.",
   "permissions.pending": "You have unsaved changes.",
   "permissions.reset": "Discard edits",
+  "permissions.leaveConsequence":
+    "Permission changes you have not saved are lost. To keep them, go back, review them and save.",
   "permission.api_connection.manage": "Manage API connections",
   "permission.audit_log.read": "List and export audit records",
   "permission.session.submit": "Send session messages",
@@ -244,7 +252,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.rules": "個別の権限",
   "permissions.exceptions": "例外設定",
   "permissions.conflict":
-    "未設定の場合は他のルールに従います。拒否は許可に優先します。",
+    "未設定の場合は他のルールに従います。拒否は許可に優先します。唯一の例外はプライマリオーナーで、どの拒否も適用されません。",
   "permissions.allow": "許可",
   "permissions.deny": "拒否",
   "permissions.unset": "未設定",
@@ -268,11 +276,15 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.remove": "削除",
   "permissions.invalid":
     "バージョン、ワークスペース、対象、重複、割り当て可能な権限を確認してください。",
+  "permissions.primaryOwnerDenied":
+    "プライマリオーナーに拒否を直接設定することはできません。その拒否を外してもう一度確認してください。",
   "permissions.stale":
     "権限が変更されました。最新版を読み込んで再確認してください。",
   "permissions.saved": "権限を保存しました。",
   "permissions.pending": "未保存の変更があります。",
   "permissions.reset": "変更を破棄",
+  "permissions.leaveConsequence":
+    "保存していない権限の変更は失われます。残すには、戻って変更を確認し、保存してください。",
   "permission.api_connection.manage": "API 接続の管理",
   "permission.audit_log.read": "監査記録の一覧とエクスポート",
   "permission.session.submit": "セッションへの投稿",

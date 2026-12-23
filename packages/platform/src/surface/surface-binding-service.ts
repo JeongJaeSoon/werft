@@ -13,14 +13,11 @@ import {
   SLACK_BINDING_MESSAGES,
   SLACK_BINDING_REASON_CODES,
   type SurfaceBinding,
-  WORKSPACE_ROLE_VALUES,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -43,7 +40,6 @@ import type {
 // `binding.manage` on the agent, which a workspace admin and that agent's admins
 // hold.
 const ACTION = "binding.manage";
-const MANAGERS: readonly WorkspaceRole[] = MANAGEMENT_ROLES[ACTION] ?? [];
 // `binding.approve`, which only that agent's admins hold.
 const APPROVE_ACTION = "binding.approve";
 
@@ -336,7 +332,6 @@ export function createSurfaceBindingService(deps: {
             : { agentAccount: request.agent_account }),
           home: request.home,
           ceiling: request.ceiling ?? DEFAULT_SURFACE_CEILING,
-          managerRoles: MANAGERS,
           ...(request.reason === undefined ? {} : { reason: request.reason }),
         }),
       );
@@ -367,7 +362,6 @@ export function createSurfaceBindingService(deps: {
           agentId,
           bindingId,
           reason: request.reason,
-          managerRoles: MANAGERS,
         }),
       );
       // An outcome the store does not name is taken as a lost membership.
@@ -402,8 +396,6 @@ export function createSurfaceBindingService(deps: {
           agentId,
           bindingId,
           reason: request.reason,
-          // Any role: the right was the channel's, decided above.
-          managerRoles: WORKSPACE_ROLE_VALUES,
         }),
       );
       // An outcome the store does not name is taken as a lost membership.

@@ -181,7 +181,7 @@ export function createMemberService(deps: {
       rawAgentId: string,
     ): Promise<ListDepartedRequesterSessionsResponse> {
       const agentId = rawAgentId.toLowerCase();
-      await requirePermitted(authorization, caller, "usage.people_read", {
+      await requirePermitted(authorization, caller, "agent.manage", {
         kind: "agent",
         id: agentId,
       });

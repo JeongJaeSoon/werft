@@ -2945,7 +2945,7 @@ export class WorkerHost {
   // Recheck the stop after each wait. A heartbeat, poll or write may learn
   // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
-    this.options.closeRepositoryRelay?.();
+    this.options.closeCredentialRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(
       "shutdown",

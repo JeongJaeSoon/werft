@@ -35,7 +35,9 @@ function agentMcpRefusal(
   const reason = reasonCode(error);
   if (reason === "layer_off") return t("agentMcpConnection.notTaken");
   const key = `workspaceMcp.error.${String(reason)}`;
-  return isMessageKey(key) ? t(key) : refusalText(t, error, "agent.manage", role);
+  return isMessageKey(key)
+    ? t(key)
+    : refusalText(t, error, "agent.manage", role);
 }
 
 /** Tells once of the connection the OAuth callback page just made. */
@@ -178,10 +180,12 @@ export function AgentConnection({
   const { state, accepted_auth_kinds: accepted } = connection;
   if (accepted.length === 0) return null;
   const fresh = state === "none";
+  // A later server may name a kind this console does not know.
+  const kind = `workspaceMcp.auth.${connection.auth_kind}`;
   const details = [
     connection.auth_kind === null
       ? null
-      : t(`workspaceMcp.auth.${connection.auth_kind}`),
+      : t(isMessageKey(kind) ? kind : "workspaceMcp.auth.unsupported"),
     connection.bearer_last4 === null
       ? null
       : `${t("workspaceMcp.lastFour")} ${connection.bearer_last4}`,
