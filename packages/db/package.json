@@ -26,6 +26,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "a2:generate": "bun run scripts/generate-a2-statements.ts",
     "db:generate": "bun run scripts/generate-migration.ts",
     "db:migrate": "bun run src/migrate.ts",
     "db:restack": "bun run scripts/restack-migration.ts"
