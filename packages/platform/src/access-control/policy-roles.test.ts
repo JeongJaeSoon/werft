@@ -944,7 +944,6 @@ describe("starting a session: only those inside the agent (agent-rbac (b))", () 
         }),
       },
       agents: inside,
-      credentials: { unboundRefs: async () => [] },
     });
     const caller = callerFor(
       principal,

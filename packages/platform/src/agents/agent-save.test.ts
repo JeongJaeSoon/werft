@@ -240,7 +240,6 @@ function scripted(script: Script) {
     },
     store,
     catalog: CATALOG,
-    credentials: { unboundRefs: async () => [] },
     runtimes: TEST_RUNTIMES,
     ...(script.instructions === undefined
       ? {}
