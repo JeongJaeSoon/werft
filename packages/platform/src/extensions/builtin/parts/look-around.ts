@@ -123,7 +123,7 @@ const input = z.strictObject({
       "Whether the task would change files, GitHub or another service; false when it only reads and answers. The card says which.",
     ),
   goal: text.describe(
-    "The task's instructions, which the card does not show. Its first line names the task in short; the rest says what to do and what not to do.",
+    "The task's instructions, which the card does not show. Its first line names the task in short, in the channel's language; the rest says what to do and what not to do.",
   ),
   done_when: text.describe(
     "How a person would know it is done. The task gets it; the card does not show it.",
