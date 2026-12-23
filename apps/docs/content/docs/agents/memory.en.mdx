@@ -84,7 +84,7 @@ Paths are stored sanitized up to 200 characters (longer paths truncate and drop 
 
 Revisions held apart for line alignment (`held_apart`) and revisions quarantined for instruction-like text or hidden characters (`instructions`) are stored outside `.memory`. Read permissions match refused records, and revisions cannot be promoted into `.memory` from here.
 
-- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
+- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and, for a session you can see, the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
 - **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
 
 <a id="옛-판-내용-지우기" />

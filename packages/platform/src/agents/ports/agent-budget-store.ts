@@ -17,6 +17,8 @@ export type AgentBudgetUsage = {
     spent: number;
     /** The part of `spent` no provider bills, at list price. */
     converted: number;
+    /** Any agent of the workspace has `converted` this month. */
+    convertedInWorkspace: boolean;
     reserved: number;
     /** The agent's own work is refused now. */
     agentStopped: boolean;

@@ -362,7 +362,6 @@ export interface ToolsSummaryMessages {
 
 export interface ToolCallsMessages {
   readonly note: string;
-  readonly hidden: string;
   readonly outcome: {
     readonly ok: string;
     readonly failed: string;
@@ -599,11 +598,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         ],
       },
       toolCalls: {
-        note: "볼 수 없는 세션은 제목과 링크 없이 시간만 보입니다",
-        hidden: "볼 수 없는 세션",
+        note: "볼 수 없는 세션의 호출도 합계에 들어 있습니다.",
         outcome: { ok: "완료", failed: "실패", unknown: "결과 모름" },
         none: "—",
-        empty: "이 기간에 부른 기록이 없습니다.",
+        empty: "이 기간에 볼 수 있는 호출이 없습니다.",
       },
       toolsFilter: {
         sort: "정렬",
@@ -880,11 +878,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         ],
       },
       toolCalls: {
-        note: "閲覧できないセッションはタイトルとリンクなしで時間のみ表示します",
-        hidden: "閲覧できないセッション",
+        note: "閲覧できないセッションの呼び出しも合計に含まれます。",
         outcome: { ok: "完了", failed: "失敗", unknown: "結果不明" },
         none: "—",
-        empty: "この期間の呼び出し記録はありません。",
+        empty: "この期間に閲覧できる呼び出しはありません。",
       },
       toolsFilter: {
         sort: "並べ替え",
@@ -1165,11 +1162,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         ],
       },
       toolCalls: {
-        note: "Sessions you cannot see show only their times, with no title or link",
-        hidden: "Session you cannot see",
+        note: "The totals also include the calls of sessions you can't see.",
         outcome: { ok: "Done", failed: "Failed", unknown: "Unknown" },
         none: "—",
-        empty: "No calls in this period.",
+        empty: "No calls you can see in this period.",
       },
       toolsFilter: {
         sort: "Sort",

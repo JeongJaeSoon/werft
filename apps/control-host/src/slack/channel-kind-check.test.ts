@@ -395,7 +395,9 @@ describe("the scheduled channel kind check", () => {
   });
 
   test("with no channel to look at, a run ends at once", async () => {
-    await client.query("UPDATE session_links SET session_id = NULL");
+    asked = [];
+    // One Slack deleted, with its sessions still linked, is not looked at.
+    await client.query("UPDATE conversations SET channel_state = 'deleted'");
     try {
       const lines = await run();
       expect(lines).toHaveLength(1);
@@ -404,7 +406,65 @@ describe("the scheduled channel kind check", () => {
         unconfirmed_channels: 0,
         channels_left: 0,
       });
+      expect(asked).toEqual([]);
     } finally {
+      await client.query("UPDATE conversations SET channel_state = 'active'");
+    }
+  });
+
+  test("a channel with a conversation and no session follows, its revoked bindings of every agent too", async () => {
+    const other = await makeFixtureRelease(db, {
+      workspaceId,
+      model: TEST_MODEL,
+    });
+    const otherInstall = randomUUID();
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, 'T1')",
+      [otherInstall, workspaceId, `A${otherInstall.slice(0, 8)}`],
+    );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
+         external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status, revoked_at)
+       SELECT $1, $2, agent_id, 'slack', $3, 'C1', 'public_channel', 'on', '{}', 'full', 'revoked', now()
+       FROM agent_releases WHERE id = $4`,
+      [randomUUID(), workspaceId, otherInstall, other],
+    );
+    await client.query("UPDATE session_links SET session_id = NULL");
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE revoked_at IS NULL",
+    );
+    const kinds = async () =>
+      (
+        await client.query<{ channel: string; kind: string }>(
+          "SELECT external_surface_id AS channel, surface_kind AS kind FROM surface_bindings ORDER BY 1, 2",
+        )
+      ).rows.map((row) => `${row.channel} ${row.kind}`);
+    try {
+      slack = {
+        C1: { kind: "private_channel" },
+        C2: { kind: "public_channel" },
+      };
+      asked = [];
+      const [line] = await run();
+      expect(asked).toEqual(["C1", "C2"]);
+      expect(line).toMatchObject({ channels: 2, sessions_moved: 0 });
+      expect(await kinds()).toEqual([
+        "C1 private_channel",
+        "C1 private_channel",
+        "C2 public_channel",
+      ]);
+      slack = { ...slack, C1: { kind: "public_channel" } };
+      await run();
+      expect(await kinds()).toEqual([
+        "C1 public_channel",
+        "C1 public_channel",
+        "C2 public_channel",
+      ]);
+    } finally {
+      await client.query(
+        "UPDATE surface_bindings SET status = 'ready', revoked_at = NULL WHERE installation_id = $1",
+        [installationId],
+      );
       for (const channel of channels) {
         await client.query(
           "UPDATE session_links SET session_id = $1 WHERE channel_id = $2",

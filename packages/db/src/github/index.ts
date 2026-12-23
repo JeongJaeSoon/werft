@@ -14,6 +14,7 @@ export {
   attemptReadsOnly,
   causeIsLookAround,
   causeOfTurn,
+  isLookAroundRoutine,
   routineOfTurn,
   sessionReadsOnly,
   turnCarriesRoutine,

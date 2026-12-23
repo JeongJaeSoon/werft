@@ -100,7 +100,7 @@ describe("the body of an outbox row", () => {
     expect(
       await createPostgresSlackInstallStore(db).revokeInstallation(REMOVED),
     ).toBe("revoked");
-    const run = await createPostgresSlackUninstallPurge(db).run(
+    const run = await createPostgresSlackUninstallPurge(db, "disabled").run(
       new Date(Date.now() + 40 * 86_400_000),
       (error) => {
         throw error;

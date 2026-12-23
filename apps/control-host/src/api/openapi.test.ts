@@ -778,6 +778,7 @@ describe("OpenAPI document", () => {
         "/v1/members/{user_id}/api-keys",
         "/v1/members/{user_id}/api-keys/{key_id}/revoke",
         "/v1/members/{user_id}/permissions",
+        "/v1/members/{user_id}/photo",
         "/v1/members/{user_id}/disable",
         "/v1/members/{user_id}/enable",
         "/v1/users/{user_id}/disable",

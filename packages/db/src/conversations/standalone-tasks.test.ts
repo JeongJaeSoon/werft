@@ -185,7 +185,12 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     (
       await createPostgresConversationReadToolStore(db).openTasks({
         turn,
-        viewer: { userId: viewerId, apiKeyId: null, privateChannels: [] },
+        viewer: {
+          userId: viewerId,
+          apiKeyId: null,
+          agentIds: [],
+          privateChannels: [],
+        },
         limit: 20,
       })
     ).map((task) => task.sessionId);
@@ -572,6 +577,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
       const viewer: SessionViewer = {
         userId,
         apiKeyId: null,
+        agentIds: [],
         privateChannels: [],
       };
       return (

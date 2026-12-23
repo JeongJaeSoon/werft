@@ -343,6 +343,7 @@ describe("a routine's run at a private channel's door", () => {
     const { policy } = behind(routineOf("C0A1"));
     expect(await policy.privateChannelsOf?.(run(), WORKSPACE)).toEqual({
       conversationIds: [],
+      agentIds: [],
       pending: false,
       pendingConversationIds: [],
     });

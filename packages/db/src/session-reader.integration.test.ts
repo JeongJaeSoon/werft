@@ -224,7 +224,7 @@ integration("session reader on PostgreSQL", () => {
     const listed = await reader.listSessions(
       OWNER,
       { limit: 100 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     expect(
       listed.items.find((item) => item.id === sessionId)?.last_event_at,
@@ -262,7 +262,7 @@ integration("session reader on PostgreSQL", () => {
       await reader.listSessions(
         OWNER,
         { limit: 100 },
-        { userId: null, apiKeyId: null },
+        { userId: null, apiKeyId: null, agentIds: [] },
       )
     ).items;
     const timeOf = (id: string) =>
@@ -290,7 +290,7 @@ integration("session reader on PostgreSQL", () => {
       await reader.listSessions(
         OWNER,
         { limit: 100 },
-        { userId: null, apiKeyId: null },
+        { userId: null, apiKeyId: null, agentIds: [] },
       )
     ).items.find((listed) => listed.id === sessionId);
     const detail = await reader.getSession(OWNER, sessionId);

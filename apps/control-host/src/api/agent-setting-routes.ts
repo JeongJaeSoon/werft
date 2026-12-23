@@ -127,7 +127,6 @@ export function agentSettingRoutes(deps: {
   const shadowDayResults = createShadowDayResultService({
     authorization,
     store: createPostgresShadowDayResultStore(db),
-    members: deps.channelMembers,
   });
   return (router) => {
     registerAgentProactiveRoutes(router, proactive);

@@ -12,10 +12,10 @@ import {
   bodyBytes,
   type CheckedMemoryFile,
   checkMemoryFile,
-  type DeletionRecord,
   type DeletionRecords,
   lineUpMemoryFile,
   MEMORY_INDEX_PATH,
+  type MemoryDeletionRecord,
   type MemoryHarvestFileResult,
   type MemoryHarvestResult,
   type MemoryTurnRef,
@@ -38,6 +38,7 @@ import {
 import { and, eq, lt, sql } from "drizzle-orm";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
+import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   memoryDocuments,
@@ -48,7 +49,6 @@ import {
 } from "../schema.ts";
 import { memoryTurnOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { recordDeletion } from "./deletion-records.ts";
 import {
   type FolderRow,
   folderRows,
@@ -644,7 +644,7 @@ export async function harvestIn(
 
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
-  const deleted: DeletionRecord["items"] = [];
+  const deleted: MemoryDeletionRecord["items"] = [];
   for (const file of sorted) {
     const outcome = await harvestFileAlone(tx, turn, folder, file, merge);
     if (outcome.result.outcome === "deleted" && outcome.row !== undefined) {

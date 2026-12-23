@@ -51,7 +51,7 @@ const SINCE = new Date("2026-10-20T00:00:00.000Z");
 const UNTIL = new Date("2026-10-21T00:00:00.000Z");
 const installation: UsageSummaryFilter = { kind: "installation" };
 const me: UsageSummaryFilter = { kind: "user", ownerId: OWNER, userId: ME };
-const myView: SessionViewer = { userId: ME, apiKeyId: null };
+const myView: SessionViewer = { userId: ME, apiKeyId: null, agentIds: [] };
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -271,7 +271,7 @@ describe("toolCallPage", () => {
     expect((await page()).calls[0]?.agent).toBeNull();
   });
 
-  test("a session the caller may not read shows no id or title until shared with the workspace", async () => {
+  test("a call of a session the caller may not read is left out, page and cursor alike, and counted in the days", async () => {
     const mine = await session({ share: "private" });
     const theirs = await session({ createdBy: OTHER, share: "private" });
     const elsewhere = await session({
@@ -291,21 +291,23 @@ describe("toolCallPage", () => {
           .from(sessions)
           .where(sql`${sessions.id} = ${id}`)
       )[0]?.title ?? null;
-    expect(await shown()).toEqual([
-      [mine, await title(mine)],
-      [null, null],
-      // Another owner's session, workspace-wide there: still hidden here.
-      [null, null],
-    ]);
+    // Another owner's session, workspace-wide there, is still not listed here.
+    expect(await shown()).toEqual([[mine, await title(mine)]]);
+    expect((await page({ limit: 1 })).nextCursor).toBeNull();
+    const days = await toolCallDays(db, installation, {
+      name: "Bash",
+      since: SINCE,
+      until: UNTIL,
+    });
+    expect(days).toEqual([{ date: "2026-10-20", calls: 3, failed: 0 }]);
     await share(theirs, "workspace");
     expect(await shown()).toEqual([
       [mine, await title(mine)],
       [theirs, await title(theirs)],
-      [null, null],
     ]);
   });
 
-  test("a call of a session the cleanup of unused sessions hid stays, without its session's id or title", async () => {
+  test("a call of a session the cleanup of unused sessions hid is left out until the session is restored", async () => {
     const hidden = await session({ share: "workspace" });
     await use(hidden, "tu-1", at(10));
     const title = `title ${hidden.slice(0, 4)}`;
@@ -318,7 +320,7 @@ describe("toolCallPage", () => {
         workspaceId: WORKSPACE,
         state,
       });
-      expect(await shown(), state).toEqual([[null, null]]);
+      expect(await shown(), state).toEqual([]);
     }
     await seedSessionCleanup(db as unknown as Database, {
       sessionId: hidden,

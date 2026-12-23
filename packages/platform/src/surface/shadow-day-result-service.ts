@@ -11,20 +11,15 @@ import {
   type Caller,
   consoleSessionRequired,
   consoleUserOf,
+  conversationViewerFor,
   wouldAllow,
 } from "../access-control/index.ts";
-import type { ChannelMemberCheckable } from "./ports/channel-member-checkable.ts";
 import type {
   ShadowDayAgent,
-  ShadowDayExample,
   ShadowDayResultStore,
 } from "./ports/shadow-day-result-store.ts";
 
 const DAY_MS = 86_400_000;
-
-// Read over this many of an agent's latest `speak` judgments to find the
-// examples the reader may see; a private channel they are not in is passed.
-const EXAMPLE_CANDIDATES = 20;
 
 // The same right that changes whether the agent speaks first, so the result
 // is shown to whoever may turn it off.
@@ -33,61 +28,32 @@ const MANAGE = "binding.manage";
 /**
  * What a new agent's first day heard, for the admins who may turn its
  * speaking first off: counts, and a link to each of the latest messages it
- * would have answered. No message text is read or sent.
+ * would have answered, of the conversations the reader may view. No message
+ * text is read or sent.
  */
 export function createShadowDayResultService(deps: {
   authorization: AuthorizationPolicy;
   store: ShadowDayResultStore;
-  members: Pick<ChannelMemberCheckable, "cachedMembership">;
 }) {
-  const { authorization, store, members } = deps;
-
-  async function mayShow(
-    workspaceId: string,
-    agentId: string,
-    userId: string,
-    example: ShadowDayExample,
-  ): Promise<boolean> {
-    if (example.channelKind === "public_channel") return true;
-    if (example.channelKind !== "private_channel") return false;
-    const membership = await members
-      .cachedMembership({
-        workspaceId,
-        agentId,
-        channelId: example.channelId,
-        userId,
-      })
-      .catch(() => "unconfirmed" as const);
-    return membership === "member";
-  }
+  const { authorization, store } = deps;
 
   async function resultOf(
-    workspaceId: string,
-    userId: string,
+    caller: Caller,
     agent: ShadowDayAgent,
   ): Promise<ShadowDayResult> {
     const span = {
-      workspaceId,
+      workspaceId: caller.ownerId,
       agentId: agent.agentId,
       startedAt: agent.startedAt,
       endedAt: agent.endedAt,
+      viewer: await conversationViewerFor(authorization, caller, [
+        agent.agentId,
+      ]),
     };
-    const [tally, candidates] = await Promise.all([
+    const [tally, examples] = await Promise.all([
       store.tally(span),
-      store.examples({ ...span, limit: EXAMPLE_CANDIDATES }),
+      store.examples({ ...span, limit: SHADOW_DAY_RESULT_MAX_EXAMPLES }),
     ]);
-    const examples: ShadowDayResult["examples"] = [];
-    for (const example of candidates) {
-      if (examples.length === SHADOW_DAY_RESULT_MAX_EXAMPLES) break;
-      if (!(await mayShow(workspaceId, agent.agentId, userId, example))) {
-        continue;
-      }
-      examples.push({
-        channel_id: example.channelId,
-        url: slackMessageUrl(example.channelId, example.ts),
-        judged_at: example.judgedAt.toISOString(),
-      });
-    }
     return {
       agent_id: agent.agentId,
       name: agent.name,
@@ -96,14 +62,17 @@ export function createShadowDayResultService(deps: {
       judged: tally.judged,
       would_speak: tally.wouldSpeak,
       quiet: tally.judged - tally.wouldSpeak,
-      examples,
+      examples: examples.map((example) => ({
+        channel_id: example.channelId,
+        url: slackMessageUrl(example.channelId, example.ts),
+        judged_at: example.judgedAt.toISOString(),
+      })),
     };
   }
 
   return {
     async list(caller: Caller): Promise<ShadowDayResults> {
-      const person = consoleUserOf(caller);
-      if (person === null) {
+      if (consoleUserOf(caller) === null) {
         throw consoleSessionRequired(
           "A new agent's first day is read from a signed-in console session, not with an API key",
         );
@@ -125,7 +94,7 @@ export function createShadowDayResultService(deps: {
         ) {
           continue;
         }
-        items.push(await resultOf(workspaceId, person.id, agent));
+        items.push(await resultOf(caller, agent));
       }
       return { items };
     },

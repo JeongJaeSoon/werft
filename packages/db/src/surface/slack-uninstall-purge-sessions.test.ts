@@ -46,7 +46,7 @@ async function removedThread(channel: "slack" | "web") {
 // Past every booking's day.
 const DUE = new Date(Date.now() + 40 * 86_400_000);
 const purge = () =>
-  createPostgresSlackUninstallPurge(db).run(DUE, (error) => {
+  createPostgresSlackUninstallPurge(db, "disabled").run(DUE, (error) => {
     throw error;
   });
 
@@ -69,7 +69,7 @@ describe("deleting the sessions a removed install started", () => {
     const [booking] = await db.select().from(schema.slackUninstallPurges);
     expect(booking?.sessionIds).toEqual([id]);
 
-    const job = createPostgresSessionPurge(db);
+    const job = createPostgresSessionPurge(db, "disabled");
     const { claimed } = await job.claim();
     expect(claimed).toEqual([{ sessionId: id, takenOver: true }]);
     const [claim] = claimed;

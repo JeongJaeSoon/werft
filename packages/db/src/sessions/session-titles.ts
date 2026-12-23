@@ -29,7 +29,6 @@ export function createPostgresSessionTitleStore(
             >`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
             model: sessions.model,
             taskRequest: sessions.taskRequest,
-            taskInterpretation: sessions.taskInterpretation,
             message: turns.message,
             status: turns.status,
             resultJson: turns.resultJson,
@@ -46,13 +45,12 @@ export function createPostgresSessionTitleStore(
           !row ||
           row.titleSource !== "derived" ||
           // A title that is not one cut at the start was renamed, by an API
-          // from before title_source. A task's is cut from its request or
-          // its goal: its first message says more.
-          ![
-            row.message,
-            row.taskRequest?.text ?? row.message,
-            row.taskInterpretation?.goal ?? row.message,
-          ].some((from) => deriveSessionTitle(from) === row.title) ||
+          // from before title_source. A task's is cut from its request: its
+          // first message says more. One a proposal opened keeps the title
+          // cut from its post.
+          ![row.message, row.taskRequest?.text ?? row.message].some(
+            (from) => deriveSessionTitle(from) === row.title,
+          ) ||
           row.status !== "completed" ||
           row.attemptId !== input.attemptId
         ) {
