@@ -1649,7 +1649,7 @@ describe("워크스페이스 설정", () => {
       [`GET /v1/workspaces/${WORKSPACE_ID}/memory-ceiling`]: () =>
         json(200, { access_ceiling: "read_write" }),
     });
-    await screen.findByRole("radiogroup", { name: "에이전트 기억 상한" });
+    await screen.findByRole("group", { name: "기억을 어디까지 쓰나" });
     expect(
       within(screen.getByRole("main"))
         .getAllByRole("heading", { level: 2 })
@@ -1657,7 +1657,7 @@ describe("워크스페이스 설정", () => {
     ).toEqual([
       "기본 정보",
       "WebFetch 사전 도메인 확인(Anthropic)",
-      "에이전트 기억 상한",
+      "에이전트 기억",
     ]);
   });
 

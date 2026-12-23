@@ -72,7 +72,7 @@ export function WorkspaceSettingsScreen() {
         <OutcomeLine outcome={outcome} />
         <Basics />
         <WebFetchPreflight onOutcome={setOutcome} />
-        <MemoryCeilingSetting onOutcome={setOutcome} />
+        <MemoryCeilingSetting />
       </div>
     </Page>
   );
