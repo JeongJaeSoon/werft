@@ -613,6 +613,22 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
   });
 
+  test("restores onto the default branch when the session's branch is gone", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const { repository } = descriptor();
+    if (repository === null) throw new Error("no repository");
+    claimed = { repository: { ...repository, branch: "deleted-since" } };
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase).toBeDefined();
+    expect(
+      (await git(workspace, "symbolic-ref", "--short", "HEAD")).trim(),
+    ).toBe("main");
+    expect(await read("edited.txt")).toBe("staged\n");
+  });
+
   test("keeps what the branch deleted or added under the session's files", async () => {
     const from = await session(async () => {
       await git(workspace, "switch", "--quiet", "--create", "side");

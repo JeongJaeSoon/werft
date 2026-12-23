@@ -238,7 +238,9 @@ export class GitWorkspace implements WorkspacePreparer {
     const { git, remote } = this.repositoryGit(repository, [], input.signal);
     this.instructions = NOTHING_PINNED;
     await this.clone(git, remote, repository.branch, input.signal, true);
-    await this.pinCloned(git, repository.branch, input.signal);
+    // Not the session's branch when the remote no longer has that one.
+    const head = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    await this.pinCloned(git, head.stdout.trim(), input.signal);
   }
 
   private repositoryGit(
@@ -748,13 +750,12 @@ export class GitWorkspace implements WorkspacePreparer {
       for (const entry of await readdir(staging)) {
         await rm(join(staging, entry), { force: true, recursive: true });
       }
-      await check(
+      const cloneOf = (wanted: string[]) =>
         git(
           [
             "clone",
             "--quiet",
-            "--branch",
-            branch,
+            ...wanted,
             "--",
             remote.route ?? remote.url,
             staging,
@@ -763,9 +764,13 @@ export class GitWorkspace implements WorkspacePreparer {
           // (the Kubernetes backend), so a git looking for a repository from
           // there could find a config the last engine planted.
           { network: true, cwd: "/" },
-        ),
-        "clone",
-      );
+        );
+      let cloned = await cloneOf(["--branch", branch]);
+      // A restore onto a moved remote goes on from its default branch.
+      if (keepUntilCloned && /Remote branch .* not found/.test(cloned.stderr)) {
+        cloned = await cloneOf([]);
+      }
+      await check(Promise.resolve(cloned), "clone");
     };
     let downloaded = false;
     if (keepUntilCloned) {
