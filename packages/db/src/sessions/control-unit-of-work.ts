@@ -50,6 +50,7 @@ import {
 } from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import {
@@ -464,12 +465,13 @@ function roundedTimings(timings: ReadonlyMap<string, number>) {
  */
 export function createPostgresSessionControl(
   db: Database,
-  hold: SessionResumeParticipation,
+  hold: SessionResumeParticipation & OutsideStopParticipation,
   options: TerminateTelemetryOptions = {},
 ): SessionControl {
   if (
     typeof hold?.sessionHeld !== "function" ||
-    typeof hold.continuedSources !== "function"
+    typeof hold.continuedSources !== "function" ||
+    typeof hold.stoppedOutside !== "function"
   ) {
     throw new Error(
       "the controls need the part of the surface that holds a session",
@@ -708,6 +710,18 @@ export function createPostgresSessionControl(
           receipt_id: receiptId,
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
+        // One already stopping or stopped was ended before this asked.
+        if (
+          session.admissionState !== "stopping" &&
+          session.admissionState !== "stopped"
+        ) {
+          await hold.stoppedOutside(tx, {
+            sessionId,
+            kind: "ended",
+            actorUserId: input.principal.actor?.userId ?? null,
+            key: receiptId,
+          });
+        }
         const unconfirmedTurnId = pendingKill
           ? null
           : await measure("earliest_unknown_turn_ms", () =>
@@ -757,11 +771,11 @@ export function createPostgresSessionControl(
     },
 
     pauseAtomic(input: PauseSessionInput) {
-      return pauseAtomic(db, input);
+      return pauseAtomic(db, input, hold);
     },
 
     async closeAtomic(input: CloseSessionInput) {
-      const result = await closeAtomic(db, input);
+      const result = await closeAtomic(db, { ...input, told: hold });
       if (
         result.outcome === "accepted" &&
         result.response.receipt_status === "succeeded"

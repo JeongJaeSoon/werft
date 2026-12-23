@@ -481,6 +481,7 @@ export function slackSessionHandler(deps: {
     sessions,
     stops: createSessionStop({
       authorization,
+      fromThread: true,
       stops: createPostgresSessionStops(db),
       interrupts:
         deps.interrupts ??

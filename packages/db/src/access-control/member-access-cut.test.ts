@@ -87,6 +87,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
   const surface = {
     continuedSources: async () => null,
     notices: {} as never,
+    stoppedOutside: async () => {},
     queuedInputCancelled: async (_tx: Database, sessionId: string) => {
       cancelledIn.push(sessionId);
     },

@@ -10,7 +10,7 @@ import type {
   TurnInterrupts,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import {
   controlReplay,
   findIdempotent,
@@ -32,6 +32,7 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import {
@@ -163,10 +164,13 @@ export async function interruptTurn(
  */
 export function createPostgresTurnInterrupts(
   db: Database,
-  sources: ContinuationSources,
+  sources: ContinuationSources & OutsideStopParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
+  if (typeof sources.stoppedOutside !== "function") {
+    throw new Error("the interrupts need the part of the surface that tells");
+  }
   return {
     async interruptAtomic(
       input: InterruptTurnInput,
@@ -242,6 +246,28 @@ export function createPostgresTurnInterrupts(
         }
 
         const at = await dbNow(tx);
+        // Of an ended turn, only one still parked for an answer is stopped.
+        const [parked] = open
+          ? []
+          : await tx
+              .select({ id: pendingRequests.requestId })
+              .from(pendingRequests)
+              .where(
+                and(
+                  eq(pendingRequests.turnId, turn.id),
+                  isNotNull(pendingRequests.parkedAt),
+                  isNull(pendingRequests.settledAt),
+                ),
+              )
+              .limit(1);
+        if (!input.fromThread && (open || parked)) {
+          await sources.stoppedOutside(tx, {
+            sessionId,
+            kind: "interrupted",
+            actorUserId: input.principal.actor?.userId ?? null,
+            key: `turn:${turn.id}`,
+          });
+        }
         const receiptId = await interruptTurn(
           tx,
           {

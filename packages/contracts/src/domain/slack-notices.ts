@@ -172,7 +172,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // `!mute` / `!unmute`: the first two said in the thread, the rest to the
   // writer alone.
   muteOn:
-    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
+    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 취소되거나 답이 필요할 때만 알려요.",
   muteOff: "다시 답할게요.",
   muteAlready: "이미 조용히 있어요.",
   unmuteAlready: "지금도 답하고 있어요.",
@@ -184,6 +184,20 @@ const SLACK_NOTICE_MESSAGES_KO = {
   botTalkWaitsForPerson:
     "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
   stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
+  // A stop made away from the thread; `{name}` only where the company alone
+  // reads it.
+  outsidePaused:
+    "이 작업이 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요.",
+  outsidePausedBy:
+    "{name}님이 이 작업을 일시 정지했어요. 웹의 세션에서 다시 시작해야 이어져요.",
+  outsideEnded: "이 작업이 끝내기로 종료됐어요.",
+  outsideEndedBy: "{name}님이 이 작업을 끝냈어요.",
+  outsideInterrupted: "지금 하던 일만 멈췄어요. 이어서 말하면 돼요.",
+  outsideInterruptedBy:
+    "{name}님이 지금 하던 일만 멈췄어요. 이어서 말하면 돼요.",
+  outsideInterruptedNext: "지금 하던 일만 멈췄어요.",
+  outsideInterruptedNextBy: "{name}님이 지금 하던 일만 멈췄어요.",
+  outsideStopped: "이 작업에서 하던 일을 멈췄어요.",
   // The session refused the stop for good. Input queued before the refused
   // interrupt may already be cancelled, so the line does not promise either way.
   stopFailed:
@@ -613,7 +627,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionMuted:
       "ミュートしたため、進み具合のお知らせを止めました。今の状態は !status で確認できます。",
     muteOn:
-      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
+      "このスレッドには投稿しません。作業が失敗したとき、取り消されたとき、回答が必要なときだけお知らせします。",
     muteOff: "また答えます。",
     muteAlready: "すでに静かにしています。",
     unmuteAlready: "今も答えています。",
@@ -622,6 +636,19 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
+    outsidePaused:
+      "この作業は一時停止されました。続けるにはWebのセッションで再開してください。",
+    outsidePausedBy:
+      "{name}さんがこの作業を一時停止しました。続けるにはWebのセッションで再開してください。",
+    outsideEnded: "この作業は終了されました。",
+    outsideEndedBy: "{name}さんがこの作業を終了しました。",
+    outsideInterrupted:
+      "実行中の処理だけを停止しました。続けて話しかけてください。",
+    outsideInterruptedBy:
+      "{name}さんが実行中の処理だけを停止しました。続けて話しかけてください。",
+    outsideInterruptedNext: "実行中の処理だけを停止しました。",
+    outsideInterruptedNextBy: "{name}さんが実行中の処理だけを停止しました。",
+    outsideStopped: "この作業の実行中の処理を停止しました。",
     stopFailed:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
     stopGaveUp:
@@ -956,7 +983,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionMuted:
       "Progress updates are off because this thread is muted. Use !status to see where things stand.",
     muteOn:
-      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
+      "I won't post in this thread. I'll only tell you if the work fails, is cancelled or needs your answer.",
     muteOff: "I'll answer here again.",
     muteAlready: "I'm already quiet here.",
     unmuteAlready: "I'm already answering here.",
@@ -965,6 +992,19 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",
+    outsidePaused:
+      "This task was paused. Resume it in its session on the web to go on.",
+    outsidePausedBy:
+      "{name} paused this task. Resume it in its session on the web to go on.",
+    outsideEnded: "This task was ended.",
+    outsideEndedBy: "{name} ended this task.",
+    outsideInterrupted:
+      "Only the work in progress was stopped. Write here to go on.",
+    outsideInterruptedBy:
+      "{name} stopped only the work in progress. Write here to go on.",
+    outsideInterruptedNext: "Only the work in progress was stopped.",
+    outsideInterruptedNextBy: "{name} stopped only the work in progress.",
+    outsideStopped: "The work in progress on this task was stopped.",
     stopFailed:
       "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
     stopGaveUp:

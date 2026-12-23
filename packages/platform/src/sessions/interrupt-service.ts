@@ -41,7 +41,11 @@ export function createInterruptService(deps: {
     async interrupt(
       actor: Caller,
       sessionId: string,
-      input: { idempotencyKey: string; body: InterruptSessionRequest },
+      input: {
+        idempotencyKey: string;
+        body: InterruptSessionRequest;
+        fromThread?: true;
+      },
     ): Promise<ControlAcceptedResponse> {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
@@ -53,6 +57,7 @@ export function createInterruptService(deps: {
         idempotencyKey: input.idempotencyKey,
         payloadHash: payloadHash(input.body),
         targetTurnId: input.body.target_turn_id,
+        ...(input.fromThread ? { fromThread: true as const } : {}),
       });
       switch (result.outcome) {
         case "conflict":

@@ -59,6 +59,7 @@ import {
   emergencyStopHolds,
 } from "../surface/emergency-stop-hold.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
+import { slackOutsideStopNotices } from "../surface/outside-stop-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -116,6 +117,7 @@ const decideRecoveryAtomic = (
 ) =>
   decideRecoveryWith(on, input, {
     ...slackSessionInputParticipation,
+    ...slackOutsideStopNotices,
     notices: slackSessionThreadNotices,
   });
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>

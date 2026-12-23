@@ -1,0 +1,97 @@
+import { randomUUID } from "node:crypto";
+import {
+  DEFAULT_USER_LOCALE,
+  type SlackNoticeMessage,
+  slackNoticeText,
+} from "@werft-ai/contracts";
+import { and, eq } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { slackOutbox, turns, users } from "../schema.ts";
+import type {
+  OutsideStop,
+  OutsideStopParticipation,
+} from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
+import { sessionNoticeThread } from "./action-notices.ts";
+import { companyOnlyThread } from "./session-slack-place.ts";
+
+export const OUTSIDE_STOP_KEY_PREFIX = "outside_stop:";
+
+const MESSAGES = {
+  paused: ["outsidePaused", "outsidePausedBy"],
+  ended: ["outsideEnded", "outsideEndedBy"],
+  interrupted: ["outsideInterrupted", "outsideInterruptedBy"],
+  // A message already waiting starts by itself: nothing to ask for.
+  interruptedNext: ["outsideInterruptedNext", "outsideInterruptedNextBy"],
+  stopped: ["outsideStopped", "outsideStopped"],
+} as const satisfies Record<
+  OutsideStop["kind"] | "interruptedNext",
+  readonly [SlackNoticeMessage, SlackNoticeMessage]
+>;
+
+async function messageWaiting(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [queued] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    .limit(1);
+  return queued !== undefined;
+}
+
+const slackEscaped = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+async function enqueueOutsideStopNotice(
+  tx: Database,
+  stop: OutsideStop,
+): Promise<void> {
+  const link = await sessionNoticeThread(tx, stop.sessionId, "through_mute");
+  if (!link) return;
+  const [actor] =
+    stop.actorUserId === null || stop.kind === "stopped"
+      ? []
+      : (await companyOnlyThread(tx, link.id))
+        ? await tx
+            .select({ name: users.displayName })
+            .from(users)
+            .where(eq(users.id, stop.actorUserId))
+            .limit(1)
+        : [];
+  const [unnamed, named] =
+    MESSAGES[
+      stop.kind === "interrupted" && (await messageWaiting(tx, stop.sessionId))
+        ? "interruptedNext"
+        : stop.kind
+    ];
+  const locale = link.locale ?? DEFAULT_USER_LOCALE;
+  const text = slackNoticeText(locale, {
+    message: actor ? named : unnamed,
+  }).replace("{name}", () => slackEscaped(actor?.name ?? ""));
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      kind: "notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: null,
+      sessionId: stop.sessionId,
+      sessionLinkId: link.id,
+      body: { text, locale },
+      dedupeKey: `${OUTSIDE_STOP_KEY_PREFIX}${link.id}:${stop.key}`,
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  if (row) await wakeSlack(tx, "outbox");
+}
+
+export const slackOutsideStopNotices: OutsideStopParticipation = {
+  stoppedOutside: enqueueOutsideStopNotice,
+};

@@ -2,7 +2,7 @@ import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, surfaceBindings } from "../schema.ts";
+import { sessionLinks, surfaceBindings, turns } from "../schema.ts";
 import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
 
 // Whether someone outside the company may read the outer statement's
@@ -28,6 +28,31 @@ const readOutside = sql`(
       AND mc.channel_id = ${sessionLinks.channelId}
       AND pk.kind IN ('guest', 'external'))
 )`;
+
+/**
+ * Whether a person's name may be said in link `linkId`'s thread: only where
+ * nothing known lets someone outside the company read it, and its channel's
+ * members have been read at all.
+ */
+export async function companyOnlyThread(
+  tx: Database,
+  linkId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({
+      only: sql<boolean | null>`bool_and(NOT ${readOutside} AND EXISTS (
+        SELECT 1 FROM surface_bindings sb
+        LEFT JOIN slack_channel_member_cache mc
+          ON mc.installation_id = ${sessionLinks.installationId}
+          AND mc.channel_id = ${sessionLinks.channelId}
+        WHERE sb.id = ${sessionLinks.surfaceBindingId}
+          AND (sb.surface_kind = 'dm' OR mc.member_ids IS NOT NULL)))`,
+    })
+    .from(sessionLinks)
+    .innerJoin(turns, eq(turns.sessionId, sessionLinks.sessionId))
+    .where(eq(sessionLinks.id, linkId));
+  return row?.only === true;
+}
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
