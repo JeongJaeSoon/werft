@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
   apiErrorResponseSchema,
@@ -103,6 +103,19 @@ test("serves the API reference with same-origin test requests and no authenticat
   expect(body).toContain(
     `<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,${Buffer.from(icon).toString("base64")}">`,
   );
+  expect(body.match(/rel="icon"/g)).toHaveLength(1);
+  // The link preview names the published site, never the server that answers.
+  const preview =
+    "https://jeongjaesoon.github.io/werft/werft-banner-1200x400.jpg";
+  expect(body.match(/content="https?:[^"]*"/g)).toEqual([
+    `content="${preview}"`,
+    `content="${preview}"`,
+  ]);
+  expect(
+    await Bun.file(
+      join(import.meta.dir, "../../../docs/public", basename(preview)),
+    ).exists(),
+  ).toBe(true);
 
   const scalar = await app.request("/docs/scalar.js");
   expect(scalar.status).toBe(200);
