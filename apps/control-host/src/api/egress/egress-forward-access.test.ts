@@ -302,9 +302,12 @@ describe("the authorizer's listener on a /forward question (PGlite)", () => {
     await forwarding();
     await db.insert(schema.providerConnections).values({
       id: "scene",
-      definition: { endpoint: "https://llm.example.com" },
+      definition: {
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:scene" },
+      },
       credentialSource: "stored",
-      origin: "console",
+      origin: "import",
     });
     await db.insert(schema.catalogRepositories).values({
       id: "other-app",
