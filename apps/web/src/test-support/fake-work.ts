@@ -153,7 +153,6 @@ export function workRoutes({
 }) {
   return {
     "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
-    "GET /v1/repository-docker-notices": () => json(200, { items: [] }),
     "GET /v1/sessions": (request: Request) => {
       const query = new URL(request.url).searchParams;
       const status = query.get("status");

@@ -112,7 +112,6 @@ function routes(
   return {
     "GET /v1/auth/me": () => json(200, me()),
     "GET /v1/pending-requests": () => json(200, { items, more: false }),
-    "GET /v1/repository-docker-notices": () => json(200, { items: [] }),
     ...noContext(FIRST),
     ...noContext(SECOND),
     ...noContext(THIRD),
