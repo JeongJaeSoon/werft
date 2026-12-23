@@ -837,7 +837,7 @@ export function isObjectStoreRefusal(error: unknown): boolean {
   return (
     attempts === 1 &&
     httpStatusCode >= 400 &&
-    httpStatusCode < 500 &&
+    // A 5xx is no verdict either.
     !isObjectStoreUnreachable(error)
   );
 }
