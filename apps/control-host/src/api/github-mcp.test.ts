@@ -77,6 +77,7 @@ import {
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { approvalInputHash } from "@werft-ai/runtime-core";
+import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -1442,6 +1443,21 @@ describe("the built-in werft MCP server on stored rows", () => {
         ])
       ).status,
     ).toBe(401);
+  });
+
+  test("a grant is masked in a log line", () => {
+    const signed = signBuiltinMcpGrant(
+      randomBytes(32),
+      { sessionId: randomUUID(), attemptId: randomUUID() },
+      Date.now(),
+    );
+    const hidden = ["Bearer ", "got ", "grant:", "(", ""].map(
+      (before) => !sanitizeText(`${before}${signed} here`).includes(signed),
+    );
+    expect(hidden).toEqual([true, true, true, true, true]);
+    expect(sanitizeText(`got ${signed} here`) === `got ${REDACTED} here`).toBe(
+      true,
+    );
   });
 
   test("it answers no secret: neither a grant nor a token is in what it returns", async () => {
