@@ -122,7 +122,7 @@ export type FollowUpDropReason = Exclude<
 /** A reason no turn wakes that is read outside the store. */
 export type FollowUpBlock = Extract<
   FollowUpDropReason,
-  "agent_stopped" | "no_admin" | "budget_refused"
+  "agent_stopped" | "no_admin" | "budget_refused" | "provider_refused"
 >;
 
 /** A pending follow-up whose time has come, and where its turn would go. */
@@ -190,7 +190,11 @@ export type FollowUpLine = {
 export type FollowUpWake =
   // Not pending, not due, or another workspace's.
   | { outcome: "gone" }
-  | { outcome: "wait"; on: "arming_turn" | "sharing" | "asker" | "writer" }
+  // `connection`: its provider refuses it now.
+  | {
+      outcome: "wait";
+      on: "arming_turn" | "sharing" | "asker" | "connection" | "writer";
+    }
   // With `dryRun`, as it would be dropped. `line` with `server_down` alone.
   | {
       outcome: "dropped";

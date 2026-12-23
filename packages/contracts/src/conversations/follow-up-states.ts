@@ -36,6 +36,8 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   // The agent's conversation switch is off.
   "conversation_off",
   "budget_refused",
+  // Its time passed while the model provider refused the agent's connection.
+  "provider_refused",
   // Woken turns came back the same way three times with no person between.
   "waits_for_person",
   // Its time passed by more than the grace while the server was down.

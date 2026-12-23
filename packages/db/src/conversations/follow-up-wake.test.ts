@@ -544,6 +544,35 @@ describe("waking a due follow-up", () => {
     },
   );
 
+  test("while the provider refuses the agent's connection it waits in time, and past its grace ends as provider_refused with nothing said in its thread", async () => {
+    const followUp = await due();
+    const block = "provider_refused";
+    expect(await wake(followUp, { block })).toEqual({
+      outcome: "wait",
+      on: "connection",
+    });
+    expect((await rowOf(followUp.id))?.state).toBe("pending");
+    expect(
+      await createPostgresLateFollowUps(db)(followUp, {
+        block,
+        asker: null,
+        sharing: "internal",
+        dryRun: false,
+        claimMs: MINUTE,
+      }),
+    ).toEqual(dropped(block));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow(block));
+    expect(await ownTurns()).toEqual([]);
+    expect(
+      (
+        await client.query(
+          "SELECT 1 FROM slack_outbox WHERE workspace_id = $1",
+          [world.workspaceId],
+        )
+      ).rows,
+    ).toEqual([]);
+  });
+
   test("past its grace nothing runs: it is dropped as server_down with one grey line in its thread, in the agent's notice language, and none the second time", async () => {
     const followUp = await due({ agoMs: 11 * MINUTE });
     const late = createPostgresLateFollowUps(db);

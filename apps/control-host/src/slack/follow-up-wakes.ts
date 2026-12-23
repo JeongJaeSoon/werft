@@ -16,6 +16,7 @@ import {
   createPostgresLateFollowUps,
   createPostgresMentionTurnStatuses,
   type Database,
+  providerRefused,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -218,6 +219,7 @@ export const slackFollowUpPlaces = (
   followUpPlaces({
     agents: createPostgresAgentStore(db),
     budgets: createPostgresAgentBudgetStore(db),
+    providerRefused: (call) => providerRefused(db, call),
     ...asks,
   });
 

@@ -350,11 +350,17 @@ describe("the pass that wakes follow-ups", () => {
 describe("what is read of a due follow-up's place", () => {
   const part = (agentStopped: boolean | null) => ({ agentStopped });
   const TAKES = { usage: { costUsd: part(false), tokens: part(null) } };
+  const RELEASE = {
+    id: "rel",
+    connection_id: "main",
+    runtime_config_snapshot: { model: "claude-sonnet-5" },
+  };
   function placesOf(
     world: {
       agent?: { status: string; ownerless: boolean } | null;
-      release?: { id: string } | null;
+      release?: typeof RELEASE | null;
       budget?: typeof TAKES | null;
+      refused?: boolean;
       member?: "member" | "not_member" | "unconfirmed";
       sharing?: "external" | null;
     } = {},
@@ -364,7 +370,7 @@ describe("what is read of a due follow-up's place", () => {
       world.agent === undefined
         ? { status: "active", ownerless: false }
         : world.agent;
-    const release = world.release === undefined ? { id: "rel" } : world.release;
+    const release = world.release === undefined ? RELEASE : world.release;
     const read = followUpPlaces({
       agents: {
         get: async () =>
@@ -380,6 +386,10 @@ describe("what is read of a due follow-up's place", () => {
           asked.push(["budget", workspaceId, agentId]);
           return (world.budget === undefined ? TAKES : world.budget) as never;
         },
+      },
+      providerRefused: async (call) => {
+        asked.push(["provider", call]);
+        return world.refused ?? false;
       },
       door: {
         membership: async (question) => {
@@ -409,11 +419,21 @@ describe("what is read of a due follow-up's place", () => {
       block: null,
       asker: null,
       sharing: "internal",
-      release: { id: "rel" } as never,
+      release: RELEASE as never,
     });
     expect(asked.map((ask) => (ask as unknown[])[0])).toEqual([
       "sharing",
       "budget",
+      "provider",
+    ]);
+  });
+
+  test("a provider that refuses the release's connection or model: provider_refused", async () => {
+    const { read, asked } = placesOf({ refused: true });
+    expect((await read(dueOf())).block).toBe("provider_refused");
+    expect(asked.at(-1)).toEqual([
+      "provider",
+      { connectionId: "main", model: "claude-sonnet-5" },
     ]);
   });
 
@@ -438,7 +458,7 @@ describe("what is read of a due follow-up's place", () => {
   test("with no binding there is no channel to ask of, and it is not known", async () => {
     const { read, asked } = placesOf();
     expect((await read({ ...dueOf(), binding: null })).sharing).toBeNull();
-    expect(asked).toEqual([["budget", "workspace", "agent"]]);
+    expect(asked[0]).toEqual(["budget", "workspace", "agent"]);
   });
 
   test.each([

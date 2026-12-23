@@ -355,7 +355,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     };
     // What may yet change is waited for while the follow-up is in time.
     const waitOr = (
-      on: "arming_turn" | "sharing" | "asker",
+      on: "arming_turn" | "sharing" | "asker" | "connection",
       reason: FollowUpDropReason,
     ): Promise<FollowUpWake> | FollowUpWake =>
       input.late ? drop(reason) : { outcome: "wait", on };
@@ -404,6 +404,10 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     }
     if (agent.rollout !== "on") return drop("conversation_off");
     if (input.block === "budget_refused") return drop("budget_refused");
+    // Said on the console's list alone: its people cannot mend a connection.
+    if (input.block === "provider_refused") {
+      return waitOr("connection", "provider_refused");
+    }
     if (input.late) {
       return drop(
         "server_down",

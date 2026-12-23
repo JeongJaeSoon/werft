@@ -75,6 +75,7 @@ const REASON_LABEL = {
   sharing_unconfirmed: "agent.followUps.reason.sharing_unconfirmed",
   conversation_off: "agent.followUps.reason.conversation_off",
   budget_refused: "agent.followUps.reason.budget_refused",
+  provider_refused: "agent.followUps.reason.provider_refused",
   waits_for_person: "agent.followUps.reason.waits_for_person",
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",

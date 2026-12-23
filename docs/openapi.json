@@ -61627,6 +61627,7 @@
                         "sharing_unconfirmed",
                         "conversation_off",
                         "budget_refused",
+                        "provider_refused",
                         "waits_for_person",
                         "server_down",
                         "thread_quiet"
@@ -61860,6 +61861,7 @@
                       "sharing_unconfirmed",
                       "conversation_off",
                       "budget_refused",
+                      "provider_refused",
                       "waits_for_person",
                       "server_down",
                       "thread_quiet"
