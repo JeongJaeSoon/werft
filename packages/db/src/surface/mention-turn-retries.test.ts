@@ -329,7 +329,8 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
   expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
 });
 
-test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or in a shared channel", async () => {
+/** A member with a linked Slack account, whose mentions a budget refuses. */
+async function refusedMentions() {
   const topic = await threadOf();
   await insertInstallationManager(db, WORKSPACE, randomUUID());
   await client.query(
@@ -350,44 +351,72 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
   );
-  const refused = async (slackUserKind?: "guest") => {
+  const connect = (shared: boolean) =>
+    client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode,
+         ceiling_actions, ceiling_disclosure, status, external_shared)
+       VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'on', '{}',
+         'full', 'ready', $5)`,
+      [randomUUID(), WORKSPACE, AGENT, INSTALLATION, shared],
+    );
+  const refused = async (
+    by: "budget_zero" | "budget",
+    slackUserKind?: "guest",
+  ) => {
     const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
     await client.query(
       `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
          connection_id, path, model, max_tokens, max_request_bytes, call_key,
-         expires_at, refusal, refused_by)
+         expires_at, refusal, refused_by, refused_reserve_cost_usd)
        VALUES ($1, $2, 'user', 'main', '/v1/messages', 'claude-sonnet-5', 1, 1,
-         $3, now(), 'budget', 'budget_zero')`,
-      [turn, randomBytes(32), `turn-${turn}:m2`],
+         $3, now(), 'budget', $4, $5)`,
+      [
+        turn,
+        randomBytes(32),
+        `turn-${turn}:m2`,
+        by,
+        by === "budget" ? 2.8672 : null,
+      ],
     );
     if (slackUserKind !== undefined) {
       await client.query(
         "UPDATE conversation_turns SET slack_subject = $2 WHERE id = $1",
-        [turn, JSON.stringify({ slack_user_kind: slackUserKind })],
+        [
+          turn,
+          JSON.stringify({
+            subject: { surface: { slack_user_kind: slackUserKind } },
+          }),
+        ],
       );
     }
     return turn;
   };
-  const member = await refused();
+  const told = async () =>
+    (
+      await client.query<Record<string, string | null>>(
+        `SELECT kind, slack_user_id AS "to", body->>'text' AS text
+         FROM slack_outbox ORDER BY created_at`,
+      )
+    ).rows;
+  return { retries, connect, refused, told };
+}
+
+test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or in a shared channel", async () => {
+  const { retries, connect, refused, told } = await refusedMentions();
+  const member = await refused("budget_zero");
   expect(await retries.tell(member, "budget")).toBe("enqueued");
   expect(await retries.tell(member, "budget")).toBe("duplicate");
-  expect(await retries.tell(await refused("guest"), "budget")).toBe("enqueued");
-  await client.query(
-    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-       installation_id, external_surface_id, surface_kind, mode,
-       ceiling_actions, ceiling_disclosure, status, external_shared)
-     VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'on', '{}',
-       'full', 'ready', true)`,
-    [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+  expect(
+    await retries.tell(await refused("budget_zero", "guest"), "budget"),
+  ).toBe("enqueued");
+  await connect(true);
+  expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
+    "enqueued",
   );
-  expect(await retries.tell(await refused(), "budget")).toBe("enqueued");
 
-  const { rows } = await client.query<Record<string, string | null>>(
-    `SELECT kind, slack_user_id AS "to", body->>'text' AS text
-     FROM slack_outbox ORDER BY created_at`,
-  );
   const alone = { kind: "notice", to: "U0ASKER" };
-  expect(rows).toEqual([
+  expect(await told()).toEqual([
     {
       ...alone,
       text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
@@ -395,6 +424,34 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
     { ...alone, text: "Not available right now." },
     { ...alone, text: "Not available right now." },
   ]);
+});
+
+test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest or where the channel is shared or not known", async () => {
+  const { retries, connect, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest") => {
+    expect(await retries.tell(await refused("budget", kind), "budget")).toBe(
+      "enqueued",
+    );
+    return (await told()).at(-1);
+  };
+  const line = (text: string) => ({
+    kind: "conversation_reply",
+    to: null,
+    text,
+  });
+  const noReason = line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort);
+
+  // Its channel is connected to no agent any more.
+  expect(await tell()).toEqual(noReason);
+  await connect(false);
+  expect(await tell()).toEqual(
+    line(
+      "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
+    ),
+  );
+  expect(await tell("guest")).toEqual(noReason);
+  await client.query("UPDATE surface_bindings SET external_shared = true");
+  expect(await tell()).toEqual(noReason);
 });
 
 test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {

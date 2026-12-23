@@ -8,7 +8,7 @@ import { linkedAccounts, sessionLinks } from "../schema.ts";
 import { budgetRefusalOfTurn, turnAskedByOutsider } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
-import { channelShared } from "./slack-channel-left.ts";
+import { channelInside, channelShared } from "./slack-channel-left.ts";
 
 /**
  * The line each agent stands at, with the home channel to tell of it: only a
@@ -83,6 +83,15 @@ export const budgetZeroReaderOfTurn = (
     sql`${sessionLinks.agentId}`,
     sql`${linkedAccounts.userId}`,
   )} END)`;
+
+/**
+ * Of the same row: whether its thread may be told that too little of the
+ * budget is left. The whole thread reads it, and a routine's turn has no one
+ * who asked, so the place decides, and a guest who did ask.
+ */
+export const budgetTellableInThread = sql<boolean>`(
+  ${channelInside(sql`${sessionLinks.installationId}`, sql`${sessionLinks.channelId}`)}
+  AND NOT coalesce(${turnAskedByOutsider}, false))`;
 
 /**
  * SQL: the outbox row `row`, a `budget_notice`, may still go. The month may

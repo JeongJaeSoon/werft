@@ -80,10 +80,15 @@ test("a refused turn's notice says whose limit, never to try again: the first in
   ]);
 });
 
-test("a refusal only the call's reserve made names its cost in each language; one an older image kept reads as the limit reached", async () => {
-  const reserved = (locale: "ko" | "en" | "ja", reserveCost?: string) =>
+test("a refusal only the call's reserve made says the budget is short, with no amount, in each language, and no reason where the thread may not be told; one an older image kept reads as the limit reached", async () => {
+  const reserved = (
+    locale: "ko" | "en" | "ja",
+    reserveCost?: string,
+    budgetTellable: boolean | undefined = true,
+  ) =>
     turn(1, {
       locale,
+      budgetTellable,
       budgetRefusal: {
         owner: "team",
         first: true,
@@ -93,13 +98,16 @@ test("a refusal only the call's reserve made names its cost in each language; on
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(reserved("ko", "2.867200"))).toEqual([
-    "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
+    "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요",
   ]);
   expect(await textOf(reserved("en", "2.867200"))).toEqual([
-    "This call's highest expected cost ($2.87) goes past what is left of the budget, so the model was not called",
+    "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
   ]);
   expect(await textOf(reserved("ja", "2.867200"))).toEqual([
-    "この呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
+    "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。エージェントの管理者に月間予算を上げてもらってください",
+  ]);
+  expect(await textOf(reserved("ko", "2.867200", false))).toEqual([
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   ]);
   // A session's notice names no mention: its task is already someone's request.
   expect((await textOf(reserved("en", "2.867200")))[0]).not.toContain(

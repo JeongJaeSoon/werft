@@ -3,7 +3,13 @@ import { Link } from "@tanstack/react-router";
 import type { Agent } from "@werft-ai/contracts";
 import { useSession, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
-import { Alert, AlertActions, AlertDescription, Button } from "@werft-ai/ui";
+import {
+  Alert,
+  AlertActions,
+  AlertDescription,
+  Button,
+  Link as TextLink,
+} from "@werft-ai/ui";
 import { type ReactNode, useEffect } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
@@ -69,6 +75,7 @@ export function useBudgetZeroReason(
 export function useBudgetZeroOnSession(id: string): {
   readonly notice: ReactNode;
   readonly unavailable: SessionActionProps["unavailable"];
+  readonly raise: ReactNode;
 } {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -87,13 +94,33 @@ export function useBudgetZeroOnSession(id: string): {
     if (stopped && agentId !== undefined)
       void queryClient.invalidateQueries(agentQuery(client, agentId));
   }, [stopped, agentId, client, queryClient]);
+  const raise =
+    agentId === undefined ? null : <RaiseBudgetLink agentId={agentId} />;
   if (!session || !agent?.awaiting_budget || ENDED.has(session.admission_state))
-    return { notice: null, unavailable: {} };
+    return { notice: null, unavailable: {}, raise };
   const why = t("budgetZero.session");
   return {
     notice: <BudgetZeroBanner agent={agent} />,
     unavailable: { send: why, resume: why },
+    raise,
   };
+}
+
+/** To the screen an agent's monthly budget is set on, after a refusal it lifts. */
+export function RaiseBudgetLink({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  return (
+    <TextLink asChild>
+      <Link
+        to="/agents/$id"
+        params={{ id: agentId }}
+        search={{ tab: "settings" }}
+        hash="set-budget"
+      >
+        {t("budgetZero.raise")}
+      </Link>
+    </TextLink>
+  );
 }
 
 /** Over an agent's screens while its budget is 0; `here` on the screen that sets it. */

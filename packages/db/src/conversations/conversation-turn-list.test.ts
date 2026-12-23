@@ -902,6 +902,7 @@ describe("an agent's conversation turns, for its admins", () => {
     // No field carries a message or an answer.
     for (const item of page.items) {
       expect(Object.keys(item).sort()).toEqual([
+        "budget_left_usd",
         "cost_usd",
         "decision",
         "decision_reason",
@@ -1231,7 +1232,7 @@ describe("an agent's conversation turns, for its admins", () => {
       await client.query(
         `UPDATE conversation_turn_permits SET refusal = 'budget',
           refused_by = $2, unknown_price_too = $3,
-          refused_reserve_cost_usd = 0.056832
+          refused_reserve_cost_usd = 0.056832, refused_budget_left_usd = 0.01
          WHERE turn_id = $1`,
         [id, refusedBy, unknownPriceToo],
       );
@@ -1246,6 +1247,12 @@ describe("an agent's conversation turns, for its admins", () => {
         ]),
       ),
     ).toEqual(want);
+    // What was left goes beside that cost alone.
+    for (const item of page.items) {
+      expect(item.budget_left_usd).toBe(
+        item.refusal_reserve_cost_usd === null ? null : "0.010000",
+      );
+    }
   });
 
   test("names the read tools a turn used, first used first; a permit from before names none known", async () => {

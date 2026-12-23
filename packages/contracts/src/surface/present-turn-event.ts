@@ -60,6 +60,7 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountAgentDated"
   | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
+  | "session.event.error.budgetShort"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
@@ -782,9 +783,25 @@ function present(
             error: true,
           };
         }
-        // Only the call's reserve took the account over its line; an event
-        // an older image wrote keeps none and reads as the limit reached.
+        // Only the call's reserve took the account over its line. A reader
+        // who may not see the budget gets no amount, and an event an older
+        // image wrote keeps the cost alone.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
+        const left = costUsdSchema.safeParse(data.budget_left_usd);
+        if (reserve.success || data.budget_short === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [
+              reserve.success && left.success
+                ? message("session.event.error.budgetReserve", {
+                    cost: noticeUsd(Number(reserve.data)),
+                    left: noticeUsd(Number(left.data)),
+                  })
+                : message("session.event.error.budgetShort"),
+            ],
+            error: true,
+          };
+        }
         // UTC, or none as an older image kept it, keeps the UTC words.
         const zone =
           typeof data.budget_time_zone === "string" &&
@@ -801,15 +818,11 @@ function present(
         return {
           label: message("session.event.kind.error"),
           summary: [
-            reserve.success
-              ? message("session.event.error.budgetReserve", {
-                  cost: noticeUsd(Number(reserve.data)),
-                })
-              : date !== null
-                ? message(words.dated, { date, zone: zone ?? "UTC" })
-                : zone === null
-                  ? message(words.plain)
-                  : message(words.zoned, { zone }),
+            date !== null
+              ? message(words.dated, { date, zone: zone ?? "UTC" })
+              : zone === null
+                ? message(words.plain)
+                : message(words.zoned, { zone }),
           ],
           error: true,
         };

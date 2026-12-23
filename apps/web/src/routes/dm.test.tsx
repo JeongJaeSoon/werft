@@ -404,9 +404,28 @@ describe("웹 DM 화면", () => {
       [message({ turns: [ended("budget")] }), dmKo["dm.ended.budget"], true],
       [
         message({
-          turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
+          turns: [
+            ended("budget", {
+              budget_short: true,
+              refusal_reserve_cost_usd: "2.871234",
+              budget_left_usd: "0.990000",
+            }),
+          ],
         }),
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 답하지 못했습니다.",
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 월 예산 올리기",
+        true,
+      ],
+      [
+        message({
+          turns: [
+            ended("budget", {
+              budget_short: true,
+              refusal_reserve_cost_usd: null,
+              budget_left_usd: null,
+            }),
+          ],
+        }),
+        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
         true,
       ],
       [

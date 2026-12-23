@@ -26,6 +26,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import { RaiseBudgetLink } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
@@ -308,7 +309,7 @@ function Messages({
         } else {
           items.push(
             <li key={`n-${key}`}>
-              <OutcomeNote outcome={outcome} now={now} />
+              <OutcomeNote agentId={agentId} outcome={outcome} now={now} />
             </li>,
           );
         }
@@ -319,9 +320,11 @@ function Messages({
 }
 
 function OutcomeNote({
+  agentId,
   outcome,
   now,
 }: {
+  readonly agentId: string;
   readonly outcome: Exclude<Outcome, { kind: "reply" }>;
   readonly now: number;
 }) {
@@ -353,6 +356,8 @@ function OutcomeNote({
         : outcome.kind === "notStarted"
           ? [notStartedKey(outcome.reason), outcome.reason !== "can_start"]
           : [endedKey(outcome.reason), outcome.reason !== "dm_turned_off"];
+  const short = outcome.kind === "ended" ? outcome.short : undefined;
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
   return (
     // The words say it failed; the dot only repeats it.
     <Text
@@ -364,11 +369,21 @@ function OutcomeNote({
     >
       {failed ? <StatusDot status="failed" className="shrink-0" /> : null}
       <span>
-        {outcome.kind === "ended" && outcome.reserveCost !== undefined
-          ? t("dm.ended.budgetReserve", {
-              cost: OPERATIONS_MESSAGES[locale].format.usd(outcome.reserveCost),
-            })
-          : t(key)}
+        {short === undefined
+          ? t(key)
+          : short.cost !== null && short.left !== null
+            ? t("dm.ended.budgetReserve", {
+                cost: usd(short.cost),
+                left: usd(short.left),
+              })
+            : t("dm.ended.budgetShort")}
+        {/* Only who may read the budget is told the cost. */}
+        {short !== undefined && short.cost !== null ? (
+          <>
+            {" "}
+            <RaiseBudgetLink agentId={agentId} />
+          </>
+        ) : null}
       </span>
     </Text>
   );

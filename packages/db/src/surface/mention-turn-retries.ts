@@ -1,5 +1,6 @@
 import {
   type BudgetZeroReader,
+  budgetReserveNotice,
   budgetZeroNotice,
   type ConversationCallRefusedBy,
   type ConversationId,
@@ -59,7 +60,7 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
-import { channelShared } from "./slack-channel-left.ts";
+import { channelInside, channelShared } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -272,10 +273,11 @@ export function createPostgresMentionTurnRetries(
         input_id: ConversationInputId | null;
         refused_by: ConversationCallRefusedBy | null;
         unknown_price_too: boolean;
-        reserve_cost_usd: string | null;
+        budget_short: boolean;
         unasked_root: boolean;
         slack_user_id: string | null;
-        zero_reader: BudgetZeroReader | null;
+        budget_zero_reader: BudgetZeroReader | null;
+        budget_tellable: boolean;
         stopped: boolean;
         engaged: boolean;
         engaged_reply: boolean;
@@ -297,8 +299,9 @@ export function createPostgresMentionTurnRetries(
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
               AS unknown_price_too,
-            CASE WHEN p.refusal = 'budget' AND p.refused_by = 'budget'
-              THEN p.refused_reserve_cost_usd::text END AS reserve_cost_usd,
+            coalesce(p.refusal = 'budget' AND p.refused_by = 'budget'
+              AND p.refused_reserve_cost_usd IS NOT NULL, false)
+              AS budget_short,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
             CASE t.requester_kind
               WHEN 'slack_user' THEN t.requester_id
@@ -313,8 +316,8 @@ export function createPostgresMentionTurnRetries(
             END AS slack_user_id,
             CASE WHEN p.refused_by = 'budget_zero'
               AND t.requester_kind = 'user'
-              AND coalesce(t.slack_subject ->> 'slack_user_kind', 'member')
-                = 'member'
+              AND coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}', 'member') = 'member'
               AND NOT ${channelShared(
                 sql`t.slack_installation_id`,
                 sql`tp.slack_channel_id`,
@@ -324,7 +327,17 @@ export function createPostgresMentionTurnRetries(
               sql`t.workspace_id`,
               sql`t.agent_id`,
               sql`u.id`,
-            )} END AS zero_reader,
+            )} END AS budget_zero_reader,
+            -- The whole thread reads that too little is left, so its place
+            -- decides, and who asked: the agent's own turn has no one.
+            (${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
+              AND t.requester_kind <> 'slack_user'
+              AND coalesce(t.slack_subject
+                #>> '{subject,surface,slack_user_kind}', 'member') = 'member')
+              AS budget_tellable,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -385,7 +398,7 @@ export function createPostgresMentionTurnRetries(
       // whoever asked alone: a bot that asked reads no such line.
       const zeroNotice =
         line === "budget" && turn.refused_by === "budget_zero"
-          ? budgetZeroNotice(turn.zero_reader)
+          ? budgetZeroNotice(turn.budget_zero_reader)
           : null;
       const alone = zeroNotice !== null && !turn.channel_id.startsWith("D");
       if (alone && turn.slack_user_id === null) return "silent";
@@ -393,12 +406,8 @@ export function createPostgresMentionTurnRetries(
       // call's reserve alone when only that took the account over its line,
       // else the agent's account, which every call is held on, with the
       // unknown price beside it when it refused the call too.
-      const reserveCost =
-        line === "budget" &&
-        turn.reserve_cost_usd !== null &&
-        !turn.unknown_price_too
-          ? Number(turn.reserve_cost_usd)
-          : undefined;
+      const short =
+        line === "budget" && turn.budget_short && !turn.unknown_price_too;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -420,10 +429,11 @@ export function createPostgresMentionTurnRetries(
                           ? zeroNotice.message
                           : turn.refused_by === "unknown_price_tokens"
                             ? "unknownPriceTokens"
-                            : reserveCost !== undefined
-                              ? turn.unasked_root
-                                ? "budgetReserveUnasked"
-                                : "budgetReserve"
+                            : short
+                              ? budgetReserveNotice(
+                                  turn.budget_tellable,
+                                  turn.unasked_root,
+                                )
                               : turn.unknown_price_too
                                 ? "budgetAccountAgentAndUnknownPrice"
                                 : "budgetAccountAgent";
@@ -450,7 +460,6 @@ export function createPostgresMentionTurnRetries(
               slackNoticeText(locale, {
                 ...zeroNotice,
                 message: text,
-                ...(reserveCost === undefined ? {} : { cost: reserveCost }),
               }),
               lift?.timeZone,
               lift?.liftsOn,

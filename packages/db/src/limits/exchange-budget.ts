@@ -2,6 +2,7 @@ import {
   BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  BUDGET_SHORT_EVENT_MESSAGE,
   type BudgetAccountKind,
   type BudgetOwnerKind,
   costUsdSchema,
@@ -225,6 +226,8 @@ export async function recordBudgetAccountRefusal(
     owner: BudgetOwnerKind | null;
     /** Only the call's reserve took the account over its line: its cost. */
     reserveCostUsd?: number;
+    /** Beside it: what was left of the budget. */
+    budgetLeftUsd?: number;
     /** The agent has no budget at all: no month lifts it, so none is kept. */
     budgetZero?: true;
   },
@@ -248,12 +251,18 @@ export async function recordBudgetAccountRefusal(
             timeZone,
             liftsOn,
           )
-        : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
+        : BUDGET_SHORT_EVENT_MESSAGE,
     budget_owner: owner,
     budget_time_zone: timeZone,
     budget_lifts_on: liftsOn,
-    // A decimal string, as the API carries money; an older image reads past it.
-    ...(reserve === undefined ? {} : { reserve_cost_usd: reserve.toFixed(6) }),
+    // Decimal strings, as the API carries money, which a read leaves out for
+    // who may not see the budget; an older image reads past what it lacks.
+    ...(reserve === undefined
+      ? {}
+      : { budget_short: "true", reserve_cost_usd: reserve.toFixed(6) }),
+    ...(reserve === undefined || input.budgetLeftUsd === undefined
+      ? {}
+      : { budget_left_usd: input.budgetLeftUsd.toFixed(6) }),
   });
 }
 
@@ -430,6 +439,8 @@ export async function budgetAccountRefused(
 ): Promise<{
   owner: BudgetOwnerKind;
   reserveCostUsd: number | null;
+  /** Null as `reserveCostUsd` is, and for a refusal an older image kept. */
+  budgetLeftUsd: number | null;
   /** Null for a refusal an older image kept: it lifts in UTC. */
   timeZone: string | null;
   /** The day it lifts on in `timeZone`; null as the zone is. */
@@ -441,6 +452,7 @@ export async function budgetAccountRefused(
     .select({
       owner: sql<string | null>`${events.payload}->>'budget_owner'`,
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
+      budgetLeft: sql<string | null>`${events.payload}->>'budget_left_usd'`,
       timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
       liftsOn: sql<string | null>`${events.payload}->>'budget_lifts_on'`,
       zero: sql<boolean>`${events.payload}->>'budget_zero' IS NOT DISTINCT FROM 'true'`,
@@ -459,7 +471,8 @@ export async function budgetAccountRefused(
   return owner !== null && BUDGET_OWNERS.has(owner)
     ? {
         owner: owner as BudgetOwnerKind,
-        reserveCostUsd: reserveCostOf(row?.reserveCost ?? null),
+        reserveCostUsd: storedUsdOf(row?.reserveCost ?? null),
+        budgetLeftUsd: storedUsdOf(row?.budgetLeft ?? null),
         timeZone: row?.timeZone ?? null,
         liftsOn: row?.liftsOn ?? null,
         zero: row?.zero ?? false,
@@ -468,10 +481,10 @@ export async function budgetAccountRefused(
 }
 
 /**
- * The reserved cost a refusal's payload keeps, or null: an event an older
- * image wrote has none, and one that does not read as an amount reads so too.
+ * An amount a refusal's payload keeps, or null: an event an older image
+ * wrote has none, and one that does not read as an amount reads so too.
  */
-function reserveCostOf(stored: string | null): number | null {
+function storedUsdOf(stored: string | null): number | null {
   if (stored === null || !costUsdSchema.safeParse(stored).success) return null;
   const cost = Number(stored);
   return Number.isFinite(cost) ? cost : null;

@@ -190,7 +190,7 @@ describe("웹 DM 상태 읽기", () => {
     });
   });
 
-  test("예산 끝남은 예약액이 있을 때만 예약액 때문이고, 없거나 칸이 없는 옛 서버면 한도 도달이다", () => {
+  test("예산 끝남은 남은 예산이 모자라서일 때만 그렇다고 하고, 받은 금액만 든다. 아니거나 칸이 없는 옛 서버면 한도 도달이다", () => {
     const ended = (over: Partial<DmTurn>) =>
       outcomeOf({
         turns: [
@@ -198,12 +198,37 @@ describe("웹 DM 상태 읽기", () => {
         ],
         not_started: null,
       });
+    expect(
+      ended({
+        budget_short: true,
+        refusal_reserve_cost_usd: "2.871234",
+        budget_left_usd: "0.990000",
+      }),
+    ).toEqual({
+      kind: "ended",
+      reason: "budget",
+      short: { cost: "2.871234", left: "0.990000" },
+    });
+    // Not told the amounts, and a server from before budget_short.
+    expect(
+      ended({
+        budget_short: true,
+        refusal_reserve_cost_usd: null,
+        budget_left_usd: null,
+      }),
+    ).toEqual({
+      kind: "ended",
+      reason: "budget",
+      short: { cost: null, left: null },
+    });
     expect(ended({ refusal_reserve_cost_usd: "2.871234" })).toEqual({
       kind: "ended",
       reason: "budget",
-      reserveCost: "2.871234",
+      short: { cost: "2.871234", left: null },
     });
-    expect(ended({ refusal_reserve_cost_usd: null })).toEqual({
+    expect(
+      ended({ budget_short: false, refusal_reserve_cost_usd: null }),
+    ).toEqual({
       kind: "ended",
       reason: "budget",
     });

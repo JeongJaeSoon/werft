@@ -4,6 +4,8 @@
 -- that part apart. The lines of a budget an account's month reached (80, 100)
 -- are kept in `agent_budget_alerts`, new and empty, and told in the agent's
 -- home channel by the `budget_notice` outbox kind.
+-- A turn's permit keeps what was left of the budget beside the cost that went
+-- past it; null in the rows before, and in those an older image writes.
 -- A constant default rewrites no row. The CHECKs of tables with rows only
 -- widen: each is dropped and added again NOT VALID in one statement, so no
 -- write lands between, then validated in a statement of its own, so no scan
@@ -13,6 +15,7 @@
 -- a row of the new kind pending.
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "budget_accounts" ADD COLUMN IF NOT EXISTS "spent_converted_usd" numeric(14, 6) DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "conversation_turn_permits" ADD COLUMN IF NOT EXISTS "refused_budget_left_usd" numeric(14, 6);--> statement-breakpoint
 ALTER TABLE "budget_reservations" DROP CONSTRAINT IF EXISTS "budget_reservations_unmetered_check";--> statement-breakpoint
 ALTER TABLE "conversation_turn_permits" DROP CONSTRAINT IF EXISTS "conversation_turn_permits_refused_by_check", ADD CONSTRAINT "conversation_turn_permits_refused_by_check" CHECK ("conversation_turn_permits"."refused_by" IN ('budget','unknown_price_tokens','budget_zero')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "conversation_turn_permits" VALIDATE CONSTRAINT "conversation_turn_permits_refused_by_check";--> statement-breakpoint

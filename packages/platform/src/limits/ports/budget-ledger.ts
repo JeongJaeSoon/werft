@@ -50,7 +50,12 @@ export type BudgetReserveResult =
       alsoBy?: "unknown_price_tokens";
       limitBy?:
         | { reason: "zero" | "spent" }
-        | { reason: "reserve"; reserveCostUsd: number | null };
+        | {
+            reason: "reserve";
+            reserveCostUsd: number | null;
+            /** What was left under the line, with `reserveCostUsd`. */
+            leftUsd: number | null;
+          };
     }
   // The same reservation again: what became of it.
   | { outcome: "replayed"; state: BudgetReservationState }

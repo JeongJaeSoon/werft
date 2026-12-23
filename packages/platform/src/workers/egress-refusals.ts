@@ -24,6 +24,7 @@ export function exchangeBudgetRefusal(
       keep: "account";
       owner: BudgetOwnerKind | null;
       reserveCostUsd?: number;
+      budgetLeftUsd?: number;
       budgetZero?: true;
       error: WorkerGatewayError;
     } {
@@ -49,6 +50,9 @@ export function exchangeBudgetRefusal(
     ...(refused.reserveCostUsd === undefined
       ? {}
       : { reserveCostUsd: refused.reserveCostUsd }),
+    ...(refused.budgetLeftUsd === undefined
+      ? {}
+      : { budgetLeftUsd: refused.budgetLeftUsd }),
     ...(refused.budgetZero ? { budgetZero: true } : {}),
     error: new WorkerGatewayError(
       403,

@@ -1030,6 +1030,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusedBy: conversationTurnPermits.refusedBy,
         unknownPriceToo: conversationTurnPermits.unknownPriceToo,
         refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
+        refusedBudgetLeftUsd: conversationTurnPermits.refusedBudgetLeftUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
@@ -1039,6 +1040,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       refusedBy: "budget",
       unknownPriceToo: false,
       refusedReserveCostUsd: RESERVE_COST,
+      refusedBudgetLeftUsd: 0.000001,
     });
   });
 
@@ -1055,6 +1057,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
         refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
+        refusedBudgetLeftUsd: conversationTurnPermits.refusedBudgetLeftUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
@@ -1062,6 +1065,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       refusal: "budget",
       refusedBy: "budget",
       refusedReserveCostUsd: null,
+      refusedBudgetLeftUsd: null,
     });
   });
 
@@ -1144,8 +1148,12 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 describe("reserveBudgetIn asks the judgment of unknown price whatever the limit says", () => {
   // The four meetings of the account's limit and the judgment: refused when
   // either refuses, as before; asked in all four. The limit's refusal says
-  // the reserve took it past its line, and what the reserve was.
-  const byReserve = { reason: "reserve", reserveCostUsd: 2 } as const;
+  // the reserve took it past its line, what the reserve was and what was left.
+  const byReserve = {
+    reason: "reserve",
+    reserveCostUsd: 2,
+    leftUsd: 1,
+  } as const;
   test.each([
     [true, true, { outcome: "reserved" }],
     [true, false, { outcome: "refused", by: "unknown_price_tokens" }],

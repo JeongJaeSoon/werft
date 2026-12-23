@@ -40,6 +40,8 @@ export type ProviderExchangeDeps = {
     owner: BudgetOwnerKind | null;
     /** Only the call's reserve took the account over its line: its cost. */
     reserveCostUsd?: number;
+    /** Beside it: what was left of the budget. */
+    budgetLeftUsd?: number;
     /** The agent has no budget at all. */
     budgetZero?: true;
   }) => Promise<string>;
@@ -171,6 +173,9 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
               ...(refusal.reserveCostUsd === undefined
                 ? {}
                 : { reserveCostUsd: refusal.reserveCostUsd }),
+              ...(refusal.budgetLeftUsd === undefined
+                ? {}
+                : { budgetLeftUsd: refusal.budgetLeftUsd }),
               ...(refusal.budgetZero ? { budgetZero: true } : {}),
             })
             .then((result) =>

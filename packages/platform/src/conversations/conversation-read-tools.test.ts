@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BUDGET_SHORT_EVENT_MESSAGE,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
   type ConversationDecision,
   type ConversationReadTool,
@@ -815,6 +816,25 @@ describe("read_task_progress", () => {
         { kind: "error", message: "failed with [REDACTED]" },
       ],
     });
+  });
+
+  test("a call its budget refused is told with no amount, though an older image wrote one into its words", async () => {
+    const s = setup(btw());
+    s.state.threadTask = taskOf();
+    s.state.events = [
+      event(11, "error", {
+        code: "BUDGET_EXCEEDED",
+        message: "This call's highest expected cost ($2.87) goes past",
+        budget_owner: "agent",
+        reserve_cost_usd: "2.867200",
+      }),
+    ];
+    const answered = await s.call("read_task_progress");
+    if (answered.outcome !== "read") throw new Error("not read");
+    expect(JSON.parse(answered.text).events).toMatchObject([
+      { kind: "error", message: BUDGET_SHORT_EVENT_MESSAGE },
+    ]);
+    expect(answered.text).not.toContain("2.87");
   });
 
   test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {

@@ -12,9 +12,16 @@ import type { SlackNotice, SlackNoticeMessage } from "./slack-notices.ts";
  * (`{admins}`: who can set one). `agentUnavailable` is all a guest or a channel
  * shared with another organization is told. `budgetAlert*`: the home channel's
  * line, once a month each, when the agent's account reaches it.
+ * `budgetReserve*`: one call would cost more than is left of the budget. A
+ * thread is read by others too, so it names no amount, whoever asked;
+ * `Unasked` is the agent's own turn's, which a mention makes a person's.
  */
 export const AGENT_BUDGET_NOTICE_MESSAGES = {
   ko: {
+    budgetReserve:
+      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았어요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요",
+    budgetReserveUnasked:
+      "이 에이전트의 이번 달 예산이 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요",
     agentBudgetZeroAdmin:
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     agentBudgetZeroAgentAdmin:
@@ -28,6 +35,10 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "이 에이전트가 이번 달 예산에 닿아 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
   },
   ja: {
+    budgetReserve:
+      "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。エージェントの管理者に月間予算を上げてもらってください",
+    budgetReserveUnasked:
+      "このエージェントの今月の予算が足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、エージェントの管理者に月間予算を上げてもらってください",
     agentBudgetZeroAdmin:
       "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
     agentBudgetZeroAgentAdmin:
@@ -41,6 +52,10 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "このエージェントは今月の予算に達したため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
   },
   en: {
+    budgetReserve:
+      "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
+    budgetReserveUnasked:
+      "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask the agent's admin to raise its monthly budget",
     agentBudgetZeroAdmin:
       "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
     agentBudgetZeroAgentAdmin:
@@ -54,6 +69,10 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
       "This agent reached this month's budget, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
   },
 } as const;
+
+/** What a session's record of such a call says to who may not see amounts. */
+export const BUDGET_SHORT_EVENT_MESSAGE =
+  AGENT_BUDGET_NOTICE_MESSAGES.en.budgetReserve;
 
 /** Whose monthly limit a budget account's refusal names. */
 export const BUDGET_ACCOUNT_NOTICE: Readonly<
@@ -71,6 +90,21 @@ export const AGENT_BUDGET_ALERT_NOTICE: Readonly<
   80: "budgetAlert80",
   100: "budgetAlert100",
 };
+
+/**
+ * What a thread is told of a call larger than what is left of the budget;
+ * `insider` false is a guest, a channel shared with another organization and
+ * an asker nobody knows, who learn no reason.
+ */
+export const budgetReserveNotice = (
+  insider: boolean,
+  unasked = false,
+): SlackNoticeMessage =>
+  insider
+    ? unasked
+      ? "budgetReserveUnasked"
+      : "budgetReserve"
+    : "mentionExpiredShort";
 
 const BUDGET_ZERO_NOTICE = {
   admin: "agentBudgetZeroAdmin",

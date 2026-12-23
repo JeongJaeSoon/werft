@@ -598,6 +598,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   budgetZeroReader?: BudgetZeroReader | null;
   /**
+   * Whether the thread may be told that too little of the budget is left:
+   * only the workspace reads it, and no guest asked. Absent is no.
+   */
+  budgetTellable?: boolean;
+  /**
    * Which of the session's own limits refused a call of the turn, as
    * recordSessionLimitRefusal kept it on the turn; null or absent when none
    * did, or the turn completed.

@@ -2479,28 +2479,49 @@ describe("session detail", () => {
     }
   });
 
-  test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
-    const refused = {
-      ...detail,
-      attention: {
-        code: "BUDGET_EXCEEDED",
-        reason: "The requester's monthly budget account refused a model call",
-        budget_owner: "user",
-        budget_reserve_cost_usd: "2.867200",
-      },
-    };
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
-      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
-        json(200, { ...usage, budget_exceeded: false }),
-    });
-    expect(
-      await screen.findByText(
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/이번 달 예산 한도/)).toBeNull();
+  test("a refusal only the call's reserve made tells the amounts it was given, with a link to the agent's budget; with none it tells a member whom to ask", async () => {
+    const MEMBER_WORDS =
+      "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요.";
+    for (const [amounts, words, linked] of [
+      [
+        {
+          budget_short: true,
+          budget_reserve_cost_usd: "2.867200",
+          budget_left_usd: "0.994000",
+        },
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다.",
+        true,
+      ],
+      [{ budget_short: true }, MEMBER_WORDS, false],
+      // An older refusal, or an older API: the cost alone.
+      [{ budget_reserve_cost_usd: "2.867200" }, MEMBER_WORDS, true],
+    ] as const) {
+      const refused = {
+        ...detail,
+        agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "The agent's monthly budget account refused a model call",
+          budget_owner: "agent",
+          ...amounts,
+        },
+      };
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+        [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+          json(200, { ...usage, budget_exceeded: false }),
+      });
+      const box = (await screen.findByText(words, { exact: false })).closest(
+        "output",
+      );
+      expect(box?.textContent).toBe(linked ? `${words} 월 예산 올리기` : words);
+      expect(box?.querySelector("a")?.getAttribute("href") ?? null).toBe(
+        linked ? `/agents/${OTHER_ID}?tab=settings#set-budget` : null,
+      );
+      expect(screen.queryByText(/이번 달 예산 한도/) === null).toBe(true);
+      cleanup();
+    }
   });
 
   for (const [session_limit, words] of [

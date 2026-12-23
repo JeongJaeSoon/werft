@@ -10785,7 +10785,15 @@
                           "agent"
                         ]
                       },
+                      "budget_short": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "budget_reserve_cost_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      },
+                      "budget_left_usd": {
                         "type": "string",
                         "pattern": "^\\d+(\\.\\d+)?$"
                       },
@@ -60926,6 +60934,17 @@
                     }
                   ]
                 },
+                "budget_left_usd": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "end_reason": {
                   "anyOf": [
                     {
@@ -61334,6 +61353,17 @@
                 ]
               },
               "refusal_reserve_cost_usd": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d+(\\.\\d+)?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "budget_left_usd": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -63168,7 +63198,21 @@
                           }
                         ]
                       },
+                      "budget_short": {
+                        "type": "boolean"
+                      },
                       "refusal_reserve_cost_usd": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "budget_left_usd": {
                         "anyOf": [
                           {
                             "type": "string",

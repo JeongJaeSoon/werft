@@ -14,6 +14,7 @@ import {
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
@@ -1123,17 +1124,36 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       [turnId, fields.reserve, fields.unknownPriceToo ?? false],
     );
 
-  test("a reply only the call's reserve refused is told that, at its cost, not the limit reached", async () => {
+  test("a reply only the call's reserve refused is told too little is left, with no amount, not the limit reached", async () => {
     const turnId = await refused("m1_engaged");
     await keptAs(turnId, { reserve: 2.8672 });
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This conversation call's highest expected cost ($2.87) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+        text: "What is left of this agent's budget for this month is too little, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask the agent's admin to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);
   });
+
+  test.each([
+    ["shared with another organization", "external_shared = true"],
+    ["no longer connected", "status = 'revoked', revoked_at = now()"],
+  ])(
+    "in a channel %s, a reply only the call's reserve refused is told no reason",
+    async (_what, change) => {
+      const turnId = await refused("m1_engaged");
+      await keptAs(turnId, { reserve: 2.8672 });
+      await client.query(`UPDATE surface_bindings SET ${change}`);
+      expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+      expect(await lines()).toEqual([
+        {
+          text: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
+          thread_ts: "100.000001",
+        },
+      ]);
+    },
+  );
 
   test("a reply whose account spent to its line keeps the limit's line", async () => {
     const turnId = await refused("m1_engaged");

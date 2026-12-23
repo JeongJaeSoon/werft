@@ -33,6 +33,11 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
+import {
+  keepsBudgetAmounts,
+  seesBudgetAmounts,
+  withoutBudgetAmounts,
+} from "./budget-amounts.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
@@ -252,7 +257,15 @@ export function sessionDetails(
           : null) ??
         (budget_account_refused == null
           ? null
-          : budgetAccountAttention(budget_account_refused)) ??
+          : budgetAccountAttention(
+              budget_account_refused,
+              budget_account_refused.reserveCostUsd !== null &&
+                (await seesBudgetAmounts(
+                  authorization,
+                  actor,
+                  detail.agent?.id,
+                )),
+            )) ??
         // A call its own limit refused at its open, with what is stored
         // still under it: the reserve tipped it over.
         (session_limit_refused === null
@@ -451,7 +464,11 @@ export function sessionReads(
       if (!page) {
         throw NOT_FOUND();
       }
-      return page;
+      if (!page.items.some(keepsBudgetAmounts)) return page;
+      const session = await reader.getSession(actor.ownerId, sessionId);
+      return (await seesBudgetAmounts(authorization, actor, session?.agent?.id))
+        ? page
+        : { ...page, items: page.items.map(withoutBudgetAmounts) };
     },
 
     // Any principal of the issuing owner's partition may read a receipt,

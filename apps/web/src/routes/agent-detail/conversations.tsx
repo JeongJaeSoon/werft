@@ -396,9 +396,12 @@ function TurnTable({
                   <Text variant="meta" className="whitespace-normal">
                     {row.refusal === "budget" &&
                     row.refusal_reserve_cost_usd != null
-                      ? t("agent.conversations.refusal.budgetReserve", {
-                          cost: format.usd(row.refusal_reserve_cost_usd),
-                        })
+                      ? row.budget_left_usd == null
+                        ? t("agent.conversations.refusal.budgetShort")
+                        : t("agent.conversations.refusal.budgetReserve", {
+                            cost: format.usd(row.refusal_reserve_cost_usd),
+                            left: format.usd(row.budget_left_usd),
+                          })
                       : t(REFUSAL_LABEL[row.refusal])}
                   </Text>
                 ) : null}

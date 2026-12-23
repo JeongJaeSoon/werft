@@ -14,7 +14,6 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
-import { noticeUsd } from "./cost.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -215,13 +214,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   budgetAccountAgent:
     "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
-  // The account's limit refused only for the call's reserve, its `{cost}`:
-  // what it spent is still under the line. The unasked line is an agent's
-  // own turn's, which a mention makes a person's request.
-  budgetReserve:
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
-  budgetReserveUnasked:
-    "이번 대화 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요",
   // The call's model has no known price, or a call of the account (with
   // none, the agent's) this month had a cost that could not be counted: no
   // limit lifts that.
@@ -298,6 +290,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // no try after it.
   mentionExpired:
     "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+  // For a guest, and in a channel another organization shares: no reason.
+  mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   // Once for a mention still waiting a while after that: no button, it
@@ -645,10 +639,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetAccountAgent:
       "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     ...AGENT_BUDGET_NOTICE_MESSAGES.ja,
-    budgetReserve:
-      "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
-    budgetReserveUnasked:
-      "この会話の呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返信しませんでした。メンションすると人の依頼として処理されます",
     unknownPriceTokens:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください。後者は来月1日（UTC）に解除されます",
     budgetAccountUserAndUnknownPrice:
@@ -698,6 +688,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
       "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
+    mentionExpiredShort:
+      "今はお答えできません。しばらくしてからもう一度呼んでください。",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
@@ -989,10 +981,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetAccountAgent:
       "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     ...AGENT_BUDGET_NOTICE_MESSAGES.en,
-    budgetReserve:
-      "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called",
-    budgetReserveUnasked:
-      "This conversation call's highest expected cost ({cost}) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
     unknownPriceTokens:
       "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace admin. The second case lifts on the 1st of next month (UTC)",
     budgetAccountUserAndUnknownPrice:
@@ -1041,6 +1029,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
       "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
+    mentionExpiredShort:
+      "I can't answer right now. Please call me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
@@ -1248,8 +1238,6 @@ export type SlackNotice = {
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
   time?: Date;
-  /** What a message's `{cost}` stands for, in USD. */
-  cost?: number;
   /** What a message's `{admins}` stands for. */
   admins?: NamedAdmins;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
@@ -1279,10 +1267,10 @@ export function slackCutOffWords(
 const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-/** A notice's words in one language, its `{count}`, `{time}`, `{cost}` and `{admins}` filled in. */
+/** A notice's words in one language, its `{count}`, `{time}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "cost" | "admins">,
+  notice: Pick<SlackNotice, "message" | "count" | "time" | "admins">,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],
@@ -1290,9 +1278,6 @@ export function slackNoticeText(
   );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
-  }
-  if (notice.cost !== undefined) {
-    text = text.replaceAll("{cost}", noticeUsd(notice.cost));
   }
   if (notice.time !== undefined) {
     if (Number.isNaN(notice.time.getTime())) {

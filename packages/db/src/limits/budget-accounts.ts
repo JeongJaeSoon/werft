@@ -12,6 +12,7 @@ import {
   type BudgetReserveResult,
   type BudgetSettleResult,
   budgetAlertLines,
+  budgetLeftUsd,
   budgetRefusalReason,
   ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
@@ -344,7 +345,11 @@ export async function reserveBudgetIn(
     const limitBy =
       reason === "reserve"
         ? // No amount to name: a model nothing prices reserves none.
-          { reason, reserveCostUsd: costUsd > 0 ? costUsd : null }
+          {
+            reason,
+            reserveCostUsd: costUsd > 0 ? costUsd : null,
+            leftUsd: budgetLeftUsd(judged),
+          }
         : { reason };
     return unknownPriceAdmits
       ? { outcome: "refused", accountId, limitBy }

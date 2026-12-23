@@ -122,11 +122,18 @@ export const dmTurnSchema = z
     decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
     end_reason: z.enum(DM_TURN_END_REASON_VALUES).nullable(),
     /**
-     * Beside a `budget` end: the call's reserved cost, when only that reserve
-     * took the budget over its line and what it spent did not. Null
-     * otherwise; absent from an older server.
+     * Beside a `budget` end: whether only the call's reserved cost took the
+     * budget over its line and what it spent did not. Absent from an older
+     * server.
+     */
+    budget_short: z.boolean().optional(),
+    /**
+     * With `budget_short`, that cost and what was left of the budget, for
+     * who may read the agent's budget. Null otherwise; absent from an older
+     * server.
      */
     refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
+    budget_left_usd: costUsdSchema.nullable().optional(),
     /** A `reply` decision's text. */
     answer: z.string().nullable(),
   })

@@ -1,6 +1,7 @@
 import {
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
+  budgetReserveNotice,
   budgetZeroNotice,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
@@ -218,25 +219,24 @@ export function slackTurnDedupeKey(
 }
 
 /**
- * A budget account's refusal of a session's call: its reserve alone, at its
- * cost, when that took the account over its line; else whose limit it is. A
- * refusal an older image kept has no cost and reads as the limit reached.
+ * A budget account's refusal of a session's call: what is left being too
+ * little for it when its reserve alone took the account over its line, with
+ * no amount; else whose limit it is. A refusal an older image kept has no
+ * cost and reads as the limit reached.
  */
 function budgetRefusalText(
   locale: UserLocale,
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
   /** Who reads a refusal over no budget; null outside the workspace. */
   zeroReader: BudgetZeroReader | null,
+  /** Whether the thread may be told that too little is left. */
+  tellable: boolean,
 ): string {
   if (refusal.zero) {
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
-  const reserve = costUsdSchema.safeParse(refusal.reserveCost);
-  return reserve.success
-    ? slackNoticeText(locale, {
-        message: "budgetReserve",
-        cost: Number(reserve.data),
-      })
+  return costUsdSchema.safeParse(refusal.reserveCost).success
+    ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
     : inBudgetTimeZone(
         SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
         refusal.timeZone,
@@ -726,6 +726,7 @@ export async function enqueueSlackTurnAnswers(deps: {
                   locale,
                   refusal,
                   turn.budgetZeroReader ?? null,
+                  turn.budgetTellable ?? false,
                 )
               : sessionLimit !== null
                 ? SLACK_NOTICE_MESSAGES[locale][

@@ -10052,7 +10052,10 @@ export interface components {
                 budget_zero?: true;
                 /** @enum {string} */
                 budget_owner?: "user" | "team" | "agent";
+                /** @constant */
+                budget_short?: true;
                 budget_reserve_cost_usd?: string;
+                budget_left_usd?: string;
                 budget_time_zone?: string;
                 /** Format: date */
                 budget_lifts_on?: string;
@@ -20140,6 +20143,7 @@ export interface components {
                 } | null;
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
+                budget_left_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -20205,6 +20209,7 @@ export interface components {
                 } | null;
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
+                budget_left_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -20497,7 +20502,9 @@ export interface components {
                     ended_at: string | null;
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    budget_short?: boolean;
                     refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
                     answer: string | null;
                 }[];
             }[];

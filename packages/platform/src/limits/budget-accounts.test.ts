@@ -7,6 +7,7 @@ import {
   assertBudgetAmount,
   type BudgetChoice,
   type BudgetRoot,
+  budgetLeftUsd,
   budgetRefusalReason,
   budgetRootOfTurn,
   budgetTakesAgentWork,
@@ -334,6 +335,30 @@ describe("assertBudgetAmount", () => {
     expect(() =>
       assertBudgetAmount({ costUsd: null, tokens: null }),
     ).not.toThrow();
+  });
+});
+
+describe("budgetLeftUsd", () => {
+  const limit = { costUsd: 1, tokens: null };
+  const held = {
+    spent: { costUsd: 0.1, tokens: 0 },
+    reserved: { costUsd: 0.2, tokens: 0 },
+  };
+  test.each([
+    ["a person's call: under the whole budget", "user", held, 0.7],
+    ["the agent's own: under its 80% line", "none", held, 0.5],
+    ["nothing spent yet", "user", null, 1],
+    [
+      "past the line: nothing, not less",
+      "none",
+      { ...held, spent: { costUsd: 0.9, tokens: 0 } },
+      0,
+    ],
+  ] as const)("%s", (_what, rootKind, used, left) => {
+    expect(budgetLeftUsd({ rootKind, limit, held: used })).toBe(left);
+  });
+  test("no dollar budget has no amount left", () => {
+    expect(budgetLeftUsd({ rootKind: "user", limit: null, held })).toBeNull();
   });
 });
 

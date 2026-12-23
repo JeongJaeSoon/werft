@@ -235,6 +235,26 @@ export function budgetRefusalReason(input: {
     : "spent";
 }
 
+/**
+ * What is left of the budget under the line a call of `rootKind` is held to,
+ * in USD: the amount a reserve admitsBudgetReserve refused did not fit in.
+ * Null with no dollar budget.
+ */
+export function budgetLeftUsd(input: {
+  rootKind: BudgetRootKind;
+  limit: BudgetLimit | null;
+  held: BudgetHeld | null;
+}): number | null {
+  const costUsd = input.limit?.costUsd ?? null;
+  if (costUsd === null) return null;
+  const percent = input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100;
+  const line = Math.floor((microsOf(costUsd) * percent) / 100);
+  const used =
+    microsOf(input.held?.spent.costUsd ?? 0) +
+    microsOf(input.held?.reserved.costUsd ?? 0);
+  return Math.max(0, line - used) / 1_000_000;
+}
+
 /** A cost at the ledger's scale (six decimals), as an integer. */
 export const microsOf = (costUsd: number): number =>
   Math.round(costUsd * 1_000_000);

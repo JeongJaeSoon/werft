@@ -311,6 +311,9 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
     ...(opened.reserveCostUsd === undefined
       ? {}
       : { reserveCostUsd: opened.reserveCostUsd }),
+    ...(opened.budgetLeftUsd === undefined
+      ? {}
+      : { budgetLeftUsd: opened.budgetLeftUsd }),
   });
 }
 
@@ -347,8 +350,11 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
       await createPostgresSlackOutboxStore(db).unansweredTurns(50)
     ).filter((owedTurn) => owedTurn.turnId === 1);
     expect(turn?.budgetRefusal?.zero).toBe(true);
+    tellable = turn?.budgetTellable;
     return turn?.budgetZeroReader;
   };
+  // Beside it, whether the thread may be told that too little is left.
+  let tellable: boolean | undefined;
   const member = { admins: ["Admin"], more_admins: 0, role: "member" };
   expect(await read()).toEqual(member as never);
 
@@ -380,8 +386,24 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
      FROM session_links`,
   );
   expect(await read()).toBeNull();
+  expect(tellable).toBe(false);
   await sharing(false);
   expect(await read()).not.toBeNull();
+  expect(tellable).toBe(true);
+  await setKind("guest");
+  await read();
+  expect(tellable).toBe(false);
+  await setKind("member");
+  // Connected to the agent no more: who reads the channel is not known.
+  await client.query(
+    "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
+  );
+  await read();
+  expect(tellable).toBe(false);
+  // A DM with the bot is connected by none.
+  await client.query("UPDATE session_links SET channel_id = 'D1'");
+  await read();
+  expect(tellable).toBe(true);
 
   await db
     .update(memberships)
@@ -446,6 +468,7 @@ describe("a budget account's refusal on its session", () => {
       accountId: expect.any(String),
       owner: "agent",
       reserveCostUsd: 0.99804,
+      budgetLeftUsd: 0.01,
     });
     expect(await refusedFor(who)).toBe("recorded");
     const recorded = await refusalEvents(who.sessionId);
@@ -455,9 +478,11 @@ describe("a budget account's refusal on its session", () => {
         payload: {
           code: "BUDGET_EXCEEDED",
           message:
-            "This call's highest expected cost ($1.00) goes past what is left of the budget, so the model was not called",
+            "What is left of this agent's budget for this month is too little, so the model was not called. Ask the agent's admin to raise its monthly budget",
           budget_owner: "agent",
+          budget_short: "true",
           reserve_cost_usd: "0.998040",
+          budget_left_usd: "0.010000",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
         },
@@ -472,6 +497,7 @@ describe("a budget account's refusal on its session", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "agent",
       reserveCostUsd: 0.99804,
+      budgetLeftUsd: 0.01,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,
@@ -514,6 +540,7 @@ describe("a budget account's refusal on its session", () => {
       expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
         owner: read,
         reserveCostUsd: null,
+        budgetLeftUsd: null,
         timeZone: "UTC",
         liftsOn: NEXT_UTC_FIRST,
         zero: false,
@@ -537,6 +564,7 @@ describe("a budget account's refusal on its session", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "agent",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,
@@ -579,6 +607,7 @@ describe("a budget account's refusal on its session", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "team",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "Asia/Seoul",
       liftsOn,
       zero: false,
@@ -966,6 +995,7 @@ describe("budgetAccountRefused", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "user",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,
@@ -980,6 +1010,7 @@ describe("budgetAccountRefused", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "user",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,
@@ -1019,6 +1050,7 @@ describe("budgetAccountRefused", () => {
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
       owner: "user",
       reserveCostUsd: null,
+      budgetLeftUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
       zero: false,

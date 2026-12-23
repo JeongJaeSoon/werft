@@ -29,6 +29,19 @@ export const stopCovers = (row: SQL) => sql`(
     SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
     WHERE ri.id = ${row}.installation_id))`;
 
+/**
+ * True when the workspace alone reads the channel: a DM with the bot, or one
+ * still connected and not seen shared. One no longer connected is not known.
+ */
+export const channelInside = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`(${channelId} LIKE 'D%' OR coalesce((
+  SELECT bool_and(NOT sb.external_shared) FROM surface_bindings sb
+  WHERE sb.installation_id = ${installationId}
+    AND sb.external_surface_id = ${channelId}
+    AND sb.revoked_at IS NULL), false))`;
+
 /** True when the channel was last seen shared with another organization. */
 export const channelShared = (
   installationId: SQL,

@@ -152,6 +152,11 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
   /**
+   * The host's link to the budget of the session's agent, drawn after a
+   * refusal that tells its amounts: only who may read that budget gets them.
+   */
+  readonly budgetLink?: ReactNode;
+  /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
    * admin, one who took it over), or a host that does not say, reads it as
@@ -210,6 +215,7 @@ export function SessionDetail({
   noApproverAction,
   shareAction,
   adminView,
+  budgetLink,
   viewerUserId,
   unavailable,
   refusal,
@@ -492,7 +498,11 @@ export function SessionDetail({
           refusal={refusal}
         />
       )}
-      <BudgetExceeded usage={usage.data} attention={detail.attention} />
+      <BudgetExceeded
+        usage={usage.data}
+        attention={detail.attention}
+        budgetLink={budgetLink}
+      />
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       <div className="sticky bottom-0 bg-surface pb-4">
@@ -1085,14 +1095,24 @@ function CheckpointHeld({ session }: { readonly session: SessionDetailData }) {
 function BudgetExceeded({
   usage,
   attention,
+  budgetLink,
 }: {
   readonly usage: SessionUsageResponse | undefined;
   readonly attention: SessionDetailData["attention"];
+  readonly budgetLink: ReactNode;
 }) {
   const { t, locale } = useBlockText();
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
   const owner = refused?.budget_owner;
   const reserve = refused?.budget_reserve_cost_usd;
+  const left = refused?.budget_left_usd;
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  // An older API answers the cost alone, without budget_short.
+  const short =
+    owner !== undefined &&
+    !usage?.budget_exceeded &&
+    !refused?.budget_zero &&
+    (refused?.budget_short === true || reserve !== undefined);
   // UTC, or none as an older API answers, keeps the UTC words.
   const zone =
     refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
@@ -1101,10 +1121,13 @@ function BudgetExceeded({
     ? t("session.usage.budgetExceeded")
     : refused?.budget_zero
       ? t("session.event.error.agentBudgetZero")
-      : owner !== undefined && reserve !== undefined
-        ? t("session.event.error.budgetReserve", {
-            cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
-          })
+      : short
+        ? reserve !== undefined && left !== undefined
+          ? t("session.event.error.budgetReserve", {
+              cost: usd(reserve),
+              left: usd(left),
+            })
+          : t("session.event.error.budgetShort")
         : owner !== undefined &&
             Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
           ? date !== undefined
@@ -1123,6 +1146,7 @@ function BudgetExceeded({
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}
+      {short && reserve !== undefined && budgetLink ? <> {budgetLink}</> : null}
     </output>
   );
 }

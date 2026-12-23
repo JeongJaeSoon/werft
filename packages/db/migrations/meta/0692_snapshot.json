@@ -8339,6 +8339,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refused_budget_left_usd": {
+          "name": "refused_budget_left_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "waited_on_provider": {
           "name": "waited_on_provider",
           "type": "boolean",

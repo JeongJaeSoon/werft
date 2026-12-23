@@ -245,9 +245,11 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // token limit), or the call named a model of unknown price, or an earlier
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
-  // completes after it. With budget_reserve_cost_usd beside budget_owner,
-  // what the account spent was under its line: only that call's reserved
-  // cost took it over. budget_time_zone, beside budget_owner, is the
+  // completes after it. With budget_short beside budget_owner, what the
+  // account spent was under its line: only that call's reserved cost
+  // (budget_reserve_cost_usd) went past what was left (budget_left_usd),
+  // both amounts there only for who may read the agent's budget, the second
+  // absent for an older refusal. budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;
   // absent for a refusal kept before it was recorded, which lifts in UTC.
   // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
@@ -258,7 +260,9 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     reason: z.string().min(1),
     budget_zero: z.literal(true).optional(),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
+    budget_short: z.literal(true).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
+    budget_left_usd: costUsdSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),
     budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),

@@ -150,6 +150,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   budgetNoticeHolds,
+  budgetTellableInThread,
   budgetZeroReaderOfTurn,
   untoldBudgetAlerts,
 } from "./budget-notices.ts";
@@ -1299,6 +1300,7 @@ export function createPostgresSlackOutboxStore(
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
+          budgetTellable: budgetTellableInThread,
           budgetZeroReader: budgetZeroReaderOfTurn(db),
           sessionLimit: sessionLimitOfTurn,
           ...slackTurnNoteColumns,
