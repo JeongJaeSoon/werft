@@ -7894,7 +7894,10 @@ describe.each(ENGINES)(
         const threadText = "THREAD-FROM-READ-TOOL";
         const answer = "The runtime answered.";
         const readStore = createPostgresConversationReadToolStore(db);
-        const contexts = createPostgresTopicTurnContexts(db, async () => "internal");
+        const contexts = createPostgresTopicTurnContexts(
+          db,
+          async () => "internal",
+        );
         const calls = createPostgresConversationCalls(db);
         const turns = createConversationRuntimeTurns({
           queue: queue(),
