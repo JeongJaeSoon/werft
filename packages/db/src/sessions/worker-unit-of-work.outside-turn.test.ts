@@ -788,6 +788,20 @@ describe("the next turn's input after an idle worker stopped background work", (
     expect(await delivered(sessionId, 3, B)).toBe("turn 3");
   });
 
+  test("still says it when the new worker's only earlier turn never reached its engine", async () => {
+    const sessionId = await sessionWith(A, B);
+    await turn(sessionId, 1, "completed", A);
+    const unsent = await turn(sessionId, 2, "interrupted", B);
+    await db
+      .update(turns)
+      .set({ terminalReason: "interrupted_before_input" })
+      .where(eq(turns.id, unsent.id));
+
+    expect(await delivered(sessionId, 3, B)).toBe(
+      `${NEW_WORKER_LINE}\n\nturn 3`,
+    );
+  });
+
   test("neither the same worker's next input nor a new session's first says it", async () => {
     const same = await sessionWith(A);
     await turn(same, 1, "completed", A);
