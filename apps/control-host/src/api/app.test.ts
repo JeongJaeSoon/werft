@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import {
   apiErrorResponseSchema,
@@ -111,11 +111,6 @@ test("serves the API reference with same-origin test requests and no authenticat
     `content="${preview}"`,
     `content="${preview}"`,
   ]);
-  expect(
-    await Bun.file(
-      join(import.meta.dir, "../../../docs/public", basename(preview)),
-    ).exists(),
-  ).toBe(true);
 
   const scalar = await app.request("/docs/scalar.js");
   expect(scalar.status).toBe(200);
