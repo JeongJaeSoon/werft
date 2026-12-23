@@ -197,6 +197,7 @@ function SummaryQuestion({
         {expired ? null : (
           <RowAction
             className="shrink-0"
+            once={false}
             aria-expanded={open}
             aria-controls={formId}
             onClick={() => {
@@ -1276,6 +1277,7 @@ export function SessionControls({
             "aria-disabled:opacity-50",
             action === "terminate" && "text-destructive hover:text-destructive",
           )}
+          once={true}
           onClick={() => {
             if (why === undefined && !control.isPending) choose(action);
           }}

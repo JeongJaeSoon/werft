@@ -202,6 +202,7 @@ export function EffectiveBehavior({
                   type="button"
                   variant="outline"
                   disabled={resave.isPending}
+                  once={true}
                   onClick={() => resave.mutate("retry")}
                 >
                   {t("agent.draft.retry")}
@@ -212,6 +213,7 @@ export function EffectiveBehavior({
                   type="button"
                   variant="ghost"
                   disabled={resave.isPending}
+                  once={true}
                   onClick={() => resave.mutate("discard")}
                 >
                   {t("agent.draft.discard")}

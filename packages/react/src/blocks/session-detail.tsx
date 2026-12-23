@@ -460,6 +460,7 @@ export function SessionDetail({
                       "name" in detail.routine_source
                         ? detail.routine_source.name
                         : null,
+                    deleted: detail.routine_deleted === true,
                   }
                 : undefined
             }

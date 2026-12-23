@@ -377,6 +377,7 @@ export function PendingRows({
         <Button
           type="button"
           disabled={saving || toSave.length === 0}
+          once={true}
           onClick={() => void save()}
         >
           {saving
