@@ -27,6 +27,26 @@ export type AttemptRequesterRefusal =
   | "attempt_no_turn";
 
 /**
+ * What becomes of a call refused so. `toldInAnswer`: a turn's answer tells its
+ * readers of it. `ofAsker`: it is recorded as made by whom the running turn
+ * acts as; it is not where the call may be work an earlier turn left, or no
+ * person asked for the turn.
+ */
+const REFUSED_CALLS: Record<
+  AttemptRequesterRefusal,
+  { toldInAnswer: boolean; ofAsker: boolean }
+> = {
+  mcp_place_external: { toldInAnswer: true, ofAsker: true },
+  mcp_place_unconfirmed: { toldInAnswer: true, ofAsker: true },
+  attempt_outside_requester: { toldInAnswer: true, ofAsker: false },
+  session_outside_requester: { toldInAnswer: true, ofAsker: false },
+  attempt_no_turn: { toldInAnswer: false, ofAsker: true },
+};
+export const REQUESTER_REFUSALS_TOLD = Object.entries(REFUSED_CALLS).flatMap(
+  ([reason, { toldInAnswer }]) => (toldInAnswer ? [reason] : []),
+);
+
+/**
  * Whether a call of an attempt may carry a credential, by who asked for its
  * turns: null when it may. Every path that lends one asks this, with what
  * `attemptRequestersOf` read. `connecting` is an exchange that acts on
@@ -53,4 +73,19 @@ export function attemptRequesterRefusal(
   return asked.attemptRequesters === "none" && !call.connecting
     ? "attempt_no_turn"
     : null;
+}
+
+/**
+ * Who a refused call is recorded as made by: `actor`, whom the running turn
+ * acts as, or nobody where the reason is not `ofAsker`. The record then names
+ * no person, but the agent in its result. A reason of another kind, as a
+ * connection that failed, keeps the actor.
+ */
+export function refusedCallActor<Actor>(
+  reason: string,
+  actor: Actor,
+): Actor | null {
+  const refused: Record<string, { ofAsker: boolean } | undefined> =
+    REFUSED_CALLS;
+  return refused[reason]?.ofAsker === false ? null : actor;
 }

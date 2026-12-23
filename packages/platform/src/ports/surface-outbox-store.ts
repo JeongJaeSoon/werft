@@ -660,6 +660,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     | "agent_turn"
     | null;
   /**
+   * A GitHub tool was refused in the turn because a guest, or someone who
+   * could not be confirmed, took part in its work; said under its answer.
+   */
+  githubRefused?: true | null;
+  /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none
    * was.

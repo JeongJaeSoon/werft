@@ -8,7 +8,10 @@ import {
   type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
-import { attemptRequesterRefusal } from "../attempt-requesters.ts";
+import {
+  attemptRequesterRefusal,
+  refusedCallActor,
+} from "../attempt-requesters.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
@@ -124,6 +127,7 @@ export function createWorkspaceMcpEgress(deps: {
 
     const refuse = async (
       why: WorkspaceMcpRefusalReason,
+      forRequester = false,
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
       const generation = state.connection?.generation ?? null;
@@ -149,7 +153,7 @@ export function createWorkspaceMcpEgress(deps: {
           sessionId: fenced.sessionId,
           turnId: state.turnId,
           status,
-          actor: state.actor,
+          actor: refusedCallActor(why, state.actor),
           result: {
             attempt_id: fenced.attemptId,
             agent_id: state.agentId,
@@ -158,6 +162,7 @@ export function createWorkspaceMcpEgress(deps: {
             workspace_server_id: state.serverId,
             connection_generation: generation,
             reason: why,
+            ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,
           },
           message: REFUSAL_MESSAGES[why],
@@ -179,7 +184,7 @@ export function createWorkspaceMcpEgress(deps: {
     const forRequesters = attemptRequesterRefusal(state, {
       connecting: request.rpc.method !== "tools/call",
     });
-    if (forRequesters !== null) return refuse(forRequesters);
+    if (forRequesters !== null) return refuse(forRequesters, true);
     if (state.place !== "internal") return refuse("mcp_place_unconfirmed");
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");

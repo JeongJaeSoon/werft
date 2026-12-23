@@ -276,7 +276,10 @@ function server(
         enabled: true,
         actor: creator,
         readsOnly: false,
+        requesterRefusal: null,
+        turnId: "7",
       }),
+      recordRequesterRefusal: async () => {},
       runningTurn: async () => 7,
       recordToolCall: async (record) => {
         options.seen?.push({ record });
