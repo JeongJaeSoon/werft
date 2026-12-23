@@ -16,11 +16,11 @@ byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
 ## 始める前に [#before-you-start]
 
-すべての例は下の三つの変数を使います。一度だけ設定します。
+API キーで呼び出す場合は、次の三つの変数を一度だけ設定します。
 
 - `API`: Werft サーバーのアドレス。
 - `KEY`: コンソールの **API キー** 画面で作ったキー。
-- `H`: すべてのリクエストに付ける認証と形式のヘッダー。
+- `H`: API キー認証と JSON 形式を指定するヘッダー。
 
 ```sh
 API=https://werft.example.com
@@ -28,7 +28,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-コンソールに画面がまだない管理作業に限り、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
+権限リクエストや質問への回答には、ログインした人の Cookie を使います（第 3 節）。 コンソールに画面がまだない管理作業では、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
 
 ```sh
 WERFT_COOKIE=<login-cookie>
