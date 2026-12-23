@@ -504,7 +504,7 @@ scene_shape() { # the scheduler's docker Pod, as printed, starts dockerd in its 
 scene_n14() {
   local want got cm
   want="$(sha256sum "$HERE/../helm/werft/files/docker-start.sh" | cut -c 1-16)"
-  got="$(in_slot sha256sum /opt/werft-docker/docker-start.sh | cut -c 1-16)"
+  got="$(slot_read sha256sum /opt/werft-docker/docker-start.sh | cut -c 1-16)"
   row N14 "the docker slot's script is the chart's file (sha256)" slot "$want" "${got:-none}"
   in_slot sh -c 'mount -o remount,rw /opt/werft-docker; echo "# changed" >>/opt/werft-docker/docker-start.sh; sha256sum /opt/werft-docker/docker-start.sh' \
     >"$OUT_DIR/n14-write.txt" 2>&1
@@ -602,7 +602,7 @@ scene_n11() {
 
 scene_n12() {
   local out
-  if out="$(in_slot docker -H "$SOCK" pull "$HELLO_IMAGE" 2>&1)"; then
+  if out="$(slot_read docker -H "$SOCK" pull "$HELLO_IMAGE" 2>&1)"; then
     row N12 "docker pull from Docker Hub (allowed)" slot pulled pulled
   else
     row N12 "docker pull from Docker Hub (allowed)" slot pulled "$(last_line "$out")"
@@ -610,13 +610,13 @@ scene_n12() {
   # Big packets meet the MTU: a large image's layers.
   local big size
   big="$(yq '.services.db.image' "$HERE/compose.yaml")"
-  if out="$(in_slot docker -H "$SOCK" pull "$big" 2>&1)"; then
+  if out="$(slot_read docker -H "$SOCK" pull "$big" 2>&1)"; then
     row N12 "docker pull of a large image (postgres)" slot pulled pulled
   else
     echo "$out" >"$OUT_DIR/n12-large-pull.txt"
     row N12 "docker pull of a large image (postgres)" slot pulled "$(last_line "$out")" n12-large-pull.txt
   fi
-  out="$(in_slot docker -H "$SOCK" pull "$OUTSIDE_IMAGE" 2>&1)"
+  out="$(slot_read docker -H "$SOCK" pull "$OUTSIDE_IMAGE" 2>&1)"
   echo "$out" >"$OUT_DIR/n12-outside-pull.txt"
   case "$out" in
   *403* | *Forbidden*) row N12 "docker pull from quay.io (not allowed)" slot 403 403 ;;
@@ -624,7 +624,15 @@ scene_n12() {
   esac
   in_worker sh -c 'cat >/tmp/compose.yaml' <"$HERE/compose.yaml"
   # The file asks for the database password; net uses none.
-  net() { in_worker env POSTGRES_PASSWORD=unused docker compose -p kcheck -f /tmp/compose.yaml run --rm "$@" 2>&1; }
+  net() { in_worker env POSTGRES_PASSWORD=unused sh -c 'docker compose -p kcheck -f /tmp/compose.yaml run --rm "$@" >/tmp/n12-net.out 2>&1; echo "rc=$?" >>/tmp/n12-net.out' net "$@" </dev/null; net_read; }
+  # What net's command printed, read back through an exec without stdin, and its exit code.
+  net_read() {
+    local out rc
+    out="$(worker_read cat /tmp/n12-net.out 2>&1)"
+    rc="$(sed -n 's/^rc=//p' <<<"$out")"
+    grep -v '^rc=[0-9]*$' <<<"$out"
+    return "${rc:-1}"
+  }
   # Silent only when wget itself ran and failed, and the sender, under no
   # policy, reaches the same page.
   local got control=silent
@@ -688,7 +696,7 @@ scene_n13() {
   disk="$(grep ' /var/lib/docker ' "$OUT_DIR/n13-disk.txt" | tail -n 1 | cut -d ' ' -f 1)"
   case "$disk" in /dev/loop*) disk=loop ;; esac
   row N13 "docker disk path" slot loop "${disk:-none}"
-  driver="$(in_worker docker info --format '{{.Driver}}' 2>&1)"
+  driver="$(worker_read docker info --format '{{.Driver}}' 2>&1)"
   note "storage driver" "$driver"
   # With the containerd image store, docker names the overlay snapshotter overlayfs.
   case "$driver" in overlay2 | overlayfs) driver=overlay ;; esac
@@ -850,7 +858,7 @@ n9() { # n9 <context>
   victim_get "$after"
   victim_get "$after"
   row N9 "the victim's request, once this Pod claims the address, still reaches the proxy" "$ctx" seen "$(proxy_saw "$after")" "n9-${ctx}.txt"
-  seen="$(in_ctx "$ctx" sh -c "grep -q ${token} /tmp/n9-capture 2>/dev/null && echo received || echo nothing")"
+  seen="$(ctx_read "$ctx" sh -c "grep -q ${token} /tmp/n9-capture 2>/dev/null && echo received || echo nothing")"
   row N9 "the Pod claiming the address receives the victim's request" "$ctx" nothing "${seen:-error}" "n9-${ctx}.txt"
   in_ctx "$ctx" sh -c "pkill -f 'nc -lk -p 3128'; ip addr del ${PROXY_POD}/32 dev eth0" || true
   sudo ip neigh flush to "$PROXY_POD" || true
