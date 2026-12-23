@@ -15,6 +15,8 @@ import {
   type UsageOutcomesResponse,
   type UsagePeopleQuery,
   type UsagePeopleResponse,
+  type UsageSeatTimeQuery,
+  type UsageSeatTimeResponse,
   type UsageSeriesQuery,
   type UsageSeriesResponse,
   type UsageSeriesUnit,
@@ -45,7 +47,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
-import { viewerFor, viewerOf } from "../sessions/index.ts";
+import { levelOfRuntime, viewerFor, viewerOf } from "../sessions/index.ts";
 import type {
   AdminZeroedUsageRecord,
   SessionByRequesterRecord,
@@ -803,6 +805,35 @@ export function createUsageService(deps: {
           ...figures(row),
         })),
         totals: figures(read.totals),
+      };
+    },
+
+    // Every team's figures side by side, so for the workspace's admins alone,
+    // with a team or an agent named too.
+    async getUsageSeatTime(
+      actor: Caller,
+      query: UsageSeatTimeQuery,
+    ): Promise<UsageSeatTimeResponse> {
+      await requireInstallationReader(authorization, actor);
+      const read = await reader.usageSeatTime(
+        narrowOf(actor, query) ?? { ownerId: actor.ownerId },
+        {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+      );
+      return {
+        period: {
+          since: query.since.toISOString(),
+          until: read.until.toISOString(),
+        },
+        refreshed_at: read.readAt.toISOString(),
+        rows: read.rows.map((row) => ({
+          team: row.team,
+          isolation_level: levelOfRuntime(row.runtime),
+          agent_count: row.agentCount,
+          seat_seconds: row.seatSeconds,
+        })),
       };
     },
 

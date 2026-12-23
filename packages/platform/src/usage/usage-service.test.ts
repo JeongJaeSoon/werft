@@ -22,6 +22,8 @@ import {
   usageOutcomesQuerySchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
+  usageSeatTimeQuerySchema,
+  usageSeatTimeResponseSchema,
   usageSeriesQuerySchema,
   usageSeriesResponseSchema,
   usageSummaryQuerySchema,
@@ -161,6 +163,7 @@ let queueFlow: ExecutionQueueFlowRecord = {
 const queueFlowAsked: number[] = [];
 let heldSeats: SeatSessionRecord[] = [];
 const seatsAsked: unknown[] = [];
+const seatTimeAsked: UsageNarrow[] = [];
 const noSessions = (): InstallationSessionCounts => ({
   queued: 0,
   running: 0,
@@ -327,6 +330,19 @@ function service(
             },
           ],
           totals: { callCount: 3, costUsd: "0.060000", incompleteCallCount: 1 },
+        };
+      },
+      usageSeatTime: async (reach, period) => {
+        seatTimeAsked.push(reach);
+        const row = { team: null, agentCount: 1, seatSeconds: 60 };
+        return {
+          readAt,
+          until: period.until ?? readAt,
+          rows: [
+            { ...row, runtime: "highest" },
+            { ...row, runtime: "standard" },
+            { ...row, runtime: "default" },
+          ],
         };
       },
       usageBreakdown: async (filter) => {
@@ -1215,6 +1231,9 @@ describe("usage service", () => {
         usagePeople: async () => {
           throw new Error("not read");
         },
+        usageSeatTime: async () => {
+          throw new Error("not read");
+        },
         usageTools: async () => {
           throw new Error("not read");
         },
@@ -1568,6 +1587,9 @@ describe("usage service", () => {
         usagePeople: async () => {
           throw new Error("not read");
         },
+        usageSeatTime: async () => {
+          throw new Error("not read");
+        },
         usageTools: async () => {
           throw new Error("not read");
         },
@@ -1675,6 +1697,7 @@ describe("usage service", () => {
               totals: figures,
             }),
             usagePeople: notRead,
+            usageSeatTime: notRead,
             usageTools: notRead,
             usageToolFindings: notRead,
             usageToolCalls: notRead,
@@ -1818,6 +1841,7 @@ describe("usage service", () => {
           },
         }),
         usagePeople: notRead,
+        usageSeatTime: notRead,
         usageTools: notRead,
         usageToolFindings: notRead,
         usageToolCalls: notRead,
@@ -1914,6 +1938,48 @@ describe("usage service", () => {
     expect(peopleAsked).toEqual([
       { ownerId: WORKSPACE },
       { ownerId: WORKSPACE, agentId: AGENT },
+    ]);
+  });
+
+  test("seat time: the workspace's admins alone, narrowed to a team or an agent too", async () => {
+    const TEAM = crypto.randomUUID();
+    const read = (caller: Caller, narrow = {}) =>
+      service().getUsageSeatTime(
+        caller,
+        usageSeatTimeQuerySchema.parse({
+          since: "2026-10-01",
+          until: "2026-10-08",
+          ...narrow,
+        }),
+      );
+    seatTimeAsked.length = 0;
+    for (const caller of [user("member"), serviceKey()]) {
+      for (const narrow of [{}, { agent_id: AGENT }, { team_id: TEAM }]) {
+        const error = await read(caller, narrow).catch((caught) => caught);
+        expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+      }
+    }
+    expect(seatTimeAsked).toEqual([]);
+
+    const row = { team: null, agent_count: 1, seat_seconds: 60 };
+    expect(
+      usageSeatTimeResponseSchema.parse(await read(user("admin"))),
+    ).toEqual({
+      period: {
+        since: "2026-10-01T00:00:00.000Z",
+        until: "2026-10-08T00:00:00.000Z",
+      },
+      refreshed_at: readAt.toISOString(),
+      rows: [
+        { ...row, isolation_level: "highest" },
+        { ...row, isolation_level: "standard" },
+        { ...row, isolation_level: "reduced" },
+      ],
+    });
+    await read(user("admin"), { agent_id: AGENT, team_id: TEAM });
+    expect(seatTimeAsked).toEqual([
+      { ownerId: WORKSPACE },
+      { ownerId: WORKSPACE, agentId: AGENT, teamId: TEAM },
     ]);
   });
 
@@ -2059,6 +2125,7 @@ describe("usage service", () => {
         usageSeries: notRead,
         usageBreakdown: notRead,
         usagePeople: notRead,
+        usageSeatTime: notRead,
         usageTools: notRead,
         usageToolFindings: notRead,
         usageToolCalls: notRead,

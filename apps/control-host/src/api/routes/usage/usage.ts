@@ -14,6 +14,8 @@ import {
   usageOutcomesResponseSchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
+  usageSeatTimeQuerySchema,
+  usageSeatTimeResponseSchema,
   usageSeriesQuerySchema,
   usageSeriesResponseSchema,
   usageSummaryQuerySchema,
@@ -101,6 +103,12 @@ export function registerUsageRoutes(router: ApiRouter, service: UsageService) {
     const query = requireQuery(context, usagePeopleQuerySchema);
     const people = await service.getUsagePeople(context.get("caller"), query);
     return jsonWithSchema(context, usagePeopleResponseSchema, people);
+  });
+
+  apiRoute(router, "getUsageSeatTime", async (context) => {
+    const query = requireQuery(context, usageSeatTimeQuerySchema);
+    const seats = await service.getUsageSeatTime(context.get("caller"), query);
+    return jsonWithSchema(context, usageSeatTimeResponseSchema, seats);
   });
 
   apiRoute(router, "getUsageTools", async (context) => {

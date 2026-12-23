@@ -889,7 +889,7 @@ describe("UsageCostTable", () => {
     }
   });
 
-  test("conversation이면 대화 열에 대화 비용과 판단·대화 턴·요약을, 기타는 0이 아닐 때만 쓴다", () => {
+  test("conversation이면 비용에 대화가 들고, 대화 열은 그 가운데 대화 비용과 판단 비용만 쓴다", () => {
     const talk = (other: string) => ({
       call_count: 3,
       cost_usd: (0.07 + Number(other)).toFixed(6),
@@ -923,22 +923,21 @@ describe("UsageCostTable", () => {
     );
     expect(
       table.getAllByRole("columnheader").map((h) => h.textContent),
-    ).toEqual(["에이전트", "세션", "토큰", "대화", "비용"]);
+    ).toEqual(["에이전트", "세션", "토큰", "그 가운데 대화", "비용"]);
     const cells = (i: number) =>
       [
         ...(table
           .getAllByRole("row")
           [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
       ].map((cell) => cell.textContent);
-    expect(cells(1)[3]).toBe(
-      "$0.09판단 $0.01대화 턴 $0.05요약 $0.01기타 $0.02사람 $0.08에이전트 $0.01",
-    );
-    expect(cells(2)[3]).toBe(
-      "$0.07판단 $0.01대화 턴 $0.05요약 $0.01사람 $0.06에이전트 $0.01",
-    );
+    expect(cells(1)[3]).toBe("$0.09판단 $0.01");
+    expect(cells(2)[3]).toBe("$0.07판단 $0.01");
     expect(cells(3)[3]).toBe("$0.00");
-    // The cost column stays the sessions'.
-    expect(cells(1)[4]).toBe("$3.00");
+    expect([1, 2, 3].map((i) => cells(i)[4])).toEqual([
+      "$3.09",
+      "$1.07",
+      "$0.50",
+    ]);
     table.unmount();
     const plain = withPlatform(
       <UsageCostTable
@@ -948,8 +947,31 @@ describe("UsageCostTable", () => {
         rows={[{ ...row("a1", "triage", "3.00"), conversation: talk("0") }]}
       />,
     );
-    expect(plain.queryByText("대화")).toBeNull();
+    expect(plain.queryByText("그 가운데 대화")).toBeNull();
+    // A table that does not say so counts the sessions alone.
+    expect(plain.getByText("$3.00")).toBeTruthy();
     plain.unmount();
+    // Sessions of unknown price have no amount until a conversation has one.
+    const unpriced = {
+      ...row("a1", "triage", "0"),
+      cost_usd: null,
+      unknown_price: { call_count: 2, token_count: 45 },
+    };
+    const mixed = withPlatform(
+      <UsageCostTable
+        label="에이전트별"
+        head="에이전트"
+        by="agent"
+        conversation
+        rows={[
+          { ...unpriced, conversation: talk("0") },
+          { ...unpriced, key: "a2" },
+        ]}
+      />,
+    );
+    expect(mixed.getByText("+ 단가 미상", { exact: false })).toBeTruthy();
+    expect(mixed.getAllByText("금액 미상")).toHaveLength(1);
+    mixed.unmount();
     // The judgment line goes to the agent's M1 judgment records.
     const linked = withPlatform(
       <UsageCostTable

@@ -1,6 +1,5 @@
 import {
   Badge,
-  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -13,12 +12,10 @@ import {
 import type { JSX, ReactNode } from "react";
 
 import type { ToolSort, ToolTableMessages } from "./messages.ts";
-import { Value } from "./placeholders.tsx";
+import { Rows, Value } from "./placeholders.tsx";
 import type { UsageTool } from "./tools.ts";
 import { UsageCard } from "./usage-card.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
-
-const LOADING_ROWS = ["a", "b", "c"] as const;
 
 type Figure = "calls" | "failed" | "failureRate" | "median" | "max" | "total";
 
@@ -77,7 +74,6 @@ export function ToolTable({
     max: format.elapsed(tool.max_ms),
     total: format.elapsed(tool.total_ms),
   });
-  const columns = FIGURES.length + 2;
   return (
     <UsageCard
       card="tools"
@@ -112,55 +108,42 @@ export function ToolTable({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tools === undefined
-                ? LOADING_ROWS.map((row) => (
-                    <TableRow key={row}>
-                      <TableCell colSpan={columns}>
-                        <Skeleton decorative width="60%" height="1lh" />
+              <Rows
+                items={tools}
+                columns={FIGURES.length + 2}
+                empty={searched ? messages.noMatch : messages.empty}
+              >
+                {(tool) => {
+                  const shown = figures(tool);
+                  return (
+                    <TableRow key={tool.name}>
+                      <TableCell
+                        summary={PHONE_FIGURES[sort]
+                          .map(
+                            (figure) => `${messages[figure]} ${shown[figure]}`,
+                          )
+                          .join(" · ")}
+                      >
+                        <button
+                          type="button"
+                          className="max-w-full cursor-pointer truncate rounded-sm font-mono text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+                          onClick={() => onOpen(tool.name)}
+                        >
+                          {tool.name}
+                        </button>
+                      </TableCell>
+                      {FIGURES.map((figure) => (
+                        <TableCell key={figure} variant="numeric">
+                          {shown[figure]}
+                        </TableCell>
+                      ))}
+                      <TableCell className="text-muted-foreground">
+                        {describe(tool.name)}
                       </TableCell>
                     </TableRow>
-                  ))
-                : tools.map((tool) => {
-                    const shown = figures(tool);
-                    return (
-                      <TableRow key={tool.name}>
-                        <TableCell
-                          summary={PHONE_FIGURES[sort]
-                            .map(
-                              (figure) =>
-                                `${messages[figure]} ${shown[figure]}`,
-                            )
-                            .join(" · ")}
-                        >
-                          <button
-                            type="button"
-                            className="max-w-full cursor-pointer truncate rounded-sm font-mono text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
-                            onClick={() => onOpen(tool.name)}
-                          >
-                            {tool.name}
-                          </button>
-                        </TableCell>
-                        {FIGURES.map((figure) => (
-                          <TableCell key={figure} variant="numeric">
-                            {shown[figure]}
-                          </TableCell>
-                        ))}
-                        <TableCell className="text-muted-foreground">
-                          {describe(tool.name)}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-              {tools?.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={columns}
-                    className="text-muted-foreground"
-                  >
-                    {searched ? messages.noMatch : messages.empty}
-                  </TableCell>
-                </TableRow>
-              ) : null}
+                  );
+                }}
+              </Rows>
             </TableBody>
           </Table>
         </TableContainer>

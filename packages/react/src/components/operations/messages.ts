@@ -148,16 +148,10 @@ export interface UsageCostTableMessages {
   readonly noModel: string;
   readonly emptyAgent: string;
   readonly emptyModel: string;
-  /** The column of an agent's conversation calls, apart from its sessions. */
+  /** The column of how much of the cost was conversation calls. */
   readonly conversation: string;
+  /** Of them, the calls that judged whether to speak up. */
   readonly judgment: string;
-  readonly turn: string;
-  readonly summary: string;
-  /** Calls from before the class was recorded; shown only when not zero. */
-  readonly other: string;
-  /** The conversation cost by who started it: a person, or the agent. */
-  readonly person: string;
-  readonly agent: string;
 }
 
 export interface UsageOutcomesMessages {
@@ -671,13 +665,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noModel: "호출 기록이 없는 비용",
         emptyAgent: "이 기간에 비용을 쓴 에이전트가 없습니다.",
         emptyModel: "이 기간에 비용을 쓴 모델이 없습니다.",
-        conversation: "대화",
+        conversation: "그 가운데 대화",
         judgment: "판단",
-        turn: "대화 턴",
-        summary: "요약",
-        other: "기타",
-        person: "사람",
-        agent: "에이전트",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ko,
       usageOutcomes: {
@@ -926,13 +915,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noModel: "呼び出し記録のないコスト",
         emptyAgent: "この期間にコストを使ったエージェントはありません。",
         emptyModel: "この期間にコストを使ったモデルはありません。",
-        conversation: "会話",
+        conversation: "うち会話",
         judgment: "判断",
-        turn: "会話ターン",
-        summary: "要約",
-        other: "その他",
-        person: "人",
-        agent: "エージェント",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ja,
       usageOutcomes: {
@@ -1184,13 +1168,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noModel: "Cost without metered calls",
         emptyAgent: "No agent spent anything in this period.",
         emptyModel: "No model was billed in this period.",
-        conversation: "Conversations",
+        conversation: "Of which conversations",
         judgment: "Judgment",
-        turn: "Turns",
-        summary: "Summaries",
-        other: "Other",
-        person: "People",
-        agent: "Agent",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.en,
       usageOutcomes: {

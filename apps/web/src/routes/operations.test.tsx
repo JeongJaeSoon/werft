@@ -259,8 +259,8 @@ function toolCalls(name: string) {
 }
 
 // The fake API answers by path; the call log says which period was asked.
-// The usage tab reads /v1/usage/summary for `admin_zeroed` alone, which this
-// one leaves out as an older API does.
+// The cost tab reads /v1/usage/summary for the calls the cost leaves out;
+// this one has no `admin_zeroed`, as an older API's has not.
 const SUMMARY = {
   scope: "installation",
   period: {
@@ -320,7 +320,32 @@ const OUTCOMES = {
   conversation_cost_complete: true,
 };
 
+const MEMBER_LIMITS = {
+  scope: "me",
+  refreshed_at: "2026-10-24T12:40:00.000Z",
+  limits: {
+    max_turn_seconds: 3600,
+    session_cost_limit_usd: "25.00",
+    session_token_limit: null,
+  },
+};
+
+const SEAT_TIME = {
+  period: SUMMARY.period,
+  refreshed_at: "2026-10-24T12:40:00.000Z",
+  rows: [
+    {
+      team: { id: crypto.randomUUID(), name: "플랫폼" },
+      isolation_level: "standard",
+      agent_count: 2,
+      seat_seconds: 36_000,
+    },
+  ],
+};
+
 const usageRoutes = {
+  "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
+  "GET /v1/usage/seat-time": () => json(200, SEAT_TIME),
   "GET /v1/usage/summary": () => json(200, SUMMARY),
   "GET /v1/usage/people": () => json(200, PEOPLE),
   "GET /v1/usage/outcomes": () => json(200, OUTCOMES),
@@ -908,6 +933,7 @@ describe("사용량", () => {
       "/v1/usage/breakdown",
       "/v1/usage/outcomes",
       "/v1/usage/people",
+      "/v1/usage/seat-time",
       "/v1/usage/series",
       "/v1/usage/series",
       "/v1/usage/summary",
@@ -964,6 +990,7 @@ describe("사용량", () => {
         "usage-outcomes",
         "usage-people",
         "usage-summary",
+        "usage-seat-time",
       ),
     ).toEqual(
       sortKeys([
@@ -981,6 +1008,7 @@ describe("사용량", () => {
         ["usage-outcomes", "installation", ...PERIOD],
         ["usage-people", ...PERIOD, null],
         ["usage-summary", "installation", ...PERIOD, undefined],
+        ["usage-seat-time", ...PERIOD],
       ]),
     );
   });
@@ -1065,6 +1093,9 @@ describe("사용량", () => {
       "tokenMix",
       "initiator",
       "outcomes",
+      "review",
+      "seatLevels",
+      "seatTeams",
     ]);
     for (const card of cards) {
       const heading = card.querySelector("h2");
@@ -1259,9 +1290,15 @@ describe("사용량", () => {
       within(agents)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["에이전트", "세션", "토큰", "대화", "비용"]);
-    expect(await within(agents).findByText("slack-helper")).toBeTruthy();
-    expect(within(agents).getByText("대화 턴 $0.05")).toBeTruthy();
+    ).toEqual(["에이전트", "세션", "토큰", "그 가운데 대화", "비용"]);
+    const row = (await within(agents).findByText("slack-helper")).closest(
+      "[role=row]",
+    );
+    expect(
+      [...(row?.querySelectorAll("[role=cell]") ?? [])]
+        .slice(-2)
+        .map((cell) => cell.textContent),
+    ).toEqual(["$0.06판단 $0.01", "$0.06"]);
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "기간 합계" }))
@@ -1530,10 +1567,12 @@ describe("사용량", () => {
     setSystemTime(NOW);
     renderAt("/operations/usage", splitRoutes(me));
     await splitRows();
+    await screen.findByRole("meter", { name: "플랫폼 표준 자리 시간 비율" });
     const meters = [...document.querySelectorAll('[role="meter"]')];
     // slack-helper's cost, the four token kinds with the cache writes' two
     // parts under them, and who started it: the person part, Alice under
-    // it, the agent and the task sessions, then the conversation kinds.
+    // it, the agent and the task sessions, then the conversation kinds. Seat
+    // time by level and by team comes last.
     expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual([
       "slack-helper 비용 비율",
       "캐시 읽기 토큰 비율",
@@ -1549,6 +1588,9 @@ describe("사용량", () => {
       "대화 턴 비용 비율",
       "끼어들지 판단 비용 비율",
       "채널 요약 비용 비율",
+      "전용 VM 자리 시간 비율",
+      "표준 자리 시간 비율",
+      "플랫폼 표준 자리 시간 비율",
     ]);
     expect(
       meters.map((meter) => [
@@ -1649,8 +1691,9 @@ describe("사용량", () => {
         api.calls.filter(
           (call) =>
             call.path !== "/v1/usage/people" &&
-            // Its own section, not in the set.
+            // Cards of their own, not in the set.
             call.path !== "/v1/usage/summary" &&
+            call.path !== "/v1/usage/seat-time" &&
             call.path.startsWith("/v1/usage/") &&
             call.search.includes("2026-10-18"),
         ),
@@ -1992,7 +2035,11 @@ describe("사용량", () => {
       ...usageRoutes,
     });
     const tables = await waitFor(() => {
-      const found = [...document.querySelectorAll("[data-slot=table]")];
+      const found = [
+        ...document.querySelectorAll(
+          "[data-card=split] [data-slot=table], [data-card=outcomes] [data-slot=table]",
+        ),
+      ];
       expect(
         found.map((table) => table.getAttribute("aria-label")).sort(),
       ).toEqual(["성과당 비용", "에이전트 나눠 보기"]);
@@ -2320,16 +2367,6 @@ describe("사용량", () => {
     expect(tokens?.textContent).toContain("한도 없음");
   });
 
-  const MEMBER_LIMITS = {
-    scope: "me",
-    refreshed_at: "2026-10-24T12:40:00.000Z",
-    limits: {
-      max_turn_seconds: 3600,
-      session_cost_limit_usd: "25.00",
-      session_token_limit: null,
-    },
-  };
-
   for (const [role, who] of [["member", memberMe]] as const) {
     test(`한도 탭: ${role}는 /v1/limits?scope=me만 읽어 세션 한도 4개와 정적 행을 본다`, async () => {
       setSystemTime(NOW);
@@ -2382,7 +2419,7 @@ describe("사용량", () => {
   });
 });
 
-describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
+describe("비용 탭: 살펴볼 것, 세션 하나의 최대치, 자리 시간", () => {
   afterEach(() => {
     setSystemTime();
   });
@@ -2399,8 +2436,6 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
     },
     by_requester: { person_usd: "0", agent_usd: "0" },
   };
-  // The period also had conversation calls; the section's total is the
-  // API's, which counts session calls alone.
   const withZeroed = {
     ...usageRoutes,
     "GET /v1/usage/summary": () =>
@@ -2433,89 +2468,129 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
     },
   };
 
-  const cells = (table: HTMLElement) =>
-    within(table)
-      .getAllByRole("row")
-      .map((row) =>
-        [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
-      );
-  /** The section under its heading, once its figures are in. */
-  const zeroedTable = async () => {
-    const heading = await screen.findByRole("heading", {
-      name: "관리자가 0원으로 바꾼 모델",
-    });
-    const section = heading.closest("section");
-    if (section === null) throw new Error("no section");
-    return within(section).findByRole("table");
+  const cardOf = (id: string) => {
+    const card = document.querySelector<HTMLElement>(`[data-card="${id}"]`);
+    if (card === null) throw new Error(`no ${id} card`);
+    return card;
   };
+  const review = () => waitFor(() => cardOf("review"));
 
-  test("요청 모델별 줄과 합계를 API 값 그대로 보이고, 대화 호출은 합계에 넣지 않는다", async () => {
+  test("어드민은 비용에 빠진 호출과 자리 시간을 보고, 줄에서 AI 모델 설정으로 간다", async () => {
     setSystemTime(NOW);
-    renderAt("/operations/usage", {
+    const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...withZeroed,
     });
-    const table = await zeroedTable();
-    expect(cells(table)).toEqual([
-      ["요청 모델", "호출", "토큰"],
-      ["claude-sonnet-5", "2", "220만"],
-      ["claude-opus-5", "1", "110만"],
-      ["합계", "3", "330만"],
-    ]);
-    const section = screen
-      .getByRole("heading", { name: "관리자가 0원으로 바꾼 모델" })
-      .closest("section");
-    expect(section?.textContent).toContain(
-      "Slack 멘션·DM 같은 대화 호출은 이 합계에 들어가지 않습니다.",
-    );
-    // The conversation calls are on the agents' table, not in the total.
-    const agents = screen.getByRole("table", { name: "에이전트 나눠 보기" });
-    expect(await within(agents).findByText("slack-helper")).toBeTruthy();
-  });
-
-  test("관리자가 0원으로 바꾼 호출이 0건이면 구역을 그리지 않는다", async () => {
-    setSystemTime(NOW);
-    let read = false;
-    renderAt("/operations/usage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...withZeroed,
-      "GET /v1/usage/summary": () => {
-        read = true;
-        return json(200, {
-          ...SUMMARY,
-          admin_zeroed: { call_count: 0, token_count: 0, models: [] },
-        });
-      },
-    });
-    const agents = await screen.findByRole("table", {
-      name: "에이전트 나눠 보기",
-    });
-    expect(await within(agents).findByText("slack-helper")).toBeTruthy();
-    await waitFor(() => expect(read).toBe(true));
-    // Let the answer settle into the page before looking for the section.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const card = await review();
     expect(
-      screen.queryByRole("heading", { name: "관리자가 0원으로 바꾼 모델" }),
-    ).toBeNull();
+      await within(card).findByText("어드민이 $0으로 바꾼 모델 호출 3건"),
+    ).toBeTruthy();
+    expect(card.textContent).toContain(
+      "claude-sonnet-5 2건 · claude-opus-5 1건",
+    );
+    expect(
+      within(card).getByRole("link", { name: "AI 모델" }).getAttribute("href"),
+    ).toBe("/settings/workspace/model-connections");
+    expect(await within(cardOf("seatTeams")).findByText("플랫폼")).toBeTruthy();
+    expect(within(cardOf("seatLevels")).getByText("10시간")).toBeTruthy();
+    // One read fills both cards, and an admin's page asks for no own limits.
+    expect(
+      api.calls.filter((call) => call.path === "/v1/usage/seat-time"),
+    ).toHaveLength(1);
+    expect(document.querySelector('[data-card="sessionLimits"]')).toBeNull();
   });
 
-  test("member는 자기 범위(scope=me)의 합계를 읽는다", async () => {
+  test("구성원은 세션 하나의 최대치를 보고, 자리 시간은 읽지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...withZeroed,
     });
-    await zeroedTable();
+    const card = await waitFor(() => cardOf("sessionLimits"));
+    expect(await within(card).findByText("$25.00")).toBeTruthy();
+    expect(within(card).getByText("없음")).toBeTruthy();
+    for (const id of ["review", "seatLevels", "seatTeams"])
+      expect(document.querySelector(`[data-card="${id}"]`)).toBeNull();
     expect(
-      new URLSearchParams(
-        api.calls.find((call) => call.path === "/v1/usage/summary")?.search,
-      ).get("scope"),
-    ).toBe("me");
+      api.calls.filter(
+        (call) =>
+          call.path === "/v1/usage/seat-time" ||
+          call.path === "/v1/usage/summary",
+      ),
+    ).toEqual([]);
   });
 
-  test("합계를 읽지 못하면 그 자리에서 다시 시도할 수 있다", async () => {
+  test("세션이 없던 기간에도 구성원은 최대치를, 어드민은 자리 시간을 본다", async () => {
+    setSystemTime(NOW);
+    const none = {
+      ...usageRoutes,
+      "GET /v1/usage/breakdown": () =>
+        json(200, { rows: [], totals: figures(0, "0") }),
+      "GET /v1/usage/series": () => {
+        const body = series("me", 30);
+        return json(200, {
+          ...body,
+          buckets: body.buckets.map((bucket) => ({
+            ...bucket,
+            session_count: 0,
+            cost_usd: "0",
+            token_count: 0,
+            run_seconds: 0,
+          })),
+        });
+      },
+    };
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...none,
+    });
+    expect(
+      await screen.findByText("이 기간에 시작한 세션이 없습니다."),
+    ).toBeTruthy();
+    expect(
+      await within(cardOf("sessionLimits")).findByText("$25.00"),
+    ).toBeTruthy();
+    cleanup();
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...none,
+    });
+    expect(
+      await screen.findByText("이 기간에 시작한 세션이 없습니다."),
+    ).toBeTruthy();
+    expect(await within(cardOf("seatTeams")).findByText("플랫폼")).toBeTruthy();
+  });
+
+  test("자리 시간을 읽지 못하면 두 카드에만 실패가 나오고, 한 번 다시 시도하면 둘 다 찬다", async () => {
+    setSystemTime(NOW);
+    let reads = 0;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...withZeroed,
+      "GET /v1/usage/seat-time": () => {
+        reads += 1;
+        return reads === 1
+          ? apiError(503, "UNAVAILABLE", "down", true)
+          : json(200, SEAT_TIME);
+      },
+    });
+    const retries = await screen.findAllByRole("button", { name: /다시 시도/ });
+    expect(
+      retries.map((button) =>
+        button.closest("[data-card]")?.getAttribute("data-card"),
+      ),
+    ).toEqual(["seatLevels", "seatTeams"]);
+    const user = await setupUser();
+    await user.click(retries[0] as HTMLElement);
+    expect(await within(cardOf("seatTeams")).findByText("플랫폼")).toBeTruthy();
+    expect(within(cardOf("seatLevels")).getByText("10시간")).toBeTruthy();
+    expect(reads).toBe(2);
+  });
+
+  test("빠진 호출을 읽지 못하면 그 자리에서 다시 시도할 수 있다", async () => {
     setSystemTime(NOW);
     let reads = 0;
     renderAt("/operations/usage", {
@@ -2529,15 +2604,14 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
           : withZeroed["GET /v1/usage/summary"]();
       },
     });
-    const section = (
-      await screen.findByRole("heading", { name: "관리자가 0원으로 바꾼 모델" })
-    ).closest("section");
-    if (section === null) throw new Error("no section");
+    const card = await review();
     const user = await setupUser();
     await user.click(
-      await within(section).findByRole("button", { name: /다시 시도/ }),
+      await within(card).findByRole("button", { name: /다시 시도/ }),
     );
-    expect(await zeroedTable()).toBeTruthy();
+    expect(
+      await within(card).findByText("어드민이 $0으로 바꾼 모델 호출 3건"),
+    ).toBeTruthy();
     expect(reads).toBe(2);
   });
 });
@@ -2624,6 +2698,7 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
           "/v1/usage/outcomes",
           "/v1/usage/people",
           "/v1/usage/summary",
+          "/v1/usage/seat-time",
         ]),
       ),
     );

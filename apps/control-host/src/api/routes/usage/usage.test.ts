@@ -81,6 +81,9 @@ const app = createApiApp({
           usagePeople: async () => {
             throw new Error("not read in these tests");
           },
+          usageSeatTime: async () => {
+            throw new Error("not read in these tests");
+          },
           usageTools: async () => {
             throw new Error("not read in these tests");
           },
@@ -112,6 +115,7 @@ test("refuses installation figures to a key that is not the installation's owner
     "/v1/usage/summary?scope=installation&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
+    "/v1/usage/seat-time?since=2026-10-01",
     "/v1/usage/tools?scope=installation&since=2026-10-01",
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
@@ -132,6 +136,7 @@ test("refuses the installation's limits, queue and people to any key, before the
     "/v1/limits",
     "/v1/execution-queue",
     "/v1/usage/people?since=2026-10-01",
+    "/v1/usage/seat-time?since=2026-10-01",
   ]) {
     const response = await app.request(path, { headers: keyHeaders });
     expect(response.status, path).toBe(403);
@@ -156,6 +161,25 @@ test("answers 400 for a summary query it cannot read", async () => {
     "scope=me&team_id=not-a-uuid&since=2026-10-01",
   ]) {
     const response = await app.request(`/v1/usage/summary?${query}`, {
+      headers,
+    });
+    expect(response.status, query).toBe(400);
+    expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
+      "BAD_REQUEST",
+    );
+  }
+});
+
+test("answers 400 for a seat time query it cannot read", async () => {
+  for (const query of [
+    "",
+    "since=2026-10-02&until=2026-10-01",
+    "since=2025-01-01&until=2026-10-01",
+    "since=2026-10-01&agent_id=not-a-uuid",
+    "since=2026-10-01&team_id=not-a-uuid",
+    "since=2026-10-01&scope=me",
+  ]) {
+    const response = await app.request(`/v1/usage/seat-time?${query}`, {
       headers,
     });
     expect(response.status, query).toBe(400);

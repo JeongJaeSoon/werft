@@ -146,7 +146,7 @@ describe("나눠 보기 카드", () => {
       count: 2,
       sessionCount: 2,
       tokenCount: 2000,
-      costUsd: 179,
+      costUsd: 190,
       conversationUsd: 11,
       totalUsd: 1100,
     });
@@ -164,8 +164,8 @@ describe("나눠 보기 카드", () => {
       .getByText("나머지 2개")
       .closest('[role="row"]') as HTMLElement;
     // ($179 + $11) of ($1,000 + $100).
-    expect(within(rest).getByText("비용 $179.00 · 전체의 17.3%")).toBeTruthy();
-    expect(within(rest).getByText("대화 $11.00")).toBeTruthy();
+    expect(within(rest).getByText("비용 $190.00 · 전체의 17.3%")).toBeTruthy();
+    expect(within(rest).getByText("그 가운데 대화 $11.00")).toBeTruthy();
     expect(within(rest).getByText("$11.00")).toBeTruthy();
   });
 

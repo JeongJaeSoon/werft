@@ -90,7 +90,7 @@ import {
   type UsageNarrow,
   usagePeriod,
 } from "./usage.tsx";
-import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
+import { CostReview, OwnSessionLimits, SeatTime } from "./usage-cost-cards.tsx";
 
 const USAGE_STALE_MS = 60_000;
 const USAGE_TRENDS: readonly UsageTrendKind[] = [
@@ -686,6 +686,11 @@ export function OperationsUsageScreen() {
       mix={shown?.models.error ? null : shown?.models.data?.totals}
     />
   );
+  const ownLimits = (
+    <UsageCell span={6}>
+      <OwnSessionLimits />
+    </UsageCell>
+  );
   return (
     <>
       <UsageFilters
@@ -725,6 +730,15 @@ export function OperationsUsageScreen() {
             <UsageCell span={12}>{totals}</UsageCell>
           </UsageGrid>
           <EmptyState title={t("operations.usageEmpty")} />
+          {/* Limits hold before a first session, and sessions from before
+              the period may hold seats in it. */}
+          <UsageGrid>
+            {filters.scope === "me" ? (
+              ownLimits
+            ) : (
+              <SeatTime since={since} until={until} narrow={narrow} />
+            )}
+          </UsageGrid>
         </div>
       ) : (
         <div
@@ -838,14 +852,16 @@ export function OperationsUsageScreen() {
                 }
               />
             </UsageCell>
-            <UsageCell span={12}>
-              <UsageAdminZeroed
-                scope={filters.scope}
-                since={since}
-                until={until}
-                narrow={narrow}
-              />
-            </UsageCell>
+            {filters.scope === "me" ? (
+              ownLimits
+            ) : (
+              <>
+                <UsageCell span={6}>
+                  <CostReview since={since} until={until} narrow={narrow} />
+                </UsageCell>
+                <SeatTime since={since} until={until} narrow={narrow} />
+              </>
+            )}
           </UsageGrid>
           <UsageBasis
             scope={shown?.scope ?? filters.scope}

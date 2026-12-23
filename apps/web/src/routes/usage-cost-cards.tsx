@@ -1,0 +1,126 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { unwrap } from "@werft-ai/client";
+import type {
+  MemberLimitsResponse,
+  UsageSeatTimeResponse,
+} from "@werft-ai/contracts";
+import { scopedKey } from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
+import {
+  CostReviewCard,
+  SeatTimeByLevelCard,
+  SeatTimeByTeamCard,
+  SessionLimitsCard,
+  UsageCell,
+} from "@werft-ai/react/components";
+import { linkVariants } from "@werft-ai/ui";
+import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  narrowKey,
+  narrowQuery,
+  type UsageNarrow,
+  usageSummaryQuery,
+} from "./usage.tsx";
+
+interface PeriodProps {
+  readonly since: string;
+  readonly until: string;
+  readonly narrow: UsageNarrow;
+}
+
+/** The workspace's calls the period's cost leaves out. */
+export function CostReview({ since, until, narrow }: PeriodProps) {
+  const { client } = useWerft();
+  // The previous period's figures stay until the new one's answer.
+  const summary = useQuery({
+    ...usageSummaryQuery(client, "installation", since, {
+      until,
+      ...(narrow.agent_id === undefined ? {} : { agentId: narrow.agent_id }),
+      ...(narrow.team_id === undefined ? {} : { teamId: narrow.team_id }),
+    }),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <CostReviewCard
+      summary={summary.data}
+      modelsLink={(children) => (
+        <Link
+          to="/settings/workspace/model-connections"
+          className={linkVariants()}
+        >
+          {children}
+        </Link>
+      )}
+      error={
+        summary.isError ? (
+          <LoadFailure
+            error={summary.error}
+            onRetry={() => void summary.refetch()}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** What one session of the reader's may use, which no other screen tells a member. */
+export function OwnSessionLimits() {
+  const { client } = useWerft();
+  const own = useQuery({
+    queryKey: scopedKey(client, "limits", "me"),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/limits", { params: { query: { scope: "me" } } }),
+      ) as Promise<MemberLimitsResponse>,
+    retry: false,
+  });
+  return (
+    <SessionLimitsCard
+      limits={own.data?.limits}
+      error={
+        own.isError ? (
+          <LoadFailure error={own.error} onRetry={() => void own.refetch()} />
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** Seat time by isolation level and by team, which only an admin may read. */
+export function SeatTime({ since, until, narrow }: PeriodProps) {
+  const { client } = useWerft();
+  const seats = useQuery({
+    queryKey: scopedKey(
+      client,
+      "usage-seat-time",
+      since,
+      until,
+      ...narrowKey(narrow),
+    ),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/seat-time", {
+          params: { query: { since, until, ...narrowQuery(narrow) } },
+        }),
+      ) as Promise<UsageSeatTimeResponse>,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const card = {
+    rows: seats.data?.rows,
+    error: seats.isError ? (
+      <LoadFailure error={seats.error} onRetry={() => void seats.refetch()} />
+    ) : undefined,
+  };
+  return (
+    <>
+      <UsageCell span={5}>
+        <SeatTimeByLevelCard {...card} />
+      </UsageCell>
+      <UsageCell span={7}>
+        <SeatTimeByTeamCard {...card} />
+      </UsageCell>
+    </>
+  );
+}

@@ -312,6 +312,19 @@
         "refreshed_at": "2026-12-16T05:06:00.000Z"
       }
     },
+    "/v1/usage/seat-time?since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
+        "rows": [
+          {"team":{"id":"00000000-0000-4000-8000-000300000001","name":"플랫폼 팀"},"isolation_level":"standard","agent_count":2,"seat_seconds":111600},
+          {"team":{"id":"00000000-0000-4000-8000-000300000002","name":"고객지원 팀"},"isolation_level":"standard","agent_count":1,"seat_seconds":64800},
+          {"team":{"id":"00000000-0000-4000-8000-000300000001","name":"플랫폼 팀"},"isolation_level":"highest","agent_count":1,"seat_seconds":32400},
+          {"team":{"id":"00000000-0000-4000-8000-000300000003","name":"문서 팀"},"isolation_level":"standard","agent_count":1,"seat_seconds":25200}
+        ]
+      }
+    },
     "/v1/usage/people?since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
       "status": 200,
       "json": {

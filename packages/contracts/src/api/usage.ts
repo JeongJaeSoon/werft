@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AGENT_IDS_MAX } from "../agents/agents.ts";
+import { securityLevelSchema } from "../agents/isolation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
@@ -516,6 +517,43 @@ export const usagePeopleResponseSchema = z
         .strict(),
     ),
     totals: usagePeopleFiguresSchema,
+  })
+  .strict();
+
+/** GET /v1/usage/seat-time: the period, narrowed as the people read is. */
+export const usageSeatTimeQuerySchema = usagePeriodQuerySchema
+  .omit({ scope: true })
+  .extend(usageNarrowQuerySchema.shape)
+  .superRefine(checkBoundedPeriod);
+
+/**
+ * How long the workspace's workers held an execution seat in the period, one
+ * row per managing team and isolation level, most time first. One seat held
+ * for an hour is 3,600 seconds. A seat taken before the period or still held
+ * at its end counts only its part inside. The launches of a cleaned-up
+ * session are gone, so a period longer than the cleanup keeps reads low.
+ */
+export const usageSeatTimeResponseSchema = z
+  .object({
+    period: z
+      .object({ since: timestampSchema, until: timestampSchema })
+      .strict(),
+    refreshed_at: timestampSchema,
+    rows: z.array(
+      z
+        .object({
+          // Null for the sessions of no agent.
+          team: z
+            .object({ id: z.uuid(), name: z.string() })
+            .strict()
+            .nullable(),
+          isolation_level: securityLevelSchema,
+          // The agents whose sessions held these seats.
+          agent_count: countSchema,
+          seat_seconds: countSchema,
+        })
+        .strict(),
+    ),
   })
   .strict();
 
@@ -1177,6 +1215,8 @@ export type UsageBreakdownResponse = z.infer<
 export type UsageConversationCost = z.infer<typeof usageConversationCostSchema>;
 export type UsagePeopleQuery = z.infer<typeof usagePeopleQuerySchema>;
 export type UsagePeopleResponse = z.infer<typeof usagePeopleResponseSchema>;
+export type UsageSeatTimeQuery = z.infer<typeof usageSeatTimeQuerySchema>;
+export type UsageSeatTimeResponse = z.infer<typeof usageSeatTimeResponseSchema>;
 export type UsageSeriesQuery = z.infer<typeof usageSeriesQuerySchema>;
 export type UsageSeriesResponse = z.infer<typeof usageSeriesResponseSchema>;
 export type UsageSummaryQuery = z.infer<typeof usageSummaryQuerySchema>;

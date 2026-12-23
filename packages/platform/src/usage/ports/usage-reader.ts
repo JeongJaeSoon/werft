@@ -3,6 +3,7 @@ import type {
   UsageBreakdownBy,
   UsageSeriesTopKind,
   UsageSeriesUnit,
+  WorkerRuntime,
 } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type {
@@ -361,6 +362,14 @@ export type UsagePeopleRecord = {
   totals: Omit<UsagePersonRecord, "userId" | "label">;
 };
 
+/** The time worker launches of one team's agents held a seat in one runtime. */
+export type UsageSeatTimeRow = {
+  team: { id: string; name: string } | null;
+  runtime: WorkerRuntime;
+  agentCount: number;
+  seatSeconds: number;
+};
+
 export type UsageBreakdownFiguresRecord = {
   sessionCount: number;
   inputTokens: number;
@@ -521,6 +530,14 @@ export interface UsageReader extends LimitsReader {
     reach: UsageNarrow,
     period: { since: Date; until?: Date },
   ): Promise<UsagePeopleRecord>;
+  /**
+   * The seats the owner's sessions held within [since, until), each cut at
+   * the period's ends; most time first.
+   */
+  usageSeatTime(
+    reach: UsageNarrow,
+    period: { since: Date; until?: Date },
+  ): Promise<{ until: Date; readAt: Date; rows: UsageSeatTimeRow[] }>;
   /** The most-called tools first, at most `limit` of them. */
   usageTools(
     filter: UsageSummaryFilter,

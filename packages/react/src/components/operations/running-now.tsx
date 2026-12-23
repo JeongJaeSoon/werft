@@ -8,7 +8,6 @@ import {
   Avatar,
   avatarInitials,
   KeyValueList,
-  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -24,14 +23,12 @@ import { useWerft } from "../../provider.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { SessionStatusLabel } from "../session/session-status-label.tsx";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
-import { Value } from "./placeholders.tsx";
+import { Rows, Value } from "./placeholders.tsx";
 import { lastMinutes, SEAT_SPAN_MINUTES } from "./queue-history.tsx";
 import type { QueueHistorySpan } from "./queue-history-messages.ts";
 import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
-
-const LOADING_ROWS = ["a", "b", "c"] as const;
 
 function Note({ children }: { readonly children: ReactNode }) {
   return (
@@ -39,37 +36,6 @@ function Note({ children }: { readonly children: ReactNode }) {
       {children}
     </Text>
   );
-}
-
-/** A table card's rows while they are read, or its words with none. */
-function Rows<T>({
-  items,
-  columns,
-  empty,
-  children,
-}: {
-  readonly items: readonly T[] | undefined;
-  readonly columns: number;
-  readonly empty: string;
-  readonly children: (item: T) => ReactNode;
-}) {
-  if (items === undefined)
-    return LOADING_ROWS.map((row) => (
-      <TableRow key={row}>
-        <TableCell colSpan={columns}>
-          <Skeleton decorative width="60%" height="1lh" />
-        </TableCell>
-      </TableRow>
-    ));
-  if (items.length === 0)
-    return (
-      <TableRow>
-        <TableCell colSpan={columns} className="text-muted-foreground">
-          {empty}
-        </TableCell>
-      </TableRow>
-    );
-  return items.map(children);
 }
 
 export interface QueueLineCardProps {
