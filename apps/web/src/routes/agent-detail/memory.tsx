@@ -50,7 +50,7 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
-import { refusalText, useRole } from "../../auth/guard.tsx";
+import { useRole } from "../../auth/guard.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -58,6 +58,7 @@ import {
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
+import { reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
@@ -450,9 +451,11 @@ function HeldTable({
                   variant="meta"
                   className="whitespace-normal wrap-anywhere"
                 >
-                  {t("agent.memory.held.erasedBy", {
-                    name: row.erased_by?.name ?? "",
-                  })}
+                  {row.erased_by
+                    ? t("agent.memory.held.erasedBy", {
+                        name: row.erased_by.name,
+                      })
+                    : t("agent.memory.held.erasedAtRestore")}
                 </Text>
                 <TableTime value={row.erased_at} locale={locale} />
               </RowLines>
@@ -522,7 +525,18 @@ function EraseRevision({
     },
     onError: (error) => {
       setConfirming(false);
-      setRefused(refusalText(t, error, "agent.manage", role));
+      setRefused(
+        reasonRefusal(
+          t,
+          error,
+          {
+            deletion_record_not_written: "agent.memory.held.eraseNotRecorded",
+            deletion_record_unconfirmed: "agent.memory.held.eraseUnconfirmed",
+          },
+          "agent.manage",
+          role,
+        ),
+      );
     },
   });
   return (

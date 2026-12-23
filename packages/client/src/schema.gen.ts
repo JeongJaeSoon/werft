@@ -5243,7 +5243,7 @@ export interface paths {
         put?: never;
         /**
          * Erase the text of an earlier revision of an agent's memory file
-         * @description Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.
+         * @description Erases the text of one revision of an agent's memory file that is not the file's current revision. Its body is overwritten in the database with nothing and its unmerged lines are dropped, so no read carries it again: `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` answers an empty `body`, and a harvest request a worker sends again is answered without it. The revision keeps its place: its number, time and author, and the hash of its body (never returned; a short body can still be confirmed by hashing a guess). `erased_at` and `erased_by` say when and who, here and in `GET /v1/agents/{id}/memory/held`, and one receipt `erase_memory_revision` records the erasure with the file's id and the revision number only. Asking again answers the first erasure and writes no second receipt. The file's current revision is refused with 409; a revision the agent's folder does not have is 404. The erasure is first recorded in the object store, so that it is made again when a database backup from before it is restored; the record names the file's id and the revision, never the text or the person. When the object store refuses that record, nothing is erased and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`. When the store does not answer within 4 seconds, or it is not known whether it has the record, the answer is the same 503 with `deletion_record_unconfirmed`: the text is still there, and the API erases it when it next starts if the record was stored. The same call can be sent again after either. An installation without an object store keeps no such record. `erased_by` is null when the text was erased again after a restore. What this does not reach: the records of the sessions that read the revision keep what the engine read (their events and checkpoints; deleting the session or its retention period removes them), the memory folder of an attempt running now keeps it until the attempt ends, and database backups, WAL and rows not yet vacuumed keep it until they are rotated. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -21660,7 +21660,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
-            };
+            } | null;
         };
         GetSlackInstructionsHeadResponse: {
             /** @constant */
@@ -58478,7 +58478,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The revision, with when and by whom its text was erased. */
+            /** @description The revision, with when and by whom its text was erased. `erased_by` is null for one erased again after a restore. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

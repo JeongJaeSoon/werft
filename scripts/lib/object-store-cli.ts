@@ -4,7 +4,7 @@
  * scripts run the same against the compose project's LocalStack and against
  * any S3-compatible store, AWS S3 included:
  *
- *   bun run scripts/lib/object-store-cli.ts download <dir>
+ *   bun run scripts/lib/object-store-cli.ts download <dir> [<prefix>]
  *   bun run scripts/lib/object-store-cli.ts check-target [--create] [--source-bucket <b>]
  *   bun run scripts/lib/object-store-cli.ts upload <dir> [<skip-keys-file>]
  *   bun run scripts/lib/object-store-cli.ts count
@@ -300,12 +300,13 @@ async function main(argv: readonly string[]): Promise<number> {
   const objects = createCheckpointObjectStore({ bucket, client });
   try {
     switch (command) {
-      // Every current object, key = path under <dir>. The pinned versions
-      // are checkpoint-pins-cli.ts capture's job afterwards.
+      // Every current object, or those under <prefix>, key = path under
+      // <dir>. The pinned versions are checkpoint-pins-cli.ts capture's job
+      // afterwards.
       case "download": {
-        const [dir] = args;
+        const [dir, prefix = ""] = args;
         if (!dir) return usage();
-        const keys = await objects.list("");
+        const keys = await objects.list(prefix);
         // Two keys one file name apart on a case-insensitive or
         // normalizing file system would leave one file for both.
         const folded = new Map<string, string>();
@@ -453,7 +454,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: object-store-cli.ts download <dir> | check-target [--create] [--source-bucket <b>] | upload <dir> [<skip-keys-file>] | count | versions | read <key> <version> <out> | create-only-check",
+    "usage: object-store-cli.ts download <dir> [<prefix>] | check-target [--create] [--source-bucket <b>] | upload <dir> [<skip-keys-file>] | count | versions | read <key> <version> <out> | create-only-check",
   );
   return 2;
 }
