@@ -107,7 +107,6 @@ export function InstallationLimits({
   // installation's.
   const memberRows: readonly Row[] = [
     [messages.memberSlots, none, notSet, messages.memberSlotsNote],
-    [messages.memberMonthlyCost, none, notSet, messages.memberMonthlyCostNote],
     [messages.memberOutputs, notMeasured, noLimit, messages.memberOutputsNote],
   ];
   const installationRows: readonly Row[] = [

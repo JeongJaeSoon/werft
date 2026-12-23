@@ -7,6 +7,7 @@ import {
   bash,
   deleteAtEnd,
   deleteMadeAgents,
+  E2E_BUDGET_USD,
   type ErrorBody,
   e2eEnv,
   e2eOwnerCookie,
@@ -420,6 +421,7 @@ beforeAll(async () => {
     slug: PROBE,
     name: PROBE,
     managing_team_id: team.body.team.id,
+    monthly_budget_usd: E2E_BUDGET_USD,
     card,
   });
   expect(created.status).toBe(201);

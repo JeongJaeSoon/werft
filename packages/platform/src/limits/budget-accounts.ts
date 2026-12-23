@@ -120,18 +120,19 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
   }
 }
 
-/** Either limit may be unset; a row with neither limits nothing. */
+/** A limit row's two parts; one that is unset limits nothing by itself. */
 export type BudgetLimit = { costUsd: number | null; tokens: number | null };
 
 /**
- * A person's own limit, whatever it says, wins over the workspace's limit
- * for every person; with neither the person has no limit.
+ * An agent's monthly budget, in dollars alone. With no row, or a row whose
+ * cost an older release left empty, it is 0. The tokens such a release may
+ * have saved beside it are not read.
  */
-export function personLimitOf(
-  own: BudgetLimit | null,
-  workspaceDefault: BudgetLimit | null,
-): BudgetLimit | null {
-  return own ?? workspaceDefault;
+export function agentBudgetOf(stored: Pick<BudgetLimit, "costUsd"> | null): {
+  costUsd: number;
+  tokens: null;
+} {
+  return { costUsd: stored?.costUsd ?? 0, tokens: null };
 }
 
 /** One account period as its row keeps it. */
@@ -146,9 +147,9 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
 /**
- * Whether an agent's budget, as read, takes its own work: not without
- * a limit, and not once a part of it has stopped that work. The judgment is
- * the one a reserve of nothing gets, read from the same account.
+ * Whether an agent's budget, as read, takes its own work: not once that work
+ * has stopped, which a budget of 0 always has. The judgment is the one a
+ * reserve of nothing gets, read from the same account.
  */
 export function budgetTakesAgentWork(
   read: Parameters<typeof agentWorkBudget>[0],
@@ -157,31 +158,28 @@ export function budgetTakesAgentWork(
 }
 
 /**
- * How a team's budget, as read, stands for the agent's own work: `takes` it,
- * `short` (a limit a part of which has stopped that work, which may pass),
- * or `none` (no account or no limit, which only a person sets).
+ * How an agent's budget, as read, stands for its own work: `takes` it,
+ * `short` (the month's use has stopped that work, which passes), or `none`
+ * (a budget of 0, which only a person raises).
  */
 export function agentWorkBudget(
   read: {
-    usage: Record<"costUsd" | "tokens", { agentStopped: boolean | null }>;
+    limit: { costUsd: number };
+    usage: { costUsd: { agentStopped: boolean } };
   } | null,
 ): "takes" | "short" | "none" {
-  if (read === null) return "none";
-  const stopped = [
-    read.usage.costUsd.agentStopped,
-    read.usage.tokens.agentStopped,
-  ];
-  if (stopped.every((part) => part === null)) return "none";
-  return stopped.includes(true) ? "short" : "takes";
+  if (read === null || read.limit.costUsd === 0) return "none";
+  return read.usage.costUsd.agentStopped ? "short" : "takes";
 }
 
 /**
- * Whether one more reserve fits. Without a limit (no account, or one with
- * no limit) only the agent's own work is refused: a person's and a key's
- * calls run and are recorded. With one, spent, held (an unknown end
- * included) and the new reserve together must stay under it, the predicate
- * the session limits use (limitsReached): a limit is reached once the sum
- * gets to it. Root kind `none` is held to ROOT_NONE_LIMIT_PERCENT of it.
+ * Whether one more reserve fits. Spent, held (an unknown end included) and the
+ * new reserve together must stay under the limit, the predicate the session
+ * limits use (limitsReached): a limit is reached once the sum gets to it, so
+ * a limit of 0 always is. Root kind `none` is held to
+ * ROOT_NONE_LIMIT_PERCENT of it. An agent always has a limit (agentBudgetOf);
+ * a call with none is charged to no agent, and there only work nobody asked
+ * for is refused.
  */
 export function admitsBudgetReserve(input: {
   rootKind: BudgetRootKind;
@@ -219,21 +217,42 @@ export function admitsBudgetReserve(input: {
 }
 
 /**
- * Why admitsBudgetReserve refused a reserve: what the account spent and holds
- * already reaches its line (`spent`), or only this call's reserve on top of
- * it does (`reserve`). The same sums; it judges nothing admitsBudgetReserve
- * does not.
+ * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), what
+ * the account spent and holds already reaches its line (`spent`), or only
+ * this call's reserve on top of it does (`reserve`). The same sums; it judges
+ * nothing admitsBudgetReserve does not.
  */
-export type BudgetRefusalReason = "spent" | "reserve";
+export type BudgetRefusalReason = "zero" | "spent" | "reserve";
 
 export function budgetRefusalReason(input: {
   rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
 }): BudgetRefusalReason {
+  if (input.limit?.costUsd === 0) return "zero";
   return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
     ? "reserve"
     : "spent";
+}
+
+/**
+ * What is left of the budget under the line a call of `rootKind` is held to,
+ * in USD: the amount a reserve admitsBudgetReserve refused did not fit in.
+ * Null with no dollar budget.
+ */
+export function budgetLeftUsd(input: {
+  rootKind: BudgetRootKind;
+  limit: BudgetLimit | null;
+  held: BudgetHeld | null;
+}): number | null {
+  const costUsd = input.limit?.costUsd ?? null;
+  if (costUsd === null) return null;
+  const percent = input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100;
+  const line = Math.floor((microsOf(costUsd) * percent) / 100);
+  const used =
+    microsOf(input.held?.spent.costUsd ?? 0) +
+    microsOf(input.held?.reserved.costUsd ?? 0);
+  return Math.max(0, line - used) / 1_000_000;
 }
 
 /** A cost at the ledger's scale (six decimals), as an integer. */

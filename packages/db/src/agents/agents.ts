@@ -76,6 +76,7 @@ import {
   dropWorkspaceMcpConnectionsOf,
   installDefaultsForNewAgent,
 } from "../extensions/index.ts";
+import { saveBudgetLimit, toStoredCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -87,23 +88,27 @@ import {
   agentVersions,
   apiKeys,
   extensionAttachments,
-  memberTeams,
   surfaceBindings,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { stopForDeletion } from "./agent-deletion.ts";
+import {
+  agentOf,
+  audienceLimited,
+  emergencyStopperName,
+  managingTeamName,
+} from "./agent-row.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
+import {
+  agentBudgetZero,
+  awaitingBudget,
+  readBudgetZeroReader,
+} from "./awaiting-budget.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
-type AgentRow = typeof agents.$inferSelect;
-
-/** The managing team's name beside an agents row; a deleted team keeps its name. */
-export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
-/** Beside an agents row: its managing team is not the holding team. */
-export const audienceLimited = sql<boolean>`exists (select 1 from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId} and not ${memberTeams.holdsUnassigned})`;
 type VersionRow = typeof agentVersions.$inferSelect;
 type ReleaseRow = typeof agentReleases.$inferSelect;
 
@@ -139,55 +144,6 @@ export async function releaseSuperseded(
     )
     .limit(1);
   return row !== undefined;
-}
-
-/** The name of who emergency-stopped the agent, beside an agents row. */
-export const emergencyStopperName = sql<string | null>`(
-  SELECT u.display_name FROM users u
-  WHERE u.id = ${agents.emergencyStoppedBy})`;
-
-export function agentOf(
-  row: AgentRow,
-  managingTeamName: string,
-  ownerless: boolean,
-  audienceLimited: boolean,
-  stopperName: string | null,
-): Agent {
-  return {
-    id: row.id,
-    workspace_id: row.workspaceId,
-    slug: row.slug,
-    name: row.name,
-    description: row.description,
-    managing_team_id: row.managingTeamId,
-    managing_team_name: managingTeamName,
-    audience_limited: audienceLimited,
-    status: row.status as Agent["status"],
-    emergency_stop:
-      row.emergencyStoppedAt === null || row.emergencyStopReason === null
-        ? null
-        : {
-            stopped_at: row.emergencyStoppedAt.toISOString(),
-            stopped_by:
-              row.emergencyStoppedBy === null || stopperName === null
-                ? null
-                : { user_id: row.emergencyStoppedBy, name: stopperName },
-            reason: row.emergencyStopReason,
-          },
-    active_release_id: row.activeReleaseId,
-    activation_revision: row.activationRevision,
-    auto_model_migration: false,
-    packages_enabled: row.packagesEnabled,
-    security_level: row.securityLevel as Agent["security_level"],
-    docker_policy: row.dockerPolicy as Agent["docker_policy"],
-    dm_enabled: row.dmEnabled,
-    model_migration_failure: null,
-    ownerless,
-    ownerless_since: row.ownerlessSince?.toISOString() ?? null,
-    created_by: row.createdBy,
-    created_at: row.createdAt.toISOString(),
-    updated_at: row.updatedAt.toISOString(),
-  };
 }
 
 function versionOf(row: VersionRow): AgentVersion {
@@ -325,6 +281,7 @@ async function detailOf(
       teamName: managingTeamName,
       audienceLimited,
       stopperName: emergencyStopperName,
+      awaitingBudget: awaitingBudget(),
       ownerless: ownerlessNow(db),
     })
     .from(agents)
@@ -352,6 +309,7 @@ async function detailOf(
       row.ownerless,
       row.audienceLimited,
       row.stopperName,
+      row.awaitingBudget,
     ),
     versions: versions.map(versionOf),
     releases,
@@ -554,6 +512,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           teamName: managingTeamName,
           audienceLimited,
           stopperName: emergencyStopperName,
+          awaitingBudget: awaitingBudget(),
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
@@ -579,6 +538,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             // only the agents whose settings the reader reads, so the rows
             // never tell anyone else which connection an agent runs on.
             query.ownerless === undefined ? undefined : ownerlessNow(db),
+            query.awaiting_budget === undefined ? undefined : agentBudgetZero,
             query.managing_team_id === undefined
               ? undefined
               : eq(agents.managingTeamId, query.managing_team_id),
@@ -611,6 +571,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             row.ownerless,
             row.audienceLimited,
             row.stopperName,
+            row.awaitingBudget,
           ),
         ),
         next_cursor:
@@ -637,6 +598,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           teamName: managingTeamName,
           audienceLimited,
           stopperName: emergencyStopperName,
+          awaitingBudget: awaitingBudget(),
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
@@ -675,6 +637,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           row.ownerless,
           row.audienceLimited,
           row.stopperName,
+          row.awaitingBudget,
         ),
         cursor: encodeCreatedAtCursor({
           created_at: row.cursorAt,
@@ -696,6 +659,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           draft: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${agents.activeReleaseId} is null))::int`,
           inactive: sql<number>`(count(*) filter (where ${agents.status} = 'archived' or (${agents.status} <> 'active' and ${agents.activeReleaseId} is not null)))::int`,
           ownerless: sql<number>`(count(*) filter (where ${ownerlessNow(db)}))::int`,
+          awaitingBudget: sql<number>`(count(*) filter (where ${agentBudgetZero}))::int`,
           slackInstalled: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${slackInstalledNow(db, workspaceId, agents.id)}))::int`,
         })
         .from(agents)
@@ -713,6 +677,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         draft: row?.draft ?? 0,
         inactive: row?.inactive ?? 0,
         ownerless: row?.ownerless ?? 0,
+        awaiting_budget: row?.awaitingBudget ?? 0,
         slack_installed: row?.slackInstalled ?? 0,
       };
     },
@@ -760,6 +725,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       return (row?.status as AgentStatus | undefined) ?? null;
     },
 
+    budgetZeroReader: (workspaceId, agentId, userId) =>
+      readBudgetZeroReader(db, workspaceId, agentId, userId),
+
     releaseSuperseded: (workspaceId, agentId, releaseId) =>
       releaseSuperseded(db, agentId, releaseId, workspaceId),
 
@@ -779,6 +747,10 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           ))
         ) {
           return { outcome: "actor_inactive" };
+        }
+        const budget = input.monthlyBudget;
+        if (budget && !roleHolds(role, "agent.budget.manage")) {
+          return { outcome: "outranked" };
         }
         // Locked as the managing-team rule's trigger locks it, before
         // managingTeamAllowed share-locks it (a second, stronger lock would
@@ -818,6 +790,15 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           })
           .returning({ id: agents.id });
         if (inserted.length === 0) return { outcome: "slug_taken" };
+        const budgetUsd = toStoredCost(budget?.costUsd ?? 0);
+        if (budgetUsd > 0) {
+          await saveBudgetLimit(
+            tx,
+            input.workspaceId,
+            { kind: "agent", agentId },
+            { costUsd: budgetUsd },
+          );
+        }
         await tx.insert(agentVersions).values({
           id: randomUUID(),
           agentId,
@@ -850,6 +831,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           agentId,
           result: {
             managing_team_id: input.managingTeam.id.toLowerCase(),
+            monthly_budget_usd: budgetUsd,
             default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },

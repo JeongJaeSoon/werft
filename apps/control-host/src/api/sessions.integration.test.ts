@@ -39,6 +39,7 @@ import {
   createSessionService,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { DEFAULT_AGENT_BUDGETS_SQL } from "@werft-ai/testkit/postgres";
 import { asc, count, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -120,6 +121,7 @@ integration("sessions API on PostgreSQL", () => {
         migrationsFolder: `${import.meta.dir}/../../../../packages/db/migrations`,
       });
     }
+    await pool.query(DEFAULT_AGENT_BUDGETS_SQL);
     const serviceWith = (limits: {
       storageLimitBytes: number;
       sessionCostLimitUsd: number;

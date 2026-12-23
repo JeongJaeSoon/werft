@@ -1,3 +1,4 @@
+export { agentCostsOf } from "./agent-costs.ts";
 export {
   lockAgentUsageForWrite,
   lockEditRight,
