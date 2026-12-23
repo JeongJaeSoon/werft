@@ -183,13 +183,14 @@ function worker(
   objects: MemoryCheckpointObjectStore,
   sleep?: () => Promise<void>,
   repositoryTransport: ((token: string) => string) | null = null,
+  info: (event: string, fields?: object) => void = () => {},
 ) {
   const preparer = new GitWorkspace(workspace, ["CLAUDE.md"]);
   const port = new SessionCheckpoints({
     fingerprint: () => runtime,
     gateway,
     logger: {
-      info: () => {},
+      info,
       warn: (event, fields) => console.log(event, fields),
       error: (event, fields) => console.log(event, fields),
     },
@@ -494,11 +495,11 @@ describe("a sealed volume of a repository session", () => {
   const nonce = "ab".repeat(32);
 
   /** A checkpointed volume left in place, sealed as the exit leaves it. */
-  async function sealed() {
+  async function sealed(tracked = "CLAUDE.md") {
     const objects = createMemoryCheckpointObjectStore();
     const gateway = new Gateway(true);
     const { port, preparer } = worker(gateway, objects);
-    await commit(other, { "CLAUDE.md": "rules\n" });
+    await commit(other, { [tracked]: "rules\n" });
     await git(other, "push", "--quiet", origin, "main");
     await preparer.prepare({
       descriptor: descriptor(),
@@ -519,9 +520,35 @@ describe("a sealed volume of a repository session", () => {
     return { from: { ...from, objects }, offer };
   }
 
-  async function reopen({ from, offer }: Awaited<ReturnType<typeof sealed>>) {
-    const gateway = new Gateway(true, () => planOf(from), from.ref);
-    const { port } = worker(gateway, from.objects);
+  /** `lost` names a later pointer the plan gives up on for the sealed one. */
+  async function reopen(
+    { from, offer }: Awaited<ReturnType<typeof sealed>>,
+    lost?: number,
+  ) {
+    const planned = () => {
+      const answer = planOf(from);
+      if (lost === undefined || answer.status !== "ready") return answer;
+      const skipped = [{ revision: lost, reason: "manifest gone" }];
+      return {
+        ...answer,
+        plan: {
+          ...answer.plan,
+          fallback: { pointer_revision: lost, skipped },
+        },
+      };
+    };
+    const gateway = new Gateway(true, planned, {
+      ...from.ref,
+      revision: lost ?? from.ref.revision,
+    });
+    const logged: unknown[] = [];
+    const { port } = worker(
+      gateway,
+      from.objects,
+      undefined,
+      null,
+      (_event, fields) => logged.push(fields),
+    );
     const claim = await claimOf(gateway, 2);
     const plan = await port.restorePlan(
       {
@@ -536,7 +563,7 @@ describe("a sealed volume of a repository session", () => {
       },
       signal(),
     );
-    return { gateway, port, plan };
+    return { gateway, port, plan, logged };
   }
 
   test("is taken as it is, its instructions from the remote and not the disk", async () => {
@@ -566,6 +593,43 @@ describe("a sealed volume of a repository session", () => {
     await reopen({
       ...volume,
       offer: { ...volume.offer, instructions_commit: undefined },
+    });
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+  });
+
+  test("is restored over where the instructions commit cannot be fetched", async () => {
+    // No instruction files, so the fingerprint cannot tell the commits apart.
+    const volume = await sealed("notes.txt");
+
+    const { logged } = await reopen({
+      ...volume,
+      offer: { ...volume.offer, instructions_commit: "f".repeat(40) },
+    });
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+    expect(logged).toContainEqual({
+      reason: "the instructions commit was not fetched",
+    });
+  });
+
+  test("is restored over where the restore falls back to it from a later one", async () => {
+    const volume = await sealed();
+
+    await reopen(volume, volume.from.ref.revision + 1);
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+  });
+
+  test("is restored over where the remote dropped the commit it builds on", async () => {
+    const volume = await sealed();
+    await rewriteRemote({ "new.txt": "rewritten\n" });
+    // Fetchable, so only the dropped base stands in the way.
+    const tip = (await git(other, "rev-parse", "HEAD")).trim();
+
+    await reopen({
+      ...volume,
+      offer: { ...volume.offer, instructions_commit: tip },
     });
 
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
