@@ -63,6 +63,52 @@ declare module "@tanstack/react-router" {
 export const workspaceMcpServersKey = (client: ApiClient) =>
   scopedKey(client, "workspace-mcp-servers");
 
+/**
+ * Whose sign-in the browser left for, when not the workspace's. Every
+ * subject's sign-in comes back to the one callback page, the address the
+ * server's client is registered for; this tab's mark tells it where to post.
+ */
+export type McpSignInSubject = { readonly kind: "agent"; readonly id: string };
+
+const signInMarkKey = (serverId: string) =>
+  `werft.mcpSignIn.${serverId.toLowerCase()}`;
+
+export function markMcpSignIn(
+  serverId: string,
+  subject: McpSignInSubject | null,
+): void {
+  try {
+    if (subject === null) sessionStorage.removeItem(signInMarkKey(serverId));
+    else
+      sessionStorage.setItem(signInMarkKey(serverId), JSON.stringify(subject));
+  } catch {
+    // Storage refused: the callback treats the sign-in as the workspace's.
+  }
+}
+
+/** The mark `markMcpSignIn` left for this server, or null. */
+export function mcpSignInOf(serverId: string): McpSignInSubject | null {
+  try {
+    const raw = sessionStorage.getItem(signInMarkKey(serverId));
+    if (raw === null) return null;
+    const value: unknown = JSON.parse(raw);
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "kind" in value &&
+      value.kind === "agent" &&
+      "id" in value &&
+      typeof value.id === "string" &&
+      /^[0-9a-f-]{36}$/i.test(value.id)
+    ) {
+      return { kind: "agent", id: value.id };
+    }
+  } catch {
+    // Unreadable: the workspace's.
+  }
+  return null;
+}
+
 export function workspaceMcpServersQuery(client: ApiClient) {
   return queryOptions({
     queryKey: workspaceMcpServersKey(client),
@@ -574,6 +620,7 @@ function ServerRow({
                   )}
                   onClick={() => {
                     onOutcome(null);
+                    markMcpSignIn(server.id, null);
                     start.mutate(undefined);
                   }}
                 >
@@ -938,7 +985,7 @@ function TakenBoxes<T extends string>({
   );
 }
 
-function TokenInput({
+export function TokenInput({
   label,
   name,
   hint,
