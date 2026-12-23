@@ -134,7 +134,10 @@ describe("the read tools' store on PostgreSQL", () => {
 
   const store = () => createPostgresConversationReadToolStore(db);
 
-  async function topicOf(conversationId: ConversationId, owner = agentId) {
+  async function topicOf(
+    conversationId: ConversationId,
+    owner: string = agentId,
+  ) {
     const id = conversationTopicIdSchema.parse(randomUUID());
     thread += 1;
     const [row] = await db
