@@ -182,6 +182,7 @@ export * from "./github/github-pins.ts";
 export * from "./github/github-settings.ts";
 export * from "./github/github-webhook-settings.ts";
 export * from "./github/mcp-egress.ts";
+export * from "./inbound/index.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/budget-unknown.ts";
 export * from "./limits/conversation-calls.ts";

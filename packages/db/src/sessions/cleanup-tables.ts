@@ -46,6 +46,8 @@ export const SESSION_TABLES_ON_PURGE = {
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // What set the agent moving, with no text; its turn is kept too.
+  inbound_events: "keep",
   // Operator notice: its session ids are a JSON array, not a key.
   // What was decided for the session, with the launch it was used for named
   // by id alone: the launch row goes with the purge, the plan stays.

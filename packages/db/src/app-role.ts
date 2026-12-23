@@ -117,6 +117,7 @@ const AUDIT_TABLES: readonly {
   { table: "egress_accesses", after: null },
   { table: "launch_plans", after: null },
   { table: "slack_uninstall_purges", after: null },
+  { table: "inbound_events", after: null },
 ];
 /**
  * What settling a receipt writes: what became of the operation and when.

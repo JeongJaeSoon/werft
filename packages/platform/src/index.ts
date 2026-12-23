@@ -185,6 +185,7 @@ export * from "./conversations/follow-up-tool.ts";
 export * from "./conversations/follow-up-turns.ts";
 export * from "./conversations/task-proposal-console-start.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
+export * from "./inbound/ports/inbound-event-store.ts";
 export type { LookAroundProposalStanding } from "./routines/look-around-rules.ts";
 export * from "./routines/look-around-stop.ts";
 export * from "./routines/ports/look-around-stop-store.ts";

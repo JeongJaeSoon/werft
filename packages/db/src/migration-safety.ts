@@ -43,6 +43,7 @@ export const GROWING_TABLES: readonly string[] = [
   "executions",
   "github_workflow_dispatches",
   "idempotency_keys",
+  "inbound_events",
   "judgment_batches",
   "launch_plans",
   "mcp_account_asks",
