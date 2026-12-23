@@ -400,7 +400,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
   test("기본 브랜치의 저장을 두 번 눌러도 한 번만 보낸다", async () => {
     const { api } = renderAt(
       PATH,
-      routes({ [`PATCH ${LIST}/api`]: () => new Promise<Response>(() => {}) }),
+      routes({ [`PATCH ${LIST}/api`]: () => json(500, {}) }),
     );
     const { user, sheet } = await openSheet();
     await user.click(
