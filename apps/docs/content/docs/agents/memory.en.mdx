@@ -69,7 +69,7 @@ When two sessions edit the same file from the same base revision, the server per
 
 Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
 
-- **Console**: **Not taken into memory** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
+- **Console**: **Not written down** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
 - **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).
 
 Paths are stored sanitized up to 200 characters (longer paths truncate and drop `.md`, displayed with `…`). Control, format, line-separator, and non-UTF-8 bytes are written as `%XX` (directories end with `/`; `%` in non-UTF-8 names becomes `%25`, while `%` in valid UTF-8 stays as-is), and the UI renders format characters by name such as `⟨U+202E⟩`. File sizes are not stored. Size-refusal rows set API `cause` as below (other reasons have `null`):
@@ -84,7 +84,7 @@ Paths are stored sanitized up to 200 characters (longer paths truncate and drop 
 
 Revisions held apart for line alignment (`held_apart`) and revisions quarantined for instruction-like text or hidden characters (`instructions`) are stored outside `.memory`. Read permissions match refused records, and revisions cannot be promoted into `.memory` from here.
 
-- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and, for a session you can see, the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
+- **Console**: Held revisions appear in the same **Not written down** table on the **Memory** tab, with their path, reason, and time. Click **View text** to read one revision and, for a session you can see, follow the link to its turn (format characters display as names like `⟨U+202E⟩`).
 - **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
 
 <a id="옛-판-내용-지우기" />
@@ -92,7 +92,7 @@ Revisions held apart for line alignment (`held_apart`) and revisions quarantined
 
 Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
 
-1. In the **Held outside the folder** table on the agent's **Memory** tab, click **Erase text** (console screen only).
+1. In the **Not written down** table on the agent's **Memory** tab, click **Delete** on the row (console screen only).
 2. Review what remains after erasure and confirm.
 
 Erasing overwrites the body and unmerged content with empty values in the database, writes a receipt, displays who erased it and when, and strips the text from future harvest retries. The following still retain traces:

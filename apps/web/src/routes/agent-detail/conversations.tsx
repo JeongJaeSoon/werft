@@ -44,7 +44,11 @@ import {
   useCursorPage,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
   TurnDetailDialog,
@@ -252,8 +256,6 @@ export function ConversationsTab({
   );
 }
 
-const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
-
 const short = (id: string) => id.slice(0, 8);
 
 function TurnTable({
@@ -349,12 +351,12 @@ function TurnTable({
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={WRAPPED}
+                  className={WRAPPED_CELL}
                   data-label={column.requester}
                 >
                   {requesterLabel(t, row, nameOf)}
                 </TableCell>
-                <TableCell keepOnPhone className={WRAPPED}>
+                <TableCell keepOnPhone className={WRAPPED_CELL}>
                   <RowLines>
                     <StatusText
                       status={STATE_DOT[row.state]}
@@ -411,7 +413,7 @@ function TurnTable({
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={WRAPPED}
+                  className={WRAPPED_CELL}
                   data-label={column.place}
                 >
                   <RowLines>

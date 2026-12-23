@@ -57,7 +57,11 @@ import { useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { reasonRefusal } from "../../components/refusal.ts";
-import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
@@ -400,9 +404,6 @@ function refusedRow(t: Translate, row: Refusal, key: string): NotWrittenRow {
   };
 }
 
-// A reason is a sentence and a path has no spaces: both wrap.
-const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
-
 function NotWrittenTable({
   agentId,
   rows,
@@ -435,7 +436,7 @@ function NotWrittenTable({
         <TableBody>
           {rows.map(({ key, at, firstAt, path, reason, held }) => (
             <TableRow key={key} className={PHONE_ROW}>
-              <TableCell keepOnPhone className={WRAPPED}>
+              <TableCell keepOnPhone className={WRAPPED_CELL}>
                 <Text
                   as="span"
                   dir="ltr"
@@ -446,10 +447,10 @@ function NotWrittenTable({
                   {path}
                 </Text>
               </TableCell>
-              <TableCell keepOnPhone className={WRAPPED}>
+              <TableCell keepOnPhone className={WRAPPED_CELL}>
                 {reason}
               </TableCell>
-              <TableCell className={PHONE_LINE}>
+              <TableCell keepOnPhone className={PHONE_LINE}>
                 <RowLines>
                   <TableTime value={at} locale={locale} />
                   {firstAt ? (
@@ -460,7 +461,11 @@ function NotWrittenTable({
                   ) : null}
                 </RowLines>
               </TableCell>
-              <TableCell keepOnPhone variant="actions" className={PHONE_LINE}>
+              <TableCell
+                keepOnPhone={held !== undefined}
+                variant="actions"
+                className={PHONE_LINE}
+              >
                 {held === undefined ? null : held.erased_at ? (
                   <RowLines>
                     <Text

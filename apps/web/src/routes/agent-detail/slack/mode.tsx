@@ -84,6 +84,7 @@ export function SlackConversationMode({
   const held = (value: Rollout) => value === "on" && stored === "off";
   return (
     <SettingRow
+      stackOnPhone={canChange}
       title={title}
       description={t("agentSlack.mode.hint")}
       meta={

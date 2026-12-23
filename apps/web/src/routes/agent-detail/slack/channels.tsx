@@ -52,7 +52,11 @@ import {
   useManagesAgent,
 } from "../../../components/agent-access.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
-import { PHONE_LINE, PHONE_ROW } from "../../../components/stacked-cells.ts";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../../components/stacked-cells.ts";
 import type { Notify } from "../../../components/toast.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
@@ -848,7 +852,7 @@ export function SlackChannels({
                           </TableCell>
                           <TableCell
                             keepOnPhone
-                            className={`${PHONE_LINE} whitespace-normal`}
+                            className={WRAPPED_CELL}
                             data-label={t("agentSlack.listen.column")}
                           >
                             <ListenCell

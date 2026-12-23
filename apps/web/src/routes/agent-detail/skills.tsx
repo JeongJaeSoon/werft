@@ -44,6 +44,7 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { SkillSourceIcon } from "../../components/skill-source.tsx";
+import { PHONE_LINE } from "../../components/stacked-cells.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { FormDialog } from "../settings-entries.tsx";
@@ -307,7 +308,7 @@ function SkillRow({
       ? t(unavailable.note)
       : null;
   return (
-    <TableRow>
+    <TableRow className="max-md:flex-wrap max-md:gap-y-1">
       <TableCell summary={what}>
         <span className="flex min-w-0 items-center gap-2">
           {version ? <SkillSourceIcon source={version.source} /> : null}
@@ -327,7 +328,11 @@ function SkillRow({
           </Text>
         ) : null}
       </TableCell>
-      <TableCell>
+      <TableCell
+        keepOnPhone={true}
+        data-label={t("agentSkills.version")}
+        className={`${PHONE_LINE} max-md:order-last max-md:group-data-[stack]/table:pl-[var(--werft-space-4)]`}
+      >
         <VersionChoice
           item={item}
           skill={manages && !locked && on ? skill : undefined}

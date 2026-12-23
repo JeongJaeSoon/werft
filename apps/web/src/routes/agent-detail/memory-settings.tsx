@@ -111,6 +111,7 @@ export function MemorySettings({
   return (
     <RowList variant="joined" aria-label={title}>
       <SettingRow
+        stackOnPhone
         title={title}
         description={`${t(`memoryAccess.help.${value}`)} ${t("memoryAccess.agent.hint")}`}
         meta={

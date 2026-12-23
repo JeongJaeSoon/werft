@@ -10,7 +10,7 @@ export const agentSettingsKo = {
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
   "agentCard.language.hint":
-    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 이 설정을 쓰면 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 따릅니다.",
+    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다.",
   "agentCard.model": "모델",
   "agentCard.modelHint": "고른 연결이 제공하는 모델 중에서 고릅니다",
   "agent.noActive": "없음",
@@ -91,7 +91,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "Reply language",
   "agentCard.language.followUser": "Follow the user's language",
   "agentCard.language.hint":
-    "Follow the user's language answers in whatever language the person writes. A chosen language is always used, even when the person writes in another one. Once these settings are in use, new sessions follow it at once and sessions under way from their next turn.",
+    "Follow the user's language answers in whatever language the person writes. A chosen language is always used, even when the person writes in another one.",
   "agentCard.model": "Model",
   "agentCard.modelHint": "Choose among the models the chosen connection offers",
   "agent.noActive": "None",
@@ -176,7 +176,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "回答言語",
   "agentCard.language.followUser": "ユーザーの言語に合わせる",
   "agentCard.language.hint":
-    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。この設定を使うと、新しいセッションはすぐに、未完了のセッションは次のターンから従います。",
+    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。",
   "agentCard.model": "モデル",
   "agentCard.modelHint": "選んだ接続が提供するモデルから選びます",
   "agent.noActive": "なし",

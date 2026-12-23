@@ -29,7 +29,11 @@ import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
-import { PHONE_LINE, PHONE_ROW } from "../../../components/stacked-cells.ts";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../../components/stacked-cells.ts";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import {
   proposalResultLabel,
@@ -49,7 +53,6 @@ import {
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
-const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
 const NUMBER = `${PHONE_LINE} max-md:text-left`;
 
 /**
@@ -280,7 +283,7 @@ function RecentJudgments({
               </TableCell>
               <TableCell
                 keepOnPhone
-                className={WRAPPED}
+                className={WRAPPED_CELL}
                 data-label={t("slack.channelColumn")}
               >
                 {nameOf(item.channel_id)}
@@ -300,7 +303,7 @@ function RecentJudgments({
               </TableCell>
               <TableCell
                 keepOnPhone
-                className={WRAPPED}
+                className={WRAPPED_CELL}
                 data-label={t("slack.judgments.reason")}
               >
                 {t(REASON_LABEL[item.reason])}
@@ -308,7 +311,7 @@ function RecentJudgments({
               {outcome ? (
                 <TableCell
                   keepOnPhone
-                  className={WRAPPED}
+                  className={WRAPPED_CELL}
                   data-label={t("slack.judgments.answer")}
                 >
                   {item.proposal
@@ -509,7 +512,7 @@ export function SlackAllJudgments({
                       key={`${channel.slack_team_id}:${channel.channel_id}`}
                       className={PHONE_ROW}
                     >
-                      <TableCell className={WRAPPED}>
+                      <TableCell className={WRAPPED_CELL}>
                         <Text as="span" weight="medium">
                           {nameOf(channel.channel_id)}
                         </Text>
@@ -561,7 +564,7 @@ export function SlackAllJudgments({
                           speak: channel.speak,
                         })}
                       </TableCell>
-                      <TableCell keepOnPhone className={WRAPPED}>
+                      <TableCell keepOnPhone className={WRAPPED_CELL}>
                         <span className="flex flex-wrap gap-1">
                           {channel.reasons.map((reason) => (
                             <Badge key={reason.reason} variant="gray">
