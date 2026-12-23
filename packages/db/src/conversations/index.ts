@@ -122,6 +122,7 @@ export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,
   proposalStateOfTurn,
+  reopenAbandonedTaskProposal,
   taskProposalStateOfTurn,
   turnProposal,
   withdrawForThreadWork,
