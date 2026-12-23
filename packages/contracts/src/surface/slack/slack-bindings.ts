@@ -211,9 +211,10 @@ export const SLACK_BINDING_MESSAGES = {
     "외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없어요",
   agentAccountSharingUnknown:
     "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
-  agentAccountGuest: "게스트가 있는 채널에서는 에이전트 계정을 켤 수 없어요",
+  agentAccountGuest:
+    "게스트나 다른 조직 사람이 있는 채널에서는 에이전트 계정을 켤 수 없어요",
   agentAccountGuestUnknown:
-    "Slack에서 이 채널에 게스트가 있는지 확인하지 못해 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
+    "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
 } as const;
 /** The `details.reason_code` sent with each of those messages. */
 export const SLACK_BINDING_REASON_CODES = {

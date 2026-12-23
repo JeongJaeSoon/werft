@@ -1,6 +1,6 @@
 {
-  "id": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
-  "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
+  "id": "d557a90b-289c-4146-b5eb-fd43606b8f25",
+  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5877,6 +5877,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'repository'"
+        },
+        "agent_account_public_channels": {
+          "name": "agent_account_public_channels",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "auto_model_migration": {
           "name": "auto_model_migration",
@@ -33247,6 +33254,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'deny'"
+        },
+        "agent_account": {
+          "name": "agent_account",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_account_guest_paused_at": {
+          "name": "agent_account_guest_paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",

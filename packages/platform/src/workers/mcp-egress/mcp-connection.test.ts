@@ -53,6 +53,7 @@ const state: WorkspaceMcpSessionState = {
   turnId: "7",
   place: "internal",
   requesterSlackKind: null,
+  attemptRequesters: "inside",
   actor: null,
   routine: null,
 };
@@ -277,9 +278,11 @@ describe("whose connection a workspace MCP call goes out on", () => {
     });
   });
 
-  test("a guest's turn and a channel shared with another organization reach no server on either account", async () => {
+  test("work refused for who asked or for its place reaches no server on either account", async () => {
     for (const over of [
       { requesterSlackKind: "guest" },
+      { requesterSlackKind: "member", attemptRequesters: "outside" },
+      { attemptRequesters: "none" },
       { place: "external" },
     ] as const) {
       const at = world(over);

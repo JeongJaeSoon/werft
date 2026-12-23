@@ -289,12 +289,13 @@ export const slackEn = {
   "slack.agentAccount.sharingUnknown":
     "Slack didn't say whether another organization shares this channel, so it wasn't turned on. Try again shortly.",
   "slack.agentAccount.guest":
-    "The agent's account can't be turned on in a channel with a guest in it.",
+    "The agent's account can't be turned on in a channel with a guest or someone from another organization in it.",
   "slack.agentAccount.guestUnknown":
-    "Slack didn't say whether a guest is in this channel, so it wasn't turned on. Try again shortly.",
-  "slack.agentAccount.paused": "Paused: a guest joined",
+    "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.paused":
+    "Paused: a guest or someone from another organization joined",
   "slack.agentAccount.pausedAt":
-    "Paused since {at}. You can turn it back on once no guests are left",
+    "Paused since {at}. You can turn it back on once every guest and everyone from another organization has left",
   "slack.agentAccount.resume": "Turn back on",
   "slack.agentAccount.resumeOf":
     "Turn the agent's account back on in {channel}",
