@@ -14,7 +14,6 @@ import type {
   SchedulerStore,
   SessionBudget,
   Setting,
-  WarmLaunchStore,
   WorkerImageRefusal,
   WorkspaceTtls,
 } from "@werft-ai/platform";
@@ -59,6 +58,7 @@ import {
   afterRoomReturn,
   awaitingLaunch,
   confirmExecutionGone,
+  countSeats,
   detachedReclaimable,
   detachedSince,
   expireOverdueTerminations,
@@ -180,7 +180,7 @@ export function createPostgresSchedulerStore(
   db: Database,
   sources: WorkerSources,
   options: PostgresSchedulerStoreOptions,
-): SchedulerStore & WarmLaunchStore {
+): SchedulerStore {
   const nonceTtlMs = options.nonceTtlMs ?? DEFAULT_NONCE_TTL_MS;
   const budgetNow = () => readSetting(options.sessionBudget);
   const confirmGone = confirmExecutionGone(db, sources, {
@@ -190,7 +190,7 @@ export function createPostgresSchedulerStore(
     ...turnYieldStore(db),
     ...seatHandoverStore(db),
     ...launchPlanStore(db, budgetNow),
-    ...warmLaunchStore(db, budgetNow),
+    ...warmLaunchStore(db),
     ...reservationStore(db, sources, {
       budgetNow,
       ...(options.logger ? { logger: options.logger } : {}),
@@ -198,14 +198,10 @@ export function createPostgresSchedulerStore(
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
-      const [active] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(workerLaunches)
-        .where(holdsExecutionSlot());
-      const activeExecutionCount = active?.count ?? 0;
+      const seats = await countSeats(db);
       if (limit <= 0) {
         return {
-          activeExecutionCount,
+          ...seats,
           waiting: [],
           owners: [],
           truncated: false,
@@ -224,10 +220,10 @@ export function createPostgresSchedulerStore(
         excluding,
         eligible,
         longWork,
-        personFirst: Math.max(personFirst ?? 0, handedOver),
+        personFirst: Math.max(personFirst ?? 0, handedOver + seats.warm),
       };
       return {
-        activeExecutionCount,
+        ...seats,
         ...(await readLineFacts(db, line)),
         handedOver,
       };

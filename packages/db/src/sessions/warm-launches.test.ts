@@ -161,14 +161,6 @@ describe("reserveWarm", () => {
     });
   });
 
-  test("is refused while a session that could launch is in line", async () => {
-    const waiting = await sessionInLine();
-    expect(await reserveWarm()).toBeNull();
-
-    await reserveFor(waiting);
-    expect(await reserveWarm()).not.toBeNull();
-  });
-
   test("is refused past the warm seats, and with none", async () => {
     expect(await reserveWarm({ warmSeats: 0 })).toBeNull();
     expect(await reserveWarm({ warmSeats: 1 })).not.toBeNull();

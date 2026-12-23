@@ -32,6 +32,20 @@ export function bootGeneration(launch: {
 }
 
 /**
+ * The warm seats a setting or a store said, as a count of seats: none for a
+ * value that is not a finite number of zero or more, and whole seats only.
+ * The side that starts and gives them and the side that asks for handovers
+ * both count by it: a NaN or negative count would leave the seats on their
+ * way back uncounted and ask workers anyway, and an infinite one would seat
+ * every person and ask none.
+ */
+export function warmSeats(count: number | undefined): number {
+  return count !== undefined && Number.isFinite(count) && count > 0
+    ? Math.floor(count)
+    : 0;
+}
+
+/**
  * A launch for a worker started ahead of any session. Until a session is
  * given it is a launch row and a resource, not an execution slot.
  */
@@ -59,6 +73,21 @@ export type StoredWarmLaunch = {
   runtime: WorkerRuntime;
 };
 
+/** A warm launch no session was given, as a pass judges whether it stays. */
+export type StandingWarmLaunch = StoredWarmLaunch & {
+  /** It was asked to go (`retireWarm`), and its resource is not confirmed gone. */
+  asked: boolean;
+  /** Its worker can still claim: it holds a credential whose time is not up. */
+  claimable: boolean;
+  /**
+   * Its worker failed to start or exited, and it keeps its warm seat until
+   * then so none is started in its place; `over` once that time has passed.
+   */
+  failed: "waiting" | "over" | null;
+  /** The provider had no room for it when a pass last looked. */
+  waitsForRoom: boolean;
+};
+
 /** `reserveLaunch`'s input for a worker already up; no slot limit holds it. */
 export type GiveWarmInput = Omit<
   ReserveLaunchInput,
@@ -68,11 +97,13 @@ export type GiveWarmInput = Omit<
 /** The scheduler store's part that keeps warm launches. */
 export interface WarmLaunchStore {
   /**
-   * Commits a warm launch, or returns null when the warm seats are full, a
-   * session in line could launch instead, or no execution slot is free.
-   * Takes no execution slot.
+   * Commits a warm launch, or returns null when the warm seats are full or no
+   * execution slot is free. Takes no execution slot. A pass asks only once it
+   * read the line to its end: what could launch in the free slot has.
    */
   reserveWarm(input: ReserveWarmInput): Promise<StoredWarmLaunch | null>;
+  /** The warm launches of `backend` no session was given, oldest first. */
+  standingWarm(backend: ExecutionBackendKind): Promise<StandingWarmLaunch[]>;
   /**
    * Gives the session a warm launch that runs exactly what this input and the
    * session's plan ask for, in place of `reserveLaunch` and under its checks.

@@ -40,6 +40,8 @@ import type {
   ReplaceReason,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
+import { warmSeats } from "./ports/warm-launch-store.ts";
+import { keepWarmSeats, markGiven } from "./warm-pass.ts";
 import {
   imageIdentity,
   imagesOfEngine,
@@ -873,6 +875,15 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     }
     return available;
   };
+  // What a launch on the image is reserved with, pinned to this pass's limits.
+  const shapeOf = ({ image, runtime }: PinnedImage) => ({
+    image,
+    ...(runtime === undefined ? {} : { imageRuntime: runtime }),
+    resources:
+      ctx.workerLimits === null
+        ? options.resources
+        : { ...options.resources, workerLimits: ctx.workerLimits },
+  });
   // The image this session launches on; null when it waits this pass.
   // Without `hold` it is only judged, for a session no slot is free for:
   // nothing is written or reported of it.
@@ -923,6 +934,11 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       summary.orphansUnresolved.length -
       summary.orphansStopping.length,
   );
+  // Workers up with no session, given in line order beside the slots: with
+  // none free too. The first page of the line holds everyone a warm seat goes
+  // to, so the line is never read on for them.
+  let warm = warmSeats(demand.warm);
+  const warmUnfit = new Set<string>();
   // Once every slot is taken the line is read on only to count the sessions
   // that would launch in a slot an idle worker or a turn waiting on a person
   // gave back, as many as all of them together could give.
@@ -963,7 +979,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     // So are the ones a handover gave back for a waiting person, and the
     // warm seats the store says it could give.
     let entrusted = demand.entrusted;
-    let personFirst = (demand.handedOver ?? 0) + (demand.warm ?? 0);
+    let personFirst = (demand.handedOver ?? 0) + warm;
     for (;;) {
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
@@ -1002,7 +1018,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
   let settled: PromiseSettledResult<Started>[] = [];
   try {
     for await (const { sessionId, owner, source } of eligible()) {
-      if (free <= 0 && (await stillToCount()) <= 0) break;
+      if (free <= 0 && (await stillToCount()) <= 0 && warm <= 0) break;
       if (free > 0) await ctx.starts.room();
       // A start that threw (the lock lost, a write failed), this step's or
       // step 1's: nothing more is reserved under it.
@@ -1026,7 +1042,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       lock.throwIfAborted();
       const chosen = await imageFor(sessionId, images, free > 0);
       if (chosen === null) continue;
-      if (free <= 0) {
+      if (free <= 0 && warm <= 0) {
         if (!returnedForRoom.has(sessionId)) blocked += 1;
         continue;
       }
@@ -1034,24 +1050,39 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
         images.retracted.length === 0
           ? undefined
           : (await retractedImagesOf(ctx)).pinned;
-      lock.throwIfAborted();
-      const stored = await store.reserveLaunch({
+      const reservation = {
         backend: backend.kind,
-        image: chosen.image,
-        ...(chosen.runtime === undefined
-          ? {}
-          : { imageRuntime: chosen.runtime }),
+        ...shapeOf(chosen),
         ...(retractedImages === undefined ? {} : { retractedImages }),
         now: now(),
-        // Pinned to this pass's limits; the pass reserves nothing without them.
-        resources:
-          ctx.workerLimits === null
-            ? options.resources
-            : { ...options.resources, workerLimits: ctx.workerLimits },
         // The runtime is the session's plan's, read in the reservation.
         launchPlan: { installed: options.installedIsolation },
         sessionId,
         queue: { owner, source },
+      };
+      lock.throwIfAborted();
+      if (warm > 0) {
+        const given = await store.giveWarm(reservation);
+        if (given !== null) {
+          warm -= 1;
+          free = Math.max(0, free - 1);
+          summary.warmGiven.push(refOf(given));
+          logger.info("Session given a worker started ahead", {
+            ...fieldsOf(refOf(given)),
+            session_id: sessionId,
+          });
+          ctx.starts.send(markGiven(ctx, given));
+          continue;
+        }
+        warmUnfit.add(sessionId);
+        lock.throwIfAborted();
+      }
+      if (free <= 0) {
+        if (!returnedForRoom.has(sessionId)) blocked += 1;
+        continue;
+      }
+      const stored = await store.reserveLaunch({
+        ...reservation,
         slotLimit: options.slotLimit,
       });
       if (stored === null) continue;
@@ -1111,6 +1142,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     parking,
     ownerSharePercent,
     long,
+    warmUnfit,
     launchable: async (sessionId: string) => {
       if (images === undefined) images = await pinnedImages();
       if (images === null) return false;
@@ -1123,5 +1155,24 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
   // Last, after the cheaper ways to a slot: what an idle worker, a parking
   // turn or a handover gives back counts as room on its way.
   await requestYields(ctx, line);
-  return Math.max(0, now().getTime() - roomFrom);
+  const roomMs = Math.max(0, now().getTime() - roomFrom);
+  const standing = demand.warmStanding ?? 0;
+  // With no warm seats and none standing the pass asks nothing for them.
+  if ((ctx.warmSeats ?? 0) === 0 && standing === 0) return roomMs;
+  if (images === undefined) images = await pinnedImages();
+  const [current] = images?.pinned ?? [];
+  await keepWarmSeats(ctx, {
+    standing,
+    shape:
+      current === undefined || images?.refused.includes(current)
+        ? null
+        : {
+            ...shapeOf(current),
+            runtime: options.installedIsolation.standard
+              ? "standard"
+              : "default",
+          },
+    lineDone: free > 0 && !cut,
+  });
+  return roomMs;
 }

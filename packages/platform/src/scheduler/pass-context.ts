@@ -11,6 +11,7 @@ import type {
   ExecutionRef,
   LaunchIntent,
   TerminateOptions,
+  WarmLaunchIntent,
   WorkerLimits,
 } from "./ports/execution-backend.ts";
 import {
@@ -24,7 +25,10 @@ import type {
   SchedulerStore,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
-import { bootGeneration } from "./ports/warm-launch-store.ts";
+import {
+  bootGeneration,
+  type StoredWarmLaunch,
+} from "./ports/warm-launch-store.ts";
 
 export { messageOf } from "@werft-ai/runtime-core";
 
@@ -33,6 +37,7 @@ export type PassContext = {
   backend: ExecutionBackend;
   drainDeadlineMs: number;
   intentOf: (stored: StoredLaunchIntent, attempt: number) => LaunchIntent;
+  warmIntentOf: (stored: StoredWarmLaunch) => WarmLaunchIntent;
   launchFailureLimit: number;
   /** Aborted once the pass lock is lost; see `PassLock`. */
   lock: AbortSignal;
@@ -45,6 +50,11 @@ export type PassContext = {
   stopDeadlineMs: number;
   store: SchedulerStore;
   summary: SchedulerRunSummary;
+  /**
+   * The workers this pass keeps started ahead of any session, as whole seats;
+   * null when the read failed.
+   */
+  warmSeats: number | null;
   /**
    * The worker limits a launch reserved this pass is pinned to, read once
    * at its start; null when none are set or the read failed.

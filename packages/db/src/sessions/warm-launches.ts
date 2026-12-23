@@ -1,20 +1,15 @@
 import { randomUUID } from "node:crypto";
-import type { SessionBudget, WarmLaunchStore } from "@werft-ai/platform";
+import type { WorkerRuntime } from "@werft-ai/contracts";
+import type { StandingWarmLaunch, WarmLaunchStore } from "@werft-ai/platform";
 import {
   parseExecutionResources,
   WARM_BOOT_GENERATION,
 } from "@werft-ai/platform";
-import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  executions,
-  sessions,
-  unassignedSessions,
-  workerLaunches,
-} from "../schema.ts";
+import { executions, workerLaunches } from "../schema.ts";
 import { launchRuntimeColumns } from "./launch-binding.ts";
-import { awaitingLaunch } from "./line-facts.ts";
 
 /** A warm launch no session was given. The one place that says so. */
 function unassignedWarm(): SQL {
@@ -22,12 +17,14 @@ function unassignedWarm(): SQL {
 }
 
 /**
- * One a session may be given now: wanted, and with a credential its worker
- * can still claim by.
+ * One a session may be given now: wanted, with a credential its worker can
+ * still claim by, and not waiting for a node with room, where the session
+ * would wait with it.
  */
 export function giveableWarm(): SQL {
   return sql`(${unassignedWarm()} AND ${workerLaunches.nonceHash} IS NOT NULL
     AND ${workerLaunches.nonceExpiresAt} > ${DB_NOW}
+    AND ${workerLaunches.capacityWaitSince} IS NULL
     AND EXISTS (SELECT 1 FROM ${executions}
       WHERE ${executions.id} = ${workerLaunches.executionId}
         AND ${executions.desiredState} = 'running'))`;
@@ -43,6 +40,27 @@ export function holdsExecutionSlot(): SQL {
     isNull(workerLaunches.slotReleasedAt),
     sql`NOT ${unassignedWarm()}`,
   ) as SQL;
+}
+
+/**
+ * The slots held, the warm launches standing and the ones a session may be
+ * given, counted in one read: a pass with no warm seats asks nothing more
+ * than it did for the slots alone.
+ */
+export async function countSeats(db: Database): Promise<{
+  activeExecutionCount: number;
+  warm: number;
+  warmStanding: number;
+}> {
+  const [counts] = await db
+    .select({
+      activeExecutionCount: sql<number>`(count(*) FILTER (WHERE ${holdsExecutionSlot()}))::int`,
+      warm: sql<number>`(count(*) FILTER (WHERE ${giveableWarm()}))::int`,
+      warmStanding: sql<number>`(count(*) FILTER (WHERE ${unassignedWarm()}))::int`,
+    })
+    .from(workerLaunches)
+    .where(isNull(workerLaunches.slotReleasedAt));
+  return counts ?? { activeExecutionCount: 0, warm: 0, warmStanding: 0 };
 }
 
 /**
@@ -66,11 +84,9 @@ const countOf = async (tx: Database, condition: SQL): Promise<number> => {
 /** The part that keeps warm launches while no session is given. */
 export function warmLaunchStore(
   db: Database,
-  budgetNow: () => Promise<SessionBudget>,
 ): Omit<WarmLaunchStore, "giveWarm"> {
   return {
     async reserveWarm(input) {
-      const budget = await budgetNow();
       return db.transaction(async (tx) => {
         await lockLaunchReservations(tx);
         if ((await countOf(tx, unassignedWarm())) >= input.warmSeats) {
@@ -79,14 +95,6 @@ export function warmLaunchStore(
         if ((await countOf(tx, holdsExecutionSlot())) >= input.slotLimit) {
           return null;
         }
-        // A session that could launch takes the node's room first.
-        const [waiting] = await tx
-          .select({ one: sql`1` })
-          .from(unassignedSessions)
-          .innerJoin(sessions, eq(sessions.id, unassignedSessions.sessionId))
-          .where(awaitingLaunch(tx, budget))
-          .limit(1);
-        if (waiting) return null;
         const launch = {
           executionId: `exec-${randomUUID()}`,
           operationId: randomUUID(),
@@ -117,6 +125,38 @@ export function warmLaunchStore(
         });
         return launch;
       });
+    },
+
+    async standingWarm(backend) {
+      const rows = await db
+        .select({
+          asked: sql<boolean>`${executions.desiredState} = 'terminated'`,
+          claimable: sql<boolean>`COALESCE(${workerLaunches.nonceHash} IS NOT NULL AND ${workerLaunches.nonceExpiresAt} > ${DB_NOW}, false)`,
+          executionId: workerLaunches.executionId,
+          failed: sql<
+            StandingWarmLaunch["failed"]
+          >`CASE WHEN ${workerLaunches.launchRetryAt} > ${DB_NOW} THEN 'waiting' WHEN ${workerLaunches.launchRetryAt} IS NOT NULL THEN 'over' END`,
+          image: workerLaunches.image,
+          operationId: executions.launchOperationId,
+          resources: workerLaunches.resources,
+          runtime: workerLaunches.runtime,
+          waitsForRoom: sql<boolean>`${workerLaunches.capacityWaitSince} IS NOT NULL`,
+        })
+        .from(workerLaunches)
+        .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+        .where(and(unassignedWarm(), eq(workerLaunches.backend, backend)))
+        .orderBy(
+          asc(workerLaunches.slotReservedAt),
+          asc(workerLaunches.executionId),
+        );
+      // `reserveWarm`, the one writer of these rows, fills all four.
+      return rows.map((row) => ({
+        ...row,
+        image: row.image as string,
+        operationId: row.operationId as string,
+        resources: parseExecutionResources(row.resources),
+        runtime: row.runtime as WorkerRuntime,
+      }));
     },
 
     async retireWarm(executionId) {

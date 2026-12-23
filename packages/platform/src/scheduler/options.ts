@@ -96,6 +96,14 @@ export const LAUNCH_PASS_INTERVALS = 2;
  */
 export const LAUNCH_STARTS_AT_ONCE = 4;
 
+/**
+ * How long a warm launch that failed keeps its warm seat before another is
+ * started in its place: a worker that dies at once would otherwise be started
+ * again on every pass. As long as a bootstrap credential lives, which is how
+ * often one that does not fail is started anew.
+ */
+export const WARM_RETRY_MS = 10 * 60_000;
+
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
 
@@ -280,6 +288,13 @@ export type SchedulerOptions = {
   workerIdleSec?: Setting<number>;
   slotLimit: number;
   /**
+   * How many workers a pass keeps started ahead of any session, beside the
+   * slots, read once per pass; left out, none. A backend without `ensureWarm`
+   * keeps none. While a read fails none is started and none taken down for
+   * being one too many.
+   */
+  warmSeats?: Setting<number>;
+  /**
    * The percent of the slots from which an owner runs many (`ownerThreshold`),
    * read once per pass; left
    * out, `SEAT_RULES.ownerSharePercent`. While a read fails nothing is
@@ -377,6 +392,17 @@ export type SchedulerRunSummary = {
   /** Sessions passed over: no listed image runs their engine. */
   waitingForEngine: string[];
   launched: ExecutionRef[];
+  /** Launches a session took over from a worker started ahead of it. */
+  warmGiven: ExecutionRef[];
+  /** Workers started ahead of any session. */
+  warmStarted: ExecutionRef[];
+  /**
+   * Workers started ahead whose start failed or that exited with no session.
+   * Not a fault of the pass: each session still launches on its own.
+   */
+  warmFailed: ExecutionRef[];
+  /** Workers started ahead asked to go with no session given. */
+  warmRetired: ExecutionRef[];
   /**
    * true when the pass stopped launching at its time (`passIntervalMs`) with
    * slots still free and sessions still in line. Not a fault and not in the

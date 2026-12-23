@@ -43,6 +43,7 @@ import type {
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
 import { replace, teardown } from "./replace.ts";
+import { markGiven } from "./warm-pass.ts";
 
 // The worker's error line for a claim answered with a 403 that is not the
 // gateway's. What answered follows only from a worker that relays it; an
@@ -172,6 +173,9 @@ async function stillRunning(
   );
   for (const execution of active) {
     const resource = listed.get(keyOf(resourceRefOf(execution)));
+    if (execution.warm && resource?.sessionId === null) {
+      await markGiven(ctx, execution);
+    }
     if (
       resource == null ||
       resource.state !== "running" ||
