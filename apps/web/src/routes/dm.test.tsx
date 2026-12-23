@@ -417,6 +417,13 @@ describe("웹 DM 화면", () => {
       ],
       [
         message({
+          turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
+        }),
+        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 에이전트 관리자에게 월 예산을 올려 달라고 하세요. 월 예산 올리기",
+        true,
+      ],
+      [
+        message({
           turns: [
             ended("budget", {
               budget_short: true,

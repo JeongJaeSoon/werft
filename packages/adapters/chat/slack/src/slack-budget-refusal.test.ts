@@ -84,11 +84,11 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   const reserved = (
     locale: "ko" | "en" | "ja",
     reserveCost?: string,
-    budgetTellable: boolean | undefined = true,
+    budgetTellable: boolean | null = true,
   ) =>
     turn(1, {
       locale,
-      budgetTellable,
+      ...(budgetTellable === null ? {} : { budgetTellable }),
       budgetRefusal: {
         owner: "team",
         first: true,
@@ -106,9 +106,12 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   expect(await textOf(reserved("ja", "2.867200"))).toEqual([
     "このエージェントの今月の予算が足りないため、モデルを呼び出しませんでした。エージェントの管理者に月間予算を上げてもらってください",
   ]);
-  expect(await textOf(reserved("ko", "2.867200", false))).toEqual([
-    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
-  ]);
+  // Not said whether it may be is as told it may not.
+  for (const tellable of [false, null]) {
+    expect(await textOf(reserved("ko", "2.867200", tellable))).toEqual([
+      "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
+    ]);
+  }
   // A session's notice names no mention: its task is already someone's request.
   expect((await textOf(reserved("en", "2.867200")))[0]).not.toContain(
     "Mention",

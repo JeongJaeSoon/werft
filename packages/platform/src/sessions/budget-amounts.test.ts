@@ -1,7 +1,20 @@
 import { expect, test } from "bun:test";
 import { BUDGET_SHORT_EVENT_MESSAGE, type SseEvent } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
+import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { seesBudgetAmounts, withoutBudgetAmounts } from "./budget-amounts.ts";
+
+test("a refusal an older image kept tells its cost with nothing said of what was left", () => {
+  expect(
+    budgetAccountAttention({ owner: "agent", reserveCostUsd: 2.8672 }, true),
+  ).toEqual({
+    code: "BUDGET_EXCEEDED",
+    reason: expect.any(String),
+    budget_owner: "agent",
+    budget_short: true,
+    budget_reserve_cost_usd: "2.867200",
+  });
+});
 
 test("who may read the agent's budget is asked for its amounts; with no agent, who may read the workspace's", async () => {
   const asked: unknown[] = [];
