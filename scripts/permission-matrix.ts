@@ -28,15 +28,15 @@ import {
 
 export const LOCALES = ["ko", "en", "ja"] as const;
 export type Locale = (typeof LOCALES)[number];
-export type Cell = "yes" | "if" | "no" | "owner";
+export type Cell = "yes" | "if" | "no" | "primary";
 export const CELL_WORDS: Record<Locale, Record<Cell, string>> = {
-  ko: { yes: "예", if: "조건부", no: "—", owner: "프라이머리 오너만" },
-  en: { yes: "Yes", if: "Conditional", no: "—", owner: "Primary owner only" },
+  ko: { yes: "예", if: "조건부", no: "—", primary: "프라이머리 오너만" },
+  en: { yes: "Yes", if: "Conditional", no: "—", primary: "Primary owner only" },
   ja: {
     yes: "はい",
     if: "条件付き",
     no: "—",
-    owner: "プライマリーオーナーのみ",
+    primary: "プライマリーオーナーのみ",
   },
 };
 
@@ -57,7 +57,7 @@ export async function across(
   person: Person,
   worlds: readonly World[],
   ask: (person: Person, world: World) => Promise<string>,
-): Promise<Exclude<Cell, "owner">> {
+): Promise<Exclude<Cell, "primary">> {
   const answers = await Promise.all(worlds.map((world) => ask(person, world)));
   const allowed = answers.filter((answer) => answer === "ok").length;
   return allowed === 0 ? "no" : allowed === worlds.length ? "yes" : "if";
@@ -122,7 +122,7 @@ export async function actionCells(
     );
   const admin = await cell("admin");
   return [
-    admin === "no" && (await cell("primary")) !== "no" ? "owner" : admin,
+    admin === "no" && (await cell("primary")) !== "no" ? "primary" : admin,
     await cell("agent_admin"),
     await cell("outside"),
     ASSIGNABLE_ACTIONS.has(action) ? "yes" : "no",
