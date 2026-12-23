@@ -406,7 +406,7 @@ esac
         args: "--allow-missing-deletions",
       });
       expect(allowed.stderr).toMatch(
-        /warning — going on without the original bucket's deletion records: agent memory deleted after .* may come back/,
+        /warning — going on without the original bucket's deletion records: agent memory deleted since the backup may come back/,
       );
       expect(allowed.exitCode).toBe(0);
     },

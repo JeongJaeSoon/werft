@@ -151,7 +151,7 @@ read_deletions() (
 if ! read_deletions; then
   [ "$ALLOW_MISSING_DELETIONS" = 1 ] \
     || die "the deletion records of the original bucket $SOURCE_BUCKET could not be read, so agent memory deleted since the backup would come back; nothing was started. Make that bucket readable, or pass --allow-missing-deletions to restore without them"
-  log "restore: warning — going on without the original bucket's deletion records: agent memory deleted after $(jq -r '.created_at // "the backup"' "$MANIFEST") may come back"
+  log "restore: warning — going on without the original bucket's deletion records: agent memory deleted since the backup may come back"
 fi
 
 # The fresh postgres must create the database the dump was taken from, not
