@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RuntimeStart } from "@werft-ai/runtime-core";
 
 import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
+import { FOLLOW_USER_LANGUAGE } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
 function start(
@@ -97,7 +98,29 @@ describe("the answer language", () => {
     },
   );
 
+  test("following the person adds the sentence to the system prompt, and nothing to settings", () => {
+    const base = start(undefined, [{ text: "Platform paragraph." }]);
+    const config = claudeStartConfig(
+      { ...base, config: { ...base.config, followUserLanguage: true } },
+      deps,
+    );
+    expect(config.appendSystemPrompt).toBe(
+      `Platform paragraph.\n\n${FOLLOW_USER_LANGUAGE}`,
+    );
+    const { settings } = buildSdkOptions(config, {
+      onPermission: async () => ({ behavior: "allow" }),
+    });
+    expect(settings).not.toHaveProperty("language");
+  });
+
   test("is outside the checkpoint fingerprint: a session resumes on a worker with or without it", () => {
+    const base = start();
+    expect(
+      claudeRuntimeModule.fingerprint(
+        { ...base, config: { ...base.config, followUserLanguage: true } },
+        2,
+      ),
+    ).toEqual(claudeRuntimeModule.fingerprint(base, 2));
     for (const scheme of [1, 2]) {
       const without = claudeRuntimeModule.fingerprint(start(), scheme);
       for (const language of ["ko", "en", "ja"] as const) {
