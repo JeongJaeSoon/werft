@@ -25,9 +25,10 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. The rollback and list steps need one
 #                        release on both sides and run only without it.
-#                        Web DM turns are sent all through the upgrade; each
-#                        sent while the runtimes are replaced must be answered
-#                        once.
+#                        Web DM turns are sent all through the upgrade and a
+#                        restart of the egress proxies after it; each sent
+#                        while the runtimes or those proxies are replaced must
+#                        be answered once.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the runtime and egress proxy Pods, if given
@@ -520,6 +521,18 @@ if [ -n "$FROM_RELEASE" ]; then
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
   pass
 
+  # Both proxies are this checkout's now: a stopping one lets the calls under
+  # way finish, so nothing sent while they are replaced is lost.
+  step "DM turns are answered while the egress proxies are replaced"
+  echo proxy_again >"$work/dm-phase"
+  old_proxies="$(k get pods -l app.kubernetes.io/component=egress-proxy -o name)"
+  k rollout restart "deploy/${fullname}-egress-proxy" >/dev/null
+  k rollout status "deploy/${fullname}-egress-proxy" --timeout=600s
+  # A replaced Pod is still finishing its calls when the rollout is done.
+  # shellcheck disable=SC2086
+  k wait --for=delete $old_proxies --timeout=200s
+  pass
+
   step "DM turns are answered while the conversation runtimes roll one by one"
   touch "$work/dm-stop"
   wait "$traffic_pid" || fail "the DM sender stopped early"
@@ -551,20 +564,23 @@ if [ -n "$FROM_RELEASE" ]; then
          not_started: map(select(.not_started != null)) | length,
          ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add // {})}' "$work/dm-turns.jsonl"
   }
-  for phase in proxy control workers; do
+  for phase in proxy control workers proxy_again; do
     echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
   done
   echo "DM turns in all: $(tally_of "")"
   # Every message that took anything but one turn, and each turn a runtime failed.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
-  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed' "$work"/pod-*.log || true
+  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
   [ -z "${UPGRADE_EVIDENCE_DIR:-}" ] || cp "$work"/dm-* "$work"/pod-*.log "$UPGRADE_EVIDENCE_DIR"/
-  # The worker phase replaces the runtimes and nothing else. A replaced egress
-  # proxy cuts the model calls under way, so the counts of the earlier phases
-  # are not judged; a turn lost with its runtime fails in any phase.
+  # The worker phase replaces the runtimes and nothing else. The release's egress
+  # proxy may cut the model calls under way, so the counts of the first two
+  # phases are not judged; a turn lost with its runtime fails in any phase.
   tally="$(tally_of workers)"
   jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
     fail "a DM sent while the runtimes rolled was not answered exactly once: ${tally}"
+  tally="$(tally_of proxy_again)"
+  jq -e '.sent >= 5 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
+    fail "a DM sent while the egress proxies were replaced was not answered exactly once: ${tally}"
   tally="$(tally_of "")"
   jq -e '.answered_twice == 0 and ((.ends.lease_expired // 0) + (.ends.not_taken // 0)) == 0' <<<"$tally" >/dev/null ||
     fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
