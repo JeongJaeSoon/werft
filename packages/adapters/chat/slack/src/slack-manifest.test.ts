@@ -278,29 +278,52 @@ describe("how an exported agent app manifest differs from this build's", () => {
 
   test("the manifest this build sends is current, in any order", () => {
     const manifest = built();
-    expect(agentManifestDrift(manifest)).toBe("current");
+    expect(agentManifestDrift(manifest)).toEqual({ state: "current" });
     manifest.settings.event_subscriptions?.bot_events.reverse();
     manifest.oauth_config.scopes.bot.reverse();
-    expect(agentManifestDrift(manifest)).toBe("current");
+    expect(agentManifestDrift(manifest)).toEqual({ state: "current" });
   });
 
-  test("an event more or fewer is an events-only change", () => {
+  test("an event more or fewer is corrected with the scopes as they are", () => {
     const fewer = built();
     fewer.settings.event_subscriptions?.bot_events.pop();
-    expect(agentManifestDrift(fewer)).toBe("events");
     const more = loose();
     more.settings.event_subscriptions.bot_events.push("reaction_added");
-    expect(agentManifestDrift(more)).toBe("events");
+    for (const manifest of [fewer, more])
+      expect(agentManifestDrift(manifest)).toEqual({
+        state: "events",
+        send: {
+          botScopes: [...BOT_SCOPES],
+          botEvents: [...SLACK_AGENT_BOT_EVENTS],
+        },
+      });
   });
 
-  test("a scope more or fewer is never sent on its own, events changed or not", () => {
-    const fewer = built();
-    fewer.oauth_config.scopes.bot.pop();
-    fewer.settings.event_subscriptions?.bot_events.pop();
-    expect(agentManifestDrift(fewer)).toBe("scopes");
+  test("a scope fewer waits for a person, and one more is not taken back", () => {
+    const fewer = loose();
+    const { scopes } = fewer.oauth_config;
+    scopes.bot = scopes.bot.filter((scope) => scope !== "im:write");
+    expect(agentManifestDrift(fewer)).toEqual({ state: "scopes" });
+    // The events of the features it holds go all the same, without the scope.
+    fewer.settings.event_subscriptions.bot_events.pop();
+    expect(agentManifestDrift(fewer)).toEqual({
+      state: "events",
+      send: { botScopes: scopes.bot, botEvents: [...SLACK_AGENT_BOT_EVENTS] },
+    });
     const more = loose();
     more.oauth_config.scopes.bot.push("reactions:read");
-    expect(agentManifestDrift(more)).toBe("scopes");
+    expect(agentManifestDrift(more)).toEqual({ state: "current" });
+  });
+
+  test("a scope in the manifest that was never granted brings no events", () => {
+    const manifest = loose();
+    manifest.settings.event_subscriptions.bot_events.pop();
+    const drift = (botScopes: readonly string[]) =>
+      agentManifestDrift(manifest, { botScopes }).state;
+    expect(drift(BOT_SCOPES)).toBe("events");
+    expect(drift(BOT_SCOPES.filter((s) => s !== "groups:write"))).toBe(
+      "current",
+    );
   });
 
   test("user scopes an admin added are a scope change, events changed or not", () => {
@@ -309,19 +332,21 @@ describe("how an exported agent app manifest differs from this build's", () => {
     };
     withUser.oauth_config.scopes.user = ["search:read"];
     withUser.settings.event_subscriptions.bot_events.pop();
-    expect(agentManifestDrift(withUser)).toBe("scopes");
+    expect(agentManifestDrift(withUser).state).toBe("scopes");
     withUser.oauth_config.scopes.user = [];
-    expect(agentManifestDrift(withUser)).toBe("events");
+    expect(agentManifestDrift(withUser).state).toBe("events");
   });
 
   test("an app Finalize has not subscribed, and what is no manifest, are told apart", () => {
     const { event_subscriptions: _, ...settings } = built().settings;
-    expect(agentManifestDrift({ ...built(), settings })).toBe("unsubscribed");
-    expect(agentManifestDrift(null)).toBe("unreadable");
+    expect(agentManifestDrift({ ...built(), settings }).state).toBe(
+      "unsubscribed",
+    );
+    expect(agentManifestDrift(null).state).toBe("unreadable");
     expect(
       agentManifestDrift({
         settings: { event_subscriptions: { bot_events: 1 } },
-      }),
+      }).state,
     ).toBe("unreadable");
   });
 });

@@ -496,7 +496,6 @@ export function wireSlackServices(
     finalize: composeSlackFinalize(
       createSlackEventsFinalize({
         apps,
-        agents: appStore,
         publicUrl: deps.eventsPublicUrl,
       }),
       deps.welcome.finalize,

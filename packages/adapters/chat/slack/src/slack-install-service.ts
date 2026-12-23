@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import {
-  BOT_SCOPES,
   type CompleteSlackInstallRequest,
   type CompleteSlackInstallResponse,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   type SlackFinalizeWarning,
   type StartSlackInstallResponse,
+  slackAppPermissions,
 } from "@werft-ai/contracts";
 import {
   type AgentIdentityStore,
@@ -302,6 +302,7 @@ export function createSlackInstallService(deps: {
           clientId: app.clientId,
           redirectUrl: app.redirectUrl,
           state,
+          app,
         }),
         expires_at: expiresAt.toISOString(),
       };
@@ -363,7 +364,7 @@ export function createSlackInstallService(deps: {
       if (grant.appId !== appId) throw rejected("app");
       if (grant.enterpriseInstall) throw rejected("enterprise");
       if (grant.teamId !== state.teamId) throw rejected("team");
-      const missing = BOT_SCOPES.filter(
+      const missing = slackAppPermissions(app).botScopes.filter(
         (scope) => !grant.scopes.includes(scope),
       );
       if (missing.length > 0) {

@@ -1,9 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { dmModeOf } from "../agents/index.ts";
 
-/** The scope `conversations.open` needs to open a person's DM with the app. */
-export const SLACK_DM_OPEN_SCOPE = "im:write";
-
 /**
  * Joins the agent's own Slack app as `a` and its install in the team
  * `on.teamId` names, not revoked, as `inst`: the only way Slack can carry
@@ -19,12 +16,6 @@ export function agentAppInstallJoin(on: {
         JOIN slack_installations inst ON inst.app_id = a.app_id
           AND inst.team_id = ${on.teamId} AND inst.status <> 'revoked'`;
 }
-
-/**
- * Whether the app `agentAppInstallJoin` joined as `a` holds the grant to
- * open a DM: an admin approved it, which a scope the manifest asks for is not.
- */
-export const agentAppDmOpenGranted = sql`COALESCE(${SLACK_DM_OPEN_SCOPE} = ANY (a.bot_scopes), false)`;
 
 /** Whether the agent's app is installed, not revoked, in one of `teams`. */
 export function agentInstalledIn(on: {

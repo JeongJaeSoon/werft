@@ -39,13 +39,12 @@ export {
 } from "./m1-judgments.ts";
 export { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
+export { slackAppCanSql } from "./slack-app-features.ts";
 export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";
 export { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 export {
-  agentAppDmOpenGranted,
   agentAppInstallJoin,
   agentInstalledIn,
-  SLACK_DM_OPEN_SCOPE,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";

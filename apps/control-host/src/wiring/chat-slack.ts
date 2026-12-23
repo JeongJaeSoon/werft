@@ -58,7 +58,6 @@ export {
   readIntroductionChannel,
   readOwnReply,
   SLACK_API_URL,
-  SLACK_REACTION_SCOPE,
   type SlackAppService,
   type SlackAudienceCache,
   type SlackChannelMembers,

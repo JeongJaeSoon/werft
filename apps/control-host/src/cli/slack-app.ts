@@ -269,7 +269,6 @@ async function finalize(
   const publicUrl = await eventsBase();
   const result = await wireSlackCliEventsFinalize({
     apps: wireSlackCliAppService(deps),
-    agents: deps.apps,
     publicUrl: async () => publicUrl,
   })({ workspaceId: app.workspaceId, agentId, slackAppId: app.id });
   const warnings = result.warnings.map((warning) => warning.code);

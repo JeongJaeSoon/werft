@@ -12,17 +12,17 @@ import {
   createSlackInteractionService,
   createSlackSigningSecrets,
   SLACK_REACTION_NAME,
-  SLACK_REACTION_SCOPE,
   type SlackInstalled,
   type SlackInteractionDeps,
-  slackAppGrants,
 } from "@werft-ai/chat-slack";
 import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
   BOT_SCOPES,
   SLACK_AGENT_BOT_EVENTS,
+  SLACK_FEATURES,
   SLACK_INTERACTION_ACTIONS,
   scopesForRole,
+  slackAppCan,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -140,7 +140,6 @@ integration(
                   record,
                   createSlackEventsFinalize({
                     apps: appService,
-                    agents: apps,
                     publicUrl: async () => publicUrl,
                   }),
                 ),
@@ -591,7 +590,7 @@ integration(
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             app_id: appId,
-            remove: [SLACK_REACTION_SCOPE],
+            remove: SLACK_FEATURES.reactions.scopes,
           }),
         },
       );
@@ -623,15 +622,15 @@ integration(
       expect(app).toMatchObject({
         slack_app: { state: "created" },
         manifest_sync: { error: null },
-        reauthorization: { missing_scopes: [SLACK_REACTION_SCOPE] },
+        reauthorization: { missing_scopes: ["reactions:write"] },
       });
       const [row] = await db
         .select()
         .from(slackApps)
         .where(eq(slackApps.id, setup.slackAppId));
       if (!row) throw new Error("no app");
-      expect(slackAppGrants(row, SLACK_REACTION_SCOPE)).toBe(false);
-      expect(slackAppGrants(row, "chat:write")).toBe(true);
+      expect(slackAppCan(row, SLACK_FEATURES.reactions)).toBe(false);
+      expect(slackAppCan(row, SLACK_FEATURES.base)).toBe(true);
       const [install] = await db
         .select({ status: slackInstallations.status })
         .from(slackInstallations)

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationInputId,
-  ConversationInputSlackMirror,
-  ConversationTopicId,
-  UserLocale,
+import {
+  type ConversationInputId,
+  type ConversationInputSlackMirror,
+  type ConversationTopicId,
+  SLACK_FEATURES,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type {
   ConversationInputStore,
@@ -19,11 +20,11 @@ import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
-  agentAppDmOpenGranted,
   agentAppInstallJoin,
   agentInstalledIn,
   closeHeldOfFailedMirror,
   noticeLocale,
+  slackAppCanSql,
   slackDmTurnedOff,
 } from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
@@ -96,7 +97,7 @@ export async function unmirroredWebInputs(
             sql`u.locale`,
           )} AS locale,
           c.kind = 'dm' AND ${slackDmTurnedOff(sql`i.agent_id`)} AS dm_off,
-          ${agentAppDmOpenGranted} AS dm_open_granted
+          ${slackAppCanSql(sql`a.bot_scopes`, SLACK_FEATURES.direct_messages)} AS dm_open_granted
         FROM conversation_inputs i
         JOIN conversation_topics tp ON tp.id = i.topic_id
         JOIN conversations c ON c.id = tp.conversation_id
