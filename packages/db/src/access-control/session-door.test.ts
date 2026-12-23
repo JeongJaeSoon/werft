@@ -474,6 +474,45 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(await count("dm/workspace")).toBe(1);
     expect(await count("private/workspace")).toBeNull();
   });
+
+  test("a list, its next page and its count answer the same with and without a session the viewer may not see", async () => {
+    const viewer = await viewerOf("inside", []);
+    const undo = new Error("undo");
+    const answers = async (on: Database) => {
+      const reader = createPostgresSessionReader(on);
+      const first = await reader.listSessions(ws, { limit: 1 }, viewer);
+      const cursor = first.next_cursor ?? undefined;
+      expect(cursor).toBeDefined();
+      return [
+        first,
+        await reader.listSessions(ws, { limit: 100, cursor }, viewer),
+        await reader.countSessions(ws, {}, viewer),
+      ];
+    };
+    await db
+      .transaction(async (tx) => {
+        const before = await answers(tx as unknown as Database);
+        // The newest of all, so a list that let it in would open with it.
+        for (const origin of ["dm", "private"] as const) {
+          await tx.insert(schema.sessions).values({
+            id: randomUUID(),
+            ownerId: ws,
+            workspaceId: ws,
+            repoUrl: "https://example.invalid/repo.git",
+            branch: "main",
+            createdByUserId: people.starter,
+            parentConversationId: conversation[origin],
+            status: "stopped",
+            createdAt: new Date(Date.now() + 60_000),
+          });
+        }
+        expect(await answers(tx as unknown as Database)).toEqual(before);
+        throw undo;
+      })
+      .catch((error) => {
+        if (error !== undo) throw error;
+      });
+  });
 });
 
 test("no one takes over a DM's session; the console's is taken over", async () => {
