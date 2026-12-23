@@ -168,8 +168,7 @@ async function seenOnly(
     conversation: string | null;
   }>(
     db,
-    sql`SELECT c.session_id AS session,
-        CASE WHEN c.session_id IS NULL THEN c.conversation_id END AS conversation
+    sql`SELECT c.session_id AS session, c.conversation_id AS conversation
       FROM ${calls} WHERE ${read} GROUP BY 1, 2`,
   );
   const places = await planned<{ place: string }>(
@@ -282,7 +281,7 @@ export async function modelCallSummary(
       min(ms) FILTER (WHERE upto >= total * 0.95)
     FROM (${ranked(
       sql`(SELECT bucket, ms, sum(calls) AS calls FROM counted
-        WHERE of_wait AND ms IS NOT NULL GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
+        WHERE ms IS NOT NULL GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
       sql`bucket`,
     )}) waited
     GROUP BY bucket`,
@@ -425,7 +424,7 @@ export async function modelCallHealth(
     UNION ALL
     SELECT 'connection', m.connection_id, NULL, NULL, sum(m.calls), sum(m.busy),
       sum(m.failed), 0, (SELECT min(ms) FROM (${ranked(
-        sql`(SELECT * FROM counted WHERE of_wait AND ms IS NOT NULL) every`,
+        sql`(SELECT * FROM counted WHERE ms IS NOT NULL) every`,
         sql`connection_id`,
       )}) waited
         WHERE waited.connection_id = m.connection_id AND upto >= total * 0.5)

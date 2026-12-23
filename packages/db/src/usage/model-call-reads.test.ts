@@ -10,6 +10,7 @@ import {
   attempts,
   conversations,
   modelCalls,
+  sessionCleanups,
   sessionShares,
   sessions,
 } from "../schema.ts";
@@ -275,7 +276,7 @@ test("a number finds its own calls alone, newest first and of any time", async (
 test("each bucket counts its own calls by how they ended, with the wait of the calls that had an answer", async () => {
   const it = await world();
   const sessionId = it.open;
-  const waits = [100, 200, 300, 400, 5_000];
+  const waits = [100, 200, 300, 400, 450, 5_000];
   for (const [index, firstHeaderMs] of waits.entries()) {
     await it.call({ sessionId, firstHeaderMs, endedAt: after(index) });
   }
@@ -298,9 +299,9 @@ test("each bucket counts its own calls by how they ended, with the wait of the c
   expect(read.buckets.map((bucket) => bucket.since)).toEqual(
     [0, 1, 2, 3].map((hour) => after(hour * HOUR)),
   );
-  expect(read.buckets.map(({ ends }) => total(ends))).toEqual([5, 0, 2, 0]);
+  expect(read.buckets.map(({ ends }) => total(ends))).toEqual([6, 0, 2, 0]);
   expect(read.buckets[0]).toMatchObject({
-    ends: [{ endedAs: "succeeded", httpStatus: null, calls: 5 }],
+    ends: [{ endedAs: "succeeded", httpStatus: null, calls: 6 }],
     p50Ms: 300,
     p95Ms: 5_000,
   });
@@ -348,7 +349,7 @@ test("a filter narrows the figures and the list, and its own choices keep the co
   const sessionId = it.open;
   const otherAgent = randomUUID();
   const kept = await it.call({ sessionId, endedAs: "busy", firstHeaderMs: 15 });
-  await it.call({ sessionId, firstHeaderMs: 700 });
+  await it.call({ sessionId, firstHeaderMs: 5 });
   await it.call({ sessionId, endedAs: "busy", model: "model-b" });
   await it.call({ sessionId, endedAs: "busy", connectionId: "conn-b" });
   await it.call({ sessionId, endedAs: "busy", agentId: otherAgent });
@@ -399,10 +400,18 @@ test("an hour is busy from two calls turned away and over one in five, and a con
   await many(2, { ...busy, endedAt: after(1) });
   await many(8, { endedAt: after(2), firstHeaderMs: 50 });
   await many(2, { ...busy, endedAt: after(HOUR + 2) });
-  await many(6, { endedAt: after(HOUR + 1), firstHeaderMs: 100 });
+  await many(1, { endedAt: after(HOUR + 1), firstHeaderMs: 10 });
+  await many(5, { endedAt: after(HOUR + 1), firstHeaderMs: 100 });
   await many(1, { endedAt: after(HOUR + 3), firstHeaderMs: 900 });
+  await many(1, { model: "model-b", endedAt: after(HOUR + 4) });
   await many(1, { ...busy, model: "model-b", endedAt: after(2 * HOUR) });
   await many(3, { model: "model-b", endedAt: after(2 * HOUR + 1) });
+  await many(1, {
+    model: "model-b",
+    endedAs: "cut",
+    endedAt: after(2 * HOUR + 2),
+  });
+  await many(1, { connectionId: null, endedAt: after(HOUR) });
   await many(1, {
     connectionId: "conn-b",
     endedAs: "error",
@@ -410,6 +419,7 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     endedAt: after(HOUR),
   });
   await many(1, { connectionId: "conn-b", endedAt: after(0) });
+  await many(1, { connectionId: "conn-b", endedAt: after(2 * HOUR) });
   const picked = { since: after(HOUR), until: after(2 * HOUR) };
   const health = await modelCallHealth(db, it.reader, PERIOD, picked);
   expect(
@@ -428,7 +438,7 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     },
   ]);
   expect(health.connections).toEqual([
-    { connectionId: "conn-a", calls: 9, busy: 2, failed: 2, p50Ms: 100 },
+    { connectionId: "conn-a", calls: 10, busy: 2, failed: 2, p50Ms: 100 },
     { connectionId: "conn-b", calls: 1, busy: 0, failed: 1, p50Ms: null },
   ]);
   expect(
@@ -449,7 +459,7 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     {
       connectionId: "conn-a",
       model: "model-b",
-      calls: 0,
+      calls: 1,
       busy: 0,
       failed: 0,
       lastFailedAt: after(2 * HOUR),
@@ -462,7 +472,7 @@ test("an hour is busy from two calls turned away and over one in five, and a con
       busy: 0,
       failed: 1,
       lastFailedAt: after(HOUR),
-      succeededSince: 0,
+      succeededSince: 1,
     },
   ]);
 });
@@ -517,12 +527,12 @@ test("a session's call knows which of its turn's calls it was", async () => {
   const it = await world();
   const own = { sessionId: it.open, turnSequence: 2 };
   const ids = [
+    await it.call({ ...own, endedAt: after(0), kind: "session_title" }),
     await it.call({ ...own, endedAt: after(1) }),
     await it.call({ ...own, endedAt: after(2), endedAs: "busy" }),
     await it.call({ ...own, endedAt: after(3) }),
     await it.call({ ...own, endedAt: after(4), turnSequence: 3 }),
     await it.call({ sessionId: it.open, endedAt: after(5) }),
-    await it.call({ ...own, endedAt: after(6), kind: "session_title" }),
   ];
   await it.call({ ...own, sessionId: it.hidden, endedAt: after(0) });
   const page = await modelCallPage(
@@ -536,8 +546,27 @@ test("a session's call knows which of its turn's calls it was", async () => {
     },
   );
   expect(page.map((row) => [row.exchangeId, row.turnCall])).toEqual(
-    ids.map((id, index) => [id, [1, 2, 3, 1][index] ?? null]).reverse(),
+    ids.map((id, index) => [id, [null, 1, 2, 3, 1][index] ?? null]).reverse(),
   );
+});
+
+test("a session the cleanup hid takes its calls out of the figures and the list", async () => {
+  const it = await world();
+  await it.call({ sessionId: it.open });
+  expect(await listed(it, "recent")).toHaveLength(1);
+  await db.insert(sessionCleanups).values({
+    sessionId: it.open,
+    state: "deleted",
+    noticeId: randomUUID(),
+    periodDays: 30,
+    lastUsedAt: SINCE,
+    notifiedAt: SINCE,
+    slackNotice: "sent",
+    deletedAt: SINCE,
+    purgeAfter: PERIOD.until,
+  });
+  expect(await listed(it, "recent")).toEqual([]);
+  expect(total((await summary(it.reader)).counts.ends)).toBe(0);
 });
 
 test("the newest page is found behind any number of hidden calls", async () => {
