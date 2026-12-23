@@ -271,7 +271,8 @@ describe("a wait that goes no further", () => {
 
   describe("whose woken turns were refused the model", () => {
     const COUNTS = "so work on PR #412 could not carry on and has stopped.";
-    const SHORT = "I can't answer right now. Please call me again in a moment.";
+    const UNTOLD =
+      "I can't answer right now. Please tell whoever manages this agent.";
 
     test.each([
       [
@@ -375,7 +376,7 @@ describe("a wait that goes no further", () => {
           Array(3).fill(BUDGET_REFUSAL),
         );
         expect((await lines()).map(({ text }) => text)).toEqual([
-          `<@${ASKER}> ${SHORT}`,
+          `<@${ASKER}> ${UNTOLD}`,
         ]);
       },
     );
