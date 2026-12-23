@@ -34,7 +34,13 @@ export type EgressAllowRequestStore = {
         outcome: "created" | "joined" | "already_requested";
         request: EgressAllowRequest;
       }
-    | { outcome: "agent_not_found" | "already_allowed" | "not_denied" }
+    | {
+        outcome:
+          | "agent_not_found"
+          | "already_allowed"
+          | "not_denied"
+          | "address_blocked";
+      }
   >;
   /**
    * The workspace's open requests, or its closed ones, and how many are
@@ -73,7 +79,9 @@ export type EgressAllowRequestStore = {
           | "actor_inactive"
           | "agent_not_found"
           | "packages_redirect_host"
-          | "requesters_archived";
+          | "requesters_archived"
+          /** An admin's block row shuts the address. */
+          | "address_blocked";
       }
   >;
   /** Returns an open request with a reason, and its receipt. */

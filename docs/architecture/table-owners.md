@@ -66,6 +66,7 @@
 | `conversation_engagements` | `conversations` | Wache |
 | `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
 | `conversation_inputs` | `conversations` | Wache |
+| `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
 | `conversation_topics` | `conversations` | Wache |
@@ -120,6 +121,7 @@
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_line_outs` | `limits` | Kiel. 서 있는 모델 호출 줄이 둘째 등급 호출을 내보낼 때마다 그 줄의 주인 키로 한 줄. 1분 지난 줄은 그 줄이 다음에 낡은 줄을 지울 때 지운다 |
+| `provider_refusals` | `limits` | Kiel. 프로바이더가 지금 거절하는 연결의 키(401)나 그 연결의 모델 하나(403)마다 한 줄. 키를 바꾸거나 어드민이 다시 시도하게 하거나 부른 호출에 답이 오면 지운다 |
 | `provider_throttles` | `limits` | Kiel |
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
@@ -217,7 +219,7 @@
 | `worker_launches` | `sessions` | Kiel |
 | `worker_startup_totals` | `sessions` | Kiel. 시작 종류마다 한 행(최대 여섯). worker가 엔진의 첫 반응 뒤 `/startup`으로 보낸 단계별 시간을 더하고, metrics 역할이 scrape 때 읽는다(`sessions/worker-startup-totals.ts`) |
 | `workers` | `sessions` | Kiel |
-| `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓴다. 이 판은 콘솔에서 항목을 뺄 때 같은 붙인 곳의 행을 지우기만 하고, 다음 릴리스가 표와 trigger를 지운다(`sessions/egress-destinations.ts`) |
+| `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓰고, 이 판의 코드는 건드리지 않는다. 이 표를 마지막으로 쓴 릴리스 뒤에 릴리스 2개가 나오면 표와 trigger를 지운다 |
 | `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했거나 콘솔에서 채널을 골랐을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
@@ -243,7 +245,6 @@
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |
-| `conversation_repository_read_tallies` | `usage` | 걸침. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트 칸이 없고 지우지 않는다. 대화 읽기 도구가 쓰고(`conversations/turn-repository-reads.ts`) metrics 역할이 scrape 때 읽는다 |
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |

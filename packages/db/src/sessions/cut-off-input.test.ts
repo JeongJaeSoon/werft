@@ -30,7 +30,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
+import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 
 /**
@@ -134,10 +134,12 @@ async function nextWorker(sessionId: string) {
   return workerOf(claimed, executionId);
 }
 
+/** The input, without the line every new worker's first one starts with. */
 async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
-  return next.input;
+  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  return { ...next.input, message };
 }
 
 const send = async (sessionId: string, message: string) => {

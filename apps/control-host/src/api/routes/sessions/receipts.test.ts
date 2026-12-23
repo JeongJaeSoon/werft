@@ -84,6 +84,9 @@ function app(
       getTurn: async () => null,
       getReceipt,
       hiddenAgentRefs,
+      auditHiddenTitles: async () => null,
+      auditDeletedTexts: async () => new Map(),
+      auditAnsweredInSlack: async () => new Map(),
       readEvents: async () => null,
     },
   });

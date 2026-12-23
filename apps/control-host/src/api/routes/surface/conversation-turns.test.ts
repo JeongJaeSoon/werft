@@ -58,15 +58,84 @@ const unused: Read = async () => {
   throw new Error("not read here");
 };
 
-function app(listConversationTurns: List, readConversationTurn = unused) {
+type Audit = ConversationTurnListService["auditReadConversation"];
+
+const unaudited: Audit = async () => {
+  throw new Error("not audited here");
+};
+
+function app(
+  listConversationTurns: List,
+  readConversationTurn = unused,
+  auditReadConversation = unaudited,
+) {
   return createApiApp({
     registerRoutes: (router) =>
       registerConversationTurnRoutes(router, {
         listConversationTurns,
         readConversationTurn,
+        auditReadConversation,
       }),
   });
 }
+
+describe("POST /v1/conversations/{conversation_id}/audit-read", () => {
+  const CONVERSATION = "019a0000-0000-7000-8000-0000000000d2";
+  const reason = {
+    justification_category: "security_incident",
+    justification: "Checking a leaked token",
+    justification_reference: "SEC-12",
+  };
+  const read = (audit: Audit, body: unknown = reason) =>
+    app(unusedList, unused, audit).request(
+      `/v1/conversations/${CONVERSATION}/audit-read`,
+      {
+        method: "POST",
+        headers: { ...owner, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+
+  test("audit read of a conversation passes the reason and answers its turns", async () => {
+    const asked: unknown[] = [];
+    const answer = {
+      conversation: {
+        id: CONVERSATION,
+        kind: "dm" as const,
+        agent_id: AGENT,
+      },
+      items: [],
+      next_cursor: null,
+    };
+    const response = await read(async (_caller, id, request) => {
+      asked.push([id, request]);
+      return answer as never;
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(answer);
+    expect(asked).toEqual([[CONVERSATION, { ...reason, limit: 50 }]]);
+  });
+
+  test("a body that could write or search is refused before the service, and its refusals are kept", async () => {
+    const bad = await read(unaudited, { ...reason, query: "token" });
+    expect(bad.status).toBe(400);
+    const huge = await read(unaudited, {
+      ...reason,
+      justification: "a".repeat(1024 * 1024),
+    });
+    expect(huge.status).toBe(413);
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await read(async () => {
+        throw new SessionServiceError(code, "refused");
+      });
+      expect(response.status).toBe(status);
+    }
+  });
+});
 
 describe("GET /v1/agents/{id}/conversation-turns", () => {
   test("answers the service's page for the agent and query given", async () => {
