@@ -418,7 +418,7 @@ describe("API connections as stored", () => {
       await expect(api.listForAgent(denied, agentId)).rejects.toMatchObject(
         refused,
       );
-}
+    }
     await expect(api.list(adminOfAgent)).rejects.toMatchObject(refused);
     // A team keeps a lead, so someone else takes over first.
     await joinTeam(
