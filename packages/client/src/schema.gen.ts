@@ -17513,6 +17513,7 @@ export interface components {
                         [key: string]: string;
                     };
                     commands: string[];
+                    python_modules?: string[];
                 };
             }[];
         };
@@ -17881,11 +17882,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -17922,20 +17923,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -17964,28 +17965,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18208,11 +18209,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18249,20 +18250,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18291,28 +18292,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18530,11 +18531,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18571,20 +18572,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18613,28 +18614,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -18782,11 +18783,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -18823,20 +18824,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -18865,28 +18866,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -19037,11 +19038,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -19078,20 +19079,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -19120,28 +19121,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;
@@ -19288,11 +19289,11 @@ export interface components {
                     };
                     /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
                     findings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
@@ -19329,20 +19330,20 @@ export interface components {
                     checked_at: string | null;
                     /** @description What the automatic check found and let through, in what changed since the baseline. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
-                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more. */
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
@@ -19371,28 +19372,28 @@ export interface components {
                     }[];
                     /** @description The rules that refused the content; empty unless `blocked`. */
                     blocks: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     /** @description What the gate found and let through, in what changed since the approved version before it. */
                     warnings: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                     notices: {
-                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more. */
                         rule: string;
                         /** @description Up to 20 stored-tree paths the rule matched. */
                         paths: string[];
-                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
                     }[];
                 } | null;

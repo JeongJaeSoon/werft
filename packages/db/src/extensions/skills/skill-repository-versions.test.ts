@@ -241,6 +241,7 @@ async function switchedOn(dir = "pdf") {
       },
     },
     allowedHosts: async () => new Set(),
+    pythonModules: async () => null,
   };
   const objects = createMemoryCheckpointObjectStore();
   const service = createExtensionBundleService({

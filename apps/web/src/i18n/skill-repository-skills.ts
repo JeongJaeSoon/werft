@@ -184,6 +184,9 @@ export const skillRepositorySkillsKo = {
     "이 버전보다 새 버전이 기다리고 있습니다. 화면을 다시 읽은 뒤 가장 새 버전을 승인합니다.",
   "skills.repos.rule.license_changed": "라이선스 변경",
   "skills.repos.rule.binary_added": "이진 파일 추가",
+  "skills.repos.rule.module_missing": "실행 환경에 없는 모듈",
+  "skills.repos.rule.modules_unjudged":
+    "실행 환경의 패키지 목록이 아직 없어 모듈을 판정하지 않음",
 } as const;
 
 export const skillRepositorySkillsEn = {
@@ -377,6 +380,9 @@ export const skillRepositorySkillsEn = {
     "A newer version is waiting. Read the page again and approve the newest one.",
   "skills.repos.rule.license_changed": "License changed",
   "skills.repos.rule.binary_added": "Binary file added",
+  "skills.repos.rule.module_missing": "Modules missing from the runtime",
+  "skills.repos.rule.modules_unjudged":
+    "Modules not checked: no runtime package list yet",
 } as const satisfies Record<keyof typeof skillRepositorySkillsKo, string>;
 
 export const skillRepositorySkillsJa = {
@@ -570,4 +576,7 @@ export const skillRepositorySkillsJa = {
     "このバージョンより新しいバージョンが待っています。画面を読み直してから、いちばん新しいバージョンを承認します。",
   "skills.repos.rule.license_changed": "ライセンスの変更",
   "skills.repos.rule.binary_added": "バイナリファイルの追加",
+  "skills.repos.rule.module_missing": "実行環境にないモジュール",
+  "skills.repos.rule.modules_unjudged":
+    "実行環境のパッケージ一覧がまだないため、モジュールを判定していません",
 } as const satisfies Record<keyof typeof skillRepositorySkillsKo, string>;

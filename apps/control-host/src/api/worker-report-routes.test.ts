@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   apiErrorResponseSchema,
@@ -25,6 +26,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createApiApp } from "./app.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
+import { skillGateModules } from "./gateway-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The wiring alone: both reads the console makes of what the egress proxy and
@@ -104,7 +106,24 @@ test("serves the runtime package lists to a member", async () => {
   expect(await response.json()).toEqual({ items: [] });
 });
 
-test("serves a session's refused destinations: a member may not read them", async () => {
+test("the skill gate reads the modules of the newest list, and none from a list that names no modules", async () => {
+  const db = drizzle(pool, { schema }) as unknown as schema.Database;
+  const modules = skillGateModules(db);
+  const keep = (day: number, python_modules?: string[]) =>
+    db.insert(schema.workerImagePackages).values({
+      digest: createHash("sha256").update(crypto.randomUUID()).digest("hex"),
+      packages: { python: {}, system: {}, commands: [], python_modules },
+      reportedAt: new Date(Date.UTC(2026, 11, day)),
+    });
+  expect(await modules()).toBeNull();
+  await keep(1, ["json"]);
+  await keep(2, ["json", "docx"]);
+  expect(await modules()).toEqual(new Set(["json", "docx"]));
+  await keep(3);
+  expect(await modules()).toBeNull();
+});
+
+test("serves a session's refused destinations:a member may not read them", async () => {
   const response = await read(`/v1/sessions/${sessionId}/egress-denials`);
   // The service's own refusal, not a missing route's 404.
   expect(response.status).toBe(403);

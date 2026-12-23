@@ -36,6 +36,22 @@ export function workerReportStores(
   };
 }
 
+/**
+ * The modules a skill's gate checks a script's imports against: those of the
+ * package list workers reported last. Null while none is kept, or when that
+ * list comes from an image built before lists named modules.
+ */
+export function skillGateModules(
+  db: Database,
+): () => Promise<ReadonlySet<string> | null> {
+  const store = createPostgresImagePackages(db);
+  return async () => {
+    const [latest] = await store.list();
+    const modules = latest?.packages.python_modules;
+    return modules === undefined ? null : new Set(modules);
+  };
+}
+
 /** A held model call noted on its session; a note not written is logged. */
 export function installationHostsHeldRecorder(
   db: Database,

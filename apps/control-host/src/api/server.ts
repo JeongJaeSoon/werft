@@ -315,6 +315,7 @@ import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   installationHostsHeldRecorder,
+  skillGateModules,
   toolAuditLogger,
   workerReportStores,
 } from "./gateway-wiring.ts";
@@ -1767,6 +1768,7 @@ const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
   allowedHosts: skillGateHosts(db),
+  pythonModules: skillGateModules(db),
 };
 const skillBundles =
   skillObjects === undefined
