@@ -446,6 +446,15 @@ describe("the reply of a turn a wait woke", () => {
     expect(reply).toEqual({ calls: ASKER, endsWait: true });
   });
 
+  test("calls no one when a Slack user with no Werft account asked", async () => {
+    const reply = await replyAfter(async () => {
+      await db
+        .update(schema.agentWaits)
+        .set({ askedByKind: "slack_user", askedById: "U0GUEST" });
+    });
+    expect(reply).toEqual({ calls: null, endsWait: true });
+  });
+
   test("the wait is done once its last turn ended, and the thread hears only the reply", async () => {
     let id: WaitId | undefined;
     await replyAfter(async (armed) => {
