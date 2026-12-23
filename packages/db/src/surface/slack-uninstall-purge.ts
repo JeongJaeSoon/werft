@@ -1,17 +1,29 @@
-import { randomUUID } from "node:crypto";
+import type {
+  DeletionRecords,
+  SurfaceInstallPurgeRecord,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   deleteChannelSummary,
   dropBufferedInputs,
 } from "../conversations/index.ts";
+import { dbNow } from "../db-clock.ts";
+import {
+  claimDeletionRecord,
+  deletionRecordNotWritten,
+  madeBy,
+  recordDeletion,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   closeSessionRow,
   INSTALLATION_STORAGE_SCOPE,
+  leaveToPurge,
   lockSessionForControl,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { revokeUnlessVerifiedSince } from "./slack-install-states.ts";
 
 const BOOKINGS_PER_RUN = 20;
 
@@ -26,14 +38,14 @@ export type SlackUninstallPurgeRun = {
   failed: number;
 };
 
-type Booking = {
-  id: string;
+type Install = {
   installation_id: string;
   workspace_id: string;
   app_id: string;
   team_id: string;
-  counts: SlackUninstallPurgeCounts;
 };
+
+type Booking = Install & { id: string; counts: SlackUninstallPurgeCounts };
 
 /** A workspace's bookings past their deadline and not finished, oldest first. */
 export async function overdueSlackUninstallsOf(
@@ -80,11 +92,13 @@ const dueBookings = (now: Date, only: SQL) => sql`
  * The records an app's conversations keep from the install's team: held
  * messages, engagements, judgments, channel summaries and the sealed input of
  * unanswered turns. An agent that already has another verified install in the
- * team keeps them, as after a reinstall.
+ * team keeps them, as after a reinstall. With `upTo`, those made by then, and
+ * a summary whole.
  */
 async function purgeConversationRecords(
   tx: Database,
-  b: Booking,
+  b: Install,
+  upTo?: string,
 ): Promise<{ counts: SlackUninstallPurgeCounts; waiting: boolean }> {
   const agents = sql`(
     SELECT owned.agent_id FROM (
@@ -105,7 +119,8 @@ async function purgeConversationRecords(
     await tx.execute(sql`
       SELECT id FROM conversation_inputs
       WHERE workspace_id = ${b.workspace_id}::uuid AND agent_id IN ${agents}
-        AND slack_team_id = ${b.team_id} AND buffer_expires_at IS NOT NULL`),
+        AND slack_team_id = ${b.team_id} AND buffer_expires_at IS NOT NULL
+        ${madeBy("received_at", upTo)}`),
   ).map((row) => row.id);
 
   // A summary is one per channel for every agent in it, so it stays while
@@ -142,7 +157,7 @@ async function purgeConversationRecords(
     await tx.execute(sql`
       DELETE FROM conversation_engagements
       WHERE workspace_id = ${b.workspace_id}::uuid AND team_id = ${b.team_id}
-        AND agent_id IN ${agents}
+        AND agent_id IN ${agents} ${madeBy("created_at", upTo)}
       RETURNING ts`),
   ).length;
   const buffered = await dropBufferedInputs(tx, held);
@@ -151,6 +166,7 @@ async function purgeConversationRecords(
       DELETE FROM conversation_judgments
       WHERE workspace_id = ${b.workspace_id}::uuid
         AND slack_team_id = ${b.team_id} AND agent_id IN ${agents}
+        ${madeBy("created_at", upTo)}
       RETURNING id`),
   ).length;
 
@@ -160,13 +176,15 @@ async function purgeConversationRecords(
       UPDATE slack_outbox
       SET body = (body - 'blocks') || '{"text": ""}'::jsonb
       WHERE installation_id = ${b.installation_id}::uuid
+        ${madeBy("created_at", upTo)}
         AND body IS DISTINCT FROM (body - 'blocks') || '{"text": ""}'::jsonb
       RETURNING id`),
   ).length;
 
   const installTurns = sql`
     SELECT id FROM conversation_turns
-    WHERE slack_installation_id = ${b.installation_id}::uuid`;
+    WHERE slack_installation_id = ${b.installation_id}::uuid
+      ${madeBy("created_at", upTo)}`;
   const sealedInputs = rowsOf(
     await tx.execute(sql`
       UPDATE conversation_turn_queue
@@ -198,7 +216,7 @@ async function purgeConversationRecords(
 }
 
 /** Sessions a mention or DM through the install opened, not yet handed over. */
-const startedSessions = (b: Booking) => sql`
+const startedSessions = (b: Install) => sql`
   SELECT DISTINCT s.id FROM session_links l
   JOIN sessions s ON s.id = l.session_id
   WHERE l.installation_id = ${b.installation_id}::uuid
@@ -212,8 +230,7 @@ const startedSessions = (b: Booking) => sql`
 /**
  * Closes the session as an operator's close does and, once nothing runs for
  * it and its workspace is given up, leaves it to the session purge job, which
- * also removes its stored objects. The job takes over a claim this old at
- * once, and there is no restore from there.
+ * also removes its stored objects and records the deletion.
  */
 function handOver(
   db: Database,
@@ -251,17 +268,7 @@ function handOver(
               AND wl.slot_released_at IS NULL))`),
     );
     if (busy.length > 0) return "waiting" as const;
-    await tx.execute(sql`
-      INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
-        period_days, last_used_at, notified_at, slack_notice, deleted_at,
-        purge_after, purge_claimed_at)
-      SELECT s.id, s.workspace_id, 'purging', ${randomUUID()}::uuid, 30,
-        s.updated_at, now(), 'no_thread', now(), now(), 'epoch'
-      FROM sessions s WHERE s.id = ${sessionId}::uuid
-      ON CONFLICT (session_id) DO UPDATE SET state = 'purging',
-        deleted_at = coalesce(session_cleanups.deleted_at, now()),
-        purge_after = now(), purge_claimed_at = 'epoch',
-        deferred_at = NULL, deferred_reason = NULL`);
+    await leaveToPurge(tx, sessionId);
     await tx.execute(sql`
       UPDATE slack_uninstall_purges
       SET session_ids = array_append(session_ids, ${sessionId}::uuid)
@@ -275,13 +282,14 @@ function handOver(
  * session whose thread it joined keeps what was written on the web and what
  * the agent answered, without them. A turn yet to run keeps its message.
  */
-async function emptyJoinedTurns(tx: Database, b: Booking) {
+async function emptyJoinedTurns(tx: Database, b: Install, upTo?: string) {
   const [row] = rowsOf<{ emptied: number; unrun: number }>(
     await tx.execute(sql`
       WITH held AS (
         SELECT t.id, t.status, octet_length(t.message) AS bytes FROM turns t
         WHERE t.channel = 'slack' AND t.message <> ''
           AND t.slack_message ->> 'team_id' = ${b.team_id}
+          ${madeBy("t.created_at", upTo)}
           AND t.session_id IN (
             SELECT l.session_id FROM session_links l
             JOIN sessions s ON s.id = l.session_id
@@ -321,9 +329,14 @@ const sum = (a: SlackUninstallPurgeCounts, b: SlackUninstallPurgeCounts) => {
 
 /**
  * Deletes, from the booked day on, what a removed Slack install brought in.
- * The booking row stays as the record of what went and when.
+ * The booking row stays as the record of what went and when. Each pass that
+ * deletes anything, and the last one, writes a deletion record, or deletes
+ * nothing: one that waits on a running turn has deleted most of it already.
  */
-export function createPostgresSlackUninstallPurge(db: Database) {
+export function createPostgresSlackUninstallPurge(
+  db: Database,
+  deletions: DeletionRecords,
+) {
   const purgeRecords = (now: Date, bookingId: string, busy: number) =>
     db.transaction(async (tx) => {
       // A reinstall verifies under this lock, so it either cancels the booking
@@ -346,6 +359,16 @@ export function createPostgresSlackUninstallPurge(db: Database) {
         SET counts = ${JSON.stringify(sum(booking.counts, counts))}::jsonb,
           finished_at = ${waiting ? sql`NULL` : sql`now()`}
         WHERE id = ${bookingId}::uuid`);
+      // The last pass has a record even with nothing left to delete: what the
+      // app held may have gone when its channels closed, and a backup has it.
+      if (!waiting || Object.values(counts).some((n) => n > 0)) {
+        await recordDeletion(tx, deletions, {
+          workspace_id: booking.workspace_id,
+          kind: "slack_install_purged",
+          at: await dbNow(tx),
+          installation_id: booking.installation_id,
+        });
+      }
       return waiting ? ("waiting" as const) : ("finished" as const);
     });
 
@@ -393,9 +416,53 @@ export function createPostgresSlackUninstallPurge(db: Database) {
         } catch (error) {
           run.failed += 1;
           onFailure(error);
+          // The store would keep each of the rest waiting as long.
+          if (deletionRecordNotWritten(error)) break;
         }
       }
       return run;
     },
   };
+}
+
+/**
+ * Carries out a recorded pass in a restored database: the install is revoked
+ * again, and what it had brought in by the record's time goes. Its sessions
+ * have records of their own. False when it was already.
+ *
+ * An install verified after the record keeps its connection and everything:
+ * the pass did not commit, and a reinstall keeps what is not yet deleted.
+ */
+export function purgeSlackInstallAgain(
+  db: Database,
+  record: SurfaceInstallPurgeRecord,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    if (!(await claimDeletionRecord(tx, record))) return false;
+    const [install] = rowsOf<Install>(
+      await tx.execute(sql`
+        SELECT id AS installation_id, workspace_id, app_id, team_id
+        FROM slack_installations WHERE id = ${record.installation_id}::uuid`),
+    );
+    if (!install) return true;
+    const revoked = await revokeUnlessVerifiedSince(
+      tx,
+      { appId: install.app_id, teamId: install.team_id },
+      { sentAt: new Date(record.at), records: "disabled", restored: true },
+    );
+    if (revoked !== "revoked") return true;
+    const records = await purgeConversationRecords(tx, install, record.at);
+    const turns = await emptyJoinedTurns(tx, install, record.at);
+    const sessions = rowsOf(await tx.execute(startedSessions(install)));
+    // Whatever a pass would still have to come back for keeps its booking,
+    // and so does a removal made after the pass.
+    if (!records.waiting && !turns.waiting && sessions.length === 0) {
+      await tx.execute(sql`
+        UPDATE slack_uninstall_purges SET finished_at = now()
+        WHERE installation_id = ${install.installation_id}::uuid
+          AND revoked_at <= ${record.at}::timestamptz
+          AND cancelled_at IS NULL AND finished_at IS NULL`);
+    }
+    return true;
+  });
 }

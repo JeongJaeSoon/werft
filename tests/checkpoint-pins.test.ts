@@ -60,6 +60,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { runSessionPurge } from "../apps/control-host/src/cli/session-purge.ts";
+import { bucketServer } from "../apps/control-host/src/testing/bucket-server.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   imageClaimFingerprint,
@@ -86,6 +87,7 @@ import {
   planProblems,
   planRepin,
   planRuntime,
+  RESTORED_CLEANUPS_SQL,
   recordRepinned,
   refsOf,
   restoreClaims,
@@ -1603,7 +1605,7 @@ describe("the session pointers a restore check reads", () => {
     expect(SESSION_DEFER_REASON_SQL).not.toContain("$");
   });
 
-  test("a session deleted past its restore days with a decision still open is read, as the cleanup puts it back; a task's recovery or nothing open is not", async () => {
+  test("a session deleted past its restore days that the purge could not take yet is read: a decision is open, or it is not closed; one closed with nothing open is not", async () => {
     const client = await migratedPGlite();
     try {
       const opens: Record<LeftOpen, string> = {
@@ -1622,11 +1624,10 @@ describe("the session pointers a restore check reads", () => {
         await cleanedUp(client, id, "due");
         await leftOpen(client, id, open as LeftOpen);
       }
-      const read = [opens["push request"], opens.recovery].sort();
+      const { nothing, ...others } = opens;
+      const read = Object.values(others).sort();
 
-      expect([...(await unrestorableIn(client))].sort()).toEqual(
-        [opens["task recovery"], opens.nothing].sort(),
-      );
+      expect([...(await unrestorableIn(client))]).toEqual([nothing]);
       const checked = await client.query<[string]>(
         await verifyRestoreQuery(),
         [],
@@ -1975,14 +1976,26 @@ describe("a backup that overlaps the session purge, restored", () => {
           await backUp(w, dir, purged);
           const { restored, result } = await restoreFrom(w, dir, client);
           expect(result.objectCountMatches).toBe(true);
+          // The cleanup's last run is the backup's.
+          await client.exec(
+            "INSERT INTO session_cleanup_sweep (last_run_at) VALUES (now() - interval '3 days')",
+          );
+          await client.query(RESTORED_CLEANUPS_SQL);
+          expect(
+            (
+              await client.query<{ session_id: string; state: string }>(
+                "SELECT session_id, state FROM session_cleanups",
+              )
+            ).rows,
+          ).toEqual([{ session_id: w.due.row.sessionId, state: "purging" }]);
 
           const db = drizzle(client, { schema });
+          const bucket = bucketServer();
           const exit = await runSessionPurge({
             environment: {
-              AWS_REGION: "ap-northeast-1",
+              ...bucket.environment,
               CHECKPOINT_OBJECT_PROTECTION: "locked",
               DATABASE_URL: "postgres://unused",
-              S3_BUCKET: "claude-sessions",
             },
             logger: createLogger({ sinks: [{ write() {} }] }),
             connect: async () => ({
@@ -1997,6 +2010,7 @@ describe("a backup that overlaps the session purge, restored", () => {
               close: async () => {},
             }),
           });
+          await bucket.stop();
           expect(exit).toBe(0);
 
           const count = async (query: string) =>

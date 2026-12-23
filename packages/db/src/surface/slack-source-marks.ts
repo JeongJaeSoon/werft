@@ -1,3 +1,7 @@
+import type {
+  DeletionRecords,
+  SurfaceMessageDeletionRecord,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
@@ -12,6 +16,11 @@ import {
   lockSlackSourceMark,
   sourceSetHoldsMark,
 } from "../conversations/index.ts";
+import {
+  claimDeletionRecord,
+  holdDeletionRecord,
+  storePendingRecord,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -74,7 +83,10 @@ export function knownSlackSource(mark: SlackSourceMarkColumns): SQL {
 
 export { lockSlackSourceMark };
 
-export function createPostgresSlackSourceMarkStore(db: Database): {
+export function createPostgresSlackSourceMarkStore(
+  db: Database,
+  records: DeletionRecords = "disabled",
+): {
   markDeleted(mark: SlackSourceMark): Promise<"recorded" | "duplicate">;
   markEdited(
     mark: SlackSourceMark,
@@ -93,13 +105,35 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
   ) => sql`
     UPDATE ${sql.raw(table)} SET marked_at = clock_timestamp()
     WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`;
+  /** Under the mark's lock, before the delete takes what it asks for. */
+  const holdRecord = async (tx: Database, mark: SlackSourceMark) => {
+    const [held] = rowsOf<{ known: boolean }>(
+      await tx.execute(sql`
+        SELECT ${knownSlackSource({
+          workspaceId: expression(sql`${mark.workspaceId}::uuid`),
+          teamId: expression(sql`${mark.teamId}::text`),
+          channelId: expression(sql`${mark.channelId}::text`),
+          ts: expression(sql`${mark.ts}::text`),
+        })} AS known`),
+    );
+    if (!held?.known) return null;
+    return holdDeletionRecord(tx, records, {
+      workspace_id: mark.workspaceId,
+      kind: "slack_message_deleted",
+      at: mark.at,
+      team_id: mark.teamId,
+      channel_id: mark.channelId,
+      ts: mark.ts,
+    });
+  };
   return {
     // The queue's lock before any outbox or buffer row, as a channel's
     // emergency stop takes them.
     async markDeleted(mark) {
-      const recorded = await db.transaction(async (tx) => {
+      const { recorded, held } = await db.transaction(async (tx) => {
         await tx.execute(lockSlackChannelMarks(mark, "shared"));
         await tx.execute(lockSlackSourceMark(mark));
+        const held = records === "disabled" ? null : await holdRecord(tx, mark);
         const inserted = await tx.execute(sql`
           INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at)
           VALUES (${key(mark)}, ${mark.at.toISOString()}::timestamptz)
@@ -120,10 +154,17 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
         await dropUnansweredInputsOf(tx, mark);
         // A task proposed from it, still open, is no longer one to start.
         await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
-        if (rowsOf(inserted).length === 0) return "duplicate";
+        if (rowsOf(inserted).length === 0) {
+          return { recorded: "duplicate" as const, held };
+        }
         await tx.execute(stampedLast("deleted_sources", mark));
-        return "recorded";
+        return { recorded: "recorded" as const, held };
       });
+      // Not waited for: Slack wants its answer within 3 s, whatever the
+      // object store does. The reconciler writes the ones left.
+      if (records !== "disabled" && held !== null) {
+        storePendingRecord(db, records, held).catch(() => {});
+      }
       // After the mark commits, each session in its own transaction under
       // the control lock order (launch, then session), never inside the
       // mark lock. A redelivered delete reaches here as a duplicate and
@@ -178,6 +219,32 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
       });
     },
   };
+}
+
+/**
+ * Carries out a recorded Slack delete in a restored database. False when it
+ * was already. Marked applied last, so that a start cut short before the
+ * sessions stopped does it over.
+ */
+export async function deleteSlackMessageAgain(
+  db: Database,
+  record: SurfaceMessageDeletionRecord,
+): Promise<boolean> {
+  const [workspace] = rowsOf(
+    await db.execute(
+      sql`SELECT 1 FROM workspaces WHERE id = ${record.workspace_id}::uuid`,
+    ),
+  );
+  if (workspace !== undefined) {
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: record.workspace_id,
+      teamId: record.team_id,
+      channelId: record.channel_id,
+      ts: record.ts,
+      at: new Date(record.at),
+    });
+  }
+  return claimDeletionRecord(db, record);
 }
 
 /**

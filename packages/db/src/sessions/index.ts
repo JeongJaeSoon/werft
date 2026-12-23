@@ -104,6 +104,7 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
+export { leaveToPurge, purgeSessionAgain } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
