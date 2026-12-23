@@ -12,6 +12,7 @@ import {
   privateRefusal,
   startCredentialProxy,
 } from "./credential.ts";
+import type { EgressGrant } from "./credential-grant.ts";
 import {
   createDenialReporter,
   createMcpServerRefusalReporter,
@@ -26,6 +27,10 @@ import {
   PROXY_SERVICE,
   type ProxyLogger,
 } from "./logger.ts";
+import {
+  createModelCallReporter,
+  type ModelCall,
+} from "./model-call-report.ts";
 import {
   connectionRoomBytesFor,
   connectionsWithin,
@@ -129,6 +134,14 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
+  const modelCalls =
+    config.credential === null
+      ? null
+      : createModelCallReporter({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
   const options = listenerOptions(config, {
     logger,
     connections,
@@ -138,6 +151,7 @@ export async function main(
     ...(who === undefined ? {} : { who }),
     ...(reportDenial === undefined ? {} : { reportDenial }),
     ...(holds === null ? {} : { reportPackageHold: holds }),
+    ...(modelCalls === null ? {} : { reportModelCall: modelCalls }),
     ...(config.credential === null
       ? {}
       : {
@@ -174,7 +188,8 @@ export async function main(
   if (
     config.credential === null ||
     options.credential === null ||
-    holds === null
+    holds === null ||
+    modelCalls === null
   ) {
     logger.warn(
       "Credential routes are off (EGRESS_AUTHORIZER_URL unset); workers cannot reach their provider or repository",
@@ -202,6 +217,9 @@ export async function main(
       await access?.stop();
       forwardAllow?.stop();
       holds.stop();
+      // The calls this stop cut are told before the process goes.
+      await modelCalls.settled();
+      modelCalls.stop();
     },
   };
 }
@@ -261,6 +279,7 @@ export function listenerOptions(
     who?: EgressWho;
     reportDenial?: (denial: EgressDenial) => void;
     reportPackageHold?: (hold: PackageHold) => void;
+    reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
@@ -306,6 +325,9 @@ export function listenerOptions(
     ...(parts.reportPackageHold === undefined
       ? {}
       : { reportPackageHold: parts.reportPackageHold }),
+    ...(parts.reportModelCall === undefined
+      ? {}
+      : { reportModelCall: parts.reportModelCall }),
     ...(parts.reportMcpServerRefusal === undefined
       ? {}
       : { reportMcpServerRefusal: parts.reportMcpServerRefusal }),

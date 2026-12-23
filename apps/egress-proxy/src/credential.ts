@@ -100,6 +100,12 @@ import { waitTurn } from "./exchange-wait.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import {
+  answerEnd,
+  type BodyEnd,
+  type ModelCall,
+  modelCallRecord,
+} from "./model-call-report.ts";
 import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
   createOwnAddressesHandler,
@@ -331,6 +337,8 @@ export type CredentialProxyOptions = {
   policy: EgressPolicy;
   /** Where a download refused for its release's age is reported; nowhere when absent. */
   reportPackageHold?: (hold: PackageHold) => void;
+  /** Where the end of each model call that went out is reported; nowhere when absent. */
+  reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   /** Where a model call refused for its web search tool is reported; nowhere when absent. */
@@ -890,6 +898,11 @@ export function startCredentialProxy(
     let sent: Uint8Array | null = null;
     // When the request began to go: the answer's head is timed from it.
     let sentAt = performance.now();
+    // count_tokens is free; only a Messages answer and a judgment are metered.
+    const modelCall =
+      route.purpose === "judgment" ||
+      (route.purpose === "provider" && route.path === "/v1/messages");
+    let record: ReturnType<typeof modelCallRecord> | undefined;
     try {
       const body =
         typeof route.lfs === "object"
@@ -925,6 +938,12 @@ export function startCredentialProxy(
       };
       let at = first;
       sentAt = performance.now();
+      if (modelCall) {
+        const { model } = unbilledUsage(sent);
+        record = modelCallRecord({ exchangeId, model, sentAt }, (ended) =>
+          options.reportModelCall?.(grant, ended),
+        );
+      }
       for (let tried = 0; ; tried++) {
         // Nothing is awaited between this and the connection starting: the
         // body and the ledger were waited for since the upstream was judged.
@@ -1010,6 +1029,13 @@ export function startCredentialProxy(
         }
       }
     } catch (error) {
+      record?.unanswered({
+        ended: signal.aborted,
+        held:
+          error instanceof RefusedAtConnection ||
+          error instanceof UnrenewedAtConnection,
+        sent: !wroteNothing(error),
+      });
       await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
       const refused = bodyRefused(error, route.purpose);
       if (refused !== null) return refused;
@@ -1031,10 +1057,11 @@ export function startCredentialProxy(
       return upstreamFailed(error, route.purpose, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
+    response = await withErrorType(response, route.purpose);
+    record?.headed(response, firstHeaderMs);
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
-    response = await withErrorType(response, route.purpose);
     const caught = response.ok ? 0 : (since?.caught?.(response) ?? 0);
     // A provider bills no call it answered with an error.
     if (!response.ok) ledger?.release(response, caught);
@@ -1144,6 +1171,7 @@ export function startCredentialProxy(
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {
+      record?.ended("cut");
       // Asked for identity; a body it cannot read is one it cannot vouch for.
       await response.body?.cancel();
       return reply(
@@ -1263,19 +1291,16 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
-    // count_tokens is free; only a Messages answer and a judgment are metered.
-    if (
-      route.purpose !== "judgment" &&
-      (route.purpose !== "provider" || route.path !== "/v1/messages")
-    ) {
+    if (!modelCall) {
       return new Response(guarded, { status: response.status, headers });
     }
     const meter = usageMeter(response.headers.get("content-type"), {
       requestModel: route.purpose === "judgment",
     });
     return new Response(
-      metered(guarded, meter, signal, () => {
+      metered(guarded, meter, signal, (read) => {
         const usage = meter.result(sent);
+        record?.ended(...answerEnd(meter, read), usage.model);
         if (usage.estimated) {
           logger.warn("Provider usage estimated", {
             ...fields,
@@ -1955,39 +1980,40 @@ function metered(
   body: ReadableStream<Uint8Array> | null,
   meter: UsageMeter,
   ended: AbortSignal,
-  settle: () => void,
+  settle: (read: BodyEnd) => void,
 ): ReadableStream<Uint8Array> | null {
   let settled = false;
-  const done = () => {
+  const done = (read: BodyEnd) => {
     if (settled) return;
     settled = true;
-    ended.removeEventListener("abort", done);
-    settle();
+    ended.removeEventListener("abort", cut);
+    settle(read);
   };
+  const cut = () => done("cut");
   if (body === null || ended.aborted) {
-    done();
+    done(ended.aborted ? "cut" : "whole");
     if (body === null) return null;
   }
-  ended.addEventListener("abort", done);
+  ended.addEventListener("abort", cut);
   const reader = body.getReader();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await reader.read();
         if (next.done) {
-          done();
+          done("whole");
           controller.close();
           return;
         }
         meter.observe(next.value);
         controller.enqueue(next.value);
       } catch (error) {
-        done();
+        done("failed");
         controller.error(error);
       }
     },
     cancel(reason) {
-      done();
+      cut();
       return reader.cancel(reason);
     },
   });

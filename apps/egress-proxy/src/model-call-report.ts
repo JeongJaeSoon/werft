@@ -40,41 +40,59 @@ const SENT_AT_ONCE = 4;
 export const MODEL_CALLS_WAITING = 10_000;
 
 /**
- * The record of one call, timed from now: `ended` says how it ended, once.
- * `headed` marks the answer's head. Timed by the monotonic clock, so a
- * corrected wall clock never makes a time negative.
+ * The record of one call whose request began to go at `sentAt`, a
+ * `performance.now()`: a corrected wall clock never makes a time negative.
+ * `model` is the one asked for. An error answer ends the call at its head,
+ * anything else by `ended`, called once.
  */
-export function modelCallTimer(
-  exchangeId: string,
-  model: () => string,
+export function modelCallRecord(
+  {
+    exchangeId,
+    model,
+    sentAt,
+  }: {
+    exchangeId: string;
+    model: string;
+    sentAt: number;
+  },
   report: (call: ModelCall) => void,
 ) {
-  const sentAt = performance.now();
   let status: number | null = null;
-  let firstHeaderMs: number | null = null;
+  let headMs: number | null = null;
+  const ended = (
+    as: ModelCallEnd,
+    streamError: string | null = null,
+    answeredBy = model,
+  ): void => {
+    const endedAt = performance.now();
+    report({
+      exchange_id: exchangeId,
+      model: answeredBy,
+      ended_as: as,
+      http_status: status,
+      stream_error: streamError,
+      first_header_ms: headMs,
+      duration_ms: Math.round(endedAt - sentAt),
+      endedAt,
+    });
+  };
   return {
-    headed(response: Response): void {
+    ended,
+    headed(response: Response, firstHeaderMs: number): void {
       status = response.status;
-      firstHeaderMs = Math.round(performance.now() - sentAt);
-      if (!response.ok) {
-        this.ended(providerBusy(response) ? "busy" : "error");
-      }
+      headMs = firstHeaderMs;
+      if (!response.ok) ended(providerBusy(response) ? "busy" : "error");
     },
-    ended(as: ModelCallEnd, streamError: string | null = null): void {
-      const endedAt = performance.now();
-      report({
-        exchange_id: exchangeId,
-        model: model(),
-        ended_as: as,
-        http_status: status,
-        stream_error: streamError,
-        first_header_ms: firstHeaderMs,
-        duration_ms: Math.round(endedAt - sentAt),
-        endedAt,
-      });
+    /** No answer came. One that never went out because Werft held it is no call. */
+    unanswered(why: { ended: boolean; held: boolean; sent: boolean }): void {
+      if (why.held || (why.ended && !why.sent)) return;
+      ended(why.ended ? "cut" : "unreached");
     },
   };
 }
+
+/** How reading a body ended: `cut` with its exchange, or by its reader. */
+export type BodyEnd = "whole" | "failed" | "cut";
 
 /**
  * How a successful answer ended. A provider that named its error inside the
@@ -83,13 +101,13 @@ export function modelCallTimer(
  */
 export function answerEnd(
   meter: UsageMeter,
-  read: "whole" | "failed" | "ended",
+  read: BodyEnd,
 ): [ModelCallEnd, string | null] {
   const { complete, streamError } = meter.end();
   if (streamError !== null) return ["broken", streamError];
   // The engine may hang up at the last event, before the body's own end.
   if (complete) return ["succeeded", null];
-  if (read === "ended") return ["cut", null];
+  if (read === "cut") return ["cut", null];
   return [complete === null && read === "whole" ? "succeeded" : "broken", null];
 }
 

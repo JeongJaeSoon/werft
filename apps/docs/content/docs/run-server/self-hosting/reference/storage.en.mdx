@@ -93,6 +93,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
 | Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Session rule "Unused session cleanup" |
+| Result and timing of each model call (`model_calls`) | PostgreSQL | Indefinite. One row per try, without the prompt, the answer, or the provider's error text. Both times start when the proxy begins to send the request: one ends when the response headers arrive, the other when the response ends | None (kept when sessions are cleaned up) | None |
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Session archive" / "Unused session cleanup" |
 | Session-copied variable values | PostgreSQL | Until closed or the reconciler removes them (no new ones are made) | On close or reconciler | None |
 | Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |

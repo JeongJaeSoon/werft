@@ -24,7 +24,12 @@ const streamErrors = z.enum(MODEL_CALL_STREAM_ERROR_VALUES);
 // Unknown fields are dropped, not refused: a newer proxy may say more.
 const seen = {
   exchange_id: z.uuid(),
-  model: z.string().min(1).max(256),
+  // What runs in a session writes it: one no column can hold is no name.
+  model: z
+    .string()
+    .transform((name) =>
+      /^\P{Cc}{1,256}$/u.test(name) && name.isWellFormed() ? name : "unknown",
+    ),
   ended_as: z.enum(MODEL_CALL_END_VALUES).exclude(["stopped", "unreported"]),
   http_status: z.number().int().min(100).max(599).nullable(),
   // A provider's own list may grow: a type not on ours is `other`.

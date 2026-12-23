@@ -312,10 +312,7 @@ describe("a call's record", () => {
     const { sessionId, attemptId } = mine.owner;
     const claims: [string, ModelCallOwner][] = [
       [theirs.exchangeId, mine.owner],
-      [
-        theirs.exchangeId,
-        { ...theirs.owner, sessionId } as ModelCallOwner,
-      ],
+      [theirs.exchangeId, { ...theirs.owner, sessionId } as ModelCallOwner],
       [mine.exchangeId, { ...theirs.owner, sessionId }],
       [mine.exchangeId, { ...theirs.owner, attemptId }],
       [mine.exchangeId, judged.owner],
