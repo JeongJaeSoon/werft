@@ -1,6 +1,5 @@
-import type { SecretPurpose, UserId, WorkspaceRole } from "@werft-ai/contracts";
+import type { SecretPurpose, UserId } from "@werft-ai/contracts";
 import {
-  MANAGEMENT_ROLES,
   type Principal,
   type SecretKey,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
@@ -13,7 +12,7 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
-import { lockedRole } from "../../access-control/index.ts";
+import { lockManager } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -47,8 +46,6 @@ import {
 // lock and writes a receipt in the same transaction; no receipt or error
 // carries a credential.
 
-const MANAGERS: readonly WorkspaceRole[] =
-  MANAGEMENT_ROLES["workspace.manage"] ?? [];
 /** The person's: they go on disconnect and on a new client. */
 const PERSON_PURPOSES = [
   "mcp_access_token",
@@ -60,15 +57,6 @@ const ALL_PURPOSES = [
   "mcp_client_secret",
   "mcp_bearer_token",
 ] as const satisfies readonly SecretPurpose[];
-
-async function stillManager(
-  tx: Database,
-  workspaceId: string,
-  userId: string,
-): Promise<boolean> {
-  const role = await lockedRole(tx, workspaceId, userId);
-  return role !== null && MANAGERS.includes(role);
-}
 
 async function writeReceipt(
   tx: Database,
@@ -346,7 +334,7 @@ export function createPostgresWorkspaceMcpStore(
         ? inLayerOrder(input.connectionLayers)
         : null;
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         await tx.execute(
@@ -435,7 +423,7 @@ export function createPostgresWorkspaceMcpStore(
       const secretKey = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -495,7 +483,7 @@ export function createPostgresWorkspaceMcpStore(
       const secretKey = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -570,7 +558,7 @@ export function createPostgresWorkspaceMcpStore(
       const secretKey = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -638,7 +626,7 @@ export function createPostgresWorkspaceMcpStore(
       const secretKey = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -768,7 +756,7 @@ export function createPostgresWorkspaceMcpStore(
       return db.transaction(async (tx) => {
         // The person before the server and connection, the order every
         // writer here and the offboarding in members.ts take.
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -864,7 +852,7 @@ export function createPostgresWorkspaceMcpStore(
       const secretKey = sealed();
       const workspaceId = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
+        if (!(await lockManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -1139,7 +1127,7 @@ export function createPostgresWorkspaceMcpStore(
     saveTools(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, ws, input.serverId);
@@ -1179,7 +1167,7 @@ export function createPostgresWorkspaceMcpStore(
     setToolRules(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, ws, input.serverId);
@@ -1229,7 +1217,7 @@ export function createPostgresWorkspaceMcpStore(
     setDefaultInstall(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, ws, input.serverId);
@@ -1262,7 +1250,7 @@ export function createPostgresWorkspaceMcpStore(
       const secretKey = sealed();
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
-        if (!(await stillManager(tx, ws, input.actorUserId))) {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, ws, input.serverId);

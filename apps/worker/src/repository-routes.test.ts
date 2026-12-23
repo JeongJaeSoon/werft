@@ -16,7 +16,7 @@ import {
   serveGitHttp,
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
-import { RepositoryRelay } from "./repository-relay.ts";
+import { CredentialRelay } from "./credential-relay.ts";
 import {
   goPrivateModules,
   REPOSITORY_ROUTES_FILE,
@@ -160,7 +160,7 @@ describe("writeRepositoryRoutes", () => {
     type Asked = { path: string; authorization: string | null };
     let asked: Asked[];
     let server: ReturnType<typeof Bun.serve>;
-    let relay: RepositoryRelay;
+    let relay: CredentialRelay;
     let origin: string;
 
     beforeEach(async () => {
@@ -177,7 +177,7 @@ describe("writeRepositoryRoutes", () => {
           return new Response("no such credential route\n", { status: 404 });
         },
       });
-      relay = new RepositoryRelay(server.url.origin);
+      relay = new CredentialRelay(server.url.origin);
       origin = relay.originFor(TOKEN);
       await writeRepositoryRoutes(home, origin, workspace);
     });
@@ -284,7 +284,7 @@ test("Git clones and fetches through the relay without a token in the tool envir
   const upstream = await startGitHttpServer({
     authorization: `Bearer ${TOKEN}`,
   });
-  const relay = new RepositoryRelay(upstream.origin);
+  const relay = new CredentialRelay(upstream.origin);
   try {
     await createServedRepository(upstream, "repository/app/", {
       "README.md": "fixture\n",
@@ -366,7 +366,7 @@ test("clone and fetch forward large compressed Git requests with their length", 
       return serveGitHttp(root, request, new URL(request.url));
     },
   });
-  const relay = new RepositoryRelay(upstream.url.origin);
+  const relay = new CredentialRelay(upstream.url.origin);
   const git = async (cwd: string, ...args: string[]) => {
     const child = Bun.spawn(
       [
@@ -473,7 +473,7 @@ test("LFS download URLs point to the bound relay rather than a tool-supplied Hos
       );
     },
   });
-  const relay = new RepositoryRelay(upstream.url.origin);
+  const relay = new CredentialRelay(upstream.url.origin);
   try {
     const origin = relay.originFor(TOKEN);
     const response = await fetch(
@@ -517,7 +517,7 @@ test("the repository relay refuses redirects and cannot be reopened after shutdo
       return Response.redirect(new URL("/redirected", server.url));
     },
   });
-  const relay = new RepositoryRelay(upstream.url.origin);
+  const relay = new CredentialRelay(upstream.url.origin);
   try {
     const origin = relay.originFor(TOKEN);
     expect(new URL(origin).hostname).toBe("127.0.0.1");

@@ -131,6 +131,14 @@ export type GitHubWorkContext = {
   policy: GitHubPolicyReceiptFields;
 };
 
+export const AGENT_DELETED_REFUSAL =
+  "The agent was deleted, so its sessions can no longer write to GitHub";
+
+export const githubRefusalMessage = (reason: GitHubRefusal): string =>
+  reason === "agent_deleted"
+    ? AGENT_DELETED_REFUSAL
+    : `GitHub work refused: ${reason}`;
+
 /** A refusal before any GitHub call; its receipt is already written. */
 export class GitHubGateError extends Error {
   override readonly name = "GitHubGateError";
@@ -140,7 +148,7 @@ export class GitHubGateError extends Error {
     /** `merge_off` only: which side has merging off. */
     readonly offIn?: "agent" | "ceiling" | "both",
   ) {
-    super(`GitHub work refused: ${reasonCode}`);
+    super(githubRefusalMessage(reasonCode));
   }
 }
 
@@ -216,6 +224,8 @@ export type GitHubSessionContext = {
     id: string;
     workspaceId: string;
     githubEnabled: boolean;
+    /** Whatever would write to GitHub is refused; reads are judged as before. */
+    deleted?: boolean;
   } | null;
   release: { id: string } | null;
   /** What judges the session's GitHub work: read nothing else for it. */

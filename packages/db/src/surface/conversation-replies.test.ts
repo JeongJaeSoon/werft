@@ -465,6 +465,82 @@ describe("a conversation turn's reply decision", () => {
     if (claimed === undefined) throw new Error("the row was not claimed");
     expect(await outbox().beginSend(claimed)).toBe("voided_by_delete");
   });
+
+  test("an answer recorded before its agent's delete does not go out after it, claimed already or not, and its row ends; another agent's answer, and a line of no turn, still go", async () => {
+    const said = async () => {
+      const turnId = await turnOf({ threadTs: nextTs() });
+      expect(await replies().post(turnId)).toBe("enqueued");
+      return turnId;
+    };
+    const claimedOf = async () =>
+      new Map(
+        (await outbox().claim({ limit: 100, leaseMs: 60_000 })).map((row) => [
+          row.conversationTurnId ?? row.id,
+          row,
+        ]),
+      );
+    const claimedFirst = await said();
+    const early = (await claimedOf()).get(claimedFirst);
+    if (early === undefined) throw new Error("the row was not claimed");
+    const waiting = await said();
+    const others = await said();
+    await client.query(
+      "UPDATE slack_outbox SET agent_id = $2 WHERE conversation_turn_id = $1",
+      [others, crypto.randomUUID()],
+    );
+    const lineKey = `line:${crypto.randomUUID()}`;
+    await outbox().enqueue({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      appId: SLACK_APP,
+      installationId: INSTALL,
+      kind: "notice",
+      channelId: ROOM,
+      threadTs: nextTs(),
+      surfaceUserId: "U0PERSON",
+      sessionLinkId: null,
+      sessionId: null,
+      body: { text: "A line of no turn." },
+      dedupeKey: lineKey,
+    });
+    const [line] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM slack_outbox WHERE dedupe_key = $1",
+        [lineKey],
+      )
+    ).rows;
+    await client.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [AGENT, PERSON],
+    );
+    try {
+      expect(await outbox().beginSend(early)).toBe(false);
+      const claimed = await claimedOf();
+      expect([waiting, others, line?.id ?? ""].map((id) => claimed.has(id)))
+        // In that order: the deleted agent's answer alone stays.
+        .toEqual([false, true, true]);
+      const other = claimed.get(others);
+      if (other === undefined) throw new Error("the row was not claimed");
+      expect(await outbox().beginSend(other)).not.toBe(false);
+      await outbox().closeUnaddressed();
+      expect(
+        (
+          await client.query<{ status: string; error_code: string }>(
+            "SELECT status, error_code FROM slack_outbox WHERE conversation_turn_id IN ($1, $2)",
+            [claimedFirst, waiting],
+          )
+        ).rows,
+      ).toEqual([
+        { status: "failed", error_code: "not_addressed" },
+        { status: "failed", error_code: "not_addressed" },
+      ]);
+    } finally {
+      await client.query(
+        "UPDATE agents SET status = 'active', deleted_at = NULL, deleted_by = NULL WHERE id = $1",
+        [AGENT],
+      );
+    }
+  });
 });
 
 describe("a web turn's reply decision", () => {

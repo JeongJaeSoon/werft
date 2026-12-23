@@ -15,7 +15,6 @@ import {
   type Caller,
   callerFor,
   hashConversationCallToken,
-  MANAGEMENT_ROLES,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -96,7 +95,6 @@ const CATALOG: SessionCatalog = testSessionCatalog({
 });
 const LIMITS = { storageLimitBytes: 1e15 };
 // The workspace roles the service lets in beside the agent's admins.
-const MANAGERS = MANAGEMENT_ROLES["agent.emergency_stop"] ?? [];
 const CHANNEL = "C0AGENTSTOP";
 const TEAM = "T0AGENTSTOP";
 
@@ -207,7 +205,6 @@ const stop = (s: Stage, principal: Caller, workspaceId = s.workspaceId) =>
     workspaceId,
     agentId: s.agentId,
     reason: "a leak suspected",
-    managerRoles: MANAGERS,
   });
 
 const stopWorkspace = (s: Stage) =>
@@ -216,7 +213,6 @@ const stopWorkspace = (s: Stage) =>
     workspaceId: s.workspaceId,
     actorUserId: s.workspaceAdmin.userId,
     reason: "the whole workspace",
-    managerRoles: MANAGEMENT_ROLES["workspace.emergency_stop"] ?? [],
   });
 
 /** The agent stop the session's read names, as a member reads it. */
@@ -237,7 +233,6 @@ const reenable = (s: Stage, principal: Caller) =>
     workspaceId: s.workspaceId,
     agentId: s.agentId,
     reason: "the leak is closed",
-    managerRoles: MANAGERS,
   });
 
 async function agentRow(agentId: string) {
@@ -909,7 +904,6 @@ describe("a stopped agent is deleted", () => {
       principal: s.workspaceAdmin,
       workspaceId: s.workspaceId,
       agentId: s.agentId,
-      managerRoles: MANAGERS,
       deletedBy: s.workspaceAdmin.userId,
     });
     expect(archived.outcome).toBe("archived");
@@ -1647,7 +1641,6 @@ describe("what its Slack threads hear", () => {
       agentId: s.agentId,
       key,
       credentialRef: "slack-bot-agent-stop",
-      managerRoles: ["admin"],
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     const bound = await createPostgresSurfaceBindingStore(db).set({
@@ -1659,7 +1652,6 @@ describe("what its Slack threads hear", () => {
       mode: "on",
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: ["admin"],
     });
     if (bound.outcome !== "set") throw new Error(bound.outcome);
     const links = createPostgresSessionLinkStore(db);

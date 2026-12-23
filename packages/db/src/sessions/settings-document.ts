@@ -16,11 +16,11 @@ import {
   credentialSourceOf,
   type ExistingSettings,
   type ExistingSettingsEntry,
-  MANAGEMENT_ROLES,
   type ModelBilling,
   modelBillingOf,
   paidModelsZeroed,
   planSettingsImport,
+  type RoleAction,
   receiptActorOf,
   repositoryAuthKindOf,
   repositoryNameOf,
@@ -40,7 +40,7 @@ import {
   zeroedModelsOfAdd,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
-import { lockPeople } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -510,7 +510,15 @@ async function importIn(
   },
 ): Promise<SettingsImportResult> {
   const { actor } = options;
-  if (actor !== null && !(await liveSettingsManager(tx, actor))) {
+  if (
+    actor !== null &&
+    !(await lockManager(
+      tx,
+      actor.workspaceId,
+      actor.userId,
+      "installation.settings.manage",
+    ))
+  ) {
     return { outcome: "actor_inactive" as const };
   }
   const workspaceId = await secretOwnerWorkspace(tx);
@@ -554,30 +562,11 @@ async function importIn(
   return { ...plan, outcome: "applied" as const, receipt_ids };
 }
 
-async function liveSettingsManager(
-  tx: Database,
-  actor: TeamActor,
-): Promise<boolean> {
-  return liveIn(tx, actor, SETTINGS_MANAGERS);
-}
-
-const SETTINGS_MANAGERS =
-  MANAGEMENT_ROLES["installation.settings.manage"] ?? [];
-
-async function liveIn(
-  tx: Database,
-  actor: TeamActor,
-  roles: readonly string[],
-): Promise<boolean> {
-  const [me] = await lockPeople(tx, actor.workspaceId, [actor.userId]);
-  return me?.live === true && roles.includes(me.role);
-}
-
-/** Who may write each kind. */
-const WRITERS: Record<SettingsKind, readonly string[]> = {
-  connection: SETTINGS_MANAGERS,
-  repository: MANAGEMENT_ROLES["workspace.manage"] ?? [],
-};
+/** The action that writes each kind. */
+const WRITE_ACTION = {
+  connection: "installation.settings.manage",
+  repository: "workspace.manage",
+} as const satisfies Record<SettingsKind, RoleAction>;
 
 /** A held connection row's destination for its receipt. */
 const endpointOf = (entry: unknown) =>
@@ -768,7 +757,14 @@ function consoleWrites(
     db.transaction(async (tx) => {
       // The import's order: the repository writers' lock, the generation, rows.
       await lockCatalogWrites(tx);
-      if (!(await liveIn(tx, actor, WRITERS[kind]))) {
+      if (
+        !(await lockManager(
+          tx,
+          actor.workspaceId,
+          actor.userId,
+          WRITE_ACTION[kind],
+        ))
+      ) {
         return { outcome: "actor_inactive" as const };
       }
       return write(tx);

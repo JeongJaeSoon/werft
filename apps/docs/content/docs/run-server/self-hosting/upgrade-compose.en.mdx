@@ -195,6 +195,23 @@ After the upgrade, calls on `billing: none` connections also come out of the bud
 
 If you roll back, the previous release reads a $0 budget and converted costs by its own rules. In a month that already has converted costs, it counts them as budget used.
 
+<a id="권한-판정이-달라지는-릴리스" />
+#### Release that changes permission decisions
+
+The `v0.6.16` migration `0676_workspace_permissions` added the table for roles, permission groups and assignments. Existing members, teams and limits do not change, and a workspace with no saved assignments is judged by base roles. On top of that, this release changes these decisions.
+
+- **Usage.** An agent's usage is for its responsible team, its admins and workspace admins. After the responsible team changes, the new team sees past usage too. Usage by person is for workspace admins only.
+- **Running turns.** A turn stops when the person or key that requested it could no longer send that input. This covers a revoked or expired API key, an ended session share, lost use of the agent and a disconnected Slack account.
+- **Deleted agents.** Their sessions can no longer be given work, and a running turn stops. Writing to GitHub from them is refused too. Their title and sharing can still change.
+- **Primary owner.** Assigned denials do not apply to them.
+
+Upgrade in this order.
+
+1. When upgrading from `v0.6.16`, open **Roles and permissions** in the console and save the current permission document with **Export**.
+2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
+3. In **Access by member**, check the results for a few admins and members.
+4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 

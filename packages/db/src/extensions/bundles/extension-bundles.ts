@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type {
   GitHubRepositoryId,
   SkillAvailability,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   BundleManifest,
@@ -22,6 +21,7 @@ import {
   checkBaseline,
   extensionSourceOf,
   repositoryVersionUsable,
+  roleHolds,
 } from "@werft-ai/platform";
 import {
   and,
@@ -346,7 +346,6 @@ async function managerCheck(
   tx: Database,
   workspaceId: string,
   principal: Principal,
-  roles: readonly WorkspaceRole[],
   /** Also whether another manager exists, for the self-review rule. */
   others = false,
 ): Promise<
@@ -355,10 +354,12 @@ async function managerCheck(
   const userId = principal.actor?.userId;
   if (!userId) return "actor_inactive";
   const { role, another } = others
-    ? await lockedManagers(tx, workspaceId, userId, roles)
+    ? await lockedManagers(tx, workspaceId, userId)
     : { role: await lockedRole(tx, workspaceId, userId), another: false };
   if (role === null) return "actor_inactive";
-  return roles.includes(role) ? { userId, another } : "outranked";
+  return roleHolds(role, "workspace.manage")
+    ? { userId, another }
+    : "outranked";
 }
 
 /**
@@ -858,7 +859,6 @@ export function createPostgresExtensionBundleStore(
     input: {
       workspaceId: string;
       principal: Principal;
-      managerRoles: readonly WorkspaceRole[];
       bundleId: string;
     },
     // A review moves the current version, which an open notice follows: its
@@ -879,7 +879,6 @@ export function createPostgresExtensionBundleStore(
       tx,
       input.workspaceId,
       input.principal,
-      input.managerRoles,
       true,
     );
     if (typeof actor === "string") return { outcome: actor };
@@ -971,7 +970,6 @@ export function createPostgresExtensionBundleStore(
           tx,
           input.workspaceId,
           input.principal,
-          input.managerRoles,
         );
         return typeof actor === "string" ? actor : "ok";
       });
@@ -990,7 +988,6 @@ export function createPostgresExtensionBundleStore(
           tx,
           input.workspaceId,
           input.principal,
-          input.managerRoles,
         );
         if (typeof actor === "string") return { outcome: actor };
         const sameDigest = async () => {
@@ -1116,7 +1113,6 @@ export function createPostgresExtensionBundleStore(
           tx,
           input.workspaceId,
           input.principal,
-          input.managerRoles,
         );
         if (typeof actor === "string") return { outcome: actor };
         const source = await lockSkill(tx, input.workspaceId, input.name);
@@ -1286,7 +1282,6 @@ export function createPostgresExtensionBundleStore(
             {
               principal: input.principal,
               workspaceId: input.workspaceId,
-              managerRoles: input.managerRoles,
             },
             input.agentId.toLowerCase(),
           );
@@ -1307,7 +1302,6 @@ export function createPostgresExtensionBundleStore(
             tx,
             input.workspaceId,
             input.principal,
-            input.managerRoles,
           );
           if (typeof actor === "string") return { outcome: actor };
           userId = actor.userId;

@@ -145,7 +145,6 @@ const saveHere = (name: Name, serverIds: string[]) =>
     serverIds,
     userId: admin,
     principal: { ownerId: workspaceId } as Principal,
-    managerRoles: ["admin"],
   });
 const secondsFromNow = (seconds: number) =>
   new Date(Date.now() + seconds * 1000).toISOString();
@@ -404,7 +403,6 @@ test("a save here of the servers already on mends a pair left in both tables", a
     serverIds: [s2],
     userId: admin,
     principal: { ownerId: workspaceId } as Principal,
-    managerRoles: ["admin"],
   });
   expect(saved).toMatchObject({ outcome: "saved" });
   expect(await pairs("kept")).toEqual({ on: ["s2"], off: ["s1"] });
@@ -417,7 +415,6 @@ test("a save here of the servers already on mends a pair left in both tables", a
       serverIds: [s2],
       userId: admin,
       principal: { ownerId: workspaceId } as Principal,
-      managerRoles: ["admin"],
     }),
   ).toEqual({ outcome: "saved", receiptId: null });
 });

@@ -51,8 +51,22 @@ export function installationHostsHeldRecorder(
     );
 }
 
+export function workerAnswerLogs(
+  logger: StructuredLogger,
+): Pick<GatewayDeps, "onToolAudit" | "onAnswerJudgeError"> {
+  return {
+    onToolAudit: toolAuditLogger(logger),
+    onAnswerJudgeError: (error, answer) =>
+      logger.warn("An approval could not be judged, so it was not used", {
+        session_id: answer.sessionId,
+        request_id: answer.requestId,
+        error: error instanceof Error ? error.name : "error",
+      }),
+  };
+}
+
 /** Counts only: what the worker sent is never put in a log. */
-export function toolAuditLogger(logger: StructuredLogger) {
+function toolAuditLogger(logger: StructuredLogger) {
   return ({
     dropped,
     conflicts,

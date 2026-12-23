@@ -41,7 +41,7 @@ import {
   useState,
 } from "react";
 import { queryKeysOf } from "../api/queries.ts";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useMe, useScopeReason } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "../routes/agent-detail/new-session.tsx";
@@ -114,7 +114,7 @@ export function NewConversation({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const canWrite = useCan("sessions:write");
+  const scopeReason = useScopeReason("sessions:write");
   const shareScope = startShareScope(useMe()?.session_defaults?.share_scope);
   const legendId = useId();
   const textId = useId();
@@ -217,9 +217,6 @@ export function NewConversation({
     submit();
   };
 
-  const scopeReason = canWrite
-    ? undefined
-    : t("guard.missingScope", { scope: "sessions:write" });
   const error = create.error
     ? newSessionRefusal(create.error, t, locale)
     : undefined;

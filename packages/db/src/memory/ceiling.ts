@@ -1,11 +1,7 @@
 import type { MemoryAccess } from "@werft-ai/contracts";
-import {
-  MANAGEMENT_ROLES,
-  type Principal,
-  type SetMemoryCeilingResult,
-} from "@werft-ai/platform";
+import type { Principal, SetMemoryCeilingResult } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
-import { lockedRole } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryWorkspaceSettings } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -30,11 +26,7 @@ export function setMemoryCeiling(
   },
 ): Promise<SetMemoryCeilingResult> {
   return db.transaction(async (tx) => {
-    const role = await lockedRole(tx, input.workspaceId, input.actorUserId);
-    if (
-      role === null ||
-      !(MANAGEMENT_ROLES["workspace.manage"] ?? []).includes(role)
-    ) {
+    if (!(await lockManager(tx, input.workspaceId, input.actorUserId))) {
       return { outcome: "actor_inactive" as const };
     }
     const [row] = await tx

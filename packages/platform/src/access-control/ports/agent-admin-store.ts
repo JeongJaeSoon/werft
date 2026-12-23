@@ -2,7 +2,6 @@ import type {
   AdminSubjectInactiveReason,
   Agent,
   OwnerlessReason,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { TeamActor } from "./team-store.ts";
 
@@ -37,7 +36,7 @@ export type AgentAdminChangeResult =
         | "not_found"
         | "subject_not_found"
         | "actor_inactive"
-        /** A team to add by an actor whose role, read in the transaction, is not in `managerRoles`. */
+        /** A team to add by an actor whose role, read in the transaction, does not manage teams. */
         | "team_not_allowed"
         | "last_admin";
     };
@@ -86,22 +85,20 @@ export type AssignOwnerlessResult =
 export interface AgentAdminStore {
   list(workspaceId: string, agentId: string): Promise<AgentAdmins | null>;
   /**
-   * `managerRoles` are the roles that hold the right outright; anyone else
-   * must still administer the agent, re-read under a share lock.
+   * Anyone whose role does not hold the right must still administer the
+   * agent, re-read under a share lock.
    */
   add(input: {
     actor: TeamActor;
     receiptId: string;
     agentId: string;
     subject: AgentAdminSubject;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<AgentAdminChangeResult>;
   remove(input: {
     actor: TeamActor;
     receiptId: string;
     agentId: string;
     subject: AgentAdminSubject;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<AgentAdminChangeResult>;
   /** Never to null: a managing team is replaced, not cleared. */
   setManagingTeam(input: {
@@ -109,7 +106,6 @@ export interface AgentAdminStore {
     receiptId: string;
     agentId: string;
     teamId: string;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<SetManagingTeamResult>;
   /**
    * The workspace's agents no one live administers now (`ownerless`),
@@ -125,15 +121,14 @@ export interface AgentAdminStore {
   }>;
   /**
    * Names an admin of an agent no one administers, in one transaction that
-   * re-reads the actor's role against `managerRoles` and refuses unless the
-   * agent has a live admin afterwards.
+   * judges the actor's role again and refuses unless the agent has a live
+   * admin afterwards.
    */
   assignOwnerless(input: {
     actor: TeamActor;
     receiptId: string;
     agentId: string;
     subject: AgentAdminSubject;
-    managerRoles: readonly WorkspaceRole[];
   }): Promise<AssignOwnerlessResult>;
   /** The agents this person administers, directly or through a team. */
   listAdministered(

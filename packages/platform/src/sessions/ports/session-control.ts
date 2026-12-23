@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type {
+  AgentDeletedRefusal,
   EmergencyStoppedRefusal,
   InputLimits,
 } from "./session-unit-of-work.ts";
@@ -26,9 +27,16 @@ export type TerminateSessionInput = {
   now: Date;
 };
 
+/**
+ * The caller, judged again under the write's locks: `not_found` when they no
+ * longer see the session, `actor_inactive` when they may no longer do this.
+ */
+type CallerRefused = { outcome: "not_found" | "actor_inactive" };
+
 export type TerminateSessionResult =
   | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }
-  | { outcome: "conflict" | "not_found" }
+  | { outcome: "conflict" }
+  | CallerRefused
   // expected_revision does not match the row: the caller decided on a
   // state it no longer sees.
   | { outcome: "revision_conflict"; currentRevision: number }
@@ -54,11 +62,16 @@ export type RecoveryDecisionInput = {
   // A start_fresh keyed by the unknown turn it runs again (the Slack
   // button): its target_turn_id pins it, not expected_revision.
   byTurn?: true;
+  // Decided as one who may write to the session, not as its operator.
+  asWriter?: boolean;
+  // An operator's, with a reason, which the session's share does not limit.
+  justified?: boolean;
 };
 
 export type RecoveryDecisionResult =
   | { outcome: "accepted" | "replayed"; response: RecoveryDecisionResponse }
-  | { outcome: "conflict" | "not_found" }
+  | { outcome: "conflict" }
+  | CallerRefused
   | { outcome: "revision_conflict"; currentRevision: number }
   // A closed session takes no further decision.
   | { outcome: "rejected"; admissionState: Extract<AdmissionState, "closed"> }
@@ -94,8 +107,9 @@ export type RecoveryDecisionResult =
   // a close is the only decision left.
   | { outcome: "source_deleted" }
   // start_fresh or retry_restore on a session whose Slack channel, agent or
-  // workspace is emergency-stopped, as for resume.
+  // workspace is emergency-stopped, or its agent deleted, as for resume.
   | EmergencyStoppedRefusal
+  | AgentDeletedRefusal
   // start_fresh on a session an admin stopped, as for resume.
   | { outcome: "admin_terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
@@ -106,7 +120,8 @@ export type PauseSessionInput = TerminateSessionInput;
 
 export type PauseSessionResult =
   | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }
-  | { outcome: "conflict" | "not_found" }
+  | { outcome: "conflict" }
+  | CallerRefused
   | { outcome: "revision_conflict"; currentRevision: number }
   // Only an active session pauses; every other state keeps its own answer.
   | { outcome: "rejected"; admissionState: Exclude<AdmissionState, "active"> }
@@ -121,7 +136,8 @@ export type CloseSessionInput = TerminateSessionInput;
 
 export type CloseSessionResult =
   | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }
-  | { outcome: "conflict" | "not_found" }
+  | { outcome: "conflict" }
+  | CallerRefused
   | { outcome: "revision_conflict"; currentRevision: number }
   // active, paused and a resumable stopped close; every other state keeps
   // its own answer.
@@ -158,7 +174,8 @@ export type ResumeSessionInput = {
 
 export type ResumeSessionResult =
   | { outcome: "accepted" | "replayed"; response: ResumeSessionResponse }
-  | { outcome: "conflict" | "not_found" }
+  | { outcome: "conflict" }
+  | CallerRefused
   | { outcome: "revision_conflict"; currentRevision: number }
   // Nothing to resume from: closed, still active, or already resuming.
   | {
@@ -185,6 +202,7 @@ export type ResumeSessionResult =
   // Its Slack channel, agent or workspace is emergency-stopped until that is
   // turned on again.
   | EmergencyStoppedRefusal
+  | AgentDeletedRefusal
   // Paused for heavy token use with its spend past the session's limits:
   // it stays paused until an admin raises them.
   | { outcome: "budget_exceeded" }
@@ -216,8 +234,7 @@ export type RenameSessionInput = {
 };
 
 export type RenameSessionResult =
-  | { outcome: "not_found" }
-  | { outcome: "actor_inactive" }
+  | CallerRefused
   | { outcome: "renamed"; changed: boolean };
 
 /**

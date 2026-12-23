@@ -50,7 +50,7 @@ function serviceWith(
     act: string,
     input: Parameters<WorkspaceEmergencyStopStore["stop"]>[0],
   ) =>
-    `${act}:${input.workspaceId === WORKSPACE}:${input.actorUserId === ADMIN}:${input.reason}:${JSON.stringify(input.managerRoles)}`;
+    `${act}:${input.workspaceId === WORKSPACE}:${input.actorUserId === ADMIN}:${input.reason}`;
   const store: WorkspaceEmergencyStopStore = {
     async stop(input) {
       calls.push(said("stop", input));
@@ -102,7 +102,7 @@ const both = (caller: Caller, workspaceId = WORKSPACE) => {
 };
 
 describe("the workspace's emergency stop service", () => {
-  test("a workspace admin stops it and turns it on, the store handed who acts, why and the roles to read again", async () => {
+  test("a workspace admin stops it and turns it on, the store handed who acts and why", async () => {
     const { answers, calls } = await both(admin);
     expect(JSON.parse(answers[0] ?? "")).toMatchObject({
       workspace_id: WORKSPACE,
@@ -112,10 +112,7 @@ describe("the workspace's emergency stop service", () => {
       workspace_id: WORKSPACE,
       receipt_id: null,
     });
-    expect(calls).toEqual([
-      'stop:true:true:leak:["admin"]',
-      'reenable:true:true:closed:["admin"]',
-    ]);
+    expect(calls).toEqual(["stop:true:true:leak", "reenable:true:true:closed"]);
   });
 
   test("a member is refused before the store", async () => {

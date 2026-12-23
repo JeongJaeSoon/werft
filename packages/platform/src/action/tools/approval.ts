@@ -12,39 +12,51 @@ import type {
   GivenAllow,
 } from "../../github/ports/github-mcp.ts";
 
+type JudgedAllow = {
+  sessionId: string;
+  ownerScope: string;
+  allow: GivenAllow;
+  requestId: string;
+};
+
 /**
- * Whether the person who gave an allow may still approve in the session, as
- * the gateway judges one (judgeAllow): their Slack click's channel no longer
- * stands in for the member check. A subject or a read that cannot be had is
- * a no; a policy that throws is told to onError, so a store fault is not
- * mistaken for a person who may no longer approve.
+ * Whether the person who gave an allow may still approve in the session,
+ * judged as they stand now on the request they answered: their Slack click's
+ * channel no longer stands in for the member check. A subject that cannot be
+ * read is a no; a policy that throws is the caller's to judge.
  */
-export async function allowStillStands(
+export async function giverMayApprove(
   authorization: AuthorizationPolicy,
-  call: {
-    sessionId: string;
-    ownerScope: string;
-    allow: GivenAllow;
-    requestId: string;
-  },
-  onError?: (error: unknown) => void,
+  call: JudgedAllow,
 ): Promise<boolean> {
   const subject = authorizationSubjectSchema.safeParse(call.allow.subject);
   if (!subject.success) return false;
   const { channel_id: _clicked, ...surface } = subject.data.surface;
+  const decision = await authorization.authorize({
+    subject: { ...subject.data, surface },
+    action: "session.approve",
+    resource: {
+      kind: "session",
+      id: call.sessionId,
+      owner_scope: call.ownerScope,
+      pending_request_id: call.allow.requestId,
+    },
+    request_id: call.requestId,
+  });
+  return decision.outcome === "allow";
+}
+
+/**
+ * giverMayApprove, with a policy that throws a no: it is told to onError, so
+ * a store fault is not mistaken for a person who may no longer approve.
+ */
+export async function allowStillStands(
+  authorization: AuthorizationPolicy,
+  call: JudgedAllow,
+  onError?: (error: unknown) => void,
+): Promise<boolean> {
   try {
-    const decision = await authorization.authorize({
-      subject: { ...subject.data, surface },
-      action: "session.approve",
-      resource: {
-        kind: "session",
-        id: call.sessionId,
-        owner_scope: call.ownerScope,
-        pending_request_id: call.allow.requestId,
-      },
-      request_id: call.requestId,
-    });
-    return decision.outcome === "allow";
+    return await giverMayApprove(authorization, call);
   } catch (error) {
     try {
       onError?.(error);

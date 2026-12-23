@@ -13,7 +13,6 @@ import {
   agentIdentityView,
   type Caller,
   hashToken,
-  MANAGEMENT_ROLES,
   NOT_FOUND,
   requirePermitted,
   SECRET_STORE_OFF,
@@ -404,7 +403,6 @@ export function createSlackInstallService(deps: {
         agentId,
         key: { appId, teamId: bot.teamId },
         credentialRef: slackBotTokenRef(app.id),
-        managerRoles: MANAGEMENT_ROLES[ACTION] ?? [],
       });
       let identity: Parameters<typeof agentIdentityView>[0];
       let receiptId: string | null = null;

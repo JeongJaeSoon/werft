@@ -1,8 +1,11 @@
-import type {
-  InterruptReceiptResult,
-  TerminalTurnStatus,
+import {
+  type InterruptReceiptResult,
+  type TerminalTurnStatus,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
+import type { FinalizeInput } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import {
   expireOverdueReceipts,
@@ -279,6 +282,38 @@ export async function turnStopAccepted(
     )
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * The engine reports a turn it was told to interrupt as an execution error.
+ * One interrupted because its asker's right was taken back says that instead;
+ * one that never reached the engine keeps saying so, for what reads it.
+ */
+export async function revocationEnded(
+  tx: Database,
+  turnRowId: number,
+  terminal: FinalizeInput["terminal"],
+): Promise<FinalizeInput["terminal"]> {
+  if (
+    terminal.status !== "interrupted" ||
+    terminal.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON
+  )
+    return terminal;
+  const [revoked] = await tx
+    .select({ id: receipts.id })
+    .from(controlIntents)
+    .innerJoin(receipts, eq(receipts.id, controlIntents.receiptId))
+    .where(
+      and(
+        eq(controlIntents.targetTurnId, turnRowId),
+        isNull(controlIntents.settledAt),
+        sql`${receipts.result}->>'reason' = ${TURN_PERMISSION_REVOKED_REASON}`,
+      ),
+    )
+    .limit(1);
+  return revoked
+    ? { ...terminal, reason: TURN_PERMISSION_REVOKED_REASON }
+    : terminal;
 }
 
 /** Whether a turn has an interrupt waiting on it: it takes no new callbacks then. */

@@ -4,7 +4,7 @@ import {
   WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import { MANAGEMENT_ROLES } from "./policy.ts";
+import { roleHolds } from "./permission-policy.ts";
 
 /**
  * Who may do what to a member of the workspace: the one place the rule lives.
@@ -18,11 +18,8 @@ import { MANAGEMENT_ROLES } from "./policy.ts";
  * row locks (`last_admin`); a constraint trigger refuses the same at commit.
  */
 
-export const MEMBER_MANAGER_ROLES: readonly WorkspaceRole[] =
-  MANAGEMENT_ROLES["member.manage"] ?? [];
-
 export function managesMembers(role: string): boolean {
-  return (MEMBER_MANAGER_ROLES as readonly string[]).includes(role);
+  return roleHolds(role, "member.manage");
 }
 
 /** The roles an invite from a manager may carry, in the contract's order. */

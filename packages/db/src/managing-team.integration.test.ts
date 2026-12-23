@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import {
-  agentCardRequestSchema,
-  scopesForRole,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import { agentCardRequestSchema, scopesForRole } from "@werft-ai/contracts";
 import {
   type AgentService,
   type Caller,
@@ -52,8 +48,6 @@ import {
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   repositories: {},
@@ -353,7 +347,6 @@ integration("the managing team on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       teamId,
-      managerRoles: MANAGERS,
     });
 
   // An owner, the managing team's lead, a plain member of it, and a member
@@ -815,7 +808,6 @@ integration("the managing team on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(member) },
-      managerRoles: MANAGERS,
     });
     expect(await name(member, agentId, foreignTeam)).toEqual({
       outcome: "team_not_allowed",
@@ -825,7 +817,6 @@ integration("the managing team on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(member) },
-      managerRoles: MANAGERS,
     });
     expect(await create(owner, otherTeam)).toBe("ok");
 
@@ -943,7 +934,6 @@ integration("the managing team on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(member) },
-      managerRoles: MANAGERS,
     });
     expect(await name(member, agentId, holding)).toEqual({
       outcome: "team_not_allowed",
@@ -978,7 +968,6 @@ integration("the managing team on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: idOf(direct) },
-      managerRoles: MANAGERS,
     });
     const extra = await newTeam(db, owner);
     await joinTeam(db, owner, extra, direct);
@@ -988,7 +977,6 @@ integration("the managing team on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId,
         subject: { kind: "team", id: teamId },
-        managerRoles: MANAGERS,
       });
 
     expect(await add(direct, extra)).toEqual({ outcome: "team_not_allowed" });
@@ -1267,7 +1255,6 @@ integration("the managing team on PostgreSQL", () => {
               agentId: s.agentId,
               enabled: false,
               principal: s.lead,
-              managerRoles: MANAGERS,
             }),
         ],
         [
@@ -1283,7 +1270,6 @@ integration("the managing team on PostgreSQL", () => {
               },
               requestId: null,
               agentId: s.agentId,
-              managerRoles: MANAGERS,
               receiptId: randomUUID(),
               base: `app-${randomUUID().slice(0, 8)}`,
               githubRepositoryId: Math.floor(Math.random() * 1e9),

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
 import {
   callerFor,
-  MANAGEMENT_ROLES,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -164,7 +163,6 @@ integration("an agent's emergency stop on PostgreSQL", () => {
           workspaceId,
           agentId,
           reason: "a leak suspected",
-          managerRoles: MANAGEMENT_ROLES["agent.emergency_stop"] ?? [],
         })
         .finally(() => {
           settled = true;

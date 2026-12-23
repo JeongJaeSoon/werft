@@ -18,7 +18,7 @@ import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   lockPreviewFeed,
-  lockRequester,
+  lockSessionWriter,
   recordWorkspaceStopRefusal,
   workspaceStopHolds,
 } from "../access-control/index.ts";
@@ -80,7 +80,7 @@ import {
   RESUME,
   resumePauseFamily,
 } from "./resume-control.ts";
-import { agentBudgetRefusesSession } from "./runnable-gates.ts";
+import { agentBudgetRefusesSession, agentIsDeleted } from "./runnable-gates.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
@@ -383,7 +383,12 @@ export function decideRecoveryAtomic(
   const decision = input.decision;
 
   return transactionWithBindingRetry(db, async (tx, attempt) => {
-    const opened = await openControl(tx, attempt, scope, {
+    const write = {
+      principal: input.principal,
+      action: input.asWriter ? "session.submit" : "session.recover",
+      justified: input.justified === true,
+    } as const;
+    const opened = await openControl(tx, attempt, scope, write, {
       payloadHash: input.payloadHash,
       // The turn a byTurn start_fresh names pins what it decides.
       expectedRevision:
@@ -409,6 +414,9 @@ export function decideRecoveryAtomic(
       decision.decision === "start_fresh" ||
       decision.decision === "retry_restore"
     ) {
+      if (await agentIsDeleted(tx, session.agentReleaseId)) {
+        return { outcome: "agent_deleted" };
+      }
       const stopped = await workspaceStopRefusal(tx, scope, session);
       if (stopped !== null) return stopped;
       if (await hold.sessionHeld(tx, sessionId)) {
@@ -1194,34 +1202,23 @@ export function resumeAtomic(
     const existing = await findIdempotent(tx, scope);
     const replay = controlReplay(existing, input.payloadHash);
     if (replay) return replay;
-    // Fixed at create, so read before the session lock: a preview's requester
-    // rows are taken first, in the order requester-locks.ts gives.
-    const [kind] = await tx
-      .select({
-        preview: sessions.preview,
-        workspaceId: sessions.workspaceId,
-        agentReleaseId: sessions.agentReleaseId,
-      })
-      .from(sessions)
-      .where(
-        and(eq(sessions.id, sessionId), eq(sessions.ownerId, scope.principal)),
-      )
-      .limit(1);
-    const requester = kind?.preview
-      ? await lockRequester(tx, input.principal, "sessions:write")
-      : null;
+    const writer = await lockSessionWriter(tx, {
+      principal: input.principal,
+      action: "session.control",
+    });
     const session = await lockSessionForControl(tx, {
       sessionId,
       ownerId: scope.principal,
       attempt,
     });
     if (!session) return { outcome: "not_found" };
-    if (
-      kind?.preview &&
-      !(await lockPreviewFeed(tx, input.principal, requester, kind))
-    ) {
-      return { outcome: "preview_refused" };
-    }
+    // Its agent's use rows come before the teams the refusal reads; said after.
+    const previewHeld =
+      !session.preview ||
+      (await lockPreviewFeed(tx, input.principal, writer.requester, session));
+    const outcome = await writer.refusal(session);
+    if (outcome !== null) return { outcome };
+    if (!previewHeld) return { outcome: "preview_refused" };
     const now = controlClock(input.now, startedAt);
     if (session.admissionState === "closed") {
       return { outcome: "rejected", admissionState: "closed" };
@@ -1231,6 +1228,9 @@ export function resumeAtomic(
         outcome: "revision_conflict",
         currentRevision: session.revision,
       };
+    }
+    if (await agentIsDeleted(tx, session.agentReleaseId)) {
+      return { outcome: "agent_deleted" };
     }
     // whatever state the revocation left, the owner cannot bring
     // the execution back; only the operator's restore lifts it.

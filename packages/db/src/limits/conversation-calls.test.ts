@@ -1795,4 +1795,21 @@ describe("a grant whose upstream is refused before its token is used", () => {
       connectionId: CONNECTION,
     });
   });
+
+  test("reads none for a deleted agent's call, and still reads another agent's", async () => {
+    const askedOf = async (agentId: string) => {
+      const call = await issued(agentId, person(crypto.randomUUID()));
+      const tokenHash = hashConversationCallToken(call.token);
+      return async () => (await store().peekAuthorize({ tokenHash })) !== null;
+    };
+    const { agentId } = await agentOf();
+    const deleted = await askedOf(agentId);
+    const kept = await askedOf((await agentOf()).agentId);
+    expect([await deleted(), await kept()]).toEqual([true, true]);
+    await db.execute(sql`
+      UPDATE agents SET status = 'archived', deleted_at = now(),
+        deleted_by = ${crypto.randomUUID()}::uuid
+      WHERE id = ${agentId}::uuid`);
+    expect([await deleted(), await kept()]).toEqual([false, true]);
+  });
 });

@@ -12,7 +12,7 @@ import {
   type ConversationTopicId,
   DEFAULT_SURFACE_CEILING,
 } from "@werft-ai/contracts";
-import { callerFor, MANAGEMENT_ROLES } from "@werft-ai/platform";
+import { callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -176,7 +176,6 @@ function inputOf(
       { kind: "web" },
       randomUUID(),
     ),
-    managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
     slackUserId: PRESSER,
     locale: "en",
     press,
@@ -553,7 +552,6 @@ describe("the console's save", () => {
       listen,
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
     });
 
   test("stamps web only when the listen value really changes", async () => {

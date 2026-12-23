@@ -4,6 +4,7 @@ export * from "./cost.ts";
 export * from "./input-origin.ts";
 export * from "./memory.ts";
 export * from "./slack-budget-notices.ts";
+export * from "./slack-dated-notices.ts";
 export * from "./slack-notice.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-routine-notice.ts";
