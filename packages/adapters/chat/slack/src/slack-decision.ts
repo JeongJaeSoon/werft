@@ -124,6 +124,15 @@ export function reasonCodeOf(details: unknown): string | undefined {
   return typeof reason === "string" ? reason : undefined;
 }
 
+/** What to say of an answer to a card its presser may not give. */
+export function approvalRefusedFor(
+  error: SessionServiceError,
+): "memberApprovalOnly" | "noApproveRight" {
+  return reasonCodeOf(error.details) === "member_approval_only"
+    ? "memberApprovalOnly"
+    : "noApproveRight";
+}
+
 /**
  * What to say of a refused [Continue] whose message Slack edited or deleted
  * since; null for any other error.

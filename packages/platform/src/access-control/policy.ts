@@ -12,6 +12,7 @@ import {
   authorizationRequestSchema,
   conversationIdSchema,
   ownerScopeOf,
+  type PendingRequestKind,
   RESTRICTED_BY_ADMIN_REASON,
   type SessionScope,
   scopesForRole,
@@ -151,6 +152,15 @@ export const slackGuestsDisabled: SlackGuestSetting = {
   },
 };
 
+/**
+ * Whether the answer to a request approves something, by its kind: an answer
+ * to a question is input to the turn, and is counted as that.
+ */
+export const ANSWER_APPROVES: Readonly<Record<PendingRequestKind, boolean>> = {
+  permission: true,
+  question: false,
+};
+
 /** Who made a session and whom it is shared with, read for every decision. */
 export type SessionAccess = Pick<
   SessionShareStore,
@@ -159,7 +169,11 @@ export type SessionAccess = Pick<
   Partial<
     Pick<
       SessionShareStore,
-      "privateChannels" | "publicChannels" | "requestPlace"
+      | "privateChannels"
+      | "publicChannels"
+      | "requestPlace"
+      | "requestKind"
+      | "guestsAlone"
     >
   >;
 
@@ -501,6 +515,21 @@ export function createAuthorizationPolicy(
       ? "ok"
       : "role";
   }
+  // An approval runs what it allows with the rights of the turn's own people,
+  // so ahead of every right to approve: someone held to the guest setting
+  // approves only where all of the work was asked for by such people, and
+  // never past the one call. A store that cannot say is a member's work.
+  async function onlyForMembers(
+    guest: GuestStanding | null,
+    workspaceId: string,
+    sessionId: string,
+    lasting: boolean,
+  ): Promise<boolean> {
+    if (guest === null) return false;
+    return (
+      lasting || (await sessions.guestsAlone?.(workspaceId, sessionId)) !== true
+    );
+  }
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason. A
@@ -508,10 +537,14 @@ export function createAuthorizationPolicy(
   // judge it.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
+    guest: GuestStanding | null,
     workspaceId: string,
     sessionId: string,
     requestId: string,
-  ): Promise<"ok" | "role" | "self_approval" | "not_found"> {
+    lasting: boolean,
+  ): Promise<
+    "ok" | "role" | "self_approval" | "not_found" | "member_approval_only"
+  > {
     const { principal } = reading;
     if (principal.workspace_id === null) return "ok";
     if (principal.kind !== "user") {
@@ -530,6 +563,19 @@ export function createAuthorizationPolicy(
     // No such request here, so nobody is its approver: a request registered
     // after this read is never let through on the session's terms.
     if (at == null) return "not_found";
+    if (guest !== null) {
+      const kind = await sessions.requestKind?.(
+        workspaceId,
+        sessionId,
+        requestId,
+      );
+      if (
+        ANSWER_APPROVES[kind ?? "permission"] !== false &&
+        (await onlyForMembers(guest, workspaceId, sessionId, lasting))
+      ) {
+        return "member_approval_only";
+      }
+    }
     const allowed = await approves(
       at,
       {
@@ -1028,15 +1074,24 @@ export function createAuthorizationPolicy(
     if (approvalCard && resource.id !== null) {
       const answer = await mayApprove(
         reading,
+        guest,
         resource.owner_scope,
         resource.id,
         resource.pending_request_id as string,
+        resource.lasting === true,
       );
       // Someone the table does not name learns nothing of a session they
       // cannot see.
       if (answer !== "ok") {
-        return [answer === "role" && unseen !== null ? unseen : answer, scopes];
+        const told = answer === "role" || answer === "member_approval_only";
+        return [told && unseen !== null ? unseen : answer, scopes];
       }
+    } else if (
+      action === "session.approve" &&
+      resource.id !== null &&
+      (await onlyForMembers(guest, resource.owner_scope, resource.id, false))
+    ) {
+      return ["member_approval_only", scopes];
     } else if (action === "session.approve" || action === "session.rename") {
       // Renaming is a person's act: the route takes a cookie session only.
       const answer =

@@ -16,6 +16,8 @@ type JudgedAllow = {
   sessionId: string;
   ownerScope: string;
   allow: GivenAllow;
+  /** Kept for the session, past the call it answered. */
+  lasting: boolean;
   requestId: string;
 };
 
@@ -40,6 +42,7 @@ export async function giverMayApprove(
       id: call.sessionId,
       owner_scope: call.ownerScope,
       pending_request_id: call.allow.requestId,
+      ...(call.lasting ? { lasting: true } : {}),
     },
     request_id: call.requestId,
   });
@@ -114,7 +117,12 @@ export async function callApproved(
   const judged = (allow: GivenAllow) =>
     allowStillStands(
       deps.authorization,
-      { ...context, ownerScope: approval.ownerScope, allow },
+      {
+        ...context,
+        ownerScope: approval.ownerScope,
+        allow,
+        lasting: approval.kind === "kept",
+      },
       (error) => deps.onJudgeError?.(error, context),
     );
   if (approval.kind === "spent") {

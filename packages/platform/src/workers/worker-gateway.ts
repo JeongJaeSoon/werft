@@ -1670,11 +1670,11 @@ export function createWorkerGateway(deps: {
     if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { ownerScope, subject } = before.grant;
     const stands = await giverMayApprove(deps.authorization, {
       sessionId: fence.sessionId,
-      ownerScope,
-      allow: { requestId: request.request_id, subject },
+      ownerScope: before.grant.ownerScope,
+      allow: { requestId: request.request_id, subject: before.grant.subject },
+      lasting: request.allow === "session",
       requestId: request.tool_call_id,
     }).catch((error: unknown) => {
       // Neither yes nor no: the worker asks again rather than a person.

@@ -63,7 +63,7 @@ function askerOf(turn: AskedTurn): { kind: string | null; id: string | null } {
  * accounts say it. Null for the workspace's own people, its keys and
  * routines, and the agent.
  */
-async function turnRequesterKindOf(
+export async function turnRequesterKindOf(
   db: Database,
   workspaceId: string | null,
   turn: AskedTurn,

@@ -13,7 +13,10 @@ import type { SessionRow } from "./fence.ts";
  */
 export async function continuedTurn(
   tx: Database,
-  session: SessionRow,
+  session: Pick<
+    SessionRow,
+    "id" | "contextRestartRequestedAt" | "contextResetTurnSequence"
+  >,
   input: { sequence: number; onWeb: boolean },
 ): Promise<
   | { message: string }

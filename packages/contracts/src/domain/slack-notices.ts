@@ -23,6 +23,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  memberApprovalOnly:
+    "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -470,6 +472,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
     noApproveRight: "このリクエストを承認する権限がありません",
+    memberApprovalOnly:
+      "この承認はメンバーだけができます。メンバーに依頼してください。",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -802,6 +806,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
     noApproveRight: "You don't have permission to approve this request",
+    memberApprovalOnly:
+      "Only a member can give this approval. Ask a member to approve it.",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -1150,6 +1156,7 @@ const NOTICE_FOR: Record<
   // Slack's own events name the kind, so these are never told there.
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
+  member_approval_only: "memberApprovalOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.

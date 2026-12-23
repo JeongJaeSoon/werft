@@ -52,6 +52,7 @@ export {
   conversationsSeenBy,
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
+export { guestsAlone } from "./guest-work.ts";
 export { heldRequesterKind } from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,

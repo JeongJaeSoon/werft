@@ -5089,6 +5089,32 @@ describe("session runtime", () => {
     );
   });
 
+  test("an approval refused for whose it is says so, and the card stays", async () => {
+    const user = await setupUser();
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, {
+          answerable: true,
+          items: [{ ...pending.items[0], expires_at: LATER }],
+        }),
+      [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
+        apiError(403, "FORBIDDEN", "Forbidden", false, {
+          reason_code: "member_approval_only",
+        }),
+    });
+    await user.click(await screen.findByRole("button", { name: "허용" }));
+    expect(
+      await screen.findByText(
+        "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("article", { name: "권한 요청: Bash" }),
+    ).toBeTruthy();
+  });
+
   test("an answer taken whose parked turn a caller limit held back says both, after the card leaves", async () => {
     const user = await setupUser();
     let open = [{ ...pending.items[0], expires_at: LATER }];

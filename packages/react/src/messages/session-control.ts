@@ -7,6 +7,8 @@ export const sessionControlKo = {
     "원래 글이 바뀌어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
   "session.refused.note.writer_unnamed":
     "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
+  "session.refused.note.member_approval_only":
+    "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
   "session.control": "세션 제어",
   "session.control.interrupt": "지금 턴 멈추기",
   "session.control.pause": "일시 정지",
@@ -34,6 +36,8 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
     "The original message was edited, so it can't be continued. Send what you need as a new message.",
   "session.refused.note.writer_unnamed":
     "It isn't known who wrote this message, so it can't be continued. Send what you need as a new message.",
+  "session.refused.note.member_approval_only":
+    "Only a member can give this approval. Ask a member to approve it.",
   "session.control": "Session control",
   "session.control.interrupt": "Stop this turn",
   "session.control.pause": "Pause",
@@ -61,6 +65,8 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
     "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
   "session.refused.note.writer_unnamed":
     "誰が書いたメッセージか分からないため、続けられません。必要な内容を新しく送ってください。",
+  "session.refused.note.member_approval_only":
+    "この承認はメンバーだけができます。メンバーに依頼してください。",
   "session.control": "セッション操作",
   "session.control.interrupt": "このターンを停止",
   "session.control.pause": "一時停止",

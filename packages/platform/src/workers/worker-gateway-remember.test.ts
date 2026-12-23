@@ -448,6 +448,7 @@ describe("a session allow judged again before a call it covers", () => {
         id: SESSION,
         owner_scope: "owner-a",
         pending_request_id: "req_1",
+        lasting: true,
       },
       request_id: "toolu_2",
     });

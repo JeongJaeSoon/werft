@@ -2,6 +2,7 @@ import type {
   AdmissionState,
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
+  PendingRequestKind,
   SessionShareScope,
   SessionStatus,
   WorkspaceRole,
@@ -196,7 +197,20 @@ export interface SessionShareStore {
     requestId: string,
   ): Promise<RequestPlace | null>;
   /**
-   * The same for a request the turn is about to register, read by the
+   * Whether every turn of the session was asked for by someone the guest
+   * setting holds. False when one was a member's, a key's or a routine's, when
+   * whose it was is not known, and for a session with no turn. Asked only for
+   * an approval by such a person.
+   */
+  guestsAlone(ownerId: string, sessionId: string): Promise<boolean>;
+  /** What the request asks for; null when not the session's. */
+  requestKind(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+  ): Promise<PendingRequestKind | null>;
+  /**
+   * requestPlace for a request the turn is about to register, read by the
    * attempt running it; null when that turn is not the attempt's.
    */
   turnPlace(

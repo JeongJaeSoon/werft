@@ -66,6 +66,7 @@ import {
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
+  approvalRefusedFor,
   authorizeSlackInput,
   continueRefusedFor,
   type SlackDecision,
@@ -616,7 +617,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       if (error.code === "FORBIDDEN") {
-        await notice(pressed, "noApproveRight");
+        await notice(pressed, approvalRefusedFor(error));
         return "refused";
       }
       const now = REQUEST_GONE_CODES.has(error.code)

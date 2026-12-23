@@ -103,7 +103,7 @@ export type AnswerRequestResult =
   | { outcome: "awaiting_takeover" }
   // Re-judged inside the write: the requester is gone, or no longer answers
   // for this session.
-  | { outcome: "actor_inactive" | "role" };
+  | { outcome: "actor_inactive" | "role" | "member_approval_only" };
 
 export type PendingRequestOutcome =
   | { state: "open" | "closed"; kind: "permission" | "question" }

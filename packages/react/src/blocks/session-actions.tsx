@@ -249,10 +249,15 @@ const SESSION_REFUSALS = [
 const NOTE_REFUSALS = {
   BAD_REQUEST: ["answer_too_long"],
   REQUEST_STALE: ["source_edited", "writer_unnamed"],
+  FORBIDDEN: ["member_approval_only"],
 } as const;
 
 function noteRefusal(error: ApiError) {
-  if (error.code !== "BAD_REQUEST" && error.code !== "REQUEST_STALE") {
+  if (
+    error.code !== "BAD_REQUEST" &&
+    error.code !== "REQUEST_STALE" &&
+    error.code !== "FORBIDDEN"
+  ) {
     return undefined;
   }
   const { details } = error;

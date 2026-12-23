@@ -8,6 +8,7 @@ import {
   type PendingQuestion,
   type PendingRememberRule,
   type PendingRequest,
+  type PendingRequestKind,
   type PermissionClassifier,
   pendingQuestionSchema,
   permissionClassifierSchema,
@@ -25,6 +26,7 @@ import type {
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import {
+  ANSWER_APPROVES,
   isRequestStopReason,
   REQUEST_STOP_REASONS,
   receiptActorOf,
@@ -45,6 +47,7 @@ import {
 import type { PgSelect } from "drizzle-orm/pg-core";
 import {
   callerKindOf,
+  guestsAlone,
   lockApprover,
   lockPreviewFeed,
   lockRequester,
@@ -1184,6 +1187,17 @@ export function createPostgresPendingRequests(
           .for("update");
         if (!pending) return { outcome: "not_found" };
         const answererKind = await callerKindOf(tx, input.principal);
+        // As the policy judged just before, over the turns there are under
+        // the session row.
+        if (
+          answererKind !== "member" &&
+          ANSWER_APPROVES[pending.kind as PendingRequestKind] !== false &&
+          ((input.answer.kind === "permission" &&
+            input.answer.remember !== undefined) ||
+            !(await guestsAlone(tx, scope.principal, sessionId)))
+        ) {
+          return { outcome: "member_approval_only" };
+        }
         if (isRequestStopReason(pending.settledReason)) {
           return {
             outcome: "emergency_stopped",

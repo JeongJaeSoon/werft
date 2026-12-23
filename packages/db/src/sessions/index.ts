@@ -2,7 +2,10 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
-export { attemptRequestersOf } from "./attempt-requesters.ts";
+export {
+  attemptRequestersOf,
+  turnRequesterKindOf,
+} from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
@@ -141,7 +144,11 @@ export {
   mayHaveRepositories,
   sessionRepositoryInputs,
 } from "./repository-inputs.ts";
-export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
+export {
+  approvalPlaceOf,
+  requesterOfPlace,
+  rootOf,
+} from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,

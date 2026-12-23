@@ -988,6 +988,33 @@ describe("Slack interactions", () => {
     expect(called("ephemeral")).toHaveLength(1);
   });
 
+  test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
+    for (const [reason, words] of [
+      ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
+    ] as const) {
+      calls.length = 0;
+      answerError = new SessionServiceError("FORBIDDEN", "no", undefined, {
+        reason_code: reason,
+      });
+      expect(
+        await send(
+          press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+            s: SESSION,
+            r: "toolu_1",
+          }),
+        ),
+      ).toMatchObject({ result: "refused" });
+      expect(called("update")).toEqual([]);
+      const sent = called("ephemeral");
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0]?.args)).toContain(words);
+    }
+    expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
+      "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+    );
+  });
+
   test("an option button answers a single question with that option", async () => {
     listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
     await send(

@@ -691,6 +691,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // setting until it is told.
   "slack_account_unconfirmed",
   "slack_account_unreadable",
+  // An approval that is only for a member to give, whatever rights the
+  // person asking holds.
+  "member_approval_only",
   // A Slack Connect user from another organization, whatever the guest
   // setting says: they are no member of this workspace to link.
   "external_user",
@@ -879,6 +882,8 @@ export const authorizationResourceSchema = z
      * same rule as a push's, for a requester who left a private channel.
      */
     pending_request_id: requestIdSchema.optional(),
+    /** The allow asked for is kept past the one call it answers. */
+    lasting: z.literal(true).optional(),
   })
   .strict()
   .superRefine((resource, ctx) => {
@@ -902,6 +907,16 @@ export const authorizationResourceSchema = z
         code: "custom",
         path: ["pending_request_id"],
         message: "a decision answers one request",
+      });
+    }
+    if (
+      resource.lasting !== undefined &&
+      resource.pending_request_id === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lasting"],
+        message: "only an answer to a request is kept",
       });
     }
     for (const key of ["agent_id", "release_id"] as const) {

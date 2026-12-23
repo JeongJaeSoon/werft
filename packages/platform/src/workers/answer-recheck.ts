@@ -37,6 +37,7 @@ export function standingAnswers(
             sessionId,
             ownerScope: allow.ownerScope,
             allow: { requestId: answer.request_id, subject: allow.subject },
+            lasting: answer.remember !== undefined,
             requestId: answer.request_id,
           },
           (error) =>
