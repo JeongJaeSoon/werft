@@ -1225,9 +1225,11 @@ describe("sessions list", () => {
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      // The phone's line under the title: status · agent · requester, the
-      // dots parts of their own.
-      "배포 점검진행 중·Release helper·김하나",
+      // The phone's lines under the title: status · agent · requester, then
+      // start · cost, the dots parts of their own.
+      expect.stringMatching(
+        /^배포 점검진행 중·Release helper·김하나10월 11일 17:14.+·\$0\.25$/,
+      ),
       "RHRelease helper",
       "작업 상태: 진행 중",
       "김하나",
@@ -1336,8 +1338,8 @@ describe("sessions list", () => {
       await screen.findByRole("link", { name: opener("미리 본 세션") })
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
-    expect(cells[0]?.textContent).toBe(
-      "미리 본 세션미리보기쉬는 중 복구 필요·Release helper",
+    expect(cells[0]?.textContent).toMatch(
+      /^미리 본 세션미리보기쉬는 중 복구 필요·Release helper\d+월 .+·—$/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중 복구 필요");
@@ -1345,17 +1347,44 @@ describe("sessions list", () => {
       .getByRole("link", { name: opener("Slack에서 삭제됨") })
       .closest("tr") as HTMLElement;
     const hidden = within(withheld).getAllByRole("cell");
-    expect(hidden[0]?.textContent).toBe(
-      "Slack에서 삭제됨진행 중·볼 수 없는 에이전트",
+    expect(hidden[0]?.textContent).toMatch(
+      /^Slack에서 삭제됨진행 중·볼 수 없는 에이전트\d+월 .+·—$/,
     );
     expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
     // No requester: the phone's line leaves it out rather than say "—".
     const bare = screen
       .getByRole("link", { name: opener("요청자 없음") })
       .closest("tr") as HTMLElement;
-    expect(within(bare).getAllByRole("cell")[0]?.textContent).toBe(
-      "요청자 없음진행 중·에이전트 없음",
+    expect(within(bare).getAllByRole("cell")[0]?.textContent).toMatch(
+      /^요청자 없음진행 중·에이전트 없음\d+월 .+·—$/,
     );
+  });
+
+  test("a row a routine began names the routine as its requester", async () => {
+    const routine_source = {
+      id: crypto.randomUUID(),
+      name: "주간 문의 요약",
+      schedule_text: "Runs on a schedule",
+    };
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { title: "루틴이 연 것", routine_source }),
+        summary(OTHER_ID, {
+          title: "지운 루틴이 연 것",
+          routine_source,
+          routine_deleted: true,
+        }),
+      ]),
+    });
+    const requester = async (name: string) =>
+      within(
+        (await screen.findByRole("link", { name: opener(name) })).closest(
+          "tr",
+        ) as HTMLElement,
+      ).getAllByRole("cell")[3]?.textContent;
+    expect(await requester("루틴이 연 것")).toBe("루틴");
+    expect(await requester("지운 루틴이 연 것")).toBe("삭제된 루틴");
   });
 
   test("a page none of whose rows says its cost sums to —", async () => {

@@ -230,7 +230,19 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   };
 }
 
-/** Where a session was started: its routine's times, else the surface and its Slack channel. */
+/** Who asked for a session, as its page says it: a routine for one a routine began. */
+export function useSessionRequester(): (
+  session: SessionSummary,
+) => string | undefined {
+  const { t } = useI18n();
+  return (session) => {
+    if (session.routine_deleted) return t("session.head.routineDeleted");
+    if (session.routine_source) return t("sessionList.source.routine");
+    return session.created_by?.display_name;
+  };
+}
+
+/** Where a session was started:its routine's times, else the surface and its Slack channel. */
 export function useSessionSource(): (session: SessionSummary) => string {
   const { t, locale } = useI18n();
   return (session) => {
@@ -280,7 +292,7 @@ function Row({
     : session.agent_hidden
       ? messages.agentHidden
       : messages.agentNone;
-  const requester = session.created_by?.display_name ?? messages.unknown;
+  const requester = useSessionRequester()(session);
   const cost =
     session.cost_usd === undefined ? messages.unknown : usd(session.cost_usd);
   const atWork = AT_WORK.has(session.status);
@@ -319,7 +331,7 @@ function Row({
               {detail}
               <span aria-hidden="true">·</span>
               <span>{agentName}</span>
-              {session.created_by ? (
+              {requester ? (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>{requester}</span>
@@ -389,7 +401,7 @@ function Row({
         <StatusText status={dot}>{status}</StatusText>
         {detail}
       </TableCell>
-      <TableCell {...NO_STOP}>{requester}</TableCell>
+      <TableCell {...NO_STOP}>{requester ?? messages.unknown}</TableCell>
       <TableCell className="text-subtle-foreground" {...NO_STOP}>
         {source}
       </TableCell>

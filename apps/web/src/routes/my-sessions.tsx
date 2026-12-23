@@ -58,6 +58,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import {
   pageCost,
+  useSessionRequester,
   useSessionRowStatus,
   useSessionSource,
 } from "./session-overview.tsx";
@@ -434,6 +435,7 @@ function SessionPanel({
   const { dot, status, detail } = useSessionRowStatus(session, useMinute(true));
   const title = useSessionTitle()(session);
   const source = useSessionSource()(session);
+  const requester = useSessionRequester()(session);
   const unavailable = useUnavailable();
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const none = t("sessionList.unknown");
@@ -500,7 +502,7 @@ function SessionPanel({
           },
           {
             label: t("session.info.requester"),
-            value: session.created_by?.display_name ?? none,
+            value: requester ?? none,
           },
           { label: t("session.info.source"), value: source },
           {
