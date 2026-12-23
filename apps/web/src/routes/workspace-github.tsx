@@ -487,6 +487,7 @@ function AddAccount({
       <Button
         type="button"
         aria-disabled={start.isPending || undefined}
+        once={true}
         onClick={() => {
           if (!start.isPending) start.mutate(only.connection_id);
         }}

@@ -276,6 +276,7 @@ export function WorkspaceMcpTools({
             className="w-fit"
             disabled={busy}
             aria-label={t("workspaceMcp.toolRules.saveFor", { name })}
+            once={true}
             onClick={save}
           >
             {t("workspaceMcp.toolRules.save")}
