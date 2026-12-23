@@ -123,12 +123,19 @@ describe("model prices table", () => {
         .map((cell) => cell.textContent),
     ).toEqual([
       "Aclaude-opus-5-5",
-      "입력$2/M",
-      "출력$10/M",
-      "캐시 읽기$0.2/M",
-      "단기 쓰기$2.5/M",
-      "장기 쓰기$4/M",
+      "$2/M",
+      "$10/M",
+      "$0.2/M",
+      "$2.5/M",
+      "$4/M",
     ]);
+    // A phone draws each rate's column name before it.
+    expect(
+      within(opus as HTMLElement)
+        .getAllByRole("cell")
+        .slice(1)
+        .map((cell) => cell.dataset.label),
+    ).toEqual(["입력", "출력", "캐시 읽기", "단기 쓰기", "장기 쓰기"]);
     expect(
       within(opus as HTMLElement)
         .getByRole("img")
@@ -143,7 +150,7 @@ describe("model prices table", () => {
     const { table } = await open();
     const [, own, opus] = within(table).getAllByRole("row");
     expect(own?.textContent).toContain("hanbit/internal-small운영자 단가");
-    expect(own?.textContent).toContain("입력$0/M출력$0/M캐시 읽기—");
+    expect(own?.textContent).toContain("$0/M$0/M—");
     expect(opus?.textContent).not.toContain("운영자 단가");
   });
 
