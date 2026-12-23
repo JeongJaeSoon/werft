@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import type { EngineExitWatch, ProcessUsage } from "./engine-processes.ts";
 import { parkReadinessOf } from "./park-readiness.ts";
+import { within } from "./worker-host-types.ts";
 
 /**
  * While something waits on a person the clock cannot run out, and it is
@@ -42,18 +43,25 @@ export async function toolWorking(
   until: number,
 ): Promise<boolean> {
   const readiness = parkReadinessOf(run);
+  // A background task alone is no tool running: it would keep a hung model
+  // request alive for as long as the task is busy.
   if (readiness.ok || readiness.reason !== "tool_executing") return false;
-  if (performance.now() >= until) return false;
-  const sample = async () =>
-    (await engines?.usage?.((await engines.descendants?.()) ?? [])) ??
-    new Map<number, ProcessUsage>();
+  if (readiness.background || performance.now() >= until) return false;
+  const sampleMs = Math.min(stallAfterMs, WORK_SAMPLE_MS);
+  // A read of /proc that never answers must not hold the stall off.
+  const sample = () =>
+    within(
+      (async () =>
+        (await engines?.usage?.((await engines.descendants?.()) ?? [])) ??
+        new Map<number, ProcessUsage>())(),
+      sampleMs,
+    );
   const before = await sample();
-  await new Promise((resolve) =>
-    setTimeout(resolve, Math.min(stallAfterMs, WORK_SAMPLE_MS)),
-  );
+  if (!before) return false;
+  await new Promise((resolve) => setTimeout(resolve, sampleMs));
   let cpuTicks = 0;
   let ioBytes = 0;
-  for (const [pid, used] of await sample()) {
+  for (const [pid, used] of (await sample()) ?? []) {
     cpuTicks += used.cpuTicks - (before.get(pid)?.cpuTicks ?? 0);
     ioBytes += used.ioBytes - (before.get(pid)?.ioBytes ?? 0);
   }

@@ -83,6 +83,41 @@ describe("toolWorking", () => {
     ).toBe(false);
   });
 
+  test("a busy background task alone is no tool running", async () => {
+    const background = {
+      parkable: () => ({
+        ok: false,
+        reason: "tool_executing",
+        background: true,
+      }),
+    } as unknown as AgentRun;
+    expect(
+      await toolWorking(
+        engines([], [[1, used(WORKING_CPU_TICKS)]]),
+        background,
+        1,
+        later(),
+      ),
+    ).toBe(false);
+  });
+
+  test.each([
+    ["first", 0],
+    ["second", 1],
+  ])("a %s read of /proc that never answers is no work", async (_n, hangs) => {
+    let reads = 0;
+    const stuck = {
+      descendants: async () => [1],
+      usage: () =>
+        reads++ === hangs
+          ? new Promise<Map<number, ProcessUsage>>(() => {})
+          : Promise.resolve(new Map([[1, used(WORKING_CPU_TICKS)]])),
+    };
+    expect(await toolWorking(stuck, run("tool_executing"), 20, later())).toBe(
+      false,
+    );
+  });
+
   test("a sample is no longer than the stall time", async () => {
     const started = performance.now();
     await toolWorking(engines([], []), run("tool_executing"), 20, later());

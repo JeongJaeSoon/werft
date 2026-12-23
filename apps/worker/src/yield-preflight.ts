@@ -11,17 +11,21 @@ import type { EngineExitWatch } from "./engine-processes.ts";
  */
 export const INTERRUPT_CAPTURE_MS = 30_000;
 
+/** What a drain keeps from the capture to report the turn's end in. */
+export const END_REPORT_MS = 5_000;
+
 /**
- * How long this stopped turn's capture gets: never more than half of what is
- * left of a drain, so the turn's end still reaches the gateway.
+ * How long this stopped turn's capture gets: all that is left of a drain but
+ * `END_REPORT_MS`, and half of it once less than twice that is left.
  */
 export function captureBudgetMs(
   timeouts: { interruptCaptureMs?: number },
   abandonsAt = Number.POSITIVE_INFINITY,
 ): number {
+  const left = abandonsAt - performance.now();
   return Math.min(
     timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS,
-    (abandonsAt - performance.now()) / 2,
+    Math.max(left - END_REPORT_MS, left / 2),
   );
 }
 

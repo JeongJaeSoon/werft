@@ -309,10 +309,10 @@ export function enqueueCheckpointUnrestoredNotices(
 /** The thread hears that background work was stopped to hand the slot on. */
 export function enqueueSeatStopNotices(
   tx: Database,
-  input: { sessionId: string; attemptId: string; programs: number },
+  input: { sessionId: string; attemptId: string },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
-    text: (locale) => seatStopNoticeText(locale, input.programs),
+    text: seatStopNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
   });

@@ -94,9 +94,9 @@ export async function turnOfOrigin(
 }
 
 /**
- * The last turn of `sessionId` when it was cut off, as `last_turn_cut_off`
- * reads it (one cancelled before it ran is not the last), and the session is
- * active; null otherwise. Stopped, paused or closed work is resumed by
+ * The last turn of `sessionId` when it failed cut off, and the session is
+ * active (one cancelled before it ran is not the last); null otherwise, a
+ * turn held after repeated shutdowns included, which no continue takes. Stopped, paused or closed work is resumed by
  * nothing that reads this.
  */
 export async function lastCutOffTurn(

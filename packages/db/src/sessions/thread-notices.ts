@@ -146,17 +146,16 @@ export type SessionThreadNotices = {
       unrestored: { paths: readonly string[]; count: number };
     },
   ): Promise<number>;
-  /** `programs` counts command names; the names are not for the thread. */
   enqueueSeatStopNotices(
     tx: Database,
-    input: { sessionId: string; attemptId: string; programs: number },
+    input: { sessionId: string; attemptId: string },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(
     tx: Database,
     input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
-  /** Every thread but a muted one, whatever it reports. */
+  /** Every thread, a muted one too, whatever it reports. */
   enqueueDrainHeldNotice(
     tx: Database,
     input: { sessionId: string; turnSequence: number },
@@ -174,12 +173,11 @@ export async function tellSeatStop(
   events: readonly { data: unknown }[],
 ): Promise<void> {
   for (const { data } of events) {
-    const commands = stoppedBackgroundCommands(data);
-    if (commands === null || !stoppedForSeatHandover(data)) continue;
+    if (stoppedBackgroundCommands(data) === null) continue;
+    if (!stoppedForSeatHandover(data)) continue;
     await notices.enqueueSeatStopNotices(tx, {
       sessionId: at.sessionId,
       attemptId: at.attemptId,
-      programs: commands.length,
     });
   }
 }

@@ -701,7 +701,7 @@ describe("the thread of a session whose idle worker stopped background work", ()
       text: (row.body as { text: string }).text,
     }));
 
-  test("is told once how many programs stopped for the seat, never which", async () => {
+  test("is told once that work stopped for the seat, never which", async () => {
     const sessionId = await threaded();
     const event = stopped(
       1,
@@ -716,7 +716,7 @@ describe("the thread of a session whose idle worker stopped background work", ()
       {
         kind: "model_notice",
         threadTs: "1.000001",
-        text: seatStopNoticeText(null, 2),
+        text: seatStopNoticeText(null),
       },
     ]);
     expect((await posts())[0]?.text).not.toMatch(/npm|node|3000/);

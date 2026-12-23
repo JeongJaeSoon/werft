@@ -65,21 +65,17 @@ export function seatStopDedupeKey(
   return `seat-stop:${workspaceId}:${sessionId}:${attemptId}:${sessionLinkId}`;
 }
 
-// How many, never which: a command line may hold a secret.
-const SEAT_STOP: Record<UserLocale, (programs: number) => string> = {
-  ko: (programs) =>
-    `작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄어요${programs > 0 ? `(프로그램 ${programs}종)` : ""}. 대화와 파일은 그대로예요. 다시 필요하면 띄워 달라고 해 주세요.`,
-  ja: (programs) =>
-    `作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました${programs > 0 ? `（プログラム ${programs} 種類）` : ""}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。`,
-  en: (programs) =>
-    `Every work slot was in use, so background work was stopped to give this slot to someone waiting${programs > 0 ? ` (${programs === 1 ? "1 program" : `${programs} programs`})` : ""}. The conversation and files are kept. Ask to start it again if you still need it.`,
+// Never which work: a command line may hold a secret.
+const SEAT_STOP: Record<UserLocale, string> = {
+  ko: "배경 작업을 멈췄어요.",
+  ja: "バックグラウンド作業を停止しました。",
+  en: "I stopped the background work.",
 };
 
 export function seatStopNoticeText(
   locale: UserLocale | null | undefined,
-  programs: number,
 ): string {
-  return SEAT_STOP[locale ?? DEFAULT_USER_LOCALE](programs);
+  return SEAT_STOP[locale ?? DEFAULT_USER_LOCALE];
 }
 
 export function checkpointUnrestoredNoticeText(

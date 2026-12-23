@@ -7,7 +7,7 @@ import {
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -472,9 +472,11 @@ export async function endTurnAtBoundary(
 /**
  * Whether the turn a drain just cut is the third continuation in a row in
  * which no tool finished: carried on again it would likely go the same way,
- * so its session waits for a person. Read from the turns and their events,
- * so it holds whichever server asks. A call the cut refused is stored as
- * `not_run`; one that ran and failed is progress.
+ * so its session waits for a person. In a row is by the order turns ran: a
+ * person's turn between a cut and its continuation, or a retried one, ends
+ * the run. Read from the turns and their events, so it holds whichever server
+ * asks. A call the cut refused is stored as `not_run`; one that ran and
+ * failed is progress.
  */
 async function drainStalled(
   tx: Database,
@@ -484,6 +486,7 @@ async function drainStalled(
   const columns = {
     id: turns.id,
     requesterAuth: turns.requesterAuth,
+    startedAt: turns.startedAt,
   };
   let [turn] = await tx
     .select(columns)
@@ -507,17 +510,24 @@ async function drainStalled(
         ),
       )
       .limit(1);
-    if (finished) return false;
+    if (finished || !turn.startedAt) return false;
     const [before] = await tx
-      .select({ ...columns, terminalReason: turns.terminalReason })
+      .select({
+        ...columns,
+        sequence: turns.sequence,
+        terminalReason: turns.terminalReason,
+      })
       .from(turns)
       .where(
         and(
           eq(turns.sessionId, sessionId),
-          eq(turns.sequence, Number(from.data.turn)),
+          lt(turns.startedAt, turn.startedAt),
         ),
-      );
-    if (before?.terminalReason !== TURN_WORKER_DRAINED_REASON) return false;
+      )
+      .orderBy(desc(turns.startedAt))
+      .limit(1);
+    if (before?.sequence !== Number(from.data.turn)) return false;
+    if (before.terminalReason !== TURN_WORKER_DRAINED_REASON) return false;
     turn = before;
   }
   return true;
