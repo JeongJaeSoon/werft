@@ -18,6 +18,7 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { sealWorkspaceStamp } from "./workspace-stamp.ts";
 
 const CATALOG = testSessionCatalog({
   repositories: {
@@ -28,7 +29,18 @@ const CATALOG = testSessionCatalog({
     },
   },
 });
-const STAMP = { nonce: "n", revision: 0, manifestSha256: "a".repeat(64) };
+const STAMP = {
+  nonce: "n",
+  revision: 0,
+  manifestSha256: "a".repeat(64),
+  fingerprint: "f",
+  image: "sha256:worker",
+};
+const SEAL = {
+  revision: 0,
+  manifestSha256: "a".repeat(64),
+  fingerprint: "f",
+};
 
 let client: PGlite;
 let db: Database;
@@ -47,11 +59,16 @@ afterEach(async () => {
 const claimed = () =>
   claimedSession(db, gateway, { ownerId: crypto.randomUUID() });
 
-async function commit(worker: Awaited<ReturnType<typeof claimed>>) {
+function fenceOf(worker: Awaited<ReturnType<typeof claimed>>) {
   const { kind: _kind, ...fence } = worker.principal as Extract<
     typeof worker.principal,
     { kind: "session" }
   >;
+  return fence;
+}
+
+async function commit(worker: Awaited<ReturnType<typeof claimed>>) {
+  const fence = fenceOf(worker);
   const committed = await commitCheckpoint(db, {
     checkpoint: {
       revision: 0,
@@ -81,6 +98,37 @@ async function stamped(
     .set({ workspaceStamp: STAMP, ...also })
     .where(eq(sessions.id, id));
 }
+
+describe("a workspace stamp is sealed", () => {
+  test("for the checkpoint the pointer names, while the attempt holds the session", async () => {
+    const worker = await claimed();
+    await commit(worker);
+
+    const nonce = await sealWorkspaceStamp(db, fenceOf(worker), SEAL);
+
+    expect(nonce).toHaveLength(64);
+    expect((await row(worker.sessionId)).workspaceStamp).toEqual({
+      ...STAMP,
+      nonce: nonce as string,
+    });
+  });
+
+  test("not for another checkpoint, nor with a turn under way, nor past the lease", async () => {
+    const worker = await claimed();
+    await commit(worker);
+    const fence = fenceOf(worker);
+    const refused = async (request: typeof SEAL, as = fence) => {
+      expect(await sealWorkspaceStamp(db, as, request)).toBeNull();
+      expect((await row(worker.sessionId)).workspaceStamp).toBeNull();
+    };
+
+    await refused({ ...SEAL, revision: 1 });
+    await refused({ ...SEAL, manifestSha256: "b".repeat(64) });
+    await refused(SEAL, { ...fence, leaseEpoch: fence.leaseEpoch - 1 });
+    await gateway.nextInput(worker.principal, worker.scope);
+    await refused(SEAL);
+  });
+});
 
 describe("a workspace stamp is cleared", () => {
   test("by the next claim, which is the one it was good for", async () => {

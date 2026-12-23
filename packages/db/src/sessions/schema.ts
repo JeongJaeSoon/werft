@@ -218,6 +218,11 @@ export const sessions = pgTable(
       nonce: string;
       revision: number;
       manifestSha256: string;
+      /** `workspaceFingerprint` of the volume as it was sealed. */
+      fingerprint: string;
+      instructionsCommit?: string;
+      /** The worker image that sealed it; another one restores. */
+      image: string;
     }>(),
     // A closed session's workspace is kept until then; reclaim reads only
     // this. Set when a task's rules close it undecided from recovery_required,
