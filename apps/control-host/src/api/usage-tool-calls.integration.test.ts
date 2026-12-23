@@ -38,8 +38,8 @@ import { registerUsageRoutes } from "./routes/usage/usage.ts";
 
 const integration = testDatabaseUrl() ? test : test.skip;
 
-// What the console's picked-tool section reads: signed in with a cookie, a
-// session's id and title only where the caller may read the session.
+// What the console's picked-tool section reads, signed in with a cookie: the
+// calls of the sessions the caller may read.
 let database: TempDatabase;
 let pool: Pool;
 let db: NodePgDatabase<typeof schema>;
@@ -182,7 +182,7 @@ async function calls(
 }
 
 integration(
-  "an admin sees no id or title of a private session until it is shared with the workspace; a member sees their own and gets 403 for the installation",
+  "an admin's list leaves out a private session's call, still counted per day, until it is shared with the workspace; a member sees their own and gets 403 for the installation",
   async () => {
     const hidden = await sessionWithCall(
       "member",
@@ -199,10 +199,7 @@ integration(
       body.calls.map((call) => [call.session_id, call.title]);
 
     const installation = await calls("admin", "installation");
-    expect(sessionsOf(installation)).toEqual([
-      [null, null],
-      [open, "admin's work"],
-    ]);
+    expect(sessionsOf(installation)).toEqual([[open, "admin's work"]]);
     expect(JSON.stringify(installation)).not.toContain(hidden);
     expect(JSON.stringify(installation)).not.toContain("member's private work");
     expect(installation.per_day).toEqual([{ date: "2026-10-20", calls: 2 }]);

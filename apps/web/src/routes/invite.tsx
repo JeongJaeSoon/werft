@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type ApiError,
   CSRF_HEADER_VALUE,
@@ -51,7 +51,9 @@ import { POST_LOGIN_PATH_KEY } from "./login.tsx";
  */
 export function InviteScreen() {
   const { t } = useI18n();
-  const { token } = useParams({ from: "/invite/$token" });
+  const token = useLocation({
+    select: ({ hash }) => new URLSearchParams(hash).get("token") ?? "",
+  });
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const viewer = useQuery(viewerQuery(client));

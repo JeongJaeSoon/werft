@@ -18,6 +18,11 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
+  makeFixtureRelease,
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+} from "@werft-ai/db/testing/spec-pins";
+import {
   type AgentRecord,
   type Caller,
   callerFor,
@@ -235,7 +240,16 @@ describe("an agent's memory refusals over the real policy and store", () => {
     await file(ids2.index, "MEMORY.md", "active", 1, [
       [1, INDEX, "clean", "2026-12-01 00:00:00+00"],
     ]);
+    const releaseId = await makeFixtureRelease(db, { workspaceId });
+    await pool.query("UPDATE agent_releases SET agent_id = $2 WHERE id = $1", [
+      releaseId,
+      agents.a,
+    ]);
     await pool.exec("SET session_replication_role = origin");
+    await pool.query(
+      `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+      [ids2.session, workspaceId, releaseId],
+    );
   }, 120_000);
 
   afterAll(async () => {
@@ -383,6 +397,36 @@ describe("an agent's memory refusals over the real policy and store", () => {
         .getMemoryHeldRevision(admin, agentId, documentId, revision)
         .catch((error: unknown) => error);
       expect((missing as SessionServiceError).code).toBe("NOT_FOUND");
+    }
+  });
+
+  test("a held revision names its session and turn only to a reader the session is open to", async () => {
+    await pool.query(
+      "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2::text, $2::uuid, 'private')",
+      [ids2.session, workspaceId],
+    );
+    try {
+      for (const caller of [
+        user("admin", "admin"),
+        user("adminOfA", "member"),
+      ]) {
+        const { items } = await refusals.listMemoryHeldRevisions(
+          caller,
+          agents.a,
+          { limit: 50 },
+        );
+        expect(
+          items.map((item) => [item.path, item.session_id, item.turn_id]),
+        ).toEqual([
+          ["plan.md", null, null],
+          ["held.md", null, null],
+        ]);
+        expect(
+          await refusals.getMemoryHeldRevision(caller, agents.a, ids2.plan, 2),
+        ).toMatchObject({ session_id: null, turn_id: null, body: MINE });
+      }
+    } finally {
+      await pool.query("DELETE FROM session_shares");
     }
   });
 

@@ -846,7 +846,9 @@ describe("task proposals", () => {
       const id = await opened({ turnId });
       const release = randomUUID();
       await client.query(
-        "UPDATE conversation_turns SET release_id = $1 WHERE id = $2",
+        `UPDATE conversation_turns SET release_id = $1, state = 'decided',
+           decision = 'propose_task', answer_text = 'May I fix it?',
+           ended_at = now() WHERE id = $2`,
         [release, turnId],
       );
       expect(await store().startable({ proposalId: id, agentId })).toEqual({
@@ -857,6 +859,7 @@ describe("task proposals", () => {
         topicId,
         turnId,
         draft,
+        offered: "May I fix it?",
         state: "open",
         startedByUserId: null,
         startedSessionId: null,
@@ -1118,6 +1121,22 @@ describe("task proposals", () => {
           { id: second, state: "started" },
           { id: third, state: "open" },
         ]);
+      });
+
+      test("startable reads what each one's part of the post says", async () => {
+        const { turnId, ids } = await introduced();
+        await client.query(
+          `UPDATE conversation_turns SET state = 'decided',
+             decision = 'introduce', answer_text = 'Hello, all.',
+             ended_at = now() WHERE id = $1`,
+          [turnId],
+        );
+        expect(
+          await store().startable({
+            proposalId: ids[0] as TaskProposalId,
+            agentId,
+          }),
+        ).toMatchObject({ offered: draft.goal });
       });
 
       test("startable names the session a sibling was started in, and none before one was recorded", async () => {

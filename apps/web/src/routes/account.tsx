@@ -1,5 +1,6 @@
 import { Page } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
+import { AccountProfile } from "./account-profile.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { AgentKeys, PersonalKeys, useShowsAgentKeys } from "./api-keys.tsx";
@@ -38,6 +39,7 @@ export function AccountScreen() {
         ]}
       >
         <Preferences />
+        <AccountProfile />
         <LinkedAccounts />
         <LoginMethods />
         <LoginSessions />

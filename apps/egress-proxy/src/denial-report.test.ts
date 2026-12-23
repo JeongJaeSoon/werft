@@ -60,8 +60,21 @@ describe("reportTokenOf", () => {
     expect(reportTokenOf(`basic  ${btoa(`werft:${TOKEN}`)}`)).toBe(TOKEN);
   });
 
+  test("reads a trace id as the user name beside none, and as werft's password", () => {
+    const trace = `egress-trace-${crypto.randomUUID()}`;
+    for (const field of [basic(trace, "none"), basic("werft", trace)]) {
+      expect(reportTokenOf(field)).toBe(trace);
+    }
+  });
+
   test("anything else is no token", () => {
+    const trace = `egress-trace-${crypto.randomUUID()}`;
     for (const field of [
+      basic(trace, ""),
+      basic(trace, "operator-password"),
+      basic("operator", trace),
+      basic("operator", "none"),
+      basic(`${trace}${"x".repeat(512)}`, "none"),
       undefined,
       "",
       `Bearer ${TOKEN}`,

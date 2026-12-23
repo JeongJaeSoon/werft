@@ -27,7 +27,10 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { sessionRepositoryInputs } from "./repository-inputs.ts";
+import {
+  mayHaveRepositories,
+  sessionRepositoryInputs,
+} from "./repository-inputs.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
@@ -130,6 +133,21 @@ async function sources(db: Database, sessionId: string) {
   );
   return repositories.flatMap(({ repositoryId, good }) =>
     good ? [{ repositoryId, ...good }] : [],
+  );
+}
+
+/** What a worker tells its repositories' servers apart by. */
+export async function sessionStartCommands(db: Database, sessionId: string) {
+  const [repositories] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), mayHaveRepositories));
+  if (!repositories) return [];
+  // Only what a resume runs again is safe to stop without a word.
+  return (await sources(db, sessionId)).flatMap(({ config }) =>
+    config.start.flatMap(({ run, when }) =>
+      when !== "on_request" && when.includes("resume") ? [run] : [],
+    ),
   );
 }
 

@@ -7,22 +7,13 @@ import type {
   DroppedTallyRow,
   JudgmentReviewItem,
   JudgmentReviewStore,
+  JudgmentsSeen,
   JudgmentTallyRow,
   StoredTaskProposal,
   TaskProposalTallyRow,
 } from "@werft-ai/platform";
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
+import { channelKindOf, conversationsSeenBy } from "../access-control/index.ts";
 import { turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -52,18 +43,26 @@ const resultReason = (
   reason !== null &&
   (JUDGMENT_REASON_VALUES as readonly string[]).includes(reason);
 
+// The channel of conversation `c`, and the hourly cap of its newest live
+// binding to the agent, the one the cap itself reads.
+const channelColumns = sql`
+  c.team_id AS "teamId", c.channel_id AS "channelId",
+  ${channelKindOf(sql`c`)} AS "channelKind",
+  (SELECT sb.m1_judgments_per_hour FROM ${surfaceBindings} sb
+    WHERE sb.workspace_id = c.workspace_id AND sb.agent_id = c.agent_id
+      AND sb.surface = 'slack' AND sb.revoked_at IS NULL
+      AND sb.external_surface_id = c.channel_id
+    ORDER BY sb.created_at DESC LIMIT 1) AS "m1JudgmentsPerHour"`;
+
 /** M1's judged records for the agent's admins: codes, ids and Slack ts. */
 export function createPostgresJudgmentReviewStore(
   db: Database,
 ): JudgmentReviewStore {
-  const judged = (input: {
-    workspaceId: string;
-    agentId: string;
-    since: Date;
-  }) =>
+  const judged = (input: JudgmentsSeen & { since: Date }) =>
     and(
       eq(conversationJudgments.workspaceId, input.workspaceId),
       eq(conversationJudgments.agentId, input.agentId),
+      sql`${conversationJudgments.conversationId} IN ${conversationsSeenBy(input)}`,
       isNotNull(conversationJudgments.outcome),
       ne(conversationJudgments.outcome, "voided"),
       gt(conversationJudgments.judgedAt, input.since),
@@ -76,108 +75,53 @@ export function createPostgresJudgmentReviewStore(
       const rows = rowsOf<{
         teamId: string;
         channelId: string;
-        kind: DroppedTallyRow["channelKind"];
-        cap: number | null;
+        channelKind: DroppedTallyRow["channelKind"];
+        m1JudgmentsPerHour: number | null;
         unlistened: number | string;
         unjudged: number | string;
       }>(
         await db.execute(sql`
-          SELECT t.slack_team_id AS "teamId", t.slack_channel_id AS "channelId",
-            b.surface_kind AS kind, b.m1_judgments_per_hour AS cap,
-            t.unlistened_count AS unlistened, t.unjudged_count AS unjudged
+          SELECT ${channelColumns}, t.unlistened_count AS unlistened,
+            t.unjudged_count AS unjudged
           FROM ${judgmentChannelTallies} t
-          LEFT JOIN LATERAL (
-            SELECT sb.surface_kind, sb.m1_judgments_per_hour
-            FROM ${surfaceBindings} sb
-            WHERE sb.workspace_id = t.workspace_id
-              AND sb.agent_id = t.agent_id AND sb.surface = 'slack'
-              AND sb.revoked_at IS NULL
-              AND sb.external_surface_id = t.slack_channel_id
-            -- The newest live binding, as tallies reads it.
-            ORDER BY sb.created_at DESC LIMIT 1
-          ) b ON true
-          WHERE t.workspace_id = ${input.workspaceId}::uuid
-            AND t.agent_id = ${input.agentId}::uuid
+          JOIN conversations c ON c.workspace_id = t.workspace_id
+            AND c.agent_id = t.agent_id AND c.team_id = t.slack_team_id
+            AND c.channel_id = t.slack_channel_id
+          WHERE c.id IN ${conversationsSeenBy(input)}
             AND (t.unlistened_count > 0 OR t.unjudged_count > 0)`),
       );
       return rows.map((row) => ({
-        teamId: row.teamId,
-        channelId: row.channelId,
-        channelKind: row.kind,
-        m1JudgmentsPerHour: row.cap,
+        ...row,
         unlistened: Number(row.unlistened),
         unjudged: Number(row.unjudged),
       }));
     },
 
     async tallies(input) {
-      const counted = await db
-        .select({
-          teamId: conversationJudgments.slackTeamId,
-          channelId: conversationJudgments.slackChannelId,
-          reason: conversationJudgments.reason,
-          decision: conversationJudgments.decision,
-          count: sql<number>`count(*)::int`,
-        })
-        .from(conversationJudgments)
-        .where(judged(input))
-        .groupBy(
-          conversationJudgments.slackTeamId,
-          conversationJudgments.slackChannelId,
-          conversationJudgments.reason,
-          conversationJudgments.decision,
-        );
-      const channelIds = [...new Set(counted.map((row) => row.channelId))];
-      const bindings =
-        channelIds.length === 0
-          ? []
-          : await db
-              .select({
-                channelId: surfaceBindings.externalSurfaceId,
-                kind: surfaceBindings.surfaceKind,
-                cap: surfaceBindings.m1JudgmentsPerHour,
-              })
-              .from(surfaceBindings)
-              .where(
-                and(
-                  eq(surfaceBindings.workspaceId, input.workspaceId),
-                  eq(surfaceBindings.agentId, input.agentId),
-                  eq(surfaceBindings.surface, "slack"),
-                  isNull(surfaceBindings.revokedAt),
-                  inArray(surfaceBindings.externalSurfaceId, channelIds),
-                ),
-              )
-              // The cap reads the newest live binding of a channel; so does this.
-              .orderBy(desc(surfaceBindings.createdAt));
-      const live = new Map<
-        string,
-        { kind: JudgmentTallyRow["channelKind"]; cap: number }
-      >();
-      for (const binding of bindings) {
-        if (binding.channelId !== null && !live.has(binding.channelId)) {
-          live.set(binding.channelId, { kind: binding.kind, cap: binding.cap });
+      const counted = rowsOf<
+        Omit<JudgmentTallyRow, "reason" | "decision"> & {
+          reason: JudgmentRecordReason | null;
+          decision: JudgmentTallyRow["decision"] | null;
         }
-      }
-      const rows: JudgmentTallyRow[] = [];
-      for (const row of counted) {
+      >(
+        await db.execute(sql`
+          SELECT ${channelColumns}, j.reason, j.decision, j.count
+          FROM (
+            SELECT conversation_id, reason, decision, count(*)::int AS count
+            FROM ${conversationJudgments}
+            WHERE ${judged(input)}
+            GROUP BY conversation_id, reason, decision
+          ) j JOIN conversations c ON c.id = j.conversation_id`),
+      );
+      return counted.flatMap(({ reason, decision, ...row }) =>
         // A judged record always has both (conversation_judgments_verdict_check).
-        if (!resultReason(row.reason) || row.decision === null) continue;
-        const binding = live.get(row.channelId);
-        rows.push({
-          teamId: row.teamId,
-          channelId: row.channelId,
-          channelKind: binding?.kind ?? null,
-          m1JudgmentsPerHour: binding?.cap ?? null,
-          reason: row.reason,
-          decision: row.decision,
-          count: Number(row.count),
-        });
-      }
-      return rows;
+        resultReason(reason) && decision !== null
+          ? [{ ...row, reason, decision, count: Number(row.count) }]
+          : [],
+      );
     },
 
     async recent(input) {
-      if (input.channels.length === 0) return [];
       const rows = await db
         .select({
           id: conversationJudgments.id,
@@ -204,14 +148,6 @@ export function createPostgresJudgmentReviewStore(
             input.answer === undefined
               ? undefined
               : eq(conversationJudgments.answer, input.answer),
-            or(
-              ...input.channels.map((channel) =>
-                and(
-                  eq(conversationJudgments.slackTeamId, channel.teamId),
-                  eq(conversationJudgments.slackChannelId, channel.channelId),
-                ),
-              ),
-            ),
           ),
         )
         .orderBy(
@@ -313,6 +249,7 @@ export function createPostgresJudgmentReviewStore(
                 THEN ARRAY[j.target_ts] ELSE j.refs END)) AS called) c
           WHERE j.workspace_id = ${input.workspaceId}::uuid
             AND j.agent_id = ${input.agentId}::uuid
+            AND j.conversation_id IN ${conversationsSeenBy(input)}
             AND j.outcome = 'judged'
             AND j.judged_at > ${input.since.toISOString()}::timestamptz
             AND j.judged_at <= ${input.settledBefore.toISOString()}::timestamptz

@@ -58,7 +58,7 @@ export const CONVERSATION_TURN_PLACE_VALUES = ["channel", "dm"] as const;
 
 /**
  * Why a message or an answer comes with no text: not for this reader
- * (`withheld`), Slack's read still on its way (`loading`), Slack could not be
+ * (`withheld`, from an older server alone), Slack's read still on its way (`loading`), Slack could not be
  * read or Werft's copy is gone (`unavailable`), gone from Slack (`deleted`),
  * too far into a long thread for one read to reach (`not_loaded`).
  */
@@ -174,7 +174,7 @@ export const conversationTurnItemSchema = z
     place: z.enum(CONVERSATION_TURN_PLACE_VALUES),
     /**
      * The one line the agent wrote on why it decided as it did. Null with no
-     * decision, or when `withheld`.
+     * decision.
      */
     decision_reason: z.string().nullable(),
     /**
@@ -182,11 +182,7 @@ export const conversationTurnItemSchema = z
      * alone, never what they read. Null for a turn from before they were kept.
      */
     read_tools: z.array(z.string()).nullable(),
-    /**
-     * The turn's text (people's messages, the answer, the reason) is not for
-     * this reader: a DM is its person's alone, a private channel's turn its
-     * members' now.
-     */
+    /** Always false: kept for a console older than the server. */
     withheld: z.boolean(),
   })
   .strict();
@@ -275,9 +271,8 @@ export const readConversationTurnResponseSchema = z
     proposal: taskProposalViewSchema.nullable().optional(),
     /**
      * The places in repositories the agent's own turn read, first read
-     * first, as the server saw them: never what was read. Null when
-     * `withheld`; none for a turn that read no repository. Absent from an
-     * older server.
+     * first, as the server saw them: never what was read. None for a turn
+     * that read no repository; null or absent from an older server.
      */
     repository_reads: z
       .array(

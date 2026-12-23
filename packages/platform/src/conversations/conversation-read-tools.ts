@@ -13,6 +13,7 @@ import {
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   conversationDecisionTools,
+  ENDED_SESSION_STATUSES,
   type SseEvent,
 } from "@werft-ai/contracts";
 import type {
@@ -270,6 +271,10 @@ export function createConversationReadTools(deps: {
     }
   }
 
+  // Known to be shared with no other organization: a DM, or such a channel.
+  const isInternal = async (turn: ConversationToolTurn) =>
+    (await deps.contexts.sharing(turn)) === "internal";
+
   async function readThread(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
@@ -374,7 +379,7 @@ export function createConversationReadTools(deps: {
   async function readTurns(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
-    const internal = (await deps.contexts.sharing(turn)) === "internal";
+    const internal = await isInternal(turn);
     const records = await deps.store.endedTurns({
       turn,
       topicOnly: !internal,
@@ -387,8 +392,13 @@ export function createConversationReadTools(deps: {
         ended_at: record.endedAt.toISOString(),
         this_topic: record.topicId === turn.topicId,
         decision: record.decision,
-        reason: record.reason,
-        answer: record.answer === null ? null : truncatePost(record.answer),
+        // Said to no one, so only an internal channel's turn is given it.
+        reason: internal ? record.reason : null,
+        // As is an answer its thread does not show.
+        answer:
+          record.answer === null || !(internal || record.posted)
+            ? null
+            : truncatePost(record.answer),
       })),
       dropLast,
     );
@@ -410,22 +420,43 @@ export function createConversationReadTools(deps: {
       ? {
           userId: turn.requester.id,
           apiKeyId: null,
+          // The turn is the person's use of this agent, judged as it began.
+          agentIds: [turn.agentId],
           privateChannels: member === "member" ? [turn.conversationId] : [],
         }
       : null;
   }
 
-  // The tasks list_open_tasks lists, and the only ones route_to_task names.
-  function openTasks(
+  // The tasks list_open_tasks lists, and the only ones route_to_task names:
+  // outside an internal channel, the turn's own thread's alone.
+  async function openTasks(
     turn: ConversationToolTurn,
     member: ChannelMembership | null,
+    internal: boolean,
   ) {
+    if (!internal) {
+      const task = await threadTask(turn, member);
+      return task === null ||
+        (ENDED_SESSION_STATUSES as readonly string[]).includes(task.status)
+        ? []
+        : [task];
+    }
     return deps.store.openTasks({
       turn,
       viewer: viewerOf(turn, member),
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
   }
+
+  const threadTask = (
+    turn: ConversationToolTurn,
+    member: ChannelMembership | null,
+  ) =>
+    deps.store.threadTask({
+      turn,
+      viewer: viewerOf(turn, member),
+      events: TASK_PROGRESS_EVENT_COUNT,
+    });
 
   // The task's newest events, oldest first, page by page from its cursor.
   async function newestEvents(task: {
@@ -460,11 +491,8 @@ export function createConversationReadTools(deps: {
     turn: ConversationToolTurn,
     member: ChannelMembership | null,
   ): Promise<ConversationReadToolOutcome> {
-    const task = await deps.store.threadTask({
-      turn,
-      viewer: viewerOf(turn, member),
-      events: TASK_PROGRESS_EVENT_COUNT,
-    });
+    const internal = await isInternal(turn);
+    const task = await threadTask(turn, member);
     // None, and one the turn may not see, read the same.
     if (task === null) {
       return {
@@ -477,10 +505,27 @@ export function createConversationReadTools(deps: {
         ),
       };
     }
-    const steps = (await newestEvents(task)).flatMap((item) => {
+    const items = await newestEvents(task);
+    // Outside an internal channel a step tells no more than its thread was.
+    const posted = internal
+      ? null
+      : await deps.store.postedReplies({
+          turn,
+          sessionId: task.sessionId,
+          turnIds: [
+            ...new Set(items.flatMap(({ data }) => data.turn_id ?? [])),
+          ],
+        });
+    const steps = items.flatMap((item) => {
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));
-      return step === null ? [] : [step];
+      if (step === null) return [];
+      const words = step.text ?? step.message;
+      return posted === null ||
+        typeof words !== "string" ||
+        posted.some((reply) => reply.includes(words))
+        ? [step]
+        : [{ at: step.at, kind: step.kind, withheld: true }];
     });
     const text = fittedReadResult(
       {
@@ -496,6 +541,7 @@ export function createConversationReadTools(deps: {
       steps,
       dropFirst,
     );
+    if (internal) await internalRead(turn);
     await sourcesRead(turn, task.titleSources);
     return { outcome: "read", text };
   }
@@ -504,7 +550,8 @@ export function createConversationReadTools(deps: {
     turn: ConversationToolTurn,
     member: ChannelMembership | null,
   ): Promise<ConversationReadToolOutcome> {
-    const tasks = await openTasks(turn, member);
+    const internal = await isInternal(turn);
+    const tasks = await openTasks(turn, member, internal);
     const text = fittedReadResult(
       { read: "open_tasks" },
       "tasks",
@@ -517,6 +564,7 @@ export function createConversationReadTools(deps: {
       dropLast,
     );
     const kept = (JSON.parse(text) as { tasks: unknown[] }).tasks.length;
+    if (internal) await internalRead(turn);
     await sourcesRead(
       turn,
       tasks.slice(0, kept).flatMap((task) => task.titleSources),
@@ -623,7 +671,7 @@ export function createConversationReadTools(deps: {
         if (member === "shut") {
           return { outcome: "refused", reason: "not_channel_member" };
         }
-        const tasks = await openTasks(turn, member);
+        const tasks = await openTasks(turn, member, await isInternal(turn));
         if (!tasks.some((task) => task.sessionId === decision.task_id)) {
           return { outcome: "refused", reason: "unknown_task" };
         }

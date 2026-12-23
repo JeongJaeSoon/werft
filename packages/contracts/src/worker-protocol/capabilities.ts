@@ -146,8 +146,8 @@ export const workerCapabilitiesSchema = z
     /**
      * The worker binds the claim's `egress_report` token to its own address
      * through the egress proxy (`POST /egress-bind`) before its engine starts,
-     * and starts the engine without the token when that fails. The token of a
-     * worker without the key is bound by the first `/forward` question.
+     * and starts the engine without the token when that fails. A worker
+     * without the key is issued none.
      */
     egress_start_bind: z.literal(true).optional(),
     /**

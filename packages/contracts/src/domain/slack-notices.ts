@@ -257,11 +257,17 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // To whoever asked for an open task, once: its channel became shared.
+  taskChannelShared:
+    "이 채널을 다른 조직과 공유했거나 초대 중이에요. 이 작업은 공유 전에 읽은 내용을 알고 있어요. 그 내용 없이 하려면 새 작업으로 시작하세요.",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
   workspaceToolsUnconfirmed:
     "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // Such a person asked for another turn of the same work; never says who.
+  workspaceToolsEarlierRequester:
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -615,10 +621,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
       "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
+    taskChannelShared:
+      "このチャンネルは他の組織と共有中、または招待中です。この作業は、共有前に読んだ内容を知っています。その内容なしで進めるには、新しい作業を始めてください。",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
+    workspaceToolsEarlierRequester:
+      "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -924,10 +934,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
       "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
+    taskChannelShared:
+      "This channel is shared with another organization or has a pending invitation to one. This task still knows what it read before that. To go on without it, start a new task.",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
+    workspaceToolsEarlierRequester:
+      "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
@@ -1084,6 +1098,9 @@ const NOTICE_FOR: Record<
   caller_limited: "noRight",
   disabled: "noRight",
   guest_disabled: "guestDisabled",
+  // Slack's own events name the kind, so these are never told there.
+  slack_account_unconfirmed: "noRight",
+  slack_account_unreadable: "noRight",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.

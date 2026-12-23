@@ -7,7 +7,6 @@ import {
   AGENT_GITHUB_REF_MAX_LENGTH,
   AGENT_GITHUB_WORKFLOW_FILE,
   githubRefNamesAgentBranch,
-  privateChannelsPending,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
@@ -68,7 +67,6 @@ import {
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { GitHubTileMark } from "../../components/brand-marks.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
 import { type Notify, useToast } from "../../components/toast.tsx";
 import {
   errorKey,
@@ -348,9 +346,6 @@ function Activity({
         title={t("agentGitHub.section.activity")}
         description={t("agentGitHub.activityHint")}
       >
-        <PrivateChannelsPending
-          pending={privateChannelsPending(activity.data)}
-        />
         {activity.error ? (
           <LoadFailure
             error={activity.error}

@@ -1,4 +1,5 @@
 import type { ConversationInputId } from "@werft-ai/contracts";
+import type { DeletionRecords } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revokeInstallationIdentities } from "../access-control/index.ts";
 import {
@@ -46,6 +47,7 @@ export async function closeSlackApp(
     /** The user who deleted it; null when no person acted. */
     closedBy: string | null;
   },
+  records: DeletionRecords = "disabled",
 ): Promise<SlackAppClosed> {
   const closed: SlackAppClosed = {
     installations: 0,
@@ -84,7 +86,10 @@ export async function closeSlackApp(
       .returning({ id: slackInstallations.id });
     closed.installations = revoked.length;
     for (const { id } of revoked) {
-      await bookSlackUninstallPurge(tx, id, app.closedBy);
+      await bookSlackUninstallPurge(tx, id, {
+        records,
+        bookedByUserId: app.closedBy,
+      });
     }
     for (const id of ids) {
       const identities = await revokeInstallationIdentities(
