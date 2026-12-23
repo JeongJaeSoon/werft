@@ -29,7 +29,7 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { userDisplayName } from "../access-control/index.ts";
+import { sessionVisibleTo, userDisplayName } from "../access-control/index.ts";
 import {
   findIdempotent,
   lockIdempotencyScope,
@@ -43,6 +43,7 @@ import {
 } from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
   budgetRefusedOnTurn,
@@ -653,6 +654,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
+          session_visible: boolean;
           session_tokens_now: Big | null;
           cost_usd: string | null;
           paused_for_tokens: boolean;
@@ -664,6 +666,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         await db
           .execute(sql`
             SELECT u.*,
+              EXISTS (SELECT 1 FROM ${sessions}
+                WHERE ${sessions.id} = u.session_id
+                  AND ${sessionVisibleTo(db, page.viewer)}) AS session_visible,
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
@@ -726,6 +731,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         runs: shown.map(
           (row): RoutineRunRead => ({
             ...runOf(row),
+            sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,

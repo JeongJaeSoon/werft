@@ -285,7 +285,9 @@ export const slackKo = {
   "slack.reportFailed": "{channel}의 보고 방식을 저장하지 못했습니다. {reason}",
   "slack.judgments": "판단 기록",
   "slack.judgments.hint":
-    "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다. 비공개 채널의 기록과 숫자도 보입니다.",
+    "최근 {days}일 동안 이 에이전트가 채널 글에 끼어들지 판단한 기록입니다. 글 본문은 링크를 눌러 Slack에서 봅니다.",
+  "slack.judgments.visibleOnly":
+    "비공개 채널의 기록은 그 채널에 있는 사람에게만 보이고, 숫자는 내가 볼 수 있는 채널만 센 것입니다.",
   "slack.judgments.hintQuiet": "지금은 Slack에 글을 올리지 않습니다.",
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",

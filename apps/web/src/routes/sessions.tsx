@@ -18,11 +18,7 @@ import type {
   SessionRelation,
   SessionStatus,
 } from "@werft-ai/contracts";
-import {
-  privateChannelsPending,
-  queryKeysOf,
-  refetchWhilePending,
-} from "@werft-ai/core";
+import { queryKeysOf, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   type SessionActionProps,
@@ -39,6 +35,7 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
+  Text,
   Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -64,7 +61,6 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
@@ -111,18 +107,26 @@ function statusQuery(status: SessionFilter) {
   return { status };
 }
 
-/** A tab's count; `counts.idle` counts the cut-off sessions too. */
+/** A tab's count of the sessions listed; `counts.idle` counts the cut-off sessions too. */
 function tabCount(
-  response: CountSessionsResponse,
+  { counts }: Pick<CountSessionsResponse, "counts">,
   status: SessionFilter | "all",
-) {
-  const { counts } = response;
-  if (status === "all") return response.total;
+): number {
+  if (status === "all") {
+    const { cut_off: _, ...statuses } = counts;
+    return Object.values(statuses).reduce((sum, n) => sum + n, 0);
+  }
   // A server older than cut_off leaves it out: none are cut off then.
   return status === "idle"
     ? counts.idle - (counts.cut_off ?? 0)
     : counts[status];
 }
+
+/** The tab's sessions an admin cannot see, which the server counts for no one else. */
+const hiddenCount = (
+  { out_of_view: counts }: CountSessionsResponse,
+  status: SessionFilter | "all",
+) => (counts ? tabCount({ counts }, status) : 0);
 
 // The tabs whose sessions pile up: the API stops their counts one past 1,000.
 const PILED_TABS: readonly (SessionFilter | "all")[] = [
@@ -134,13 +138,8 @@ const PILED_TABS: readonly (SessionFilter | "all")[] = [
 ];
 
 /** A tab's count as shown: "1,000+" past where the API stopped counting. */
-function tabCountText(
-  response: CountSessionsResponse,
-  status: SessionFilter | "all",
-) {
-  const count = tabCount(response, status);
-  return PILED_TABS.includes(status) ? piledCountText(count) : count;
-}
+const countText = (count: number, status: SessionFilter | "all") =>
+  PILED_TABS.includes(status) ? piledCountText(count) : count;
 
 /**
  * The states someone has to act on: a count above 0 shows as a badge in the
@@ -297,7 +296,13 @@ export function SessionTabs({
           <TabsTrigger
             key={name}
             value={name}
-            count={counts && tabCountText(counts, name)}
+            count={
+              counts &&
+              countText(
+                tabCount(counts, name) + hiddenCount(counts, name),
+                name,
+              )
+            }
             countTone={name === "all" ? undefined : FILTER_COUNT_TONE[name]}
             className={trigger}
           >
@@ -330,6 +335,8 @@ export function SessionsScreen() {
     ...(agentId ? { agent_id: agentId } : {}),
     ...(q ? { q } : {}),
   });
+  const listed = counts.data && tabCount(counts.data, tab);
+  const hidden = counts.data ? hiddenCount(counts.data, tab) : 0;
   // A new filter leaves `page` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
@@ -413,10 +420,6 @@ export function SessionsScreen() {
               />
             ) : null}
           </div>
-          {/* The counts and the list leave out the same channels. */}
-          <PrivateChannelsPending
-            pending={privateChannelsPending(counts.data)}
-          />
           <SessionsView
             filter={{
               ...(tab === "all" ? {} : { status: tab }),
@@ -427,15 +430,22 @@ export function SessionsScreen() {
             total={
               // "1,000+" is no total: the pages run on by the list alone.
               counts.isPlaceholderData ||
-              !counts.data ||
-              typeof tabCountText(counts.data, tab) === "string"
+              listed === undefined ||
+              typeof countText(listed, tab) === "string"
                 ? undefined
-                : tabCount(counts.data, tab)
+                : listed
             }
             page={address.page ?? 1}
             onPageChange={goToPage}
             onClear={clear}
           />
+          {hidden > 0 ? (
+            <Text variant="meta">
+              {hidden === 1
+                ? t("sessionList.hidden.one")
+                : t("sessionList.hidden", { count: countText(hidden, tab) })}
+            </Text>
+          ) : null}
         </div>
       </div>
     </Page>
@@ -540,7 +550,7 @@ function useListedSessions(filter: SessionsFilter) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     placeholderData: keepPreviousData,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   });
 }
@@ -556,7 +566,7 @@ export function sessionCountsQuery(
       unwrap(
         client.GET("/v1/sessions/counts", { params: { query: filter } }),
       ) as Promise<CountSessionsResponse>,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   };
 }

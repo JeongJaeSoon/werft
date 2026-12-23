@@ -347,7 +347,7 @@ function RecentJudgments({
 /**
  * Every judgment the server keeps for the window, in place of the tab: what
  * the agent judges with, the counts per channel, then the list with its
- * filters. Private channels are in it like the rest.
+ * filters. Only the channels this reader may see are in it and in its counts.
  */
 export function SlackAllJudgments({
   agentId,
@@ -431,6 +431,7 @@ export function SlackAllJudgments({
             <NoJudgments judgments={judgments} manages={manages} />
           ) : (
             <>
+              <Text variant="sub">{t("slack.judgments.visibleOnly")}</Text>
               {data.proposals && data.proposals.count > 0 ? (
                 <Text variant="sub">
                   {[

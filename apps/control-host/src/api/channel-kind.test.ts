@@ -12,6 +12,7 @@ import {
   createConversationFollowUpService,
   createConversationTurnListService,
   createTaskProposalListService,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -115,39 +116,54 @@ const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
   "a session": (who) =>
     decides(who, "session.read", { kind: "session", id: sessionId }),
   "the turn list": async (who) =>
-    JSON.stringify(
+    says(
+      "said why",
       await turns().listConversationTurns(caller(who), agentId, { limit: 10 }),
-    ).includes("said why"),
-  "a turn's answer": async (who) =>
-    JSON.stringify(
-      await turns().readConversationTurn(caller(who), agentId, replied),
-    ).includes("said this"),
+    ),
+  "a turn's answer": async (who) => {
+    const read = await turns()
+      .readConversationTurn(caller(who), agentId, replied)
+      .catch((error: unknown) => {
+        if (error instanceof SessionServiceError && error.code === "NOT_FOUND")
+          return null;
+        throw error;
+      });
+    return read !== null && JSON.stringify(read).includes("said this");
+  },
   "the follow-ups": async (who) =>
-    JSON.stringify(
+    says(
+      "said later",
       await createConversationFollowUpService({
         authorization: policy(),
         agents,
         store: schema.createPostgresFollowUpStore(db),
       }).list(caller(who), agentId, { limit: 10 }),
-    ).includes("said later"),
+    ),
   "the task proposals": async (who) =>
-    JSON.stringify(
+    says(
+      "said to do",
       await createTaskProposalListService({
         authorization: policy(),
         proposals: schema.createPostgresTaskProposalStore(db),
       }).list(caller(who), { limit: 10 }),
-    ).includes("said to do"),
+    ),
 };
-// Only these people read an agent's turns at all.
-const TURN_PATHS = ["the turn list", "a turn's answer"];
-const readersOf = (path: string) =>
-  TURN_PATHS.includes(path)
-    ? PEOPLE.filter((who) => who !== "teammate")
-    : PEOPLE;
+
+/** Whether the list says it; one that does not tells of nothing left out. */
+function says(
+  words: string,
+  list: { items: unknown[]; next_cursor: string | null },
+) {
+  if (JSON.stringify(list).includes(words)) return true;
+  const { items, next_cursor, ...counts } = list;
+  expect([items, next_cursor]).toEqual([[], null]);
+  expect(Object.values(counts).filter((count) => count !== 0)).toEqual([]);
+  return false;
+}
 
 async function shownTo(path: string) {
   const shown: Who[] = [];
-  for (const who of readersOf(path)) {
+  for (const who of PEOPLE) {
     if (await PATHS[path]?.(who)) shown.push(who);
   }
   return shown;
@@ -289,16 +305,16 @@ const bindings = () => schema.createPostgresSurfaceBindingStore(db);
 
 describe("a public channel", () => {
   test.each(Object.keys(PATHS))("%s shows it", async (path) => {
-    expect(await shownTo(path)).toEqual(readersOf(path));
+    expect(await shownTo(path)).toEqual([...PEOPLE]);
   });
 });
 
-const closedToOutsiders = () => {
-  test.each(Object.keys(PATHS))("%s is its members' alone", async (path) => {
+const closedToOutsiders = (paths = Object.keys(PATHS)) => {
+  test.each(paths)("%s is its members' alone", async (path) => {
     inChannel = false;
     expect(await shownTo(path)).toEqual([]);
     inChannel = true;
-    expect(await shownTo(path)).toEqual(readersOf(path));
+    expect(await shownTo(path)).toEqual([...PEOPLE]);
   });
 };
 
@@ -351,6 +367,16 @@ describe("a channel an app joins as public again", () => {
     ).toBe(true);
   });
   test.each(Object.keys(PATHS))("%s shows it", async (path) => {
-    expect(await shownTo(path)).toEqual(readersOf(path));
+    expect(await shownTo(path)).toEqual([...PEOPLE]);
   });
+});
+
+describe("a private channel where no session ever began", () => {
+  beforeAll(async () => {
+    await db.delete(schema.sessions);
+    await db
+      .update(schema.surfaceBindings)
+      .set({ surfaceKind: "private_channel" });
+  });
+  closedToOutsiders(Object.keys(PATHS).filter((path) => path !== "a session"));
 });

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { isApiError } from "@werft-ai/client";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentSessionsQuery, privateChannelsPending } from "@werft-ai/core";
+import { agentSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   costWithUnknownPrice,
@@ -43,7 +43,6 @@ import {
   SlackTileMark,
 } from "../../components/brand-marks.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useSessionStatus } from "../session-overview.tsx";
 import { sessionCountsQuery } from "../sessions.tsx";
@@ -92,37 +91,34 @@ function Figures({ agentId }: { readonly agentId: string }) {
       ? { missing: t("agents.cards.unavailable") }
       : counts.data && String(counts.data.counts[status]);
   return (
-    <>
-      <PrivateChannelsPending pending={privateChannelsPending(counts.data)} />
-      <ul
-        aria-label={t("agent.glance.label")}
-        className="m-0 grid list-none grid-cols-1 items-stretch gap-4 p-0 @[720px]:grid-cols-3"
-      >
-        <Figure
-          label={t("agent.glance.running")}
-          value={count("running")}
-          note={t("agent.glance.runningNote")}
-          link={
-            <Link
-              to="/sessions"
-              search={{ status: "running", agent_id: agentId }}
-            />
-          }
-        />
-        <Figure
-          label={t("agent.glance.waiting")}
-          value={count("needs_input")}
-          note={t("agent.glance.waitingNote")}
-          link={
-            <Link
-              to="/sessions"
-              search={{ status: "needs_input", agent_id: agentId }}
-            />
-          }
-        />
-        <MonthCost agentId={agentId} />
-      </ul>
-    </>
+    <ul
+      aria-label={t("agent.glance.label")}
+      className="m-0 grid list-none grid-cols-1 items-stretch gap-4 p-0 @[720px]:grid-cols-3"
+    >
+      <Figure
+        label={t("agent.glance.running")}
+        value={count("running")}
+        note={t("agent.glance.runningNote")}
+        link={
+          <Link
+            to="/sessions"
+            search={{ status: "running", agent_id: agentId }}
+          />
+        }
+      />
+      <Figure
+        label={t("agent.glance.waiting")}
+        value={count("needs_input")}
+        note={t("agent.glance.waitingNote")}
+        link={
+          <Link
+            to="/sessions"
+            search={{ status: "needs_input", agent_id: agentId }}
+          />
+        }
+      />
+      <MonthCost agentId={agentId} />
+    </ul>
   );
 }
 

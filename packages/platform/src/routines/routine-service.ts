@@ -29,6 +29,7 @@ import {
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
+import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
@@ -691,7 +692,9 @@ export function createRoutineService(deps: {
         kind: "agent",
         id: routine.agentId,
       });
+      const { viewer } = await viewerFor(authorization, caller);
       const page = await store.runPage(routine.id, {
+        viewer,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         size: query.limit,
       });

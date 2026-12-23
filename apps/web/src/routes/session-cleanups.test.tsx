@@ -183,9 +183,7 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     expect(rows[2]?.textContent).toContain(
       "Slack 스레드가 없어 이 목록으로만 알렸습니다.",
     );
-    expect(rows[3]?.textContent).toContain(
-      "제목을 볼 수 없는 세션(비공개 채널이나 DM)",
-    );
+    expect(rows[3]?.textContent).toContain("제목을 볼 수 없는 세션");
     expect(rows[3]?.textContent).toContain(
       "Slack 알림 결과를 확인한 뒤 지울 날을 정합니다",
     );

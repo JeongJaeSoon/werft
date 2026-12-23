@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnItem, MemberView } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -13,6 +14,7 @@ import {
   memberPage,
   USER_ID,
 } from "../../test-support/fake-api.ts";
+import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -432,7 +434,7 @@ describe("에이전트 상세의 대화 목록", () => {
     });
     expect(
       await screen.findByText(
-        "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+        "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByRole("table", { name: "대화" })).toBeNull();
@@ -580,8 +582,8 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     },
   );
 
-  test("a row shows the agent's reason and what it read; a closed one says whose it is", async () => {
-    serve(
+  test("a row shows the agent's reason and what it read; one an older server withholds is not listed, and the list is read once more soon", async () => {
+    const { services } = serve(
       [
         turn(1, {
           decision_reason: "배포 절차를 물어 답함",
@@ -592,18 +594,23 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       detail(1),
     );
     const list = await table();
-    const [first, second] = await waitFor(() => {
+    const rows = await waitFor(() => {
       const found = within(list).getAllByRole("row").slice(1);
-      expect(found.length).toBe(2);
-      return found as [HTMLElement, HTMLElement];
+      expect(found.length).toBeGreaterThan(0);
+      return found;
     });
-    expect(first.textContent).toContain("배포 절차를 물어 답함");
-    expect(first.textContent).toContain(
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.textContent).toContain("배포 절차를 물어 답함");
+    expect(rows[0]?.textContent).toContain(
       "읽은 것: Slack 스레드, 지난 대화, later_tool",
     );
-    expect(second.textContent).toContain(
-      "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
-    );
+    const pace = () =>
+      pacesOf(services.queryClient, "agent-conversation-turns");
+    expect(pace()).toEqual([READ_ONCE_MORE_MS]);
+    await services.queryClient.refetchQueries({
+      predicate: (query) => query.queryKey.includes("agent-conversation-turns"),
+    });
+    expect(pace()).toEqual([false]);
   });
 
   test("its button opens the turn: a person's text and the answer as text, never markup; Escape gives focus back", async () => {
@@ -763,9 +770,9 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     });
   });
 
-  test("a withheld turn says whose it is and shows no text", async () => {
+  test("a listed turn an older server withholds when opened says whose it is and shows no text", async () => {
     serve(
-      [turn(1, { place: "dm", withheld: true })],
+      [turn(1, { place: "dm" })],
       detail(1, {
         turn: turn(1, { place: "dm", withheld: true, read_tools: null }),
         messages: [
@@ -975,11 +982,11 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     );
 
     test("a withheld turn's open proposal shows no [Start]", async () => {
-      const hidden = turn(1, { decision: "propose_task", withheld: true });
+      const listed = turn(1, { decision: "propose_task" });
       serve(
-        [hidden],
+        [listed],
         detail(1, {
-          turn: hidden,
+          turn: { ...listed, withheld: true },
           proposal: open,
           answer: { body: null, body_state: "withheld" },
         }),
@@ -1174,12 +1181,14 @@ describe("설정 탭의 개인 대화 설정", () => {
     expect(sent).toEqual([{ dm_enabled: false }, { dm_enabled: true }]);
   });
 
-  test("someone who does not manage the agent reads the setting but gets no switch", async () => {
+  test("someone who does not manage the agent reads the setting and the turns the server lists, but gets no switch", async () => {
     const { api } = renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      [`GET ${TURNS}`]: empty,
+      "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
+      [`GET ${TURNS}`]: () =>
+        json(200, { items: [turn(1)], next_cursor: null }),
     });
     const row = await setting();
     const value = await within(row).findByText("켜짐");
