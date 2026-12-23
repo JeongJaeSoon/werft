@@ -14,6 +14,7 @@ import {
 } from "../domain/conversation.ts";
 import { memoryPathSchema } from "../domain/memory.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
+import { CONVERSATION_TURN_FRESH_TEXT_MAX } from "../shared/conversation-bounds.ts";
 import {
   agentIdSchema,
   timestampSchema,
@@ -85,15 +86,8 @@ export const CONVERSATION_RUNTIME_STALE_MS =
 export const CONVERSATION_TURN_MODEL_CALL_LIMIT = 8;
 /** How many tool calls one conversation turn may make, whatever their outcome. */
 export const CONVERSATION_TURN_TOOL_CALL_LIMIT = 12;
-/** The longest context a new topic session starts from. */
-export const CONVERSATION_TURN_FRESH_TEXT_MAX = 32_000;
 /** How long a topic's session lives past its last turn's end. */
 export const CONVERSATION_TOPIC_SESSION_IDLE_MS = 10 * 60_000;
-/**
- * How much a topic session may have been sent and said, in UTF-8 bytes, before
- * its next turn starts anew: four times the context assembler's cap.
- */
-export const CONVERSATION_TOPIC_SESSION_MAX_BYTES = 4 * 24_576;
 
 /**
  * What bounds a turn: the one topic, of the one conversation of the one
@@ -432,6 +426,17 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(32)
       .optional(),
+    /**
+     * What to tell a session that goes on when its agent's instructions are
+     * not the ones it was given: put ahead of `input`, and left out of a new
+     * session, whose `fresh_input` holds the instructions. Only in a turn
+     * handed to a runtime that said it takes the field (`takes`).
+     */
+    instructions_notice: z
+      .string()
+      .min(1)
+      .max(CONVERSATION_TURN_FRESH_TEXT_MAX)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -446,6 +451,7 @@ export const CONVERSATION_TURN_TAKES = [
   "reads_first",
   "repository_read_tools",
   "follow_up_tools",
+  "instructions_notice",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
