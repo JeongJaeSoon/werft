@@ -262,12 +262,12 @@ describe("the phone's header line", () => {
           queryKey[1] === "sessions" &&
           queryKey[2] === summary.id,
       );
-    // Only the screen asks: its detail and its agent-stop notice. The line,
-    // the trail and the sidebar watch the cache those fill.
+    // Only the screen asks: its detail, its agent-stop notice and its budget
+    // notice. The line, the trail and the sidebar watch the cache those fill.
     expect(
       detail?.observers.filter((observer) => observer.options.enabled !== false)
         .length,
-    ).toBe(2);
+    ).toBe(3);
   });
 
   // The design's task screen reads its own session; the line never says the
