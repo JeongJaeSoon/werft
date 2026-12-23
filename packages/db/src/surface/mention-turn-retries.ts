@@ -35,6 +35,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import {
   countedTries,
+  createPostgresConversationRuntimeTokenStore,
   forgetUnansweredInputs,
   inputTexts,
   keepUnansweredInput,
@@ -43,6 +44,7 @@ import {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -142,6 +144,27 @@ const heldWithNothingOut = sql`q.state = 'leased'
     WHERE o.conversation_turn_id = t.id
       AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
         <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})`;
+
+/**
+ * Whether it is known that no runtime is there: none asked in the last minute
+ * or holds a turn. False when that cannot be read.
+ */
+async function noRuntimeThere(db: Database, at: Date): Promise<boolean> {
+  try {
+    const held = await turnsHeldByToken(db, at);
+    const rows = await createPostgresConversationRuntimeTokenStore(db).list();
+    return !rows.some(
+      (row) =>
+        row.revokedAt === null &&
+        ((held.get(row.id) ?? 0) > 0 ||
+          (row.reportedAt !== null &&
+            at.getTime() - row.reportedAt.getTime() <=
+              PERSON_TURN_RUNTIME_SEEN_MS)),
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A mention turn's tries: where each stands, the lines its thread
@@ -545,7 +568,9 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    waitedPast(waitMs, limit) {
+    async waitedPast(waitMs, limit) {
+      // "I'll answer soon" is not said while no runtime is there to.
+      if (await noRuntimeThere(db, now?.() ?? new Date())) return [];
       return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, clock());
     },
 
