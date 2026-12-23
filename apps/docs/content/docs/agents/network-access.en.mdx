@@ -354,7 +354,7 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 
 Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
 
-`GET` returns the name, the addresses, the environment variable names, and when and by whom the connection last changed. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. No part of a stored value can be read back.
+`GET` returns the name, the addresses, the environment variable names, and when and by whom the connection last changed. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. No part of a stored value can be read back.
 
 Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection.
 
@@ -367,6 +367,8 @@ Each change leaves one receipt, which names the connection, its addresses, and t
 ### Same environment variable name
 
 When an agent connection and a workspace connection use the same environment variable name, that workspace connection does not exist for that agent. The address, the place, and the key all come from the agent connection. They are never mixed. If the agent connection has no usable key, the workspace key is not used instead. Once you delete the agent connection, the next request uses the workspace connection again.
+
+If `env` in a repository's `.werft` file has the same name as a connection, the connection wins. The session does not get that line from the file, and you are told so ([repository settings file](/sessions/repository-config)).
 
 ### Which addresses open [#api-connection-addresses]
 
