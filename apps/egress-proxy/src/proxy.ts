@@ -295,8 +295,15 @@ export async function startEgressProxy(
   const pool = createUpstreamPool(options.upstreamIdleMs);
   const inspectTunnel = createHelloGate({ logger, drop, releaseEarly });
 
+  /** Every client connection open, for a stop to wait out. */
+  const clients = new Set<Socket<ClientState>>();
+  /** Set once the proxy drains; told when the last connection is gone. */
+  let drained: PromiseWithResolvers<void> | null = null;
+
   /** The client is gone, whether or not a close follows an error. */
   const gone = (socket: Socket<ClientState>): void => {
+    clients.delete(socket);
+    if (clients.size === 0) drained?.resolve();
     socket.data.wait?.abort();
     release(socket);
     socket.data.phase = "closed";
@@ -405,6 +412,7 @@ export async function startEgressProxy(
           access: null,
           waitingSince: performance.now(),
         };
+        clients.add(socket);
         // With all other work, until its head says otherwise.
         stand(socket, "work");
       },
@@ -554,7 +562,7 @@ export async function startEgressProxy(
     const state = socket.data;
     state.reuseWhenDrained = false;
     if (state.phase === "closed") return;
-    if (state.discarding) {
+    if (state.discarding || drained !== null) {
       state.phase = "closed";
       socket.end();
       return;
@@ -1492,6 +1500,20 @@ export async function startEgressProxy(
     port: listener.port,
     queuedBytes: () => queued,
     stood: () => ({ work: { ...stood.work }, control: { ...stood.control } }),
+    drain(): Promise<void> {
+      drained ??= Promise.withResolvers<void>();
+      listener.stop(false);
+      for (const socket of clients) {
+        const { reused, phase, buffer } = socket.data;
+        // Kept after an answer and nothing asked since.
+        if (reused && phase === "head" && buffer.byteLength === 0) {
+          drop(socket);
+        }
+      }
+      if (clients.size === 0) drained.resolve();
+      return drained.promise;
+    },
+    open: () => clients.size,
     stop(): void {
       listener.stop(true);
       pool.closeAll();

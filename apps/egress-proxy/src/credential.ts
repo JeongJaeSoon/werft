@@ -365,6 +365,10 @@ export type CredentialProxyOptions = {
 
 export type CredentialProxyServer = {
   readonly port: number;
+  /** Takes no new call; resolves once those under way have ended. */
+  drain(): Promise<void>;
+  /** Calls under way now. */
+  open(): number;
   stop(): void;
 };
 
@@ -438,6 +442,19 @@ export function startCredentialProxy(
   // A usage report still being tried when the proxy stops is given up: a
   // later try would reach whatever has the authorizer's address by then.
   const stopped = new AbortController();
+  // What is being told to the authorizer, for a drain to wait for: a call that
+  // ends while the proxy drains is still counted.
+  const sending = new Set<Promise<void>>();
+  function tracked<A extends unknown[]>(send: (...args: A) => Promise<void>) {
+    return (...args: A): Promise<void> => {
+      const sent = send(...args);
+      sending.add(sent);
+      void sent.finally(() => sending.delete(sent));
+      return sent;
+    };
+  }
+  const reportUsage = tracked(sendUsage);
+  const toLedger = tracked(sendLedger);
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -593,7 +610,7 @@ export function startCredentialProxy(
   // to the session's cost. After the exchange, never in its way
   // the worker already has its answer, and the ids come from the grant, so
   // an attempt that has since lost its session is still charged for it.
-  async function reportUsage(
+  async function sendUsage(
     grant: EgressGrant,
     exchangeId: string,
     usage: MessagesUsage,
@@ -691,7 +708,7 @@ export function startCredentialProxy(
   }
 
   // Never rejects; only a cut waits for it. A lost release keeps the row counted.
-  async function toLedger(body: object, provider?: Response, kept = 0) {
+  async function sendLedger(body: object, provider?: Response, kept = 0) {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -1923,6 +1940,13 @@ export function startCredentialProxy(
   });
   return {
     port: server.port ?? 0,
+    async drain(): Promise<void> {
+      // Refuses new connections, closes idle ones and lets each exchange end.
+      // Its grant is still watched: `stopped` is not aborted.
+      await server.stop(false);
+      await Promise.allSettled(sending);
+    },
+    open: () => server.pendingRequests,
     stop(): void {
       stopped.abort();
       server.stop(true);

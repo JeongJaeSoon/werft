@@ -18,6 +18,7 @@ import {
   type EgressDenial,
   type McpServerRefusal,
 } from "./denial-report.ts";
+import { drainThenStop } from "./drain.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
@@ -180,7 +181,10 @@ export async function main(
       "Credential routes are off (EGRESS_AUTHORIZER_URL unset); workers cannot reach their provider or repository",
       {},
     );
-    return forward;
+    return {
+      port: forward.port,
+      stop: () => drainThenStop({ credential: null, forward, logger }),
+    };
   }
   const credential = startCredentialProxy(options.credential);
   // Every address of this proxy, for the API to hold off a private
@@ -197,8 +201,7 @@ export async function main(
     // leave a row that stands for whatever takes its address.
     async stop(): Promise<void> {
       await reports.stop();
-      credential.stop();
-      forward.stop();
+      await drainThenStop({ credential, forward, logger });
       await access?.stop();
       forwardAllow?.stop();
       holds.stop();
@@ -321,7 +324,8 @@ export function listenerOptions(
 if (import.meta.main) {
   const server = await main();
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
+    // Once: the same signal again ends the process without the drain.
+    process.once(signal, () => {
       void Promise.resolve(server.stop()).finally(() => process.exit(0));
     });
   }
