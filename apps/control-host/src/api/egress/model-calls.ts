@@ -2,7 +2,6 @@ import {
   MODEL_CALL_END_VALUES,
   MODEL_CALL_STREAM_ERROR_VALUES,
 } from "@werft-ai/contracts";
-import { WorkerGatewayError } from "@werft-ai/platform";
 import { z } from "zod";
 import { withChargedIds } from "./billing-ref.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
@@ -107,7 +106,7 @@ export function answerModelCall(
         endedAgoMs: report.ended_ago_ms,
       });
       if (outcome === "unknown_call") {
-        throw new WorkerGatewayError(404, "NOT_FOUND", "No such model call");
+        return problem(404, "NOT_FOUND", "No such model call");
       }
       modelCalls.dropped(report.dropped);
       return { outcome };
