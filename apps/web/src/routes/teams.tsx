@@ -7,6 +7,7 @@ import {
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ListTeamsResponse,
   MemberView,
   TeamChangeResponse,
   TeamDetail,
@@ -37,12 +38,18 @@ import {
   FieldLabel,
   Heading,
   Input,
+  ItemCount,
+  PageBreadcrumb,
+  PageBreadcrumbLink,
   RemoveButton,
+  RowAction,
   RowMenu,
   RowMenuItem,
   SegmentedControl,
   SegmentedControlItem,
+  SettingRow,
   SettingsSection,
+  Skeleton,
   StatusText,
   TableCell,
   TableHead,
@@ -51,10 +58,11 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { ChevronRight, Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import {
   agentSummariesQuery,
+  agentsQuery,
   memberPagesQuery,
   queryKeysOf,
   teamPagesQuery,
@@ -67,6 +75,7 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { AgentStateText } from "../components/agent-state.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
@@ -184,65 +193,92 @@ export function TeamsScreen() {
   );
 }
 
-function TeamTable({
-  items,
-}: {
-  readonly items: readonly { id: string; name: string; member_count: number }[];
-}) {
+/**
+ * The agents each team manages, archived ones left out as the server does when
+ * it decides whether a team may be deleted. Undefined until they are read.
+ */
+function useManagedAgents() {
+  const { client } = useWerft();
+  const agents = useQuery(agentsQuery(client));
+  return {
+    agents,
+    managedBy: (teamId: string) =>
+      agents.data?.items.filter(
+        (agent) =>
+          agent.managing_team_id === teamId && agent.status !== "archived",
+      ),
+  };
+}
+
+function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { managedBy } = useManagedAgents();
   return (
     <MemberTableFrame
       label={t("teams.listLabel")}
       headers={
         <>
           <TableHead scope="col">{t("teams.column.team")}</TableHead>
-          {/* pr-6 is the arrow and its gap, so the header ends where the
-              count does. */}
-          <TableHead scope="col" variant="numeric" className="pr-6">
+          <TableHead scope="col">{t("teams.directory.column.lead")}</TableHead>
+          <TableHead scope="col" variant="numeric">
             {t("teams.column.members")}
+          </TableHead>
+          <TableHead scope="col" variant="numeric">
+            {t("teams.directory.column.agents")}
           </TableHead>
         </>
       }
     >
-      {items.map((team) => (
-        <TableRow
-          key={team.id}
-          className="cursor-pointer"
-          onClick={(event) => {
-            // The link goes there itself. A modified click asks for a new
-            // tab, which only the link can give.
-            if ((event.target as HTMLElement).closest("a")) return;
-            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-            void navigate({
-              to: "/members/teams/$teamId",
-              params: { teamId: team.id },
-            });
-          }}
-        >
-          <TableCell>
-            <Link
-              to="/members/teams/$teamId"
-              params={{ teamId: team.id }}
-              aria-label={t("teams.open", { name: team.name })}
-              className="font-medium text-foreground"
+      {items.map((team) => {
+        const leads = team.leads
+          ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
+          .join(", ");
+        const agents = managedBy(team.id)?.length;
+        return (
+          <TableRow
+            key={team.id}
+            className="cursor-pointer"
+            onClick={(event) => {
+              // The link goes there itself. A modified click asks for a new
+              // tab, which only the link can give.
+              if ((event.target as HTMLElement).closest("a")) return;
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+              void navigate({
+                to: "/members/teams/$teamId",
+                params: { teamId: team.id },
+              });
+            }}
+          >
+            <TableCell
+              summary={[
+                leads ? `${t("teams.directory.column.lead")} ${leads}` : null,
+                t("teams.memberCount", { count: team.member_count }),
+                agents === undefined
+                  ? null
+                  : t("teams.directory.agentCount", { count: agents }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
-              {team.name}
-            </Link>
-          </TableCell>
-          <TableCell variant="numeric" keepOnPhone={true}>
-            <span className="inline-flex items-center gap-2">
-              <Text as="span" variant="meta" numeric>
-                {t("teams.memberCount", { count: team.member_count })}
-              </Text>
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 text-subtle-foreground"
-              />
-            </span>
-          </TableCell>
-        </TableRow>
-      ))}
+              <Link
+                to="/members/teams/$teamId"
+                params={{ teamId: team.id }}
+                aria-label={t("teams.open", { name: team.name })}
+                className="font-medium text-foreground"
+              >
+                {team.name}
+              </Link>
+            </TableCell>
+            {/* An older server names no leads: that is not "none". */}
+            <TableCell className="text-muted-foreground" title={leads}>
+              {leads === "" ? t("teams.directory.noLead") : leads}
+            </TableCell>
+            <TableCell variant="numeric">{team.member_count}</TableCell>
+            <TableCell variant="numeric">{agents}</TableCell>
+          </TableRow>
+        );
+      })}
     </MemberTableFrame>
   );
 }
@@ -266,33 +302,105 @@ function TeamPage({ id }: { readonly id: string }) {
     !team.error &&
     team.data.members.some((member) => member.user_id === principal.id);
   // Inside the 팀 tab: the page head stays 구성원 and the team's name heads the
-  // tab. The way back is the 팀 tab above, which stays current on a team's
-  // address, or the browser's back.
+  // tab.
   return (
-    <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
-      <div className="flex min-w-0 items-center gap-1">
-        <Heading className="min-w-0 [overflow-wrap:anywhere]">
-          {team.error ? t("teams.title") : team.data.name}
-        </Heading>
-        {manages && !team.error ? <TeamRenameDialog team={team.data} /> : null}
-      </div>
+    <div>
+      <PageBreadcrumb label={t("shell.breadcrumb")}>
+        <PageBreadcrumbLink asChild={true}>
+          <Link to="/members/teams" activeOptions={{ exact: true }}>
+            {t("members.tab.teams")}
+          </Link>
+        </PageBreadcrumbLink>
+      </PageBreadcrumb>
       {team.error ? (
-        <ListError error={team.error} onRetry={() => void team.refetch()} />
+        <div className="flex flex-col gap-4">
+          <Heading>{t("teams.title")}</Heading>
+          <ListError error={team.error} onRetry={() => void team.refetch()} />
+        </div>
       ) : (
-        <>
+        <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
+          <SettingsSection
+            title={team.data.name}
+            rows={
+              <>
+                <SettingRow
+                  title={t("teams.name")}
+                  description={
+                    <span className="wrap-anywhere">{team.data.name}</span>
+                  }
+                  actions={
+                    manages ? <TeamRenameDialog team={team.data} /> : undefined
+                  }
+                />
+                <TeamChannel team={team.data} canSet={manages || inTeam} />
+              </>
+            }
+          />
           <TeamMembers team={team.data} manages={manages} />
-          <TeamChannel team={team.data} canSet={manages || inTeam} />
+          {/* Who neither manages teams nor is in this one is not told which
+              agents it has. */}
+          {manages || inTeam ? <TeamAgents teamId={id} /> : null}
           {manages && <TeamDangerZone team={team.data} />}
-        </>
+        </div>
       )}
     </div>
   );
 }
 
-/**
- * The pencil beside the team's heading: the name in a dialog, so the page holds
- * no form of its own above the members.
- */
+/** The agents the team is in charge of: every member of it manages them. */
+function TeamAgents({ teamId }: { readonly teamId: string }) {
+  const { t } = useI18n();
+  const { agents, managedBy } = useManagedAgents();
+  const managed = managedBy(teamId);
+  return (
+    <SettingsSection
+      title={t("teams.directory.column.agents")}
+      titleAs="h3"
+      badge={<ItemCount count={managed?.length} countLabel={undefined} />}
+      box={managed?.length === 0}
+    >
+      {managed === undefined ? (
+        agents.error ? (
+          <LoadFailure
+            error={agents.error}
+            onRetry={() => void agents.refetch()}
+          />
+        ) : (
+          <Skeleton label={t("status.loading.title")} />
+        )
+      ) : managed.length === 0 ? (
+        <EmptyState title={t("teams.directory.agentsNone")} />
+      ) : (
+        <MemberTableFrame
+          label={t("teams.directory.column.agents")}
+          headers={
+            <>
+              <TableHead scope="col">{t("agents.column.name")}</TableHead>
+              <TableHead scope="col">{t("members.column.status")}</TableHead>
+            </>
+          }
+        >
+          {managed.map((agent) => (
+            <TableRow key={agent.id}>
+              <TableCell>
+                <TextLink asChild>
+                  <Link to="/agents/$id" params={{ id: agent.id }}>
+                    {agent.name}
+                  </Link>
+                </TextLink>
+              </TableCell>
+              <TableCell keepOnPhone={true}>
+                <AgentStateText agent={agent} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </MemberTableFrame>
+      )}
+    </SettingsSection>
+  );
+}
+
+/** The name row's [변경], and the dialog that holds the name while it changes. */
 function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
   const { t } = useI18n();
   const notify = useNotify();
@@ -368,20 +476,9 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
     >
       {/* As the trigger, the button gets the focus back when the dialog closes. */}
       <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          // Under the 14px heading: an 8px pencil, about half the heading's
-          // size as GitHub draws its title pencil, in the faint text colour; a
-          // heavier stroke keeps its lines visible. The 20px target meets
-          // WCAG 2.5.8 by spacing: nothing else to press sits within 24px of
-          // its centre.
-          className="size-5 shrink-0 text-subtle-foreground focus-visible:text-foreground"
-          aria-label={t("teams.rename")}
-        >
-          <Pencil aria-hidden="true" className="size-2" strokeWidth={2.5} />
-        </Button>
+        <RowAction aria-label={t("teams.rename")}>
+          {t("teams.change")}
+        </RowAction>
       </DialogTrigger>
       <DialogContent>
         {/* noValidate: an empty name says so under its box, and the server
@@ -435,20 +532,6 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
   );
 }
 
-/**
- * A team page's primary action, at the page head's end like 구성원 초대 on
- * the 구성원 tab. Only for managers, once the team has been read.
- */
-export function TeamAddButton({ teamId }: { readonly teamId: string }) {
-  const { client } = useWerft();
-  const manages = useHasPermission("team.manage");
-  const team = useQuery({ ...teamQuery(client, teamId), enabled: manages });
-  if (!manages || !team.data) return null;
-  // The key ties the dialog's picks to one team, so going to another team
-  // never carries them over.
-  return <AddMembersDialog key={team.data.id} team={team.data} />;
-}
-
 /** Deleting the team, last on the page, in the settings' danger zone. */
 function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
   const { t } = useI18n();
@@ -460,6 +543,9 @@ function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
   const [confirming, setConfirming] = useState(false);
   // The agents the server named when it refused: this team manages them.
   const [managed, setManaged] = useState<readonly string[] | null>(null);
+  // What the list above already shows; an agent given meanwhile, the server
+  // refuses.
+  const hasAgents = !!useManagedAgents().managedBy(team.id)?.length;
 
   const remove = useMutation<unknown, ApiError>({
     mutationFn: () =>
@@ -505,6 +591,7 @@ function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
           description={t("teams.deleteHint")}
           actionLabel={t("workspace.delete")}
           disabled={remove.isPending}
+          reason={hasAgents ? t("teams.deleteHasAgents") : undefined}
           onAction={() => setConfirming(true)}
         />
       </DangerZone>
@@ -666,7 +753,14 @@ function TeamMembers({
   const listEmpty = team.members.length === 0;
 
   return (
-    <SettingsSection title={t("teams.members")} titleAs="h3" box={listEmpty}>
+    <SettingsSection
+      title={t("teams.members")}
+      titleAs="h3"
+      badge={<ItemCount count={team.members.length} countLabel={undefined} />}
+      description={t("teams.membersHint")}
+      actions={manages ? <AddMembersDialog team={team} /> : undefined}
+      box={listEmpty}
+    >
       {listEmpty ? (
         <EmptyState title={t("teams.noMembers")} />
       ) : (
@@ -733,13 +827,10 @@ function TeamMembers({
               headers={
                 <>
                   <TableHead scope="col">{t("members.column.name")}</TableHead>
-                  <TableHead scope="col">{t("members.column.email")}</TableHead>
-                  <TableHead scope="col">
-                    {t("teams.column.teamRole")}
-                  </TableHead>
                   <TableHead scope="col">
                     {t("members.column.status")}
                   </TableHead>
+                  <TableHead scope="col">{t("members.column.email")}</TableHead>
                   <TableHead scope="col" variant="nowrap">
                     {t("teams.column.addedAt")}
                   </TableHead>
@@ -779,8 +870,6 @@ function TeamMembers({
                     <TableCell
                       summary={
                         <>
-                          <TeamRoleBadge role={member.role} />
-                          <SummaryDot />
                           {t(
                             inactive
                               ? "members.state.suspended"
@@ -796,15 +885,15 @@ function TeamMembers({
                         <Text as="span" weight="medium">
                           {name}
                         </Text>
+                        {member.role === "lead" ? (
+                          <Badge variant="blue">{t("teams.role.lead")}</Badge>
+                        ) : null}
                       </span>
                     </TableCell>
+                    <TableCell>{status}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {member.email}
                     </TableCell>
-                    <TableCell>
-                      <TeamRoleBadge role={member.role} />
-                    </TableCell>
-                    <TableCell>{status}</TableCell>
                     <TableCell
                       variant="nowrap"
                       className="text-caption text-muted-foreground tabular-nums"
@@ -903,15 +992,6 @@ function TeamMembers({
 const TEAM_ROLES: readonly TeamMemberRole[] = ["lead", "member"];
 
 type TeamRoleFilter = "all" | TeamMemberRole;
-
-function TeamRoleBadge({ role }: { readonly role: TeamMemberRole }) {
-  const { t } = useI18n();
-  return (
-    <Badge variant={role === "lead" ? "blue" : "gray"}>
-      {t(`teams.role.${role}`)}
-    </Badge>
-  );
-}
 
 function refreshTeam(
   queryClient: ReturnType<typeof useQueryClient>,

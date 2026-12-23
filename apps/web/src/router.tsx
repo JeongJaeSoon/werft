@@ -44,6 +44,7 @@ import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
+import { InvitesScreen } from "./routes/invites.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
   GitHubLinkCallbackScreen,
@@ -232,7 +233,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
+// 구성원, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -263,13 +264,10 @@ const team = createRoute({
   component: TeamDetailScreen,
 });
 
-// Pending invites are rows of the 구성원 tab now; an old 초대 link lands there.
 const invites = createRoute({
   getParentRoute: () => members,
   path: "invites",
-  beforeLoad: () => {
-    throw redirect({ to: "/members", replace: true });
-  },
+  component: InvitesScreen,
 });
 
 // Every team, read by any member; changes stay under 구성원 › 팀.

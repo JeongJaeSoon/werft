@@ -21,8 +21,8 @@ export function SummaryDot(): JSX.Element {
 
 /**
  * Every table in the members area. By default it holds the members table's
- * columns (name, email, role, status, ⋯ menu); a team table passes its own
- * `headers`. The rows are the caller's: TableRow children whose cells follow
+ * columns (name, status, email, teams, last visit, ⋯ menu); another table
+ * passes its own `headers`. The rows are the caller's: TableRow children whose cells follow
  * the header's order. On a phone a row is its first cell, the line under it
  * (that cell's `summary`) and the `keepOnPhone` cells.
  */
@@ -45,9 +45,12 @@ export function MemberTableFrame({
             {headers ?? (
               <>
                 <TableHead scope="col">{t("members.column.name")}</TableHead>
-                <TableHead scope="col">{t("members.column.email")}</TableHead>
-                <TableHead scope="col">{t("members.column.role")}</TableHead>
                 <TableHead scope="col">{t("members.column.status")}</TableHead>
+                <TableHead scope="col">{t("members.column.email")}</TableHead>
+                <TableHead scope="col">{t("members.column.teams")}</TableHead>
+                <TableHead scope="col">
+                  {t("members.column.lastSeen")}
+                </TableHead>
                 <TableHead scope="col" variant="actions">
                   <span className="sr-only">{t("members.column.actions")}</span>
                 </TableHead>

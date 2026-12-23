@@ -267,8 +267,8 @@ describe("a member's personal API keys", () => {
     const refused = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.getAttribute("aria-disabled") === "true");
-    // 구성원 편집, 개인 API 키, 비활성화
-    expect(refused).toEqual([true, false, true]);
+    // 개인 API 키, 구성원으로 내리기, 비활성화
+    expect(refused).toEqual([false, true, true]);
     await user.click(
       within(menu).getByRole("menuitem", { name: "개인 API 키" }),
     );

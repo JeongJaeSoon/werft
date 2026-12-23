@@ -137,6 +137,10 @@ const MEMBER_ROW: MemberRowRecord = {
   administeredAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
+  teams: [
+    { id: "00000000-0000-4000-8000-0000000000b1", name: "Docs" },
+    { id: "00000000-0000-4000-8000-0000000000b2", name: "Platform" },
+  ],
   lastActiveAt: new Date("2026-10-20T09:00:00.000Z"),
   photoVersion: null,
 };
@@ -507,6 +511,10 @@ describe("GET /v1/members", () => {
               name: "Ops",
               via: "team",
             },
+          ],
+          teams: [
+            { id: "00000000-0000-4000-8000-0000000000b1", name: "Docs" },
+            { id: "00000000-0000-4000-8000-0000000000b2", name: "Platform" },
           ],
           last_active_at: "2026-10-20T09:00:00.000Z",
           primary_owner: false,

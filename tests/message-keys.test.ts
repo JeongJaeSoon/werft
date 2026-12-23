@@ -74,7 +74,6 @@ const BUILT = [
   "loginProviders.result.entry.*",
   "loginProviders.state.*",
   "loginProviders.stateHint.*",
-  "members.roleHelp.*",
   "permission.*",
   "preferences.languageNote.*",
   "preferences.themeNote.*",

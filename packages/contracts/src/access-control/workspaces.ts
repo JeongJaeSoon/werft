@@ -466,6 +466,13 @@ export const memberRowSchema = memberViewSchema
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
+    teams: z
+      .array(z.object({ id: z.uuid(), name: z.string() }).strict())
+      .exactOptional()
+      .meta({
+        description:
+          "The teams the member is in, by name. Archived teams are left out. Absent from a server older than the field.",
+      }),
     last_active_at: timestampSchema.nullable().meta({
       description:
         "When the member last used the web console: a web sign-in, or a web request, recorded at most once an hour. API key calls, Slack and session activity do not count. It stays after the web session expires, is signed out or revoked: only the member's next sign-in removes old sessions, and that sign-in is newer. Null when the member has never signed in to the web console.",
