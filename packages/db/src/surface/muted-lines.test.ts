@@ -72,9 +72,18 @@ beforeEach(async () => {
   await client.query(
     `INSERT INTO conversation_turns (id, workspace_id, agent_id,
        conversation_id, topic_id, origin, state, requester_kind, requester_id,
-       slack_installation_id)
-     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
-    [TURN, WORKSPACE, AGENT, CONVERSATION, TOPIC, randomUUID(), INSTALLATION],
+       slack_installation_id, slack_subject)
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7, $8)`,
+    [
+      TURN,
+      WORKSPACE,
+      AGENT,
+      CONVERSATION,
+      TOPIC,
+      randomUUID(),
+      INSTALLATION,
+      JSON.stringify({ slackUserId: "U0CALLER", subject: { surface: {} } }),
+    ],
   );
   await client.query(
     `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
@@ -166,6 +175,35 @@ test.each<[MentionTurnLine, keyof typeof ko]>([
     expect((await sends()).map((sent) => sent.text)).toEqual([en[message]]);
   },
 );
+
+test("in a task's muted thread too, that a mention cannot be answered now goes to who posted it alone", async () => {
+  await mute();
+  await client.query(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id, muted)
+     VALUES ($1, $2, 'owner', $3, $4, $5, 'C1:100.000100', 'C1', $6, $6, $7,
+       'release-1', true)`,
+    [
+      randomUUID(),
+      WORKSPACE,
+      randomUUID(),
+      INSTALLATION,
+      randomUUID(),
+      thread.threadTs,
+      AGENT,
+    ],
+  );
+  await retries().tell(TURN, "expired");
+  expect((await sends()).map((sent) => sent.text)).toEqual([en.mentionExpired]);
+  expect(
+    await db.execute(
+      sql`SELECT kind, slack_user_id AS "to", thread_ts AS thread FROM slack_outbox`,
+    ),
+  ).toMatchObject({
+    rows: [{ kind: "notice", to: "U0CALLER", thread: thread.threadTs }],
+  });
+});
 
 /** An outbox line of the turn under `dedupeKey`, in `status`. */
 async function lineRow(dedupeKey: string, status = "pending") {
