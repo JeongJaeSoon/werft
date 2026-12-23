@@ -4,7 +4,7 @@ import {
   type SlackUserKind,
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 
@@ -14,18 +14,20 @@ type TurnRequesterKind = SlackUserKind | "unknown" | null;
  * Who a turn's Slack requester is to the workspace: its own credential's,
  * or for a push decision or a turn a wait woke the requester of the turn it
  * follows: a guest's wait wakes a guest's turn. Null when the requester is
- * no Slack person; `unknown` when the turn did not keep it, and for a push
- * decision that names no turn's requester to follow.
+ * no Slack person, as a routine, which comes in on no credential; `unknown`
+ * when the turn did not keep it, and for a push decision that names no turn's
+ * requester to follow.
  */
 export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   const parsed = requesterAuthSchema.safeParse(value);
   const method = (value as { method?: unknown } | null)?.method;
   if (!parsed.success) return method === "slack_link" ? "unknown" : null;
   if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
-    const root = parsed.data.root?.requester_auth;
-    return root === undefined || root === null
-      ? "unknown"
-      : requesterSlackKindOf(root);
+    const root = parsed.data.root;
+    if (root?.requester_auth != null) {
+      return requesterSlackKindOf(root.requester_auth);
+    }
+    return root?.requester_kind === "routine" ? null : "unknown";
   }
   return parsed.data.method === "slack_link"
     ? (parsed.data.slack_user_kind ?? "unknown")
@@ -55,9 +57,11 @@ const ROOTED = sql.join(
 /**
  * Who asked for the turns an attempt has run, read in one statement: the
  * running one's requester, and all of them together. What a turn started may
- * outlive it, so a call is judged on every turn of its attempt. The agent's
- * own turn counts as the last input before it that was not the agent's, which
- * may be of an earlier attempt (`causeOfTurn`).
+ * outlive it, so a call is judged on every turn of its attempt. Two of them
+ * count a turn that may be of an earlier attempt too: the agent's own counts
+ * the last input before it that was not the agent's (`causeOfTurn`), and one
+ * delivered with a cut-off turn's input first (`cutOffInput`) counts that
+ * turn, whose own input it was given and not what was put before it.
  */
 export async function attemptRequestersOf(
   db: Database,
@@ -69,22 +73,35 @@ export async function attemptRequestersOf(
   requesterSlackKind: TurnRequesterKind;
   attemptRequesters: AttemptRequesters;
 }> {
-  const ran = and(
-    eq(turns.sessionId, input.sessionId),
-    eq(turns.attemptId, input.attemptId),
-  );
-  const carriedOn = sql`${turns.sequence} IN (
-    SELECT (
-      SELECT asked.sequence FROM turns asked
-      WHERE asked.session_id = own.session_id
-        AND asked.sequence < own.sequence
-        AND asked.requester_kind IS DISTINCT FROM 'agent'
-      ORDER BY asked.sequence DESC LIMIT 1)
-    FROM turns own
-    WHERE own.session_id = ${input.sessionId}
-      AND own.attempt_id = ${input.attemptId}
-      AND own.requester_kind = 'agent'
-      AND COALESCE(own.requester_auth->>'method', '') NOT IN (${ROOTED}))`;
+  // `delivered`: the turn counts with what it was delivered with, not for its
+  // own input alone. Each step goes to a lower sequence, so it ends.
+  const counted = sql`${turns.sequence} IN (
+    WITH RECURSIVE counted (sequence, delivered) AS (
+      SELECT own.sequence, true FROM turns own
+      WHERE own.session_id = ${input.sessionId}
+        AND own.attempt_id = ${input.attemptId}
+      UNION
+      SELECT before.sequence, before.delivered
+      FROM counted
+      JOIN turns t ON t.session_id = ${input.sessionId}
+        AND t.sequence = counted.sequence
+      CROSS JOIN LATERAL (
+        SELECT t.prepended_turn AS sequence, false AS delivered
+        WHERE counted.delivered
+          AND t.prepended_turn < t.sequence
+          AND t.prepend_skip_reason IS NULL
+        UNION ALL
+        SELECT (
+          SELECT asked.sequence FROM turns asked
+          WHERE asked.session_id = t.session_id
+            AND asked.sequence < t.sequence
+            AND asked.requester_kind IS DISTINCT FROM 'agent'
+          ORDER BY asked.sequence DESC LIMIT 1), true
+        WHERE t.requester_kind = 'agent'
+          AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})
+      ) before
+    )
+    SELECT counted.sequence FROM counted)`;
   const rows = await db
     .select({
       sequence: turns.sequence,
@@ -93,7 +110,7 @@ export async function attemptRequestersOf(
       requesterAuth: turns.requesterAuth,
     })
     .from(turns)
-    .where(or(ran, and(eq(turns.sessionId, input.sessionId), carriedOn)))
+    .where(and(eq(turns.sessionId, input.sessionId), counted))
     .orderBy(asc(turns.sequence));
   const own = rows.filter((turn) => turn.attemptId === input.attemptId);
   const running = own.find((turn) => turn.status === "running");

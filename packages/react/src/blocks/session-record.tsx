@@ -41,6 +41,7 @@ const TOOLS_SKIPPED = {
   shared_channel: "session.record.toolsSkipped.sharedChannel",
   requester: "session.record.toolsSkipped.requester",
   unconfirmed: "session.record.toolsSkipped.unconfirmed",
+  earlier_requester: "session.record.toolsSkipped.earlierRequester",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
   string

@@ -82,6 +82,14 @@ test("a turn whose workspace tools went unused for its place tells whoever asked
     { kind: "notice", text: en.workspaceToolsSharedChannel, to: "U0ASKER" },
     { kind: "reply", text: await answer(), to: null },
     { kind: "notice", text: ko.workspaceToolsUnconfirmed, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    {
+      kind: "notice",
+      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
+      to: "U0ASKER",
+    },
+    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
   ]);
 });
 
@@ -100,14 +108,6 @@ test("a turn no one in Slack asked for says nothing of it in the channel, and on
       kind: "reply",
       text: `${await answer()}\n\n${ko.workspaceToolsRequester}`,
       to: null,
-    },
-    {
-      kind: "reply",
-      text: `${said}\n\n이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요`,
-    },
-    {
-      kind: "reply",
-      text: `${saidJa}\n\n${SLACK_NOTICE_MESSAGES.ja.workspaceToolsEarlierRequester}`,
     },
   ]);
 });
