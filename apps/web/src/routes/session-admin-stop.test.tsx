@@ -138,6 +138,31 @@ describe("세션 목록: 관리자 종료 단추", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  test("the admin stop dialog previews the session's notice as the reason is typed", async () => {
+    const user = await setupUser();
+    const titled = summary({ title: "배포 점검" });
+    renderAt("/sessions", listRoutes(adminMe(), [titled]).routes);
+    await user.click(
+      await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const preview = () =>
+      dialog.querySelector("[data-slot=admin-stop-preview]")?.textContent;
+    expect(preview()).toBe(
+      "세션 요청자에게 보이는 글관리자가 이 세션을 멈췄습니다. 이유: …",
+    );
+    await user.type(within(dialog).getByLabelText("이유"), REASON);
+    expect(preview()).toContain(
+      `관리자가 이 세션을 멈췄습니다. 이유: ${REASON}`,
+    );
+    // Three lines: what it does, how to go on, who may do it.
+    const lines = dialog.querySelectorAll(
+      "[data-slot=dialog-description] > span > span",
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[2]?.textContent).toBe("워크스페이스 어드민만 할 수 있습니다.");
+  });
+
   test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 단추가 없다", async () => {
     const titled = summary({ title: "배포 점검" });
     const who = adminMe();

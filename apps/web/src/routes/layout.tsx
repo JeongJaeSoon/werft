@@ -377,6 +377,10 @@ function usePhoneHead(
   if (DM_LIST_PATH.test(pathname)) {
     return { title: t("shell.tab.agents"), own: true };
   }
+  // Nor are the person's own sessions.
+  if (/^\/my-sessions\/?$/.test(pathname)) {
+    return { title: t("shell.mySessions"), own: true };
+  }
   if (DM_AGENT_PATH.test(pathname)) {
     // Read from the cache the screen fills, as a session's title is.
     const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
@@ -605,9 +609,7 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
         <PageBreadcrumbLink asChild>
-          <Link to="/sessions" search={{ relation: "started" }}>
-            {t("shell.mySessions")}
-          </Link>
+          <Link to="/my-sessions">{t("shell.mySessions")}</Link>
         </PageBreadcrumbLink>
       </PageBreadcrumb>
     );

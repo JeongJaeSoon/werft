@@ -442,7 +442,7 @@ describe("the work side's rows", () => {
       ...signedIn,
       ...workRoutes({}),
     });
-    await waitFor(() => expect(history.location.pathname).toBe("/sessions"));
-    expect(history.location.search).toBe("?relation=started");
+    await screen.findByRole("heading", { level: 1, name: "내 세션" });
+    expect(history.location.pathname).toBe("/my-sessions");
   });
 });

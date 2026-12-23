@@ -12,6 +12,7 @@ import {
   sessionState,
   sessionWaitMessage,
   shortSessionId,
+  useMinute,
   useShownWait,
 } from "@werft-ai/react/components";
 import {
@@ -36,21 +37,10 @@ import {
   TableSum,
   TableTime,
 } from "@werft-ai/ui";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
+import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopButton } from "./session-admin-stop.tsx";
-
-const MINUTE_MS = 60_000;
-
-/** Moves on every minute, so waits and short times do not stay as drawn. */
-function useMinute(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), MINUTE_MS);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
 
 function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
   const { t } = useI18n();
@@ -105,7 +95,7 @@ export function SessionsOverview({
   readonly sessions: readonly SessionSummary[];
 }) {
   const { t, locale } = useI18n();
-  const now = useMinute();
+  const now = useMinute(true);
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const cost = pageCost(sessions);
   return (
@@ -177,15 +167,11 @@ export function SessionsOverview({
   );
 }
 
-function Row({
-  session,
-  now,
-  usd,
-}: {
-  readonly session: SessionSummary;
-  readonly now: number;
-  readonly usd: (amount: string | number) => string;
-}) {
+/** Out of the Tab order: a row's one stop is its title, whose page has the rest. */
+const NO_STOP = { tabIndex: -1 } as const;
+
+/** A session's state as a list says it: the dot and its word, then what else is known of it. */
+export function useSessionRowStatus(session: SessionSummary, now: number) {
   const { t, locale } = useI18n();
   const messages = useSessionOverviewRowMessages();
   // "답변 대기 · 12분" reads the oldest open request, the inbox's own read.
@@ -198,10 +184,72 @@ function Row({
   const shownWait = useShownWait(session);
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const { dot, label } = sessionState(session);
-  const status = waitWords ?? t(label ?? "shell.statusUnknown");
   const admission = QUIET_ADMISSION.has(session.admission_state)
     ? null
     : messages.admission(session.admission_state);
+  const reminder = sessionReminderOf(session);
+  const detail = [
+    admission,
+    waiting && since ? formatElapsed(since, locale, now) : null,
+    reminder?.state === "next"
+      ? `${t("session.chat.reminder.watching")} · ${t(
+          "session.chat.reminder.next",
+          {
+            time: formatClockTime(reminder.at, locale),
+          },
+        )}`
+      : reminder?.state === "paused"
+        ? t("session.chat.reminder.paused")
+        : null,
+    session.admin_termination ? t("sessionList.adminStop") : null,
+  ].filter((part) => part !== null);
+  return {
+    dot,
+    status: waitWords ?? t(label ?? "shell.statusUnknown"),
+    // A word apart from the status, in the cell's size, as the design's sub text.
+    detail: detail.map((part) => (
+      <Fragment key={part}>
+        {" "}
+        <span className="text-subtle-foreground">{part}</span>
+      </Fragment>
+    )),
+  };
+}
+
+/** Where a session was started: its routine's times, else the surface. */
+export function useSessionSource(): (session: SessionSummary) => string {
+  const { t, locale } = useI18n();
+  return (session) => {
+    const routine = session.routine_source;
+    if (session.routine_deleted) return t("session.head.routineDeleted");
+    if (routine) {
+      if (!("schedule_text" in routine)) return t("sessionList.source.routine");
+      const at = session.routine_schedule;
+      return t("session.head.routineFrom", {
+        schedule: at
+          ? scheduleText(t, locale, at.schedule, at.time_zone)
+          : routine.schedule_text,
+      });
+    }
+    return session.channel
+      ? t(`session.channel.${session.channel}`)
+      : t("sessionList.unknown");
+  };
+}
+
+function Row({
+  session,
+  now,
+  usd,
+}: {
+  readonly session: SessionSummary;
+  readonly now: number;
+  readonly usd: (amount: string | number) => string;
+}) {
+  const { t, locale } = useI18n();
+  const messages = useSessionOverviewRowMessages();
+  const { dot, status, detail } = useSessionRowStatus(session, now);
+  const source = useSessionSource()(session);
   const shortId = shortSessionId(session.id);
   // Untitled, the row shows the id's head; the link's name keeps it whole.
   const withheld =
@@ -241,29 +289,6 @@ function Row({
     ) : (
       (finishedTurns ?? messages.unknown)
     );
-  const reminder = sessionReminderOf(session);
-  const detail = [
-    admission,
-    waiting && since ? formatElapsed(since, locale, now) : null,
-    reminder?.state === "next"
-      ? `${t("session.chat.reminder.watching")} · ${t(
-          "session.chat.reminder.next",
-          {
-            time: formatClockTime(reminder.at, locale),
-          },
-        )}`
-      : reminder?.state === "paused"
-        ? t("session.chat.reminder.paused")
-        : null,
-    session.admin_termination ? t("sessionList.adminStop") : null,
-  ].filter((part) => part !== null);
-  // A word apart from the status, in the cell's size, as the design's sub text.
-  const detailNodes = detail.map((part) => (
-    <Fragment key={part}>
-      {" "}
-      <span className="text-subtle-foreground">{part}</span>
-    </Fragment>
-  ));
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
@@ -271,7 +296,7 @@ function Row({
           // The design's phone line: its parts 6px apart, "·" a part of its own.
           <span className="*:mr-1.5 *:last:mr-0">
             <StatusText status={dot}>{status}</StatusText>
-            {detailNodes}
+            {detail}
             <span aria-hidden="true">·</span>
             <span>{agentName}</span>
             {session.created_by ? (
@@ -305,7 +330,7 @@ function Row({
           ) : null}
         </span>
       </TableCell>
-      <TableCell>
+      <TableCell {...NO_STOP}>
         <span className="flex min-w-0 items-center gap-2">
           {session.agent ? (
             <Avatar
@@ -329,25 +354,27 @@ function Row({
           ) : null}
         </span>
       </TableCell>
-      <TableCell variant="nowrap">
+      <TableCell variant="nowrap" {...NO_STOP}>
         <span className="sr-only">{messages.statusAxis}: </span>
         <StatusText status={dot}>{status}</StatusText>
-        {detailNodes}
+        {detail}
       </TableCell>
-      <TableCell>{requester}</TableCell>
-      <TableCell className="text-subtle-foreground">
-        {session.channel ? messages.channel(session.channel) : messages.unknown}
+      <TableCell {...NO_STOP}>{requester}</TableCell>
+      <TableCell className="text-subtle-foreground" {...NO_STOP}>
+        {source}
       </TableCell>
-      <TableCell variant="nowrap">
+      <TableCell variant="nowrap" {...NO_STOP}>
         <Code className="text-subtle-foreground" title={session.id}>
           {shortId}
         </Code>
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
-        <TableTime value={session.created_at} locale={locale} />
+        <TableTime value={session.created_at} locale={locale} {...NO_STOP} />
       </TableCell>
-      <TableCell variant="numeric">{duration}</TableCell>
-      <TableCell variant="numeric">
+      <TableCell variant="numeric" {...NO_STOP}>
+        {duration}
+      </TableCell>
+      <TableCell variant="numeric" {...NO_STOP}>
         {session.cost_usd === undefined
           ? messages.unknown
           : usd(session.cost_usd)}

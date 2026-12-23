@@ -10,6 +10,7 @@ import {
   FieldError,
   FieldLabel,
   formatTableDateTime,
+  Text,
   Textarea,
 } from "@werft-ai/ui";
 import { CircleStop } from "lucide-react";
@@ -97,9 +98,12 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         }}
         title={name}
         consequence={
-          <>
-            {t("session.adminStop.what")} {t("session.adminStop.undo")}
-          </>
+          // Spans, as the description is a paragraph itself.
+          <span className="flex flex-col gap-2">
+            {(["what", "undo", "who"] as const).map((line) => (
+              <span key={line}>{t(`session.adminStop.${line}`)}</span>
+            ))}
+          </span>
         }
         confirmLabel={t(
           stop.isPending
@@ -109,6 +113,8 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         cancelLabel={t("session.adminStop.cancel")}
         tone="danger"
         role="alertdialog"
+        // The two buttons stay side by side on a phone, as the design draws them.
+        className="[&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
         busy={stop.isPending}
         onConfirm={confirm}
       >
@@ -140,6 +146,15 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
                 : null}
           </FieldError>
         </Field>
+        <div
+          data-slot="admin-stop-preview"
+          className="flex flex-col gap-1 rounded-control border px-3 py-2.5 [overflow-wrap:anywhere]"
+        >
+          <Text variant="meta">{t("session.adminStop.preview")}</Text>
+          <Text>
+            {t("session.adminStop.notice", { reason: reason.trim() || "…" })}
+          </Text>
+        </div>
         {stop.error ? (
           <FormError>{t(errorKey(stop.error.code))}</FormError>
         ) : null}

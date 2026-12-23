@@ -35,7 +35,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   administeredAgentsQuery,
   agentsQuery,
@@ -53,6 +53,7 @@ import {
 } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { isPlainClick } from "../components/row-link.ts";
 import { SessionStateText } from "../components/session-state.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
@@ -260,13 +261,6 @@ function RosterTabLink({
     </LinkTab>
   );
 }
-
-const isPlainClick = (event: MouseEvent) =>
-  event.button === 0 &&
-  !event.metaKey &&
-  !event.ctrlKey &&
-  !event.shiftKey &&
-  !event.altKey;
 
 function RosterTable({
   rows,

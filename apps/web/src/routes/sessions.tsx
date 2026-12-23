@@ -501,7 +501,10 @@ function useFollowListRefresh() {
   }, [client, queryClient]);
 }
 
-interface SessionsFilter extends SessionsFilterState {
+interface SessionsFilter extends Omit<SessionsFilterState, "status"> {
+  /** One status, or several with commas between, as the API takes them. */
+  readonly status?: string;
+  readonly admission_state?: string;
   readonly q?: string;
 }
 
@@ -509,7 +512,7 @@ interface SessionsFilter extends SessionsFilterState {
  * One query whatever the filters, so a new filter keeps the last answer on
  * screen until its own arrives instead of mounting an empty list.
  */
-function useListedSessions(filter: SessionsFilter) {
+export function useListedSessions(filter: SessionsFilter) {
   const { client } = useWerft();
   return useInfiniteQuery({
     // Never the full list's own key, which home reads at the API's default
@@ -536,7 +539,7 @@ function useListedSessions(filter: SessionsFilter) {
 }
 
 /** The tabs' numbers, for the filters the list is read with. */
-function sessionCountsQuery(
+export function sessionCountsQuery(
   client: ApiClient,
   filter: Omit<SessionsFilter, "status">,
 ) {

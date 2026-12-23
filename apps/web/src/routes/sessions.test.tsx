@@ -7179,7 +7179,7 @@ describe("세션 상세 머리 경로", () => {
     expect(trail.textContent).toBe("내 세션");
     expect(
       within(trail).getByRole("link", { name: "내 세션" }).getAttribute("href"),
-    ).toBe("/sessions?relation=started");
+    ).toBe("/my-sessions");
     expect(trail.querySelector("[aria-current]")).toBeNull();
     // One trail, in the page: no line across the top holds another.
     expect(screen.getAllByRole("navigation", { name: "위치" })).toEqual([
@@ -7201,7 +7201,7 @@ describe("세션 상세 머리 경로", () => {
     const trail = await trailAbove(SESSION_ID.slice(0, 8));
     expect(
       within(trail).getByRole("link", { name: "내 세션" }).getAttribute("href"),
-    ).toBe("/sessions?relation=started");
+    ).toBe("/my-sessions");
   });
 
   test("열어 둔 세션을 다시 불러오다 실패하면 경로도 함께 지운다", async () => {

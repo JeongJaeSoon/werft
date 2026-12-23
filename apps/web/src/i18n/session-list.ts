@@ -36,6 +36,14 @@ export const sessionListKo = {
   "sessionList.admin.cost": "비용",
   "sessionList.admin.costSum": "비용 합계",
   "sessionList.admin.pageCount": "이 쪽 {count}개",
+  "sessionList.source.routine": "루틴",
+  "mySessions.intro": "내가 시작한 세션입니다.",
+  "mySessions.tab.ended": "끝남",
+  "mySessions.count": "{count}개",
+  "mySessions.when": "때",
+  "mySessions.empty":
+    "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
+  "mySessions.waited": "{time} 기다림",
   "session.takeover.notice":
     "요청자가 비활성화되어 이 세션은 인계를 기다립니다. 인계하면 내가 요청자가 되고, 쌓인 입력이 다시 실행됩니다.",
   "session.takeover.open": "세션 인계하기",
@@ -56,6 +64,8 @@ export const sessionListKo = {
     "이 세션을 바로 멈춥니다. 도는 턴이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
     "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트로 새 세션을 엽니다.",
+  "session.adminStop.who": "워크스페이스 어드민만 할 수 있습니다.",
+  "session.adminStop.preview": "세션 요청자에게 보이는 글",
   "session.adminStop.reason": "이유",
   "session.adminStop.reasonHint":
     "감사 기록에 남고, 멈춘 이유로 요청자에게도 보입니다. {max}자까지.",
@@ -143,6 +153,14 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "Cost",
   "sessionList.admin.costSum": "Total cost",
   "sessionList.admin.pageCount": "{count} on this page",
+  "sessionList.source.routine": "Routine",
+  "mySessions.intro": "Sessions you started.",
+  "mySessions.tab.ended": "Ended",
+  "mySessions.count": "Total {count}",
+  "mySessions.when": "When",
+  "mySessions.empty":
+    "No sessions yet. Start a session with an agent, or continue a longer conversation as a session.",
+  "mySessions.waited": "waiting {time}",
   "session.takeover.notice":
     "This session's requester was disabled, so it waits for a takeover. Take it over to become its requester; its queued input then runs again.",
   "session.takeover.open": "Take over session",
@@ -165,6 +183,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "Stops this session at once. A running turn ends as failed, and pending approvals and questions are cancelled. What was already done outside is not undone.",
   "session.adminStop.undo":
     "The requester cannot resume it; to go on, they start a new session with this agent.",
+  "session.adminStop.who": "Only workspace admins can do this.",
+  "session.adminStop.preview": "What the session's requester sees",
   "session.adminStop.reason": "Reason",
   "session.adminStop.reasonHint":
     "Kept in the audit log and shown to the requester as the stop reason. Up to {max} characters.",
@@ -253,6 +273,14 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "費用",
   "sessionList.admin.costSum": "費用合計",
   "sessionList.admin.pageCount": "このページ {count}件",
+  "sessionList.source.routine": "ルーティン",
+  "mySessions.intro": "自分が開始したセッションです。",
+  "mySessions.tab.ended": "終了",
+  "mySessions.count": "{count}件",
+  "mySessions.when": "日時",
+  "mySessions.empty":
+    "セッションはまだありません。エージェントに作業を依頼するか、長くなる会話をセッションとして続けられます。",
+  "mySessions.waited": "{time}待ち",
   "session.takeover.notice":
     "依頼者が無効化されたため、このセッションは引き継ぎを待っています。引き継ぐとあなたが依頼者になり、たまっている入力がまた実行されます。",
   "session.takeover.open": "セッションを引き継ぐ",
@@ -274,6 +302,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "このセッションをすぐに止めます。実行中のターンは失敗で終わり、待っていた承認と質問は取り消されます。外部で済んだことは元に戻りません。",
   "session.adminStop.undo":
     "依頼者は止めたセッションを再開できません。続けるには、このエージェントで新しいセッションを開きます。",
+  "session.adminStop.who": "ワークスペースの管理者だけが実行できます。",
+  "session.adminStop.preview": "セッションの依頼者に表示される文",
   "session.adminStop.reason": "理由",
   "session.adminStop.reasonHint":
     "監査ログに残り、停止理由として依頼者にも表示されます。{max} 文字まで。",

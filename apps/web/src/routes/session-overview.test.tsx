@@ -288,6 +288,62 @@ describe("the admin sessions table's columns", () => {
     ]);
   });
 
+  test("a routine-opened row names its routine", async () => {
+    const named = summary({
+      title: "이름 있는 루틴",
+      channel: "api",
+      routine_source: {
+        id: crypto.randomUUID(),
+        name: "주간 점검",
+        schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
+      },
+      routine_schedule: {
+        schedule: { kind: "weekly", days: [3], time: "14:00" },
+        time_zone: "Asia/Tokyo",
+      },
+    });
+    const withheld = summary({
+      title: "가려진 루틴",
+      channel: "api",
+      routine_source: { withheld: true },
+    });
+    const deleted = summary({
+      title: "지운 루틴",
+      channel: "api",
+      routine_source: { withheld: true },
+      routine_deleted: true,
+    });
+    const person = summary({ title: "사람이 연 세션", channel: "web" });
+    show([named, withheld, deleted, person]);
+    const source = async (session: SessionSummary) =>
+      cellsOf(await rowOf(session))[4]?.textContent;
+    expect(await source(named)).toMatch(/^루틴 · .*수.*14:00/);
+    expect(await source(withheld)).toBe("루틴");
+    expect(await source(deleted)).toBe("삭제된 루틴");
+    expect(await source(person)).toBe("웹");
+  });
+
+  test("each row takes one tab stop, and the admin's stop button beside it", async () => {
+    const session = summary({ title: "배포 점검" });
+    const stops = async () =>
+      Array.from(
+        (await rowOf(session)).querySelectorAll("a, button, [tabindex='0']"),
+      ).map((stop) => stop.tagName);
+    show([session]);
+    expect(await stops()).toEqual(["A", "BUTTON"]);
+  });
+
+  test("a row whose reader cannot stop it takes one tab stop", async () => {
+    const session = summary({ title: "배포 점검" });
+    show([session], undefined, me());
+    const row = await rowOf(session);
+    expect(
+      Array.from(row.querySelectorAll("a, button, [tabindex='0']")).map(
+        (stop) => stop.tagName,
+      ),
+    ).toEqual(["A"]);
+  });
+
   test("the admin stop: a grey ghost icon button with the stop circle", async () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
