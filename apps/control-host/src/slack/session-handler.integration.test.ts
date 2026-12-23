@@ -7252,6 +7252,32 @@ describe.each(ENGINES)(
       expect(reactionCalls()).toBe(1);
     });
 
+    test("in a muted thread the mention its turn takes on gets the 👀, and a post the mute keeps unheard gets none", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await db.update(schema.conversationTopics).set({ mutedAt: new Date() });
+      const turn = await decided("Once.");
+      slack.calls.length = 0;
+      slack.reactions.length = 0;
+      await endings();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100", text: "and this?" }),
+      );
+      await drain(handler().handle);
+      await sendOutbox();
+      await sendOutbox();
+      expect(
+        await db
+          .select({ id: schema.conversationTurns.id })
+          .from(schema.conversationTurns),
+      ).toEqual([{ id: turn.turn_id }]);
+      expect(slack.reactions.map((reaction) => reaction.ts)).toEqual([
+        "100.000100",
+      ]);
+    });
+
     test("a mention Slack deleted after the decision gets no 👀, as its answer goes unsent", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));

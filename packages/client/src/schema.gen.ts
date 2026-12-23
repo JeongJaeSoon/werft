@@ -20054,6 +20054,7 @@ export interface components {
                 ended_at: string | null;
                 /** @enum {string} */
                 state: "running" | "decided" | "no_decision" | "voided_by_delete";
+                waiting?: ("retrying" | "late") | null;
                 limit: {
                     /** @enum {string} */
                     reached: "model_call_limit" | "tool_call_limit" | "time_limit";
@@ -20118,6 +20119,7 @@ export interface components {
                 ended_at: string | null;
                 /** @enum {string} */
                 state: "running" | "decided" | "no_decision" | "voided_by_delete";
+                waiting?: ("retrying" | "late") | null;
                 limit: {
                     /** @enum {string} */
                     reached: "model_call_limit" | "tool_call_limit" | "time_limit";

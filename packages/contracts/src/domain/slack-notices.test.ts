@@ -60,6 +60,18 @@ describe("slackNoticeFor", () => {
     });
   });
 
+  test("a mute's line says what still comes, in each language", () => {
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => SLACK_NOTICE_MESSAGES[locale].muteOn,
+      ),
+    ).toEqual([
+      "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
+      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
+      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
+    ]);
+  });
+
   test("a stop's lines are the wording decided for them, the count in each language", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       sessionStopped:
