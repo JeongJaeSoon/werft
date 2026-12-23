@@ -22,12 +22,12 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 
 Open the agent's app in Slack and its **Home** tab shows a fixed guide. It is a tab, not a message, so no DM is opened and no model is called.
 
-- **What it does**: The active release card's role, or the agent's description when there is none. If both are empty, this part is left out.
+- **What it does**: The role in the agent's current settings, or the agent's description when there is none. If both are empty, this part is left out.
 - **How to call it**: Mention the agent in a channel post, or write to it in the Messages tab.
 - **Connected channels**: The public channels connected to this agent and turned on. The first 20 are shown; the rest are counted. Anyone in the workspace can open the tab, so private channels are not shown.
 - **Add to a channel**: Opens the agent's **Slack** tab in the web console. Someone with the right to connect channels does it there.
 
-The tab shows in the opener's Werft language. Someone who has not linked a Slack account sees the language the agent's release sets, or the server's default language.
+The tab shows in the opener's Werft language. Someone who has not linked a Slack account sees the language set in the agent's settings, or the server's default language.
 
 An existing Slack app shows the Home tab only after the API sends its app manifest again. On start, the API sends the manifest again on its own to every app whose event list changed (the workspace's Slack configuration token must still be active). Until then, the Home tab does not appear.
 
@@ -37,7 +37,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 - **`!help`**: Shows available commands and stop words only to you (no linked Slack account needed). Example: `@agent !help`
 - **`!status`**: Shows only you what is going on in the thread (the running turn, waiting messages, a cut-off turn and so on). In a task's thread, only someone who can read its session sees it. Example: `@agent !status`
-- **`!mute` / `!unmute`**: Stops the agent posting in the thread, or lets it post again. It keeps working and the results stay on the web; mentioning it with a request also makes it answer again. Example: `@agent !mute`
+- **`!mute` / `!unmute`**: Stops the agent posting in the thread, or lets it post again. It keeps working and the results stay on the web; a muted thread still hears when the work fails or needs an answer. Mentioning it with a request also makes it answer again. Example: `@agent !mute`
 - **Unknown command**: A single unknown `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
 - **Continue with a bare mention**: In a task's thread whose turn was cut off, mention the agent with nothing else to continue from the last save point, as **Continue** does. Example: `@agent`
 

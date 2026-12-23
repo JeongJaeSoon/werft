@@ -966,7 +966,7 @@ describe("a session under the agent's settings", () => {
           ko: "workflow 파일 수정과 CI 결과 보기",
           ja: "ワークフローファイルの変更と CI 結果の確認",
         },
-        hint: '"Edit workflow files and see CI results" is off in this agent\'s GitHub settings; a workspace admin turns it on there. A session that started with it off keeps it off; a new session takes the change.',
+        hint: "\"Edit workflow files and see CI results\" is off in this agent's GitHub settings; a workspace admin turns it on there. This session takes the change at its next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
       },
     });
 
@@ -976,7 +976,7 @@ describe("a session under the agent's settings", () => {
     ).toMatchObject({
       reason_code: "actions_off",
       off_in: "both",
-      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call; a session that started with the agent's switch off keeps it off, and a new session takes the change.",
+      hint: "\"Run workflows directly (run, rerun, cancel)\" is off in both the workspace GitHub ceiling and this agent's GitHub settings; a workspace admin turns on the ceiling first, then the agent's settings. The ceiling applies from the next call, and the agent's settings from this session's next turn; only a preview session, or one the agent's new settings could not be applied to, needs a new session.",
     });
 
     // On for the agent, off in the ceiling: the same code, not the gate's

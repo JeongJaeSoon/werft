@@ -21,6 +21,11 @@ import {
 import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  cameInLate,
+  mentionOf,
+  retryLineWritten,
+} from "../surface/ports/mentions-waiting.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
 import { turnRepositoryReads } from "./turn-repository-reads.ts";
@@ -54,6 +59,7 @@ type PageRow = {
   created_at: Date | string;
   ended_at: Date | string | null;
   state: ConversationTurnItem["state"];
+  waiting: "retrying" | "late" | null;
   limit_reached: NonNullable<ConversationTurnItem["limit"]>["reached"] | null;
   limit_reached_by: NonNullable<ConversationTurnItem["limit"]>["by"] | null;
   refusal: ConversationTurnItem["refusal"];
@@ -94,6 +100,15 @@ const lateReport = lateReportJoin(sql`cc.id`);
 const turnRows = (where: SQL, tail: SQL) => sql`
   SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
     ct.ended_at, ct.state, ct.limit_reached, ct.limit_reached_by,
+    CASE WHEN ct.state = 'running' THEN (
+      SELECT CASE
+        WHEN q.attempt > 1 AND ${retryLineWritten(sql`q.input_id`)}
+          THEN 'retrying'
+        WHEN q.state = 'queued' AND ${mentionOf(sql`ct.id`)}
+          AND ${cameInLate(sql`q.input_id`)} THEN 'late'
+      END
+      FROM conversation_turn_queue q WHERE q.turn_id = ct.id
+    ) END AS waiting,
     -- An older image keeps no refused_by: its budget refusal was the
     -- account's.
     (SELECT COALESCE(p.refused_by, 'budget')
@@ -170,6 +185,7 @@ function storedOf(row: PageRow): StoredConversationTurn {
       started_at: iso(row.created_at),
       ended_at: row.ended_at === null ? null : iso(row.ended_at),
       state: row.state,
+      waiting: row.waiting,
       limit:
         row.limit_reached === null || row.limit_reached_by === null
           ? null
