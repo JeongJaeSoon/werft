@@ -16,7 +16,10 @@ import {
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  sessionCostSeenBy,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -597,15 +600,12 @@ async function usageAchievements(
         JOIN ${achievementTypes} ty ON ty.id = l.type_id
         ORDER BY c.position, c.name, c.id, f.counted DESC, l.title`);
       // A session the viewer cannot see, or the cleanup of unused sessions
-      // hid, keeps its row, counted toward the limit, but what can name it is
-      // never read: the titles are null and the link leaves only as a pull
-      // request's address.
+      // hid, counts in the totals above and has no row here.
       const recent = await run<RecentAchievementRow>(sql`
         WITH ${picked}
-        SELECT a.id, a.created_at, v.visible, a.session_id,
-               CASE WHEN v.visible THEN ${servedTitle("ss")} END AS session_title,
-               a.rule_id, r.title AS rule_title,
-               CASE WHEN v.visible THEN a.title END AS title,
+        SELECT a.id, a.created_at, a.session_id,
+               ${servedTitle("ss")} AS session_title,
+               a.rule_id, r.title AS rule_title, a.title,
                a.link, a.evidence_kind, a.judge, a.review_state,
                ty.key AS type_key, ty.name AS type_name,
                s.agent_id, ag.name AS agent_name,
@@ -624,14 +624,12 @@ async function usageAchievements(
         JOIN s ON s.id = a.session_id
         JOIN ${sessions} ss ON ss.id = a.session_id
         LEFT JOIN ${agents} ag ON ag.id = s.agent_id
-        CROSS JOIN LATERAL (
-          SELECT EXISTS (
-            SELECT 1 FROM ${sessions}
-            WHERE ${sessions.id} = a.session_id AND ${sessions.ownerId} = ${options.ownerId}
-              AND ${sessionVisibleTo(db, options.viewer)}
-              AND NOT ${sessionCleanedUp(sql`a.session_id`)}
-          ) AS visible
-        ) v
+        WHERE EXISTS (
+          SELECT 1 FROM ${sessions}
+          WHERE ${sessions.id} = a.session_id AND ${sessions.ownerId} = ${options.ownerId}
+            AND ${sessionVisibleTo(db, options.viewer)}
+            AND NOT ${sessionCleanedUp(sql`a.session_id`)}
+        )
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT ${options.recentLimit}`);
       const total = totals.find((row) => row.total);
@@ -889,6 +887,14 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             }
           : null,
       };
+    },
+
+    async sessionCostSeen(sessionId, viewer) {
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.id, sessionId), sessionCostSeenBy(db, viewer)));
+      return row !== undefined;
     },
 
     async usageSummary(filter, period) {

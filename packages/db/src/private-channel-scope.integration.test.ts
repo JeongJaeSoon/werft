@@ -189,6 +189,7 @@ integration(
         userId: null,
         apiKeyId: randomUUID(),
         keyAgentId: agentId,
+        agentIds: [agentId],
       };
 
       const places = await channelSessionPlaces(db, { agentId });
@@ -295,13 +296,18 @@ integration(
       // After: no key reaches a moved one; the creator sees them only as a
       // member of the channel, and the narrowed one stays theirs.
       expect(await visible(agentKey)).toEqual([publicOne]);
-      expect(await visible({ userId: creator, apiKeyId: null })).toEqual(
-        [narrowed, publicOne].sort(),
-      );
       expect(
         await visible({
           userId: creator,
           apiKeyId: null,
+          agentIds: [agentId],
+        }),
+      ).toEqual([narrowed, publicOne].sort());
+      expect(
+        await visible({
+          userId: creator,
+          apiKeyId: null,
+          agentIds: [agentId],
           privateChannels: [g1Conversation],
         }),
       ).toEqual([open, revoked, shared, narrowed, publicOne].sort());

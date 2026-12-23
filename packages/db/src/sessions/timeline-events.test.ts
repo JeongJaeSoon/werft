@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationId, ConversationTurnId } from "@werft-ai/contracts";
 import {
+  type ConversationViewer,
   InvalidCursorError,
   type SessionViewer,
   type TimelineEvent,
@@ -295,21 +296,45 @@ describe("the home timeline's events", () => {
     limit: 50,
     ...over,
   });
-  const member: SessionViewer = { userId: reader, apiKeyId: null };
+  const member: SessionViewer = {
+    userId: reader,
+    apiKeyId: null,
+    agentIds: [],
+  };
   // The widest reader: in the private channel, and the agent's admin.
   const admin: SessionViewer = {
     userId: keeper,
     apiKeyId: null,
+    agentIds: [],
     privateChannels: [channel.closed],
   };
   const store = () => createPostgresTimelineStore(db);
   const events = async (viewer: SessionViewer, over = {}) =>
-    (await store().sessionEvents({ ...window(over), viewer })).map(
-      ({ item }) => [item.kind, item.id, item.at],
-    );
-  const replies = async (userId: string, everyAgent: boolean, over = {}) =>
     (
-      await store().conversationReplies({ ...window(over), userId, everyAgent })
+      await store().sessionEvents({
+        ...window(over),
+        viewer: { ...viewer, agentIds: [agentId] },
+      })
+    ).map(({ item }) => [item.kind, item.id, item.at]);
+  // In every channel and the DM's own person, which the timeline never uses.
+  const seesAll = (userId: string): ConversationViewer => ({
+    userId,
+    agentIds: [agentId],
+    presentIn: [channel.closed],
+  });
+  const replies = async (
+    userId: string,
+    everyAgent: boolean,
+    over = {},
+    viewer: Partial<ConversationViewer> = {},
+  ) =>
+    (
+      await store().conversationReplies({
+        ...window(over),
+        userId,
+        everyAgent,
+        viewer: { ...seesAll(userId), ...viewer },
+      })
     ).map(({ item }) => item.id);
 
   test("lists a reader's events newest first, kind then id breaking a tie, inside (since, until]", async () => {
@@ -409,6 +434,14 @@ describe("the home timeline's events", () => {
     expect(await replies(reader, true, { agentId: randomUUID() })).toEqual([]);
   });
 
+  test("a channel reply shows only where its reader sees the conversation", async () => {
+    const guest = (publicIn: string[]) =>
+      replies(keeper, true, {}, { guest: { publicIn, dms: true } });
+    expect(await guest([channel.open])).toEqual([reply.open]);
+    expect(await guest([])).toEqual([]);
+    expect(await replies(keeper, true, {}, { agentIds: [] })).toEqual([]);
+  });
+
   test("pages one event at a time through the same order, whatever kind the cursor names", async () => {
     const whole = await store().sessionEvents({ ...window(), viewer: member });
     const paged: TimelineEvent[] = [];
@@ -452,6 +485,7 @@ describe("the home timeline's events", () => {
     await expect(
       store().conversationReplies({
         ...window({ cursor }),
+        viewer: seesAll(keeper),
         userId: keeper,
         everyAgent: true,
       }),
@@ -539,6 +573,7 @@ describe("the home timeline's events", () => {
     expect(ended?.item.agent).toEqual({ id: agentId, name: "fixture agent" });
     const [answered] = await store().conversationReplies({
       ...window(),
+      viewer: seesAll(keeper),
       userId: keeper,
       everyAgent: true,
     });

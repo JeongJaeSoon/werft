@@ -196,6 +196,7 @@ test("a channel waiting for approval is counted for those who may approve it, ap
     const summaries = await agentSummaries(db, workspaceId, [a, b], {
       userId,
       apiKeyId: null,
+      agentIds: [],
     });
     seen[name] = Object.fromEntries(
       [

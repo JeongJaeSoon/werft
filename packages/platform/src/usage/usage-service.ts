@@ -45,7 +45,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
-import { pendingField, viewerFor } from "../sessions/index.ts";
+import { viewerFor, viewerOf } from "../sessions/index.ts";
 import type {
   AdminZeroedUsageRecord,
   SessionByRequesterRecord,
@@ -499,7 +499,7 @@ export function createUsageService(deps: {
         query.scope === "agent"
           ? await agentFilter(actor, query.agent_id)
           : await filterFor(actor, query.scope);
-      const seen = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const read = await reader.usageAchievements(filter, {
         period: {
           since: query.since,
@@ -514,7 +514,7 @@ export function createUsageService(deps: {
           : { categoryId: query.category_id }),
         recentLimit: USAGE_RECENT_ACHIEVEMENTS_LIMIT,
         ownerId: actor.ownerId,
-        viewer: seen.viewer,
+        viewer,
       });
       const counts = (row: UsageAchievementCountsRecord) => ({
         achievement_count: row.achievementCount,
@@ -528,7 +528,6 @@ export function createUsageService(deps: {
         },
         refreshed_at: read.readAt.toISOString(),
         session_count: read.sessionCount,
-        ...pendingField(seen.pending),
         sessions_with_achievement_count: read.sessionsWithAchievementCount,
         cost_usd: read.costUsd,
         cost_complete: read.incompleteTurnCount === 0,
@@ -569,38 +568,27 @@ export function createUsageService(deps: {
           achievement_count: row.achievementCount,
           cost_per_achievement_usd: row.costPerAchievementUsd,
         })),
-        recent: read.recent.map((row) => {
-          const shown = {
-            id: row.id,
-            created_at: row.createdAt.toISOString(),
-            rule_id: row.ruleId,
-            rule_title: row.ruleTitle,
-            evidence_kind: row.evidenceKind,
-            judge: row.judge,
-            review_state: row.reviewState,
-            type_key: row.typeKey,
-            type_name: row.typeName,
-            agent_id: row.agentId,
-            agent_name: row.agentName,
-            session_cost_usd: row.sessionCostUsd,
-            session_achievement_count: row.sessionAchievementCount,
-            file_changes: row.fileChanges,
-          };
-          return row.hidden
-            ? {
-                ...shown,
-                hidden: true as const,
-                ...(row.link === null ? {} : { link: row.link }),
-              }
-            : {
-                ...shown,
-                hidden: false as const,
-                session_id: row.sessionId,
-                session_title: row.sessionTitle,
-                title: row.title,
-                link: row.link,
-              };
-        }),
+        recent: read.recent.map((row) => ({
+          id: row.id,
+          created_at: row.createdAt.toISOString(),
+          rule_id: row.ruleId,
+          rule_title: row.ruleTitle,
+          evidence_kind: row.evidenceKind,
+          judge: row.judge,
+          review_state: row.reviewState,
+          type_key: row.typeKey,
+          type_name: row.typeName,
+          agent_id: row.agentId,
+          agent_name: row.agentName,
+          session_cost_usd: row.sessionCostUsd,
+          session_achievement_count: row.sessionAchievementCount,
+          file_changes: row.fileChanges,
+          hidden: false as const,
+          session_id: row.sessionId,
+          session_title: row.sessionTitle,
+          title: row.title,
+          link: row.link,
+        })),
       };
     },
 
@@ -870,7 +858,7 @@ export function createUsageService(deps: {
         },
         ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
       };
-      const seen = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const page = await reader.usageToolCalls(filter, {
         ...tools,
         name,
@@ -878,7 +866,7 @@ export function createUsageService(deps: {
         limit: query.limit,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         ownerId: actor.ownerId,
-        viewer: seen.viewer,
+        viewer,
       });
       return {
         calls: page.calls.map((call) => ({
@@ -893,7 +881,6 @@ export function createUsageService(deps: {
         per_day: (await reader.usageToolDays(filter, { ...tools, name })).map(
           ({ date, calls }) => ({ date, calls }),
         ),
-        ...pendingField(seen.pending),
       };
     },
 
@@ -910,6 +897,14 @@ export function createUsageService(deps: {
       // tell, the same answer every session read gives.
       if (!usage) {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      }
+      if (!(await reader.sessionCostSeen(sessionId, viewerOf(actor)))) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "What a session cost is read by whoever started it and the people of its agent",
+          undefined,
+          { reason_code: "role" },
+        );
       }
       const limits = await limitsNow();
       const unknownPrice = await reader.unknownPriceUsage({ sessionId });
