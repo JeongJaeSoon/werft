@@ -55,6 +55,8 @@ function setUp(options: {
   fields: ApiConnectionRequestField[];
   keys?: Partial<Record<"agent" | "workspace", Map<number, string>>>;
   caller?: Partial<ApiConnectionCaller> | null;
+  /** Each token's own session, where a test drives more than one. */
+  callerOf?: (tokenHash: Buffer) => Partial<ApiConnectionCaller>;
   holds?: string;
   record?: () => Promise<void>;
   /** Whether an allowed address opens the host by itself. */
@@ -62,14 +64,16 @@ function setUp(options: {
   /** Whether a block row covers the address. */
   blocked?: () => Promise<boolean>;
   /** What asking Slack about the session's channels does. */
-  observe?: () => Promise<void>;
+  observe?: (of: { sessionId: string }) => Promise<void>;
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
   const read: string[] = [];
   const store: ApiConnectionRequestStore = {
     blocked: options.blocked ?? (async () => false),
-    caller: async () =>
-      options.caller === null ? null : { ...caller, ...options.caller },
+    caller: async (tokenHash) =>
+      options.caller === null
+        ? null
+        : { ...caller, ...options.caller, ...options.callerOf?.(tokenHash) },
     fields: async () => options.fields,
     allowedApart: async () => options.allowed ?? false,
     key: async ({ level }) => {
@@ -92,10 +96,15 @@ function setUp(options: {
   });
   const ask = (
     headers: Record<string, string>,
-    request: { methods?: string[]; path?: string; recorded?: string } = {},
+    request: {
+      methods?: string[];
+      path?: string;
+      recorded?: string;
+      tokenHash?: Buffer;
+    } = {},
   ) =>
     answer({
-      tokenHash: randomBytes(32),
+      tokenHash: request.tokenHash ?? randomBytes(32),
       client,
       host: "api.example.invalid",
       port: 443,
@@ -379,6 +388,56 @@ test("a channel heard too long ago is asked about once for requests that wait to
     });
     expect(silent.read).toEqual([]);
   }
+});
+
+test("[보안] who asked is judged again after Slack is asked, and each session asks its own question", async () => {
+  const bearer = field();
+  const session = () => ({
+    tokenHash: randomBytes(32),
+    from: {
+      sessionId: randomUUID(),
+      place: "stale",
+      attemptRequesters: "inside",
+    } as Partial<ApiConnectionCaller>,
+  });
+  const joined = session();
+  const kept = session();
+  const asked: string[] = [];
+  const { ask, read } = setUp({
+    fields: [bearer],
+    keys: { workspace: new Map([[1, realValue()]]) },
+    callerOf: (tokenHash) =>
+      tokenHash.equals(joined.tokenHash) ? joined.from : kept.from,
+    observe: async ({ sessionId }) => {
+      asked.push(sessionId);
+      await Bun.sleep(5);
+      for (const { from } of [joined, kept]) {
+        if (from.sessionId === sessionId) from.place = "internal";
+      }
+      // A guest's turn started while Slack was being asked.
+      if (sessionId === joined.from.sessionId) {
+        joined.from.attemptRequesters = "outside";
+      }
+    },
+  });
+  const askAs = ({ tokenHash, from }: ReturnType<typeof session>) =>
+    ask(
+      {
+        authorization: `Bearer ${apiConnectionStandIn(
+          secretKey,
+          { sessionId: from.sessionId as string, ...bearer },
+          bearer,
+        )}`,
+      },
+      { tokenHash },
+    );
+  const [refused, allowed] = await Promise.all([askAs(joined), askAs(kept)]);
+  expect(refused).toEqual({ decision: "deny", reason: "place" });
+  expect(allowed).toMatchObject({ decision: "allow" });
+  expect(asked).toEqual(
+    [joined, kept].map(({ from }) => from.sessionId as string),
+  );
+  expect(read).toEqual(["workspace"]);
 });
 
 test("no key is answered when its row cannot be written", async () => {

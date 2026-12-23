@@ -440,6 +440,11 @@ describe("a workspace's and an agent's API connections", () => {
     );
     expect(await blocked({ host: AGENT_HOST, port: 8443 })).toBe(false);
     expect(await blocked({ host: AGENT_HOST, agentId: other })).toBe(false);
+    // A wildcard block covers every name under it.
+    await insertEgressBundleEntries(db as never, [
+      { ...row, id: randomUUID(), host: "*.wild.invalid", kind: "block" },
+    ]);
+    expect(await blocked({ host: "api.wild.invalid" })).toBe(true);
   });
 
   test("deleting an agent's connections takes its own and no other", async () => {

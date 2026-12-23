@@ -279,6 +279,24 @@ test("only the session's own agent's and the workspace's connection names keep a
     return claim.session_environment?.map(({ name }) => name);
   };
   await agentsOwn(theirs, "STAGE");
+  // Another workspace's connection of the same name takes nothing from this one.
+  const elsewhere = await releaseAgent(
+    db,
+    await makeFixtureRelease(db, { workspaceId: crypto.randomUUID() }),
+  );
+  const elsewhereId = crypto.randomUUID();
+  await db.insert(schema.apiConnections).values({
+    id: elsewhereId,
+    workspaceId: elsewhere.workspaceId,
+    name: "STAGE",
+  });
+  await db.insert(schema.apiConnectionFields).values({
+    connectionId: elsewhereId,
+    workspaceId: elsewhere.workspaceId,
+    fieldNo: 1,
+    envName: "STAGE",
+    placement: "bearer",
+  });
   expect(await given()).toEqual(["STAGE"]);
   await agentsOwn(mine, "STAGE");
   expect(await given()).toBeUndefined();
