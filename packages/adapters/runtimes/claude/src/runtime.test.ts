@@ -82,6 +82,35 @@ describe("Claude SDK run", () => {
     expect(await run.holdsInput("second")).toBe(false);
   });
 
+  test("stops each live shell task, one the engine refuses not holding the others", async () => {
+    const asked: string[] = [];
+    const ledger = new TurnLedger("s1");
+    ledger.observe({
+      type: "system",
+      subtype: "background_tasks_changed",
+      session_id: "s1",
+      tasks: [
+        { task_id: "ended", task_type: "local_bash" },
+        { task_id: "live", task_type: "local_bash" },
+      ],
+    });
+    const run = new ClaudeSdkRun(
+      "stop",
+      new InputStream(),
+      {
+        stopTask: async (id: string) => {
+          asked.push(id);
+          if (id === "ended") throw new Error("no such task");
+        },
+      } as never,
+      new AbortController(),
+      ResumedHistory.empty(),
+      ledger,
+    );
+    await run.stopShellTasks();
+    expect(asked).toEqual(["ended", "live"]);
+  });
+
   test("labels the init's tools with the relays' descriptions, read on init only", async () => {
     let asked = 0;
     const sdkQuery = {
