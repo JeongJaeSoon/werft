@@ -1,6 +1,7 @@
 import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { holdRepeats } from "../primitives/button.tsx";
 
 /**
  * The button row under an inline form: end-aligned, wrapping on a narrow
@@ -15,6 +16,7 @@ export function FormActions({
     <div
       data-slot="form-actions"
       className={cn("flex flex-wrap items-center justify-end gap-2", className)}
+      {...holdRepeats}
       {...props}
     />
   );

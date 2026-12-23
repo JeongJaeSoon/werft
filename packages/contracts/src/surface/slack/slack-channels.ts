@@ -105,10 +105,10 @@ export type SearchSlackChannelsResponse = z.infer<
 export const SLACK_MEMBER_CACHE_TTL_MS = 5 * 60_000;
 
 /**
- * How long Slack's word that no other organization shares a channel holds
- * for the workspace's MCP servers. A channel can be shared with no event to
- * say so: an older word is asked again before a call goes out, as a share is
- * kept no longer than a member list.
+ * How long Slack's word on whether another organization shares a channel
+ * holds. A channel can be shared, or an invitation sent or taken back, with no
+ * event to say so: an older word is asked again before it is judged on, as a
+ * share is kept no longer than a member list.
  */
 export const SLACK_CHANNEL_INTERNAL_FRESH_MS = SLACK_MEMBER_CACHE_TTL_MS;
 

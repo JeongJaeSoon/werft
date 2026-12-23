@@ -1,4 +1,4 @@
-import { DisabledReason } from "@werft-ai/ui";
+import { DisabledReason, holdRepeats } from "@werft-ai/ui";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 export interface ReasonButtonProps
@@ -21,7 +21,7 @@ export function ReasonButton({
 }: ReasonButtonProps) {
   return (
     <DisabledReason mode="control" reason={reason} {...rest}>
-      <button type={type} className={className}>
+      <button type={type} className={className} {...holdRepeats}>
         {children}
       </button>
     </DisabledReason>
