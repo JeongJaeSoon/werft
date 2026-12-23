@@ -138,6 +138,7 @@ const MEMBER_ROW: MemberRowRecord = {
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
   lastActiveAt: new Date("2026-10-20T09:00:00.000Z"),
+  photoVersion: null,
 };
 
 function roleStore(overrides: Partial<InviteStore> = {}): InviteStore {

@@ -4,7 +4,7 @@ import { useId } from "react";
 import { setupDom } from "../test-support/dom.ts";
 import { Avatar, avatarInitials } from "./avatar.tsx";
 
-const { render } = await setupDom();
+const { fireEvent, render } = await setupDom();
 
 describe("Avatar", () => {
   test("이름 없이 그리면 장식으로 숨는다", () => {
@@ -44,6 +44,41 @@ describe("Avatar", () => {
     const avatar = getByRole("img", { name: "정재순" });
     expect(avatar.getAttribute("aria-hidden")).toBeNull();
     expect(avatar.textContent).toBe("JS");
+  });
+
+  test("사진은 이니셜 위에 장식으로 얹히고, 이름은 label 하나뿐이다", () => {
+    const { container, getAllByRole } = render(
+      <Avatar initials="JS" label="정재순" photo="/photo?v=1" />,
+    );
+    const image = container.querySelector("img");
+    expect(image?.getAttribute("src")).toBe("/photo?v=1");
+    expect(image?.getAttribute("alt")).toBe("");
+    expect(
+      getAllByRole("img").map((it) => it.getAttribute("aria-label")),
+    ).toEqual(["정재순"]);
+    expect(container.textContent).toBe("JS");
+  });
+
+  test("사진이 없으면 전과 같은 마크업이다", () => {
+    const { container } = render(<Avatar initials="JS" photo={undefined} />);
+    const avatar = container.querySelector("[data-slot=avatar]");
+    expect(avatar?.innerHTML).toBe("JS");
+    expect(avatar?.className.split(" ")).not.toContain("relative");
+  });
+
+  test("읽지 못한 사진은 이니셜로 돌아가고, 새 주소는 다시 읽어 본다", () => {
+    const { container, rerender } = render(
+      <Avatar initials="JS" photo="/photo?v=1" />,
+    );
+    const image = container.querySelector("img");
+    if (image === null) throw new Error("no photo drawn");
+    fireEvent.error(image);
+    expect(container.querySelector("img") === null).toBe(true);
+    expect(container.textContent).toBe("JS");
+    rerender(<Avatar initials="JS" photo="/photo?v=2" />);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "/photo?v=2",
+    );
   });
 
   test("기본은 24px 원, 11px 글자, active 바탕이다", () => {
