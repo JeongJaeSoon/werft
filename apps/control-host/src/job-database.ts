@@ -1,7 +1,11 @@
 import * as schema from "@werft-ai/db";
 import { CommitNoticeSender, sendNoticesAfterCommit } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
-import { type StructuredLogger, withheldParams } from "@werft-ai/observability";
+import {
+  logError,
+  type StructuredLogger,
+  sanitizeText,
+} from "@werft-ai/observability";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
@@ -86,14 +90,20 @@ export async function withRoleDatabase<T>(
 }
 
 /**
- * What a command did not catch, on stderr with exit 1 as an uncaught throw
- * would, but without what the runtime prints of it: a failed query's
- * parameter values, and every property of the error beside them.
+ * What a command or a role's pass did not catch, on stderr with exit 1 as an
+ * uncaught throw would, but as a log record shows an error (logError), not as
+ * the runtime prints one: its stack and its code, and no other property.
  */
 export function reportUncaught(error: unknown): void {
-  const text = error instanceof Error ? (error.stack ?? error.message) : error;
-  console.error(withheldParams(String(text)));
   process.exitCode = 1;
+  if (!(error instanceof Error)) {
+    console.error(sanitizeText(String(error)));
+    return;
+  }
+  const { stack, message, code } = logError(error, true);
+  console.error(
+    `${stack ?? message}${code === undefined ? "" : `\ncode: ${code}`}`,
+  );
 }
 
 /** Runs a command's entry point; what it throws is reportUncaught's. */

@@ -138,6 +138,11 @@ describe("control host executable", () => {
         expect(stderr, args.join(" ")).toContain(
           "DATABASE_URL or QUEUE_DATABASE_URL is required",
         );
+        // A pass's error is its stack alone, not the runtime's print of it
+        // with the source lines around it.
+        if (args.includes("--once")) {
+          expect(stderr, args.join(" ")).not.toMatch(/^\s*\d+ \| /m);
+        }
       }
     },
     TIMEOUT_MS,

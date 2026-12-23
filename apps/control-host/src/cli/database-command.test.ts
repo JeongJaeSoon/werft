@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { PARAMS_WITHHELD, setLogIdentity } from "@werft-ai/observability";
+import {
+  PARAMS_WITHHELD,
+  REDACTED,
+  setLogIdentity,
+} from "@werft-ai/observability";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import { runReported, type withJobDatabase } from "../job-database.ts";
 import { runIoCommand, runParsedDatabaseCommand } from "./database-command.ts";
 import { exitWithJob } from "./one-shot-job.ts";
@@ -27,7 +32,7 @@ describe("a failed query no command caught", () => {
     expect(printed()).not.toContain(planted);
     // The stack goes with the values: it follows them in the text.
     expect(printed()).toBe(
-      `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+      `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}\ncode: 22P02`,
     );
   };
 
@@ -79,6 +84,21 @@ describe("a failed query no command caught", () => {
       throw failure;
     });
     expectWithheld(planted);
+  });
+
+  test("any other error is on stderr from runReported as the log shows its text", async () => {
+    const [fake] = fakeSecrets();
+    const value = fake?.value ?? "";
+    await runReported(async () => {
+      throw new Error(`refused ${value} by the store`);
+    });
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain(`refused ${REDACTED} by the store`);
+    expect(printed()).toContain("database-command.test.ts");
+    expect(printed()).not.toContain("code:");
+    expect(printed()).not.toContain(value);
+    await runReported(() => Promise.reject(`thrown bare: ${value}`));
+    expect(stderr.mock.calls.at(-1)).toEqual([`thrown bare: ${REDACTED}`]);
   });
 
   test.each([

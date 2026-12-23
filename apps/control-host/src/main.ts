@@ -113,7 +113,10 @@ if (role === "api") {
     );
     stop = controller.signal;
   }
-  process.exitCode = (await runOnce(role, stop, dryRun)).code;
+  const { runReported } = await import("./job-database.ts");
+  await runReported(async () => {
+    process.exitCode = (await runOnce(role, stop, dryRun)).code;
+  });
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => runOnce(role, stop), {
