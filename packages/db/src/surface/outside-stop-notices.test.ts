@@ -239,22 +239,25 @@ test.each([
   ["uncertain", 1],
   ["voided_by_delete", 1],
   ["failed", 2],
-])("ending again after an ended line left %s leaves %i line(s)", async (status, lines) => {
-  expect((await terminate()).outcome).toBe("accepted");
-  // A row being sent is held under a claim.
-  await client.query(
-    `UPDATE slack_outbox SET status = $1,
+])(
+  "ending again after an ended line left %s leaves %i line(s)",
+  async (status, lines) => {
+    expect((await terminate()).outcome).toBe("accepted");
+    // A row being sent is held under a claim.
+    await client.query(
+      `UPDATE slack_outbox SET status = $1,
        claim_token = CASE WHEN $1 = 'sending' THEN gen_random_uuid() END,
        lease_expires_at = CASE WHEN $1 = 'sending' THEN now() END`,
-    [status],
-  );
-  await db
-    .update(sessions)
-    .set({ admissionState: "active" })
-    .where(eq(sessions.id, sessionId));
-  expect((await terminate()).outcome).toBe("accepted");
-  expect(await told()).toHaveLength(lines);
-});
+      [status],
+    );
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+    expect((await terminate()).outcome).toBe("accepted");
+    expect(await told()).toHaveLength(lines);
+  },
+);
 
 test("a terminate is told as ended, and one of a session already stopping is not", async () => {
   await terminate();
@@ -330,6 +333,10 @@ for (const [place, change] of [
     "DELETE FROM slack_people_kinds",
   ],
   ["a channel with a guest", "UPDATE slack_people_kinds SET kind = 'guest'"],
+  [
+    "a channel no longer connected",
+    "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
+  ],
 ] as const) {
   test(`no name is said in ${place}`, async () => {
     await client.exec(change);

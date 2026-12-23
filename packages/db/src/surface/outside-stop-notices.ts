@@ -51,6 +51,7 @@ async function toldSinceLastTurn(
     .from(slackOutbox)
     .where(
       and(
+        eq(slackOutbox.sessionId, sessionId),
         like(slackOutbox.dedupeKey, `${keyPrefix}%`),
         // A line Slack refused for good was never heard.
         ne(slackOutbox.status, "failed"),
