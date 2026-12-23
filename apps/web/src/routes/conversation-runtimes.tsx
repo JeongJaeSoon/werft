@@ -64,7 +64,9 @@ const STATE = {
  * left or was replaced under its name only stopped answering.
  */
 function stateOf(token: Token): keyof typeof STATE {
-  if (token.revoked_at === null) return token.responding ? "live" : "silent";
+  // `=== false`: an api of the release before sends no `responding`.
+  if (token.revoked_at === null)
+    return token.responding === false ? "silent" : "live";
   return token.revoke_reason === "left" || token.revoke_reason === "reenrolled"
     ? "silent"
     : "revoked";
