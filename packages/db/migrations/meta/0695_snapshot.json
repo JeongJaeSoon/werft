@@ -1,6 +1,6 @@
 {
-  "id": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
-  "prevId": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
+  "id": "d3ac5fde-3969-4336-b6b9-7c0f201fac46",
+  "prevId": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16599,6 +16599,32 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.applied_deletion_records": {
+      "name": "applied_deletion_records",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.memory_candidate_releases": {
       "name": "memory_candidate_releases",
       "schema": "",
@@ -17981,7 +18007,7 @@
         },
         "memory_revisions_erased_check": {
           "name": "memory_revisions_erased_check",
-          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
+          "value": "(\"memory_revisions\".\"erased_by\" IS NULL OR \"memory_revisions\".\"erased_at\" IS NOT NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",
