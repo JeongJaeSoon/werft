@@ -3676,6 +3676,13 @@
       "when": 1798032289916,
       "tag": "0699_sharing_and_unposted_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 700,
+      "version": "7",
+      "when": 1798040668706,
+      "tag": "0700_slack_app_approvals",
+      "breakpoints": true
     }
   ]
 }

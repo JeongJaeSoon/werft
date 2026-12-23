@@ -7,6 +7,7 @@ import {
 } from "../../access-control/slack-secrets.ts";
 import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
 import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
+import { slackFeatureIdSchema } from "./slack-features.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
@@ -172,6 +173,15 @@ export const slackManifestSyncSchema = z
   })
   .strict();
 
+/** A feature that is off until the app is approved again, and the scopes it lacks. */
+export const slackMissingFeatureSchema = z
+  .object({
+    feature: slackFeatureIdSchema,
+    scopes: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+export type SlackMissingFeature = z.infer<typeof slackMissingFeatureSchema>;
+
 /**
  * The bot scopes this build asks for that the app's install does not hold:
  * the manifest's scopes grew after the install, so an admin must send the
@@ -202,7 +212,10 @@ export const getSlackAppResponseSchema = z
       })
       .strict(),
     manifest_sync: slackManifestSyncSchema.nullable(),
+    /** The same as `missing_features`, as scopes alone. */
     reauthorization: slackReauthorizationSchema.nullable(),
+    /** What is off until the app is approved again in Slack. */
+    missing_features: z.array(slackMissingFeatureSchema),
     warnings: z.array(
       z.discriminatedUnion("code", [
         slackWarningSchema,

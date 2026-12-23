@@ -412,6 +412,7 @@ async function installedApp(
     ctx.slack.install.botTokens.set(token, ctx.appId);
     ctx.slack.install.tokenScopes.set(token, [...scopes]);
     await ctx.apps.store.storeBotToken({
+      actor: null,
       workspaceId: WORKSPACE,
       slackAppId: (await record()).id,
       botToken: token,

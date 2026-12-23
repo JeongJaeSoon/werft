@@ -1,6 +1,6 @@
 {
-  "id": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
-  "prevId": "e382fc38-05e4-4d25-b896-79daad5f5e1e",
+  "id": "88788cdf-478b-456b-b8f4-6e6e6cc5182e",
+  "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -31170,6 +31170,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "approval_started_by": {
+          "name": "approval_started_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_started_at": {
+          "name": "approval_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by_token_user": {
           "name": "created_by_token_user",
           "type": "text",
@@ -32029,6 +32053,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "return_to": {
+          "name": "return_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
@@ -32091,7 +32121,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "slack_install_states_return_to_check": {
+          "name": "slack_install_states_return_to_check",
+          "value": "\"slack_install_states\".\"return_to\" IS NULL OR \"slack_install_states\".\"return_to\" IN ('approvals','agent')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.slack_installations": {

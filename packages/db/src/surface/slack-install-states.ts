@@ -1,4 +1,7 @@
-import type { SurfaceInstallStore } from "@werft-ai/platform";
+import type {
+  SurfaceInstallState,
+  SurfaceInstallStore,
+} from "@werft-ai/platform";
 import { and, eq, lt } from "drizzle-orm";
 import { revokeInstallationIdentities } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -17,25 +20,25 @@ import { bookSlackUninstallPurge } from "./slack-uninstall-bookings.ts";
 const verifiedAfter = (verifiedAt: Date | null, sentAt: Date) =>
   verifiedAt !== null && verifiedAt.getTime() >= sentAt.getTime() + 1000;
 
+/** `issueState`, for a caller that writes more in the same transaction. */
+export async function issueSlackInstallState(
+  db: Database,
+  stateHash: Uint8Array,
+  state: SurfaceInstallState,
+  now: Date,
+): Promise<void> {
+  await db
+    .delete(slackInstallStates)
+    .where(lt(slackInstallStates.expiresAt, now));
+  await db.insert(slackInstallStates).values({ stateHash, ...state });
+}
+
 export function createPostgresSlackInstallStore(
   db: Database,
 ): SurfaceInstallStore {
   return {
-    async issueState(stateHash, state, now) {
-      await db
-        .delete(slackInstallStates)
-        .where(lt(slackInstallStates.expiresAt, now));
-      await db.insert(slackInstallStates).values({
-        stateHash,
-        workspaceId: state.workspaceId,
-        agentId: state.agentId,
-        slackAppId: state.slackAppId,
-        actorUserId: state.actorUserId,
-        teamId: state.teamId,
-        redirectUrl: state.redirectUrl,
-        expiresAt: state.expiresAt,
-      });
-    },
+    issueState: (stateHash, state, now) =>
+      issueSlackInstallState(db, stateHash, state, now),
 
     async consumeState(stateHash) {
       // One DELETE: of two requests with the same state, one gets the row.
@@ -51,6 +54,7 @@ export function createPostgresSlackInstallStore(
         actorUserId: row.actorUserId,
         teamId: row.teamId,
         redirectUrl: row.redirectUrl,
+        returnTo: row.returnTo,
         expiresAt: row.expiresAt,
       };
     },

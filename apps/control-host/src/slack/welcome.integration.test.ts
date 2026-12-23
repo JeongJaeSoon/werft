@@ -284,6 +284,7 @@ async function installedAgent(
     redirectUrl: "https://console.example/cb",
   });
   await appStore.storeBotToken({
+    actor: null,
     workspaceId,
     slackAppId,
     scopes: [...BOT_SCOPES],

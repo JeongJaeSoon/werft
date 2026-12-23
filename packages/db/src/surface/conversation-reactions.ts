@@ -27,7 +27,7 @@ export const conversationReactionDedupeKey = (target: {
 export function createPostgresConversationReactions(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-):ConversationReactionStore {
+): ConversationReactionStore {
   return {
     async react(
       turnId: ConversationTurnId,

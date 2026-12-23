@@ -70,6 +70,7 @@ import {
   createPostgresSettingsDocumentStore,
   createPostgresSkillGitSourceStore,
   createPostgresSkillRepositoryStore,
+  createPostgresSlackAppApprovalStore,
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
@@ -459,6 +460,7 @@ import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
+import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -949,6 +951,7 @@ const {
   apps: slackApps,
   events: slackEvents,
   install: slackInstall,
+  approvals: slackAppApprovals,
   linkApps: slackLinkApps,
 } = wireSlackServices({
   authorization,
@@ -965,6 +968,7 @@ const {
   installs: slackInstallStore,
   bindings: surfaceBindingStore,
   installStates: slackInstallStore,
+  approvals: createPostgresSlackAppApprovalStore(db),
   consoleOrigin,
   eventsPublicUrl: slackEventsBase,
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
@@ -2325,6 +2329,10 @@ const app = createApiApp({
       logger,
     });
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
+    registerSlackAppApprovalRoutes(router, {
+      approvals: slackAppApprovals,
+      install: slackInstall,
+    });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);

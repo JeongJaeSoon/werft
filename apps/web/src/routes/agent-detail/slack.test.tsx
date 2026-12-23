@@ -60,6 +60,7 @@ const appResponse = (
   event_url: app ? `https://events.test/v1/slack/events/${AGENT_ID}` : null,
   events: { state: "pending", checked_at: null, url: null },
   manifest_sync: null,
+  missing_features: [],
   reauthorization: null,
   warnings,
   config_token: configToken,

@@ -11,6 +11,7 @@ import {
   createMemoryAgentIdentityStore,
   createMemoryConfigTokenStore,
   createMemorySecretStore,
+  createMemorySlackAppApprovalStarts,
   createMemorySlackAppStore,
   createMemorySlackInstallStore,
 } from "@werft-ai/chat-slack/testing/slack";
@@ -135,6 +136,11 @@ function appWith(
           authorization,
           apps: enabled ? apps.store : null,
           states: enabled ? installs.store : null,
+          // Approvals have their own test, slack-app-approvals.test.ts.
+          approvals: createMemorySlackAppApprovalStarts(apps, installs),
+          manifests: {
+            sendAgentAppManifest: () => Promise.reject(new Error("not here")),
+          },
           secrets: enabled ? secrets.store : null,
           tokens: withTokens(
             createSlackConfigTokens({
@@ -329,6 +335,7 @@ describe("starting an install", () => {
         actorUserId: OWNER,
         teamId: "T0FAKE",
         redirectUrl: `${ORIGIN}/agents/${AGENT}/slack/callback`,
+        returnTo: null,
         expiresAt: new Date(clock.getTime() + 600_000),
       })),
     );

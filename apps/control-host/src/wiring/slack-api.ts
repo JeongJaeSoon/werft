@@ -33,6 +33,7 @@ import {
   type SessionPlaceObserver,
   type SessionService,
   type SessionStartChannels,
+  type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingStore,
   type SurfaceInstallStore,
@@ -42,6 +43,7 @@ import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-prop
 import {
   agentSlackBotToken,
   composeSlackFinalize,
+  createSlackAppApprovalService,
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,
@@ -369,6 +371,7 @@ export interface SlackServicesStageDeps {
   installs: SurfaceInstallStore;
   bindings: SurfaceBindingStore;
   installStates: NonNullable<Param<typeof createSlackInstallService>["states"]>;
+  approvals: SurfaceAppApprovalStore;
   consoleOrigin: string | null;
   /** The events base, read on each use. */
   eventsPublicUrl: () => Promise<string | null>;
@@ -414,6 +417,7 @@ export interface SlackServicesStage {
   apps: ReturnType<typeof createSlackAppService>;
   events: ReturnType<typeof createSlackEventsService>;
   install: ReturnType<typeof createSlackInstallService>;
+  approvals: ReturnType<typeof createSlackAppApprovalService>;
   linkApps: ReturnType<typeof createSlackLinkAppService>;
 }
 
@@ -489,6 +493,8 @@ export function wireSlackServices(
     authorization,
     apps: appStore,
     states: deps.installStates,
+    approvals: deps.approvals,
+    manifests: apps,
     secrets: secrets(),
     tokens: config.tokens,
     identities: deps.identities,
@@ -515,6 +521,11 @@ export function wireSlackServices(
     apps,
     events,
     install,
+    approvals: createSlackAppApprovalService({
+      authorization,
+      approvals: deps.approvals,
+      tokens: config.tokens,
+    }),
     linkApps,
   };
 }

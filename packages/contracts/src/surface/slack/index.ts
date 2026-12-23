@@ -1,3 +1,4 @@
+export * from "./slack-app-approvals.ts";
 export * from "./slack-apps.ts";
 export * from "./slack-audience.ts";
 export * from "./slack-bindings.ts";

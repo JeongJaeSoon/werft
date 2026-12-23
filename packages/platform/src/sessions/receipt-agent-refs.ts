@@ -98,6 +98,8 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     approve_slack_notice: { target: "agent", agents: ["agent_id"] },
     // An agent app's delete targets the agent; the link app's, the workspace.
     delete_slack_app: { agents: ["agent_id"] },
+    start_slack_app_approval: { target: "agent", agents: ["agent_id"] },
+    approve_slack_app: { target: "agent", agents: ["agent_id"] },
     revoke_slack_notice: { target: "agent", agents: ["agent_id"] },
     set_conversation_rollout: { target: "agent", agents: ["agent_id"] },
     set_agent_proactive: { target: "agent", agents: ["agent_id"] },

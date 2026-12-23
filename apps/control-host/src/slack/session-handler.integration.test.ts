@@ -383,6 +383,7 @@ async function agentInSlack(
     redirectUrl: "https://console.example/cb",
   });
   await createPostgresSlackAppStore(db, key).storeBotToken({
+    actor: null,
     workspaceId,
     slackAppId,
     scopes: [...BOT_SCOPES],

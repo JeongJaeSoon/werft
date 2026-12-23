@@ -20,7 +20,6 @@ import {
   type SlackEventsUpdate,
   type SlackEventsUpdateFailure,
   type SlackManifestSyncError,
-  type SlackReauthorization,
   type SlackWarning,
   slackAppPermissions,
 } from "@werft-ai/contracts";
@@ -598,7 +597,7 @@ export function createSlackAppService(deps: {
           url: null,
         },
         manifest_sync: record?.manifestSync ?? null,
-        reauthorization: reauthorizationOf(record),
+        ...approvalOf(record),
         warnings: [
           ...issuerWarnings(record, token.issuer),
           ...(await agentWarnings(caller.ownerId, agentId)),
@@ -871,6 +870,16 @@ export function createSlackAppService(deps: {
 
     updateAgentAppManifest,
 
+    /** Sends an agent's app all it needs, with the events address in effect. */
+    async sendAgentAppManifest(
+      app: Pick<SurfaceAppRecord, "id" | "workspaceId" | "agentId">,
+    ): Promise<{ permissionsUpdated: boolean }> {
+      if (app.agentId === null) throw NOT_FOUND();
+      const eventsUrl = await eventsUrlOf(app.agentId);
+      if (eventsUrl === null) throw EVENTS_URL_UNSET();
+      return updateAgentAppManifest(app.workspaceId, app.id, eventsUrl);
+    },
+
     /**
      * Sends the app's manifest with its Request URL again. Slack need not
      * check an unchanged URL again; a check it does send arrives as a
@@ -881,16 +890,9 @@ export function createSlackAppService(deps: {
       agentId: string,
     ): Promise<RecheckSlackAppEventsResponse> {
       await permitAgent(caller, agentId);
-      const { apps } = ready();
-      const eventsUrl = await eventsUrlOf(agentId);
-      if (eventsUrl === null) throw EVENTS_URL_UNSET();
-      const record = await apps.findForAgent(caller.ownerId, agentId);
+      const record = await ready().apps.findForAgent(caller.ownerId, agentId);
       if (record === null) throw NOT_FOUND();
-      const { permissionsUpdated } = await updateAgentAppManifest(
-        caller.ownerId,
-        record.id,
-        eventsUrl,
-      );
+      const { permissionsUpdated } = await service.sendAgentAppManifest(record);
       return {
         ...(await service.getAgentApp(caller, agentId)),
         reinstall_required: permissionsUpdated,
@@ -1216,8 +1218,7 @@ export function createSlackAppService(deps: {
       const unanswered = error instanceof SlackApiError && !error.answered;
       if (moved && !unanswered)
         await apps.setEvents(workspaceId, slackAppId, failed);
-      else
-        await apps.setEventsUnlessVerified(workspaceId, slackAppId, failed);
+      else await apps.setEventsUnlessVerified(workspaceId, slackAppId, failed);
       const unsent = manifestSyncErrorOf(error);
       if (unsent !== null)
         await recordManifestSync(workspaceId, slackAppId, unsent);
@@ -1334,8 +1335,8 @@ export function createSlackAppService(deps: {
       return "failed";
     }
     const record = await apps.find(workspaceId, slackAppId);
-    const appId = record?.state === "created" ? record.appId : null;
-    if (!appId) return "left";
+    if (record?.state !== "created" || !record.appId) return "left";
+    const { appId } = record;
     const budget = { waited: false };
     let exported: unknown;
     try {
@@ -1403,17 +1404,19 @@ function manifestOf(
   });
 }
 
-/**
- * An installed app whose grant lacks a scope its features need; null when
- * nothing is missing or the grant is not known.
- */
-function reauthorizationOf(
+/** What an installed app lacks, in both of the read's shapes. */
+function approvalOf(
   record: SurfaceAppRecord | null,
-): SlackReauthorization | null {
-  if (record?.state !== "created" || record.secrets.slack_bot_token === null)
-    return null;
-  const missing = missingSlackFeatures(record).flatMap(({ scopes }) => scopes);
-  return missing.length === 0 ? null : { missing_scopes: missing };
+): Pick<GetSlackAppResponse, "reauthorization" | "missing_features"> {
+  const missing =
+    record?.state === "created" && record.secrets.slack_bot_token !== null
+      ? missingSlackFeatures(record)
+      : [];
+  const scopes = missing.flatMap((feature) => feature.scopes);
+  return {
+    reauthorization: scopes.length === 0 ? null : { missing_scopes: scopes },
+    missing_features: missing,
+  };
 }
 
 /** What a manifest check records for a failure; null for one it cannot name. */
