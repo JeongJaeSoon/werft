@@ -374,6 +374,85 @@ test("smoke.sh's last step runs the highest level's checks under the stand-in cl
   );
 });
 
+test("CI's two smoke jobs run every step of smoke.sh between them, and install in both", () => {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const ci = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "..", ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        strategy?: { "fail-fast"?: boolean; matrix?: { part?: string[] } };
+        steps: { env?: Record<string, string> }[];
+      }
+    >;
+  };
+  const job = ci.jobs["k8s-smoke"];
+  expect(job?.strategy).toEqual({
+    "fail-fast": false,
+    matrix: { part: ["core", "levels"] },
+  });
+  expect(job?.steps.find((step) => step.env?.SMOKE_PART)?.env?.SMOKE_PART).toBe(
+    "${{ matrix.part }}",
+  );
+  // What lies inside neither part's `if` runs in both.
+  const steps = (text: string) =>
+    [...text.matchAll(/^ *step ([a-z-]+)$/gm)].map((match) => match[1]);
+  const block = (name: string) =>
+    script.match(
+      new RegExp(`^if .*; then # ${name}, [\\s\\S]*?^fi # ${name}$`, "m"),
+    )?.[0] ?? "";
+  const core = block("core");
+  const levels = block("levels");
+  expect(core).toStartWith('if [ "$part" != levels ]; then');
+  expect(levels).toStartWith('if [ "$part" != core ]; then');
+  expect(steps(levels)).toEqual([
+    "missing-handler",
+    "highest-level",
+    "docker-rules",
+  ]);
+  expect(steps(script.replace(core, "").replace(levels, ""))).toEqual([
+    "failed-install",
+    "install",
+  ]);
+  expect(steps(core)).toContain("upgrade");
+  // failed-install leaves the core job's install to be its retry, alone.
+  expect(script).toMatch(
+    /^if \[ "\$part" != levels \] && \[ -n "\$created" \]/m,
+  );
+});
+
+test("smoke.sh refuses a part it does not have, rather than running every step", () => {
+  fake("bin/kind", "exit 99");
+  const result = Bun.spawnSync(["bash", join(dir, "deploy/kind/smoke.sh")], {
+    env: {
+      PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+      HOME: dir,
+      STATE_DIR: join(dir, "state"),
+      SMOKE_PART: "level",
+    },
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain(
+    "SMOKE_PART must be all, core or levels, not 'level'",
+  );
+});
+
+test("smoke.sh alone asks for the short grace periods", () => {
+  fake("bin/kind", "echo werft-smoke");
+  fake("bin/helm", "exit 99");
+  fake("bin/kubectl", "exit 1");
+  fake("deploy/kind/up.sh", 'echo "grace=${KIND_SHORT_GRACE:-}" >&2; exit 7');
+  expect(run("smoke.sh").err).toContain("grace=1");
+  for (const name of ["upgrade.sh", "replicas.sh"])
+    expect(readFileSync(join(kindDir, name), "utf8")).not.toContain(
+      "KIND_SHORT_GRACE",
+    );
+});
+
 /** smoke.sh's user-namespace step, over a kubectl whose Pod reads `uidMap`. */
 function userNamespace(uidMap: string) {
   const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");

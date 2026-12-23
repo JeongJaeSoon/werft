@@ -30,6 +30,9 @@
 #                        under it; empty for none
 #   SMOKE_USER_NAMESPACE=1  also start a user-namespace probe Pod; the node's
 #                        runtime must be able to (CI: crun)
+#   SMOKE_PART           all (default), or the half of the steps one of CI's two
+#                        jobs runs: core, or levels (the runtime class and docker
+#                        upgrades). Both install first.
 #   PROBE_IMAGE          busybox for the egress probe, by digest
 #   K8S_BACKEND_TEST_IMAGE  the contract suite's image (its README)
 set -euo pipefail
@@ -41,6 +44,15 @@ export KIND_MODEL="${KIND_MODEL:-fake}"
 export NAMESPACE="${NAMESPACE:-werft}"
 export RELEASE="${RELEASE:-werft}"
 export RELEASE_POD_SECURITY="${RELEASE_POD_SECURITY-restricted}"
+# The hook after every install and upgrade sleeps the longest grace period, and
+# no step here reads an answer from a Pod on its way out (upgrade.sh does, and
+# keeps the chart's).
+export KIND_SHORT_GRACE=1
+part="${SMOKE_PART:-all}"
+case "$part" in
+  all | core | levels) ;;
+  *) echo "SMOKE_PART must be all, core or levels, not '${part}'" >&2; exit 1 ;;
+esac
 # As up.sh checks it: it is in a path below, and the namespace the teardown
 # may delete.
 if ! [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
@@ -137,7 +149,7 @@ helm_status() {
 
 # up.sh takes one EXTRA_VALUES file, and KIND_MODEL=real refuses a second run.
 retried=""
-if [ -n "$created" ] && [ "$KIND_MODEL" = fake ] && [ -z "${EXTRA_VALUES:-}" ]; then
+if [ "$part" != levels ] && [ -n "$created" ] && [ "$KIND_MODEL" = fake ] && [ -z "${EXTRA_VALUES:-}" ]; then
   # On a fresh cluster with the fake model and no EXTRA_VALUES: up.sh with a
   # migrate Job that cannot be scheduled leaves a failed release and no
   # Deployment.
@@ -193,6 +205,8 @@ for port in 10250 22; do
 done
 handoff_matches
 pass
+
+if [ "$part" != levels ]; then # core, to `fi # core`
 
 # A `hostUsers: false` Pod starts and its root is not the node's root. CI asks
 # for it on a node image that can (ci.yml); a node that cannot fails here.
@@ -492,6 +506,10 @@ grep -Eq '^ *[1-9][0-9]* pass$' "$log" || fail "no test ran"
 ! grep -Eq '^ *[1-9][0-9]* (skip|todo|fail)$' "$log" || fail "a test skipped or failed"
 pass
 
+fi # core
+
+if [ "$part" != core ]; then # levels, to `fi # levels`
+
 # A class whose handler no node has: the upgrade fails before the check's own
 # 240 seconds are over, and helm's output names what to fix. The next step
 # upgrades from the release deployed before this one.
@@ -563,5 +581,7 @@ kubectl get $start -o name || fail "the chart drew no start script ConfigMap the
 docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
 pass
 
+fi # levels
+
 echo
-echo "k8s-smoke: every step passed"
+echo "k8s-smoke: every step passed (part ${part})"
