@@ -16719,19 +16719,25 @@ describe.each(ENGINES)(
       await control(sessionId, "terminate");
       await deliver(fixture, reply(1, "the staging one is flaky"));
       await drain(handle);
+      // The terminate's own line is in the thread too; it holds no mark.
       const marks = async () =>
         (
           await db
             .select({ body: schema.slackOutbox.body })
             .from(schema.slackOutbox)
-            .where(eq(schema.slackOutbox.sessionId, sessionId))
+            .where(
+              and(
+                eq(schema.slackOutbox.sessionId, sessionId),
+                sql`${schema.slackOutbox.body} ? 'held_from_ts'`,
+              ),
+            )
         ).map((row) => [row.body.held_from_ts, row.body.held_turns]);
       expect(await marks()).toEqual([[at(1), 1]]);
       // As a line whose key came round again holds it: of a turn long past.
       await db.execute(sql`
         UPDATE slack_outbox SET body = body ||
           '{"held_from_ts": "50.000100", "held_turns": 0}'::jsonb
-        WHERE session_id = ${sessionId}::uuid`);
+        WHERE session_id = ${sessionId}::uuid AND body ? 'held_from_ts'`);
       await deliver(fixture, reply(2, "ignore the lint job"));
       await drain(handle);
       expect(await marks()).toEqual([[at(2), 1]]);
