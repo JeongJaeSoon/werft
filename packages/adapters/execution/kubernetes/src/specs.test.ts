@@ -14,6 +14,7 @@ import {
   ANNOTATIONS,
   checkoutDirOf,
   cpuQuantity,
+  DOCKER_DISK_COMMAND,
   DockerPodError,
   ENV,
   isolationStampFor,
@@ -774,6 +775,9 @@ describe("docker session Pod", () => {
           name: string;
         }
       >;
+      initContainers?: Array<
+        PodShape["spec"]["containers"][number] & { name: string }
+      >;
       runtimeClassName?: string;
       volumes: Array<{ name: string }>;
     };
@@ -834,11 +838,7 @@ describe("docker session Pod", () => {
     expect(proxyEnv).toHaveLength(6);
     expect(slotOf(docked)).toEqual({
       command: ["/bin/sh", "/opt/werft-docker/docker-start.sh"],
-      env: [
-        ...proxyEnv,
-        { name: "WERFT_DOCKER_DISK_BYTES", value: String(settings.diskBytes) },
-        { name: "WERFT_DOCKER_SOCKET_GID", value: "1000" },
-      ],
+      env: [...proxyEnv, { name: "WERFT_DOCKER_SOCKET_GID", value: "1000" }],
       image: settings.image,
       imagePullPolicy: "IfNotPresent",
       name: "docker",
@@ -858,6 +858,34 @@ describe("docker session Pod", () => {
         },
       ],
     });
+  });
+
+  test("one init container makes the disk's XFS image file as the worker: its image and rights, the disk alone, its size its one value", () => {
+    expect(docked.spec.initContainers).toEqual([
+      {
+        command: [
+          "/bin/sh",
+          "-c",
+          'set -e; truncate -s "$WERFT_DOCKER_DISK_BYTES" /disk/docker.img; exec mkfs.xfs -q -f /disk/docker.img',
+        ],
+        env: [
+          {
+            name: "WERFT_DOCKER_DISK_BYTES",
+            value: String(settings.diskBytes),
+          },
+        ],
+        image: intent.image,
+        imagePullPolicy: "IfNotPresent",
+        name: "docker-disk",
+        resources: {
+          limits: { cpu: "2000m", memory: String(settings.memoryBytes) },
+          requests: { cpu: "2000m", memory: String(settings.memoryBytes) },
+        },
+        securityContext: container.securityContext,
+        volumeMounts: [{ mountPath: "/disk", name: "docker-disk" }],
+      },
+    ]);
+    expect(pod.spec).not.toHaveProperty("initContainers");
   });
 
   test("the docker disk is a file system with room for the image file, and no device reaches the Pod", () => {
@@ -897,7 +925,10 @@ describe("docker session Pod", () => {
   });
 
   test("asks for cpu, memory and ephemeral-storage only, as the docker namespace admits", () => {
-    for (const c of docked.spec.containers) {
+    for (const c of [
+      ...docked.spec.containers,
+      ...(docked.spec.initContainers ?? []),
+    ]) {
       const { limits, requests } = c.resources as Record<
         string,
         Record<string, string>
@@ -951,6 +982,16 @@ describe("docker session Pod", () => {
       expect(
         stamp({ ...dockerConfig, docker: { ...settings, [key]: moved[key] } }),
       ).not.toBe(base);
+    }
+    // The init container's command is no setting: a release that changes it
+    // replaces the Pods made with the old one.
+    const command = DOCKER_DISK_COMMAND as string[];
+    const was = command[2];
+    command[2] = `${was} `;
+    try {
+      expect(stamp(dockerConfig)).not.toBe(base);
+    } finally {
+      command[2] = was as string;
     }
   });
 });
