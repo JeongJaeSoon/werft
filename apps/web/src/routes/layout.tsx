@@ -60,6 +60,7 @@ import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
 import {
   isAccountPath,
@@ -85,6 +86,7 @@ export function RootLayout() {
   });
   useLayoutEffect(() => applyTheme(storedTheme()), []);
   useFocusOnPageChange();
+  useTabTitle();
   return (
     <div className="group/root flex min-h-dvh flex-col">
       <SkipLink href={`#${MAIN_CONTENT_ID}`}>
@@ -231,6 +233,7 @@ function AuthedShell() {
   const run = { pending: logout.isPending, run: () => logout.mutate() };
   const pathname = usePathname();
   const head = usePhoneHead(groups, pathname);
+  useTabTitle(head.title);
   // Drawn on a phone only, not merely hidden from md: the tabs would repeat
   // the sidebar's rows by name in the document.
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
@@ -502,7 +505,7 @@ function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
   return (
     <PhoneTabBar aria-label={t("shell.tabs")}>
       {PHONE_TABS.map((tab) => {
-        const count = tab.id === "inbox" && inbox.count > 0 ? inbox : undefined;
+        const count = tab.id === "inbox" ? inbox : undefined;
         return (
           <PhoneTab
             key={tab.id}

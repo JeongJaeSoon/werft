@@ -55,43 +55,6 @@ async function openByRow() {
   return user;
 }
 
-const ACCOUNT_FOUND = [
-  ["언어·테마", "내 계정"],
-  ["연동 계정", "내 계정"],
-  ["로그인 수단", "내 계정"],
-  ["로그인한 기기", "내 계정"],
-  ["개인 API 키", "내 계정"],
-];
-
-// Both sides' menus, then the workspace settings by group, then my account,
-// then the screens without a menu row, each with the name of where it opens.
-const OWNER_FOUND = [
-  ["수신함", null],
-  ["홈", null],
-  ["에이전트", null],
-  ["세션 관리", null],
-  ["사용량·한도", null],
-  ["성과", null],
-  ["구성원", null],
-  ["감사 기록", null],
-  ["워크스페이스 설정", null],
-  ["일반", "조직 설정"],
-  ["로그인", "조직 설정"],
-  ["역할과 권한", "조직 설정"],
-  ["조직 API 키", "조직 설정"],
-  ["앱 연동", "연결·도구"],
-  ["MCP 서버", "연결·도구"],
-  ["스킬 라이브러리", "연결·도구"],
-  ["AI 모델", "시스템 설정"],
-  ["세션 규칙", "시스템 설정"],
-  ["외부 사이트 접속", "시스템 설정"],
-  ["내 계정", null],
-  ["관리자 지정 필요", "에이전트"],
-  ["성과 규칙", "성과"],
-  ["설치된 프로그램", "세션 규칙"],
-  ...ACCOUNT_FOUND,
-];
-
 // The keys depend on the platform, read when a key is pressed.
 const platform = (name: string) =>
   Object.defineProperty(navigator, "platform", {
@@ -192,7 +155,7 @@ function liveRoutes({
     const url = new URL(request.url);
     const q = url.searchParams.get("q");
     // The dialog's own reads; the sidebar reads these lists too, by other words.
-    if (q || url.searchParams.get("limit") === "4") {
+    if (q || url.searchParams.get("limit") === "4" || url.search === "") {
       asked.push(url.pathname + url.search);
     }
     return q
@@ -278,7 +241,22 @@ describe("menu search: agents and sessions", () => {
       "문서 지기",
     ]);
     expect(sessions?.[1]).toEqual(["끝남 1", "끝남 2", "끝남 3", "끝남 4"]);
-    expect(found()).toHaveLength(4 + 4 + OWNER_FOUND.length);
+    expect(grouped()[2]?.[1]).toEqual(["수신함", "내 세션", "팀", "현황"]);
+  });
+
+  test("a draft, paused or archived agent shows only when searched", async () => {
+    const off = [
+      workAgent("초안 도우미", { activation: "draft" }),
+      workAgent("멈춘 도우미", { activation: "inactive" }),
+    ];
+    renderAt("/", liveRoutes({ agents: [...off, keeper] }).routes);
+    await ready();
+    const user = await openByRow();
+    await waitFor(() => expect(grouped()[0]?.[1]).toEqual(["배포 지기"]));
+    await user.type(input() as HTMLInputElement, "도우미");
+    await waitFor(() =>
+      expect(labelsNow()).toEqual(["초안 도우미", "멈춘 도우미"]),
+    );
   });
 
   test('"배포" asks both lists by that word and lists the server\'s rows, a session whose title lacks it too', async () => {
@@ -574,10 +552,7 @@ describe("menu search: a server that answers as the real one", () => {
     expect(read.administered).toBe(0);
     await openByRow();
     await waitFor(() =>
-      expect([...asked].sort()).toEqual([
-        "/v1/agents?limit=4",
-        "/v1/sessions?limit=4",
-      ]),
+      expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
     );
     await waitFor(() => expect(read.administered).toBe(1));
   });
@@ -740,7 +715,7 @@ describe("menu search", () => {
     );
   });
 
-  test("the row opens the dialog with focus in its input, listing every screen the owner has", async () => {
+  test("the row opens the dialog with focus in its input, listing four screens", async () => {
     renderAt("/", signedIn);
     await ready();
     await openByRow();
@@ -755,23 +730,72 @@ describe("menu search", () => {
         document.querySelectorAll('[data-slot="command-search-group"]'),
       ).map((head) => head.textContent),
     ).toEqual(["화면"]);
-    expect(found()).toEqual(OWNER_FOUND);
+    expect(found().map(([label]) => label)).toEqual([
+      "수신함",
+      "내 세션",
+      "팀",
+      "현황",
+    ]);
   });
 
   test("a member finds only the rows the sidebar gives a member", async () => {
     renderAt("/agents", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await ready();
-    await openByRow();
-    expect(found()).toEqual([
-      ["수신함", null],
-      ["에이전트", null],
-      ["세션 관리", null],
-      ["사용량·한도", null],
-      ["성과", null],
-      ["내 계정", null],
-      ["성과 규칙", "성과"],
-      ...ACCOUNT_FOUND,
+    const user = await openByRow();
+    expect(found().map(([label]) => label)).toEqual([
+      "수신함",
+      "내 세션",
+      "팀",
     ]);
+    for (const [word, rows] of [
+      // No settings screen: only my account, by its name from before.
+      ["설정", [["내 계정", null]]],
+      [
+        "성과",
+        [
+          ["성과", null],
+          ["성과 규칙", "성과"],
+        ],
+      ],
+      [
+        "계정",
+        [
+          ["내 계정", null],
+          ["언어·테마", "내 계정"],
+          ["연동 계정", "내 계정"],
+          ["로그인 수단", "내 계정"],
+          ["로그인한 기기", "내 계정"],
+          ["개인 API 키", "내 계정"],
+        ],
+      ],
+    ] as const) {
+      await user.clear(input() as HTMLInputElement);
+      await user.type(input() as HTMLInputElement, word);
+      expect(found()).toEqual(rows as unknown as ReturnType<typeof found>);
+    }
+  });
+
+  test("a word finds every settings screen of an owner, under its group's name", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const user = await openByRow();
+    for (const [word, rows] of [
+      ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
+      ["연결·도구", ["앱 연동", "MCP 서버", "스킬 라이브러리"]],
+      ["시스템 설정", ["AI 모델", "세션 규칙", "외부 사이트 접속"]],
+    ] as const) {
+      await user.clear(input() as HTMLInputElement);
+      await user.type(input() as HTMLInputElement, word);
+      expect(found()).toEqual(rows.map((row) => [row, word]));
+    }
+    for (const [name, under] of [
+      ["관리자 지정 필요", "에이전트 관리"],
+      ["설치된 프로그램", "세션 규칙"],
+    ] as const) {
+      await user.clear(input() as HTMLInputElement);
+      await user.type(input() as HTMLInputElement, name);
+      expect(found()).toEqual([[name, under]]);
+    }
   });
 
   // The names each renamed screen had before still find it, in every language.
@@ -936,7 +960,7 @@ describe("menu search", () => {
   test("opened with ⌘K, Esc hands focus back to where it was", async () => {
     renderAt("/", signedIn);
     const nav = await ready();
-    const agents = within(nav).getByRole("link", { name: "에이전트" });
+    const agents = within(nav).getByRole("link", { name: "에이전트 관리" });
     agents.focus();
     fireEvent.keyDown(agents, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));

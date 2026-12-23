@@ -123,6 +123,31 @@ export function wireGitPusher(deps: {
   return createGitPusher(deps);
 }
 
+// The same fields the egress authorizer logs for a failed call: no message,
+// which can carry a connection string or GitHub's text. A kept allow that
+// cannot be judged is refused as unapproved; the warning tells a store fault
+// apart.
+export function githubMcpLogs(logger: StructuredLogger) {
+  const fields = (
+    error: unknown,
+    call: { sessionId: string; requestId: string; tool?: string },
+  ) => ({
+    session_id: call.sessionId,
+    tool: call.tool,
+    request_id: call.requestId,
+    error: error instanceof Error ? error.name : "error",
+  });
+  return {
+    onInternalError: (error: unknown, call: Parameters<typeof fields>[1]) =>
+      logger.error("GitHub MCP call failed", fields(error, call)),
+    onJudgeError: (error: unknown, call: Parameters<typeof fields>[1]) =>
+      logger.warn(
+        "GitHub MCP approval could not be judged",
+        fields(error, call),
+      ),
+  };
+}
+
 export type AppBotUsers = ReturnType<typeof createAppBotUsers>;
 
 export function wireAppBotUsers(deps: {

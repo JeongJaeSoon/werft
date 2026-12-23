@@ -19,7 +19,8 @@
     "jsx": "react-jsx",
     "types": ["node"],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@branding/*": ["../../assets/branding/*"]
     },
     "plugins": [
       {

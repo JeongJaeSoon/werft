@@ -9,11 +9,11 @@ Model cost and token usage are controlled at two layers: **Session rules** limit
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
-| Agent monthly budget | **Agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
-| Session rules | **Settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
-| Execution queue | **Usage & limits** › **Overview** (`/operations`) | Admins with whole-installation usage access only |
-| Usage | **Usage & limits** › **Usage** (`/operations/usage`) | Members see their own; admins see whole installation too |
-| Active limits | **Usage & limits** › **Limits** (`/operations/limits`) | Members see their sessions; admins see whole installation |
+| Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
+| Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
+| Execution queue | **Usage** › **Overview** (`/operations`) | Admins with whole-installation usage access only |
+| Usage | **Usage** › **Usage** (`/operations/usage`) | Members see their own; admins see whole installation too |
+| Active limits | **Usage** › **Limits** (`/operations/limits`) | Members see their sessions; admins see whole installation |
 
 Only admins see the workspace settings. The sidebar lists them in the groups **Organization**, **Connections & tools** and **System**. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`), and the **Back to Admin** row at the foot leads back to More. The back button of a settings page returns to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page. Everyone manages their language, linked accounts, signed-in devices and personal API keys under **My account** (`/account`) in the account menu.
 
@@ -71,7 +71,7 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 
 ### Execution queue
 
-The **Execution queue · last hour** card on **Usage & limits > Overview** counts turns that started and finished in the last hour across the installation (admins with whole-installation usage access only). If no turn ran, both metrics show **Not measurable**.
+The **Execution queue · last hour** card on **Usage > Overview** counts turns that started and finished in the last hour across the installation (admins with whole-installation usage access only). If no turn ran, both metrics show **Not measurable**.
 
 | Metric | Meaning |
 | --- | --- |
@@ -84,7 +84,7 @@ Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for
 
 ### Usage
 
-On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
+On **Usage > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 The **Totals for the period** card sums up the whole period in six tiles.
 

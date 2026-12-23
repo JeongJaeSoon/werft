@@ -135,7 +135,7 @@ describe("settings in the app sidebar", () => {
     );
     await waitFor(() => expect(history.location.pathname).toBe("/"));
     const nav = await mainNav();
-    await within(nav).findByRole("link", { name: "에이전트" });
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
     expect(
       screen.queryByRole("link", { name: "관리로 돌아가기" }) === null,
     ).toBe(true);
@@ -150,9 +150,9 @@ describe("settings in the app sidebar", () => {
     const nav = await mainNav();
     await waitFor(() =>
       expect(links(nav).map(([name]) => name)).toEqual([
-        "에이전트",
+        "에이전트 관리",
         "세션 관리",
-        "사용량·한도",
+        "사용량",
         "성과",
       ]),
     );

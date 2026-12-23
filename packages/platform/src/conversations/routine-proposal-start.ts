@@ -79,6 +79,10 @@ export async function startRoutineProposal(
   if (judged.status === "refused" || judged.userId === null) {
     return not("refused", judged.status === "refused" ? "refused" : "unlinked");
   }
+  // Shared since the draft was made: no look-around is set up there.
+  if (proposal.draft.sources !== undefined && proposal.externalShared) {
+    return not("unavailable", "shared_channel");
+  }
   const read = readRoutineSchedule(
     proposal.draft.schedule,
     proposal.draft.timeZone,

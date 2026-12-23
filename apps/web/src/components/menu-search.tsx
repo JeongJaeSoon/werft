@@ -5,7 +5,7 @@ import {
   CommandSearch,
   type CommandSearchItem,
 } from "@werft-ai/ui";
-import { Search } from "lucide-react";
+import { List, Search, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
@@ -31,6 +31,26 @@ const OTHER_OPEN_DIALOG = ["dialog", "alertdialog"]
   )
   .join(", ");
 
+// No rows of the sidebar's list, but screens to find.
+const WORK_SCREENS: readonly NavItem[] = [
+  { to: "/my-sessions", label: "shell.mySessions", icon: List },
+  { to: "/teams", label: "teams.title", icon: Users },
+];
+
+// The screens listed before anything is typed.
+const AT_REST: readonly NavItem["to"][] = [
+  "/inbox",
+  "/my-sessions",
+  "/teams",
+  "/",
+];
+
+const OPEN_EVENT = "werft:open-menu-search";
+
+/** Opens the search dialog from a place other than the sidebar's row. */
+export const openMenuSearch = () =>
+  document.dispatchEvent(new Event(OPEN_EVENT));
+
 /**
  * The sidebar's search row and the dialog it opens, also with ⌘K (Ctrl K):
  * it finds the menu rows of both sides, the settings pages and the screens
@@ -41,7 +61,7 @@ export function MenuSearch({
   groups,
   onNavigate,
 }: {
-  readonly groups: readonly NavGroup[];
+  readonly groups: readonly [work: NavGroup, admin: NavGroup];
   readonly onNavigate: () => void;
 }) {
   const { t } = useI18n();
@@ -80,18 +100,23 @@ export function MenuSearch({
         showRef.current();
       }
     };
+    const openOnAsk = () => showRef.current();
     document.addEventListener("keydown", openOnKey);
-    return () => document.removeEventListener("keydown", openOnKey);
+    document.addEventListener(OPEN_EVENT, openOnAsk);
+    return () => {
+      document.removeEventListener("keydown", openOnKey);
+      document.removeEventListener(OPEN_EVENT, openOnAsk);
+    };
   }, []);
 
   const screens = t("shell.search.screens");
   type Row = NavItem & { readonly hash?: string };
   const rows = new Map<string, Row>();
-  const items: CommandSearchItem[] = [...found.items];
+  const listed: CommandSearchItem[] = [];
   const add = (item: Row, under?: MessageKey) => {
     const id = `${item.label}:${item.to}`;
     rows.set(id, item);
-    items.push({
+    listed.push({
       id,
       group: screens,
       label: t(item.label),
@@ -100,13 +125,24 @@ export function MenuSearch({
       icon: <item.icon aria-hidden="true" />,
     });
   };
-  for (const item of groups.flatMap((group) => group.items)) add(item);
+  const [work, admin] = groups;
+  for (const item of [...work.items, ...WORK_SCREENS, ...admin.items]) {
+    add(item);
+  }
   // A settings page says which settings it is in, as the settings list does.
   for (const group of settings) {
     for (const item of group.items) add(item, group.label);
   }
   add(ACCOUNT_ITEM);
   for (const screen of unlisted) add(screen, screen.under);
+  const items: CommandSearchItem[] = [
+    ...found.items,
+    ...(typed.trim()
+      ? listed
+      : AT_REST.flatMap(
+          (to) => listed.find((item) => rows.get(item.id)?.to === to) ?? [],
+        )),
+  ];
 
   const keys = isApple() ? "⌘K" : "Ctrl K";
   return (
