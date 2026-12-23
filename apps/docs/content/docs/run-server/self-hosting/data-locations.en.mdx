@@ -36,15 +36,15 @@ Backups of the database and the bucket contain all of the above; how long backup
 
 ## Who can read it [#readers]
 
-The cells mean the following. `screen` and `public API` are ways to read through Werft; `direct` needs access to the database, the bucket, `kubectl`, or log tools. `internal` means a Werft internal program reads it and no person sees it. `audit read` is a sign-in only call that needs a reason and has no console screen. `none` means there is no way to read it, and `not verified` means the code did not settle it.
+The cells mean the following. `screen` and `public API` are ways to read through Werft; `direct` needs access to the database, the bucket, `kubectl`, or log tools. `internal` means a Werft internal program reads it and no person sees it. `Audit view` is a sign-in only read that needs a reason, opened under **Audit log > Audit view** in the console. `none` means there is no way to read it, and `not verified` means the code did not settle it.
 
-The role columns show what that role grants. The requester and other members read only within the [share scope](/sessions/start#공유-범위). Agent admins and workspace admins also have no privilege to read session bodies outside that scope directly on screen. However, a workspace admin can [take over](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) a session of a member who left, with a written reason, and then reads its body (private channel sessions excluded). The `public API` column is a call with an API key; an API key cannot read private channel sessions and cannot open an audit read.
+The role columns show what that role grants. The requester and other members read only within the [share scope](/sessions/start#공유-범위). Agent admins and workspace admins also have no privilege to read session bodies outside that scope directly on screen. However, a workspace admin can [take over](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) a session of a member who left, with a written reason, and then reads its body (private channel sessions excluded). The `public API` column is a call with an API key; an API key cannot read private channel sessions and cannot use Audit view.
 
-The primary owner is one of the workspace admins. Only the [primary owner](/roles-and-permissions#primary-owner) can do an audit read, and it needs a reason, a category and a reference. Another admin's request is refused.
+The primary owner is one of the workspace admins. Only the [primary owner](/roles-and-permissions#primary-owner) can use Audit view, and each read needs a reason, a category and a reference. Another admin's request is refused.
 
 | ID | Werft internal programs | Requester | Other members of a shared session | Agent admin | Workspace admin | Primary owner | Public API (API key) | Infrastructure operator |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin, audit read outside the scope | read in scope | direct |
+| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin, Audit view outside the scope | read in scope | direct |
 | D2 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
 | D3 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
 | D4 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
@@ -57,7 +57,7 @@ The primary owner is one of the workspace admins. Only the [primary owner](/role
 | D11 | internal | screen, public API | screen, public API | screen in scope | screen in scope | same as admin | read in scope | direct |
 | D12 | internal | none | none | none | none | same as admin | none | direct |
 | D13 | internal | none | none | screen | screen | same as admin | none | direct |
-| D14 | internal | screen for own DM | not verified | screen | screen | same as admin, audit read for another person's DM | none | direct |
+| D14 | internal | screen for own DM | not verified | screen | screen | same as admin, Audit view for another person's DM | none | direct |
 | D15 | internal | none | none | none | none | same as admin | none | direct |
 | D16 | internal | none | none | none | last `4` characters on screen | same as admin | none | direct (ciphertext) |
 | D17 | none | none | none | none | none | none | none | direct |

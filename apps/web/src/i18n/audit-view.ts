@@ -53,7 +53,7 @@ export const auditViewKo = {
   "auditView.instruction": "지시",
   "auditView.answer": "에이전트 답",
   "auditView.deletedNote":
-    "Slack에서는 지워졌습니다. 세션 기록에 남은 글이고, 감사 열람에서만 보입니다.",
+    "Slack에서는 지워졌습니다. 세션 기록에 남은 글이고, 감사 보기에서만 보입니다.",
   "auditView.hidden": "설정으로 가려짐",
   "auditView.noAccess":
     "사람이 Slack에 쓴 글은 저장하지 않아 지금은 읽을 수 없습니다",
@@ -131,7 +131,7 @@ export const auditViewEn = {
   "auditView.instruction": "Instruction",
   "auditView.answer": "Agent answer",
   "auditView.deletedNote":
-    "Deleted in Slack. This is the copy kept in the session record, shown in an audit read only.",
+    "Deleted in Slack. This is the copy kept in the session record, shown in Audit view only.",
   "auditView.hidden": "Hidden by a setting",
   "auditView.noAccess":
     "What a person wrote in Slack is not stored, so it cannot be read now",

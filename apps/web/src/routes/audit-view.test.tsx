@@ -203,7 +203,7 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
   expect(await screen.findByText("에이전트의 답")).toBeTruthy();
   expect(screen.getByText(/감사 열람 중: 세션 · SEC-1 · 유출/)).toBeTruthy();
   expect(screen.getByText(/Bash 2번/)).toBeTruthy();
-  expect(screen.getByText(/감사 열람에서만 보입니다/)).toBeTruthy();
+  expect(screen.getByText(/감사 보기에서만 보입니다/)).toBeTruthy();
   expect(reads(api.calls).map((call) => call.body)).toEqual([
     {
       justification_category: "security_incident",
