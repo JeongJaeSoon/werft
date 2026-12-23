@@ -40,7 +40,7 @@ import {
   zeroedModelsOfAdd,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
-import { lockManager } from "../access-control/index.ts";
+import { lockManager, setJudgeIfUnset } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/index.ts";
 import {
   clearProviderRefusals,
@@ -670,25 +670,15 @@ async function consoleReceipt(
 
 /**
  * The actor's workspace judge takes a new decision model while it names
- * none, so setting one up is enough to judge. One write that checks and
- * sets: a judge a person saved meanwhile is read again once that save
- * commits (the row lock), and is never overwritten. Lock order after the
- * catalog lock and the people: the workspace row, as a judge save takes it.
+ * none, so setting one up is enough to judge. The workspace row follows
+ * the catalog lock and the people, as a judge save takes it.
  */
 async function judgeWithFirstDecisionModel(
   tx: Database,
   actor: TeamActor,
   connectionId: string,
 ): Promise<void> {
-  const result = await tx.execute(sql`
-    UPDATE workspaces
-       SET settings = jsonb_set(settings, '{achievement_judge}',
-             coalesce(nullif(settings -> 'achievement_judge', 'null'::jsonb), '{}'::jsonb)
-               || jsonb_build_object('connection_id', ${connectionId}::text))
-     WHERE id = ${actor.workspaceId}
-       AND settings -> 'achievement_judge' ->> 'connection_id' IS NULL
-    RETURNING settings -> 'achievement_judge' AS judge`);
-  const [row] = rowsOf<{ judge: unknown }>(result);
+  const row = await setJudgeIfUnset(tx, actor.workspaceId, connectionId);
   if (row === undefined) return;
   await consoleReceipt(tx, actor, "set_achievement_judge", {
     achievement_judge:

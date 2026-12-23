@@ -291,13 +291,14 @@ describe("에이전트 명단 (/dm)", () => {
     const rows = () => screen.getAllByRole("row").slice(1);
     const picks = () => rows().map((row) => row.dataset.picked);
     expect(picks()).toEqual(["true", undefined]);
-    for (const row of rows()) {
-      expect(row.className.split(/\s+/)).toContain(
-        "md:data-[picked]:bg-active",
+    const grounds = () =>
+      rows().map((row) =>
+        row.className.split(/\s+/).includes("@min-[70rem]:[&>td]:bg-active"),
       );
-    }
+    expect(grounds()).toEqual([true, false]);
     (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
     await waitFor(() => expect(picks()).toEqual([undefined, "true"]));
+    expect(grounds()).toEqual([false, true]);
   });
 
   test("최근 세션을 읽는 동안은 불러오는 중이고, 읽기가 실패하면 실패 안내가 보인다", async () => {

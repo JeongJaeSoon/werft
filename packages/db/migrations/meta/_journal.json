@@ -3655,6 +3655,20 @@
       "when": 1798017913253,
       "tag": "0696_agent_budget_rest",
       "breakpoints": true
+    },
+    {
+      "idx": 697,
+      "version": "7",
+      "when": 1798028424379,
+      "tag": "0697_memory_deletion_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 698,
+      "version": "7",
+      "when": 1798030959662,
+      "tag": "0698_session_repository_commands_reason",
+      "breakpoints": true
     }
   ]
 }

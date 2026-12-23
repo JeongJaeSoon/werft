@@ -8,16 +8,18 @@ import {
   Code,
   cn,
   EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   linkVariants,
   RelativeTime,
   RowLines,
   SettingsSection,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useRef } from "react";
@@ -101,111 +103,111 @@ export function SlackApps() {
 function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
   const { t, locale } = useI18n();
   return (
-    <GridTable
-      aria-label={t("workspace.slackAppsList")}
-      columns={COLUMNS[0]}
-      narrowAt={640}
-      narrowColumns={COLUMNS[1]}
-      align={["start", "start", "start", "start", "action"]}
-      framed
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>
-          {t("workspace.slackAppsApp")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader hideNarrow>
-          {t("workspace.slackAppsAgent")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>
-          {t("workspace.slackAppsState")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader hideNarrow>
-          {t("workspace.slackAppsUpdated")}
-        </GridTableColumnHeader>
-        <GridTableColumnHeader>
-          {t("workspace.slackAppsMore")}
-        </GridTableColumnHeader>
-      </GridTableHeader>
-      {items.map((item) => {
-        const name =
-          item.slack_app.kind === "link"
-            ? t("workspace.slackAppsLinkApp")
-            : t("workspace.slackAppsAgentApp", {
-                name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
-              });
-        const updated = (
-          <RelativeTime
-            value={item.slack_app.updated_at}
-            locale={locale}
-            className="whitespace-nowrap"
-          />
-        );
-        return (
-          <GridTableRow key={item.slack_app.id}>
-            <GridTableCell>
-              <RowLines>
-                <Text
-                  as="span"
-                  weight="medium"
-                  className="[overflow-wrap:anywhere]"
-                >
-                  {name}
-                </Text>
-                <Code className="text-muted-foreground">
-                  {item.slack_app.app_id ?? t("workspace.slackAppsNoId")}
-                </Code>
-                {/* Plain text: the row's details link already opens the agent.
-                    GridTable's narrowAt={640}, where those columns drop. */}
-                <Text
-                  as="span"
-                  variant="meta"
-                  className="hidden [@container(max-width:640px)]:block"
-                >
-                  {item.agent?.name ?? t("workspace.slackAppsNoAgent")}
-                  {" · "}
-                  {updated}
-                </Text>
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell hideNarrow className="text-muted-foreground">
-              {item.agent ? (
-                <Link
-                  to="/agents/$id"
-                  params={{ id: item.agent.id }}
-                  className={cn(linkVariants(), "[overflow-wrap:anywhere]")}
-                >
-                  {item.agent.name}
-                </Link>
-              ) : (
-                t("workspace.slackAppsNoAgent")
-              )}
-            </GridTableCell>
-            <GridTableCell>
-              <AppState item={item} />
-            </GridTableCell>
-            <GridTableCell
-              hideNarrow
-              className="text-caption text-muted-foreground"
+    <TableContainer label={t("workspace.slackAppsList")} framed>
+      <Table aria-label={t("workspace.slackAppsList")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={1.4}>
+              {t("workspace.slackAppsApp")}
+            </TableHead>
+            <TableHead scope="col" ratio={1} className="max-md:hidden">
+              {t("workspace.slackAppsAgent")}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="nowrap">
+              {t("workspace.slackAppsState")}
+            </TableHead>
+            <TableHead
+              scope="col"
+              ratio={0}
+              variant="nowrap"
+              className="max-md:hidden"
             >
-              {updated}
-            </GridTableCell>
-            <GridTableCell>
-              {item.agent ? (
-                <Link
-                  to="/agents/$id"
-                  params={{ id: item.agent.id }}
-                  search={{ tab: "slack" }}
-                  className={linkVariants()}
+              {t("workspace.slackAppsUpdated")}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="actions">
+              <span className="sr-only">{t("workspace.slackAppsMore")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => {
+            const name =
+              item.slack_app.kind === "link"
+                ? t("workspace.slackAppsLinkApp")
+                : t("workspace.slackAppsAgentApp", {
+                    name: item.agent?.name ?? t("workspace.slackAppsNoAgent"),
+                  });
+            const updated = (
+              <RelativeTime
+                value={item.slack_app.updated_at}
+                locale={locale}
+                className="whitespace-nowrap"
+              />
+            );
+            return (
+              <TableRow key={item.slack_app.id}>
+                <TableCell className="whitespace-normal py-2">
+                  <RowLines>
+                    <Text
+                      as="span"
+                      weight="medium"
+                      className="[overflow-wrap:anywhere]"
+                    >
+                      {name}
+                    </Text>
+                    <Code className="text-muted-foreground">
+                      {item.slack_app.app_id ?? t("workspace.slackAppsNoId")}
+                    </Code>
+                    {/* Plain text: the row's details link already opens the agent.
+                    A phone drops those two columns. */}
+                    <Text as="span" variant="meta" className="md:hidden">
+                      {item.agent?.name ?? t("workspace.slackAppsNoAgent")}
+                      {" · "}
+                      {updated}
+                    </Text>
+                  </RowLines>
+                </TableCell>
+                <TableCell className="whitespace-normal text-muted-foreground max-md:hidden">
+                  {item.agent ? (
+                    <Link
+                      to="/agents/$id"
+                      params={{ id: item.agent.id }}
+                      className={cn(linkVariants(), "[overflow-wrap:anywhere]")}
+                    >
+                      {item.agent.name}
+                    </Link>
+                  ) : (
+                    t("workspace.slackAppsNoAgent")
+                  )}
+                </TableCell>
+                <TableCell variant="nowrap" className="max-w-48">
+                  <AppState item={item} />
+                </TableCell>
+                <TableCell
+                  variant="nowrap"
+                  className="text-caption text-muted-foreground max-md:hidden"
                 >
-                  {t("workspace.slackAppsMore")}
-                  <span className="sr-only">: {name}</span>
-                </Link>
-              ) : null}
-            </GridTableCell>
-          </GridTableRow>
-        );
-      })}
-    </GridTable>
+                  {updated}
+                </TableCell>
+                <TableCell variant="actions">
+                  {item.agent ? (
+                    <Link
+                      to="/agents/$id"
+                      params={{ id: item.agent.id }}
+                      search={{ tab: "slack" }}
+                      className={linkVariants()}
+                    >
+                      {t("workspace.slackAppsMore")}
+                      <span className="sr-only">: {name}</span>
+                    </Link>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
@@ -238,11 +240,3 @@ function AppState({ item }: { readonly item: MadeApp }) {
     </RowLines>
   );
 }
-
-// App, agent, state, updated, details; a phone keeps the app, the state and
-// the details link, and the app cell names the agent and the time. The state
-// cell can hold an agent slug, so its track stops at 12rem and the slug is cut.
-const COLUMNS = [
-  "minmax(0,1.4fr) minmax(0,1fr) fit-content(12rem) max-content max-content",
-  "minmax(0,1fr) fit-content(12rem) max-content",
-] as const;
