@@ -6,10 +6,11 @@ import {
   SLACK_CHANNEL_INTERNAL_FRESH_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
-import type {
-  ConversationRepositoryRead,
-  ConversationRepositoryReadRefusal,
-  RepositoryReadLocation,
+import {
+  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
+  type ConversationRepositoryRead,
+  type ConversationRepositoryReadRefusal,
+  type RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
 import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
@@ -825,12 +826,9 @@ describe("only the agent's own turn in a channel reads", () => {
       "later_kind",
     ]) {
       const s = setup(turnOf({ requester: { kind, id: "someone" } }));
-      for (const asked of [
-        FILE,
-        { tool: "list_repositories", args: {} },
-        PULL_FILES,
-        CI_LOG,
-      ] as ConversationRepositoryRead[]) {
+      // Every read tool there is: one added is refused here too.
+      for (const tool of CONVERSATION_REPOSITORY_READ_TOOL_VALUES) {
+        const asked = { tool, args: {} } as ConversationRepositoryRead;
         expect(await s.read(asked)).toEqual(refused("tool_not_allowed"));
       }
       expect(s.seen.bindingAsks).toBe(0);

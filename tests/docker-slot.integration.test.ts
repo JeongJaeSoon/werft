@@ -52,6 +52,7 @@ describe.if(enabled)("docker slot start script in the pinned image", () => {
     mkdirSync(join(guest, "sys/bus/virtio/devices/virtio0"), {
       recursive: true,
     });
+    file("sys/class/net/eth0/mtu", "1480\n");
     file("disk/docker.img");
     for (const name of ["mount", "dind"]) {
       file(`bin/${name}`, `#!/bin/sh\necho "${name} $*" >>/g/calls\n`, 0o755);
@@ -97,7 +98,35 @@ describe.if(enabled)("docker slot start script in the pinned image", () => {
       readFileSync(join(guest, "calls"), "utf8").trim().split("\n"),
     ).toEqual([
       "mount -t xfs -o loop /g/disk/docker.img /g/data",
-      "dind dockerd --host=unix:///g/sock/docker.sock --group=1000 --data-root=/g/data",
+      "dind dockerd --host=unix:///g/sock/docker.sock --group=1000 --data-root=/g/data --mtu=1480 --default-network-opt=bridge=com.docker.network.driver.mtu=1480",
     ]);
+  });
+
+  test("its dockerd takes every flag the script gives it", () => {
+    // The call the run above wrote down.
+    const flags = readFileSync(join(guest, "calls"), "utf8")
+      .trim()
+      .split("\n")
+      .find((call) => call.startsWith("dind dockerd "))
+      ?.split(" ")
+      .slice(2);
+    expect(flags).toContain("--mtu=1480");
+    const result = Bun.spawnSync([
+      "docker",
+      "run",
+      "--rm",
+      "--quiet",
+      "--network",
+      "none",
+      "--entrypoint",
+      "dockerd",
+      IMAGE,
+      "--validate",
+      ...(flags ?? []),
+    ]);
+    expect({
+      code: result.exitCode,
+      out: `${result.stdout}${result.stderr}`.trim(),
+    }).toEqual({ code: 0, out: "configuration OK" });
   });
 });
