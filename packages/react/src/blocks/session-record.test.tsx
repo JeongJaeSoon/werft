@@ -223,6 +223,7 @@ describe("the activity tab's record", () => {
     id: string,
     at: string,
     subtype: "wakeup_set" | "wakeup_fired" | "wakeup_dropped",
+    due = DUE,
   ) => ({
     ...frame(id, at, {
       event: "system",
@@ -230,7 +231,7 @@ describe("the activity tab's record", () => {
         type: "system",
         after_turn: true,
         subtype,
-        at: DUE,
+        at: due,
         ...(subtype === "wakeup_dropped" ? { reason: "turned_off" } : {}),
       },
     }),
@@ -297,21 +298,17 @@ describe("the activity tab's record", () => {
   });
 
   test("a past watch does not borrow who asked for the one still set", () => {
-    const set = wakeup("e2", "2026-12-19T01:02:00.000Z", "wakeup_set");
-    const earlier = (id: string, at: string, subtype: "wakeup_set") => {
-      const value = wakeup(id, at, subtype);
-      const data = (value.payload as { data: Record<string, unknown> }).data;
-      return {
-        ...value,
-        payload: {
-          event: "system",
-          data: { ...data, at: "2026-12-19T00:30:00.000Z" },
-        },
-      } as SessionEventFrame;
-    };
     const { rows } = record({
       session: pending("next"),
-      events: [earlier("e1", "2026-12-19T00:10:00.000Z", "wakeup_set"), set],
+      events: [
+        wakeup(
+          "e1",
+          "2026-12-19T00:10:00.000Z",
+          "wakeup_set",
+          "2026-12-19T00:30:00.000Z",
+        ),
+        wakeup("e2", "2026-12-19T01:02:00.000Z", "wakeup_set"),
+      ],
     });
     expect(rows.map((row) => row.under.includes("김도현"))).toEqual([
       true,
@@ -326,8 +323,7 @@ describe("the activity tab's record", () => {
       const who = button.querySelector(
         "[data-slot=session-record-under]",
       ) as HTMLElement;
-      if (cut)
-        Object.defineProperty(who, "scrollHeight", { get: () => 36 });
+      if (cut) Object.defineProperty(who, "scrollHeight", { get: () => 36 });
       act(() => button.click());
       const again = view.container.querySelector("button + p");
       view.unmount();
