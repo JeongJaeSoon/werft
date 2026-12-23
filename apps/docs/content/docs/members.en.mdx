@@ -148,6 +148,16 @@ Deleting a team archives it (`404` thereafter) and immediately removes its team-
 | `409 LAST_AGENT_ADMIN` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
 | `409 TEAM_MANAGES_AGENTS` | Attempted to delete a team that is a live agent's responsible team (`details.agent_ids`; reassign first) |
 
+## Your name and photo
+
+Other members see your display name and photo. Find both under **My account › Account**.
+
+- **Name**: Choose **Change** and enter a new name, on one line and up to 64 characters. You can change only your own. The audit log records it as `rename_self`, and earlier audit records and conversations stay as they were.
+- **Photo**: When you sign in with Google, your name and photo are read from Google. The name is filled in only when it is blank, and the photo is matched to Google's at every sign-in. Without a photo, your initials show.
+- **Delete the photo**: Unlink that Google account under **Sign-in methods**, and the stored photo is deleted too. Your name stays.
+
+The Werft server stores the photo and shows it only to signed-in members of the same workspace.
+
 ## Read next
 
 - [Permissions](/agents/permissions): responsible teams, agent admins, and recovering ownerless agents
