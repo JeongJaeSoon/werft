@@ -2659,10 +2659,9 @@ export function createWorkerGateway(deps: {
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
       let unread = false; // the last fenced read's `handoverUnread`
-      // The first read is the fenced one, and so is every read a poll
-      // answers on. A poll that waits asks in between, without a lock,
-      // whether the fenced read would say anything new: the session row was
-      // otherwise locked four times a second for every idle worker.
+      // The first read is fenced, as is every read a poll answers on. A
+      // waiting poll asks in between, unlocked, whether it would say anything
+      // new: the session row was otherwise locked 4×/s per idle worker.
       for (let first = true; ; first = false) {
         // Armed before the read: a notification between read and wait ends it.
         const waiting = new AbortController();
@@ -2701,7 +2700,9 @@ export function createWorkerGateway(deps: {
                 ? await turnCoAuthor(fence.sessionId, result.input.actorId)
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
+              const starts = await work.startCommands?.(fence.sessionId);
               return {
+                ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
                   ? {
                       turn_id: result.input.turnId,
@@ -2738,11 +2739,10 @@ export function createWorkerGateway(deps: {
               };
             }
           }
-          // Something is queued that the fenced read did not hand over (a
-          // pause, a takeover, a checkpoint owed), or a seat handover's launch
-          // row was held: what holds it back can lift without a word to this
-          // session, so it is read as often as it always was. A poll waits
-          // long only while the head of the queue is nothing it could be given.
+          // Something queued was not handed over (a pause, a takeover, a
+          // checkpoint owed), or a seat handover's launch row was held: that
+          // can lift without a word to this session, so it is read as often as
+          // before. A poll waits long only while the queue's head is nothing.
           const held = unread || (first ? await ask(budget) : pending);
           // Not past the caller's deadline: a 1 ms wait costs no poll interval.
           const nap = sleep(
