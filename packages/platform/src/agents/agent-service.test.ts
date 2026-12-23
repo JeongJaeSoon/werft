@@ -895,13 +895,13 @@ describe("agent service", () => {
     expect(await refused(legacy.id)).toMatchObject({
       code: "RELEASE_SPEC_UNAVAILABLE",
       message:
-        "Connection conn-1 of this release is disabled or not in this host's settings (it ran the Codex engine, which has been removed); release the version again on an enabled connection",
+        "Connection conn-1 of these settings is disabled or not in this host's settings (it ran the Codex engine, which has been removed); choose an enabled connection in the agent's settings and save",
       details: { reason_code: "connection_missing", connection_id: "conn-1" },
     });
     expect(await refused(made.id)).toMatchObject({
       code: "RELEASE_SPEC_UNAVAILABLE",
       message:
-        "Connection conn-1 of this release is disabled or not in this host's settings; release the version again on an enabled connection",
+        "Connection conn-1 of these settings is disabled or not in this host's settings; choose an enabled connection in the agent's settings and save",
     });
     expect(memory.activations()).toBe(0);
   });
@@ -2166,7 +2166,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       answers("insertRelease", { outcome: "github_settings_exist" }),
       error(
         "ALREADY_EXISTS",
-        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not in a release",
+        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
         409,
         { field: "github", reason_code: "github_settings_exist" },
       ),
@@ -2229,7 +2229,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       answers("activate", { outcome: "runtime_unsupported" }),
       error(
         "RELEASE_SPEC_UNAVAILABLE",
-        "Connection conn-1 of this release ran a runtime this build does not run; release the version again on an enabled connection",
+        "Connection conn-1 of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save",
         409,
         { reason_code: "connection_missing", connection_id: "conn-1" },
       ),

@@ -195,7 +195,7 @@ export function sessionRefusals(
     };
     return new SessionServiceError(
       "CREDENTIAL_UNBOUND",
-      "A credential this agent's release uses is no longer bound to the agent",
+      "A credential this agent's settings use is no longer bound to the agent",
       undefined,
       details,
     );

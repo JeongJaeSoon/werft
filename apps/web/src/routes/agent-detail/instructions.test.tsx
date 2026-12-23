@@ -221,7 +221,7 @@ describe("에이전트 지침 구역", () => {
     );
     renderAt(SETTINGS, routes(server, patches));
     const found = await section();
-    expect(within(found).queryByText("지금 판 → 초안")).toBeNull();
+    expect(within(found).queryByText("지금 지침 → 초안")).toBeNull();
 
     const { field, user } = await openEditor();
     await user.type(field, " 짧게.");
@@ -264,7 +264,7 @@ describe("에이전트 지침 구역", () => {
     ]);
   });
 
-  test("기다리는 초안이 지침을 바꾸면 지금 판과의 줄 차이를 보인다", async () => {
+  test("기다리는 초안이 지침을 바꾸면 지금 지침과의 줄 차이를 보인다", async () => {
     const server = agentServer({
       card: { ...CARD, agents_md: "표로 답한다." },
     });
@@ -281,7 +281,7 @@ describe("에이전트 지침 구역", () => {
     );
     renderAt(SETTINGS, routes(server, []));
     const found = await section();
-    await within(found).findByText("지금 판 → 초안");
+    await within(found).findByText("지금 지침 → 초안");
     expect(
       [...found.querySelectorAll("[data-kind]")].map((line) => [
         line.getAttribute("data-kind"),

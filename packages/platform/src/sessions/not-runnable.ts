@@ -11,7 +11,7 @@ const NOT_RUNNABLE_MESSAGES = {
   workspace_stopped: WORKSPACE_STOPPED_MESSAGE,
   agent_inactive: "This agent is paused or archived and starts no new session",
   release_unapproved:
-    "This release was never approved; activate it before starting a session on it",
+    "This agent is not published yet; publish it before starting a session",
 } as const;
 
 /** 409 for an input or a resume of a session whose agent's budget is 0. */
