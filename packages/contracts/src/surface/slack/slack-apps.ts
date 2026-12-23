@@ -7,7 +7,6 @@ import {
 } from "../../access-control/slack-secrets.ts";
 import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
 import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
-import { slackFeatureIdSchema } from "./slack-features.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
@@ -172,6 +171,18 @@ export const slackManifestSyncSchema = z
     checked_at: timestampSchema,
   })
   .strict();
+
+/**
+ * The features of `SLACK_FEATURES`, in its order. Named apart from it, so a
+ * browser that checks answers does not load every feature's scopes and events.
+ */
+export const SLACK_FEATURE_ID_VALUES = [
+  "base",
+  "reactions",
+  "direct_messages",
+] as const;
+export const slackFeatureIdSchema = z.enum(SLACK_FEATURE_ID_VALUES);
+export type SlackFeatureId = z.infer<typeof slackFeatureIdSchema>;
 
 /** A feature that is off until the app is approved again, and the scopes it lacks. */
 export const slackMissingFeatureSchema = z

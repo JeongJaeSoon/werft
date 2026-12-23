@@ -3,7 +3,7 @@ import {
   type ListSlackAppApprovalsResponse,
   missingSlackFeatures,
   SLACK_APP_APPROVALS_PAGE_SIZE,
-  SLACK_FEATURE_IDS,
+  SLACK_FEATURE_ID_VALUES,
   type SlackAppApproval,
   type SlackAppApprovalState,
   type SlackAppApprovalStep,
@@ -85,7 +85,7 @@ function matches(
 
 /** Each feature some app lacks, with every scope those apps lack for it. */
 function missingOverAll(items: readonly SlackAppApproval[]) {
-  return SLACK_FEATURE_IDS.flatMap((feature) => {
+  return SLACK_FEATURE_ID_VALUES.flatMap((feature) => {
     const lacking = items.flatMap((item) =>
       item.missing_features.filter((missing) => missing.feature === feature),
     );

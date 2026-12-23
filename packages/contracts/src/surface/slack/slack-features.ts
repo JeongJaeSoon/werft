@@ -1,4 +1,4 @@
-import { z } from "zod";
+import type { SlackFeatureId } from "./slack-apps.ts";
 
 /** What one Slack feature of an agent app needs from Slack. */
 export interface SlackFeature {
@@ -94,15 +94,7 @@ export const SLACK_FEATURES = {
    * first, to mirror that message there; nothing else opens one.
    */
   direct_messages: { scopes: ["im:write"], events: [] },
-} as const satisfies SlackFeatureCatalog;
-
-export type SlackFeatureId = keyof typeof SLACK_FEATURES;
-
-export const SLACK_FEATURE_IDS = Object.keys(
-  SLACK_FEATURES,
-) as SlackFeatureId[];
-
-export const slackFeatureIdSchema = z.enum(SLACK_FEATURE_IDS);
+} as const satisfies Readonly<Record<SlackFeatureId, SlackFeature>>;
 
 /** What decides an agent app's features: its grant and its agent's settings. */
 export interface SlackAppGrant {

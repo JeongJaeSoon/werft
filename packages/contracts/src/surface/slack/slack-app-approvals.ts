@@ -8,9 +8,9 @@ import {
 import {
   CONFIG_TOKEN_STATE_VALUES,
   slackAppIdSchema,
+  slackFeatureIdSchema,
   slackMissingFeatureSchema,
 } from "./slack-apps.ts";
-import { slackFeatureIdSchema } from "./slack-features.ts";
 
 /**
  * `needs_approval`: a feature waits for a scope and no one has gone to Slack
