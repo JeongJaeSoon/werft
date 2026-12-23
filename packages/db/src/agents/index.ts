@@ -1,3 +1,4 @@
+export { lockAgentToChange } from "./agents.ts";
 export {
   agentOf,
   audienceLimited,
