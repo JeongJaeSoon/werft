@@ -160,8 +160,8 @@ describe("bootstrap checklist", () => {
     const links = stepLinks();
     expect(links.map((link) => link?.slice(0, 2) ?? null)).toEqual([
       null,
-      ["모델 프로바이더", "/settings/workspace/model-connections"],
-      ["모델 프로바이더", "/settings/workspace/model-connections"],
+      ["AI 모델", "/settings/workspace/model-connections"],
+      ["AI 모델", "/settings/workspace/model-connections"],
       ["GitHub 연동", "/settings/workspace/integrations/github"],
       ["구성원 목록", "/members"],
       ["에이전트 목록", "/agents"],
@@ -976,14 +976,14 @@ describe("현황", () => {
         ],
         ["Slack 앱 설치 대기 · 3곳", "/agents"],
         ["Slack 채널 승인 대기", `/agents/${budgetAgent}?tab=slack`],
-        ["곧 만료되는 API 키가 1개 있습니다", "/settings/api-keys"],
+        ["곧 만료되는 API 키가 1개 있습니다", "/account#api-keys"],
       ]),
     );
     const todo = await region("할 일");
     expect(todo.querySelector("h2 + span")?.textContent).toContain("4");
     expect(
       within(todo).getByRole("link", { name: "배포 키" }).getAttribute("href"),
-    ).toBe("/settings/api-keys/agents");
+    ).toBe("/account#agent-keys");
     expect(
       within(todo)
         .getByRole("link", { name: "수신함 열기" })

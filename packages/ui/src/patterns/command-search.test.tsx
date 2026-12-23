@@ -126,6 +126,23 @@ describe("CommandSearch", () => {
     );
   });
 
+  test("keywords로도 찾히지만 그 글은 보이지 않는다", async () => {
+    const { getByText } = render(
+      <Harness
+        items={[
+          ...ITEMS,
+          { id: "models", group: "화면", label: "AI 모델", keywords: "연결" },
+        ]}
+      />,
+    );
+    const user = await openFrom(getByText);
+    await user.type(input() as HTMLInputElement, "연결");
+    expect(labels()).toEqual(["MCP 서버", "AI 모델"]);
+    expect(
+      [...document.querySelectorAll('[role="option"]')].at(-1)?.textContent,
+    ).toBe("AI 모델");
+  });
+
   test("맞는 줄이 없으면 빈 글을 보이고 Enter는 아무것도 고르지 않는다", async () => {
     const onSelect = mock((_: string) => {});
     const { getByText } = render(<Harness onSelect={onSelect} />);

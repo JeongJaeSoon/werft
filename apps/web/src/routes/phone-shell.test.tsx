@@ -93,6 +93,17 @@ describe("the phone's header line", () => {
     },
   );
 
+  test.each([
+    ["/", "현황"],
+    ["/settings/workspace/", "일반"],
+    // The installed software opens from the session rules, whose row it is.
+    ["/settings/workspace/runtime/packages", "세션 규칙"],
+  ])("%s is named by its row: %s", async (path, title) => {
+    renderAt(path, signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe(title));
+  });
+
   test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트 관리', 다른 항목은 제 이름이다", async () => {
     renderAt("/agents/new", signedIn);
     const line = await header();
@@ -390,13 +401,14 @@ describe("the phone's header line", () => {
     expect(headerTitle(line)).toBe("");
   });
 
-  test("a person's own settings page leads back to the list of the settings pages, as the workspace's does", async () => {
-    renderAt("/settings/preferences", signedIn);
+  test("my account leads back to More, where its row is", async () => {
+    renderAt("/account", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("언어·테마"));
+    await waitFor(() => expect(headerTitle(line)).toBe("내 계정"));
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/more/settings");
+    ).toBe("/more");
+    expect(main().className).toContain(H1_HIDDEN);
   });
 
   test("a screen under an item names the item's list and leads back to it; its own h1 stays in view", async () => {
@@ -452,15 +464,21 @@ describe("the phone's header line", () => {
     });
   }
 
-  test("a form under a personal settings page leads back to that page", async () => {
-    renderAt("/settings/api-keys/new", signedIn);
-    const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("API 키"));
-    expect(
-      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/settings/api-keys");
-    expect(main().className).not.toContain(H1_HIDDEN);
-  });
+  // Slack returns to the second address, still under its old name.
+  for (const path of [
+    "/account/api-keys/new",
+    "/settings/linked-accounts/slack",
+  ]) {
+    test(`${path} is under my account and leads back to it`, async () => {
+      renderAt(path, signedIn);
+      const line = await header();
+      await waitFor(() => expect(headerTitle(line)).toBe("내 계정"));
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/account");
+      expect(main().className).not.toContain(H1_HIDDEN);
+    });
+  }
 });
 
 describe("the phone's tab line", () => {

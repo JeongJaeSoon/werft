@@ -957,7 +957,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
         "Slack 계정을 연결해야 시작할 수 있습니다.",
       );
       expect(within(status).getByRole("link").getAttribute("href")).toBe(
-        "/settings/linked-accounts",
+        "/account#linked-accounts",
       );
     });
 

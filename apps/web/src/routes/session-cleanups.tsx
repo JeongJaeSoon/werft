@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ListSessionCleanupsResponse,
@@ -36,12 +36,13 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { SessionTabs, useSessionCounts } from "./sessions.tsx";
 
 export type CleanupList = "notified" | "deleted" | "deferred";
 export type SessionCleanupsSearch = { readonly tab?: CleanupList };
 
 const LISTS: readonly CleanupList[] = ["notified", "deleted", "deferred"];
-const PATH = "/settings/workspace/session-cleanups";
+const PATH = "/sessions/cleanups";
 
 type CleanupPage = ListSessionCleanupsResponse;
 type Item = CleanupPage["items"][number];
@@ -136,7 +137,7 @@ export function useDeletedCount(): number | undefined {
 const countOf = (counts: Counts, list: CleanupList) =>
   list === "deleted" ? counts.deleted + counts.purging : counts[list];
 
-/** Settings > Workspace: the sessions the cleanup of unused sessions keeps track of. */
+/** The sessions page's last tab: what the cleanup of unused sessions keeps track of. */
 export function SessionCleanupsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("session.admin_list")) {
@@ -145,7 +146,7 @@ export function SessionCleanupsScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t("sessionCleanups.title")}
+        title={t("sessionList.adminTitle")}
         description={t("sessionCleanups.description")}
       >
         <Cleanups />
@@ -157,6 +158,8 @@ export function SessionCleanupsScreen() {
 function Cleanups() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
+  const navigate = useNavigate();
+  const sessions = useSessionCounts(undefined, undefined);
   const { tab = "notified" } = sessionCleanupsSearch(
     useSearch({ strict: false }),
   );
@@ -183,7 +186,14 @@ function Cleanups() {
   const number = new Intl.NumberFormat(locale);
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
+    <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
+      <SessionTabs
+        value="cleanups"
+        counts={sessions.data}
+        onPick={(status) =>
+          void navigate({ to: "/sessions", search: status ? { status } : {} })
+        }
+      />
       <LinkTabs aria-label={t("sessionCleanups.tabs")}>
         {LISTS.map((list) => {
           const count = counts ? countOf(counts, list) : undefined;

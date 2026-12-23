@@ -16,6 +16,7 @@ import {
   Button,
   ConfirmDialog,
   CopyButton,
+  cn,
   DangerZone,
   DangerZoneRow,
   ErrorState,
@@ -60,6 +61,8 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
+import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import { type OnOutcome, SECTIONS, SlackGuest } from "./workspace-settings.tsx";
 import { SlackApps, useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
@@ -98,6 +101,7 @@ function useConfigToken() {
 function WorkspaceSlackScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const canManage = useHasPermission("workspace.manage");
+  const canSetEvents = useHasPermission("installation.settings.manage");
   const token = useConfigToken();
   const apps = useWorkspaceSlackApps();
   // A token that does not work yet hides what depends on it until the app
@@ -107,19 +111,36 @@ function WorkspaceSlackScreen() {
   const deciding = unready && apps.status === "pending";
   const tokenOnly =
     unready && apps.status === "success" && apps.data.items.length === 0;
+  const start = tokenOnly && token.data?.state === "unset";
+  const ready = !tokenOnly && !deciding;
   const guest = <SlackGuest onOutcome={setOutcome} />;
   return (
     <>
       <OutcomeLine outcome={outcome} />
-      {/* Members can only read the guest setting; it leads for them. */}
-      {canManage ? null : guest}
-      <SlackCard
-        start={tokenOnly && token.data?.state === "unset"}
-        deciding={deciding}
-        withApps={!tokenOnly && !deciding}
-        after={canManage && !tokenOnly && !deciding ? guest : null}
-        onOutcome={setOutcome}
-      />
+      <IntegrationSections
+        sections={
+          canManage
+            ? [
+                "slack",
+                "slack-token",
+                ...(token.data && !start ? (["slack-addresses"] as const) : []),
+                ...(canSetEvents ? (["slack-events"] as const) : []),
+                ...(ready ? (["slack-apps", "slack-guest"] as const) : []),
+              ]
+            : ["slack-guest", "slack"]
+        }
+        danger={token.data?.configured ? "slack-danger" : null}
+      >
+        {/* Members can only read the guest setting; it leads for them. */}
+        {canManage ? null : guest}
+        <SlackCard
+          start={start}
+          deciding={deciding}
+          withApps={ready}
+          after={canManage && ready ? guest : null}
+          onOutcome={setOutcome}
+        />
+      </IntegrationSections>
     </>
   );
 }
@@ -337,6 +358,7 @@ function SlackCard({
       {start ? (
         // No list yet: the call to action lives in the section's empty box.
         <SettingsSection
+          {...sectionTarget("slack-token")}
           titleAs="h3"
           titleRef={tokenHeadingRef}
           title={t("workspace.tokenSection")}
@@ -360,6 +382,7 @@ function SlackCard({
       ) : (
         <>
           <SettingsSection
+            {...sectionTarget("slack-token")}
             titleAs="h3"
             titleRef={tokenHeadingRef}
             title={t("workspace.tokenSection")}
@@ -417,7 +440,11 @@ function SlackCard({
   );
 
   const card = (
-    <section aria-labelledby={titleId} className={SECTIONS}>
+    <section
+      {...sectionTarget("slack")}
+      aria-labelledby={titleId}
+      className={cn(SECTION_TARGET, SECTIONS)}
+    >
       <IntegrationHeader
         icon={SlackTileMark}
         title="Slack"
@@ -433,7 +460,10 @@ function SlackCard({
       {card}
       {after}
       {canManage && summary?.configured ? (
-        <DangerZone title={t("workspace.danger")}>
+        <DangerZone
+          {...sectionTarget("slack-danger")}
+          title={t("workspace.danger")}
+        >
           <DangerZoneRow
             title={t("workspace.tokenDelete")}
             description={t("workspace.tokenDeleteHint")}
@@ -471,6 +501,7 @@ function SlackAddresses({
   const { t } = useI18n();
   return (
     <SettingsSection
+      {...sectionTarget("slack-addresses")}
       titleAs="h3"
       title={t("workspace.addressesTitle")}
       description={t("workspace.addressesHint")}

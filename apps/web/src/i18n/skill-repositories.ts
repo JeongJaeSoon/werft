@@ -205,7 +205,7 @@ export const skillRepositoriesJa = {
   "skills.repos.addDialog.badAddress":
     "リポジトリは owner/name または https://github.com/owner/name の形式で入力します。",
   "skills.repos.refused.no_installation":
-    "このワークスペースの GitHub App がどこにもインストールされていないため、GitHub を読めません。設定 > 接続・ツール > アプリ連携 > GitHub で作成者ロールの App をアカウントまたは組織のいずれかにインストールしてから、もう一度追加します。追加するリポジトリにインストールする必要はありません。",
+    "このワークスペースの GitHub App がどこにもインストールされていないため、GitHub を読めません。設定 > 連携・ツール > アプリ連携 > GitHub で作成者ロールの App をアカウントまたは組織のいずれかにインストールしてから、もう一度追加します。追加するリポジトリにインストールする必要はありません。",
   "skills.repos.refused.repository_not_reachable":
     "このアドレスのリポジトリを読めませんでした。非公開リポジトリなら、Werft GitHub App がそのリポジトリにインストールされている必要があります。GitHub で App のインストールにこのリポジトリを加えてから、もう一度追加します。公開リポジトリなら owner と名前を確認します。",
   "skills.repos.refused.repository_not_found":

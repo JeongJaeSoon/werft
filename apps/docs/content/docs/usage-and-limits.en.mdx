@@ -1,21 +1,21 @@
 ---
 title: "Usage and limits"
-description: Manage agent monthly budgets and installation execution settings, read usage and queue metrics, and handle budget stops.
+description: Manage agent monthly budgets and installation session rules, read usage and queue metrics, and handle budget stops.
 ---
 
-This page explains how workspace admins and members inspect model usage and execution queues, configure agent monthly budgets and installation execution settings, and handle budget-exceeded stops.
+This page explains how workspace admins and members inspect model usage and execution queues, configure agent monthly budgets and installation session rules, and handle budget-exceeded stops.
 
-Model usage is controlled at two layers: **Execution settings** limit the cost and tokens of a single session, and each agent's **Monthly budget** sets how much that agent may spend in a month, in US dollars. All costs shown on this page are price-table estimates rather than bills.
+Model usage is controlled at two layers: **Session rules** limit the cost and tokens of a single session, and each agent's **Monthly budget** sets how much that agent may spend in a month, in US dollars. All costs shown on this page are price-table estimates rather than bills.
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
 | Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
-| Execution settings | **Workspace settings** › **Execution settings** (`/settings/workspace/limits`) | Admins only |
+| Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
 | Execution queue | **Usage** › **Overview** (`/operations`) | Admins with whole-installation usage access only |
 | Usage | **Usage** › **Usage** (`/operations/usage`) | Members see their own; admins see whole installation too |
 | Active limits | **Usage** › **Limits** (`/operations/limits`) | Members see their sessions; admins see whole installation |
 
-On the settings pages the sidebar lists the pages in the groups **Workspace**, **Connections & tools** and **Personal settings**; the pages carry no list of their own. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`; a member sees only the pages a member can read), and the **Back to Admin** row at the foot leads back to More. The back button of a workspace settings page and of a personal settings page both return to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page.
+Only admins see the workspace settings. The sidebar lists them in the groups **Organization**, **Connections & tools** and **System**. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`), and the **Back to Admin** row at the foot leads back to More. The back button of a settings page returns to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page. Everyone manages their language, linked accounts, signed-in devices and personal API keys under **My account** (`/account`) in the account menu.
 
 ## Set an agent's monthly budget
 
@@ -23,7 +23,7 @@ Every agent has a monthly budget. It is $0 until an admin sets one, and **an age
 
 The person who called the agent is told why it does not run and who can set a budget. In a Slack channel, only that person sees the message. Guests, and anyone in a channel shared with another organization, see only "Not available right now." The API answers `409 AGENT_NOT_RUNNABLE` with `details.reason_code: agent_budget_zero`. A routine skips that run, and the skip does not count as a consecutive failure.
 
-All of the agent's model calls count against its budget. Months follow the **Budget month time zone** in **Execution settings** (UTC by default).
+All of the agent's model calls count against its budget. Months follow the **Budget month time zone** in **Session rules** (UTC by default).
 
 | Budget used | What stops |
 | --- | --- |
@@ -55,11 +55,11 @@ Token counts are shown for information and stop nothing.
 
 Admins can read every agent's budget at once with `GET /v1/agent-budgets`, drafts included, up to 100 agents per page. Each agent comes with its managing team and `days`, the amount taken from the budget on each day of this month. The days add up to `spent`.
 
-## Configure execution settings
+## Configure session rules
 
-**Execution settings** (`/settings/workspace/limits`) apply across every workspace in the installation and are accessible to admins only.
+**Session rules** (`/settings/workspace/limits`) apply across every workspace in the installation and are accessible to admins only.
 
-1. Open **Workspace settings > Execution settings** in the sidebar.
+1. Open **Settings > System > Session rules** in the sidebar.
 2. Adjust values or click **Use the default** on any field.
 3. Save to send changed fields atomically—if any field is rejected, nothing changes.
 
@@ -142,7 +142,7 @@ When a spent budget ends a worker that still has background commands running, it
 
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
-| Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Execution settings** (applies on next worker assignment) |
+| Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Session rules** (applies on next worker assignment) |
 | Agent monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: agent` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises the agent's **Monthly budget** |
 | Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if the agent budget is affected, lifts 1st of next month in the budget month time zone) |
 

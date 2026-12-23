@@ -254,7 +254,7 @@ describe("모델 연결", () => {
   test("the owner sees imported and console connections alike, and what each may do", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     const imported = rowOf(table, "anthropic");
     expect(imported.textContent).toContain("••••wxyz");
     expect(imported.textContent).toContain("claude-sonnet-5");
@@ -315,7 +315,7 @@ describe("모델 연결", () => {
 
   test("a narrow table keeps every row's actions and puts the state beside the id", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     expectNarrowActions(table);
     const id = within(rowOf(table, "fresh")).getAllByRole("cell")[0];
     expect(id?.textContent).toContain("값 필요");
@@ -409,7 +409,7 @@ describe("모델 연결", () => {
           endpoint_defaults: {},
         }),
     });
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.length).toBe(1);
     expect(rows[0]?.textContent?.startsWith("anthropic")).toBe(true);
@@ -434,7 +434,7 @@ describe("모델 연결", () => {
         json(200, CHANGE("console-key")),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     await choose(user, table, "console-key", "console-key의 API 키 설정");
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("값"), "rotated-key");
@@ -469,7 +469,7 @@ describe("모델 연결", () => {
         json(200, CHANGE("console-key")),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     await choose(user, table, "console-key", "console-key의 API 키 설정");
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("값"), "rotated-key");
@@ -560,7 +560,7 @@ describe("모델 연결", () => {
     const openModels = async (id = "console-key") => {
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       await choose(user, table, id, `${id}의 모델 목록`);
       return { user, dialog: await screen.findByRole("dialog") };
@@ -869,7 +869,7 @@ describe("모델 연결", () => {
       );
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       // Nothing is read for a table nobody is disabling from.
       expect(impactCalls(rendered.api.calls)).toEqual([]);
@@ -1053,7 +1053,7 @@ describe("모델 연결", () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       const off = within(rowOf(table, "off-key"));
       // As in the members table: no row button beside the ⋯ menu.
@@ -1098,7 +1098,7 @@ describe("모델 연결", () => {
       });
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       const menu = await openMenu(user, table, "off-empty");
       expect(menuLabels(menu)).toEqual([
@@ -1110,7 +1110,7 @@ describe("모델 연결", () => {
     test("every cell holds one line, as the members table's do, and the credential kind sits in its column", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       expect(
         within(table)
@@ -1139,7 +1139,7 @@ describe("모델 연결", () => {
     test("only the disabled row takes the muted fill", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       const classes = (id: string) => rowOf(table, id).className.split(" ");
       expect(classes("off-key").includes("bg-hover")).toBe(true);
@@ -1155,7 +1155,7 @@ describe("모델 연결", () => {
       );
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       await choose(user, table, "off-key", "off-key 다시 켜기");
       const confirm = await screen.findByRole("dialog");
@@ -1202,7 +1202,7 @@ describe("모델 연결", () => {
       });
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       await choose(user, table, "off-key", "off-key 다시 켜기");
       await user.click(
@@ -1249,7 +1249,7 @@ describe("모델 연결", () => {
         );
         const user = await setupUser();
         const table = await screen.findByRole("table", {
-          name: "모델 프로바이더",
+          name: "AI 모델",
         });
         await choose(user, table, "off-key", "off-key 다시 켜기");
         await user.click(
@@ -1278,7 +1278,7 @@ describe("모델 연결", () => {
       );
       const user = await setupUser();
       const table = await screen.findByRole("table", {
-        name: "모델 프로바이더",
+        name: "AI 모델",
       });
       await choose(user, table, "off-key", "off-key 다시 켜기");
       await user.click(
@@ -1328,7 +1328,7 @@ describe("모델 연결", () => {
   test("replacing a key stays off while the field is empty", async () => {
     const { api } = renderAt(CONNECTIONS_PAGE, routes());
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     await choose(user, table, "console-key", "console-key의 API 키 설정");
     const dialog = await screen.findByRole("dialog");
     const save = within(dialog).getByRole("button", { name: "저장" });
@@ -1339,7 +1339,7 @@ describe("모델 연결", () => {
 
   test("the result line is a live region before the first result arrives", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
-    await screen.findByRole("table", { name: "모델 프로바이더" });
+    await screen.findByRole("table", { name: "AI 모델" });
     expect(emptyLiveRegions()).toHaveLength(1);
   });
 
@@ -1350,7 +1350,7 @@ describe("모델 연결", () => {
         json(200, CHANGE("console-key")),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     await expectNoticeInStandingRegion(
       table,
       async () => {
@@ -1426,21 +1426,17 @@ describe("설정의 모델 연결", () => {
     const { api } = renderAt("/settings/workspace", routes());
     const user = await setupUser();
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await user.click(
-      await within(nav).findByRole("link", { name: "모델 프로바이더" }),
-    );
+    await user.click(await within(nav).findByRole("link", { name: "AI 모델" }));
 
-    const table = await screen.findByRole("table", { name: "모델 프로바이더" });
+    const table = await screen.findByRole("table", { name: "AI 모델" });
     // One h1 for the page; the table's own head is not a second heading.
     expect(
-      screen
-        .getAllByRole("heading", { name: "모델 프로바이더" })
-        .map((h) => h.tagName),
+      screen.getAllByRole("heading", { name: "AI 모델" }).map((h) => h.tagName),
     ).toEqual(["H1"]);
     expect(rowOf(table, "anthropic").textContent).toContain("claude-sonnet-5");
     expect(
       within(screen.getByRole("navigation", { name: "주요 메뉴" }))
-        .getByRole("link", { name: "모델 프로바이더" })
+        .getByRole("link", { name: "AI 모델" })
         .getAttribute("aria-current"),
     ).toBe("page");
 
@@ -1460,9 +1456,9 @@ describe("설정의 모델 연결", () => {
       const { api } = renderAt(CONNECTIONS_PAGE, routes(me(undefined, role)));
       await screen.findByText("이 화면을 볼 권한이 없습니다");
       const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-      await within(nav).findByRole("link", { name: "성과 규칙" });
+      await within(nav).findByRole("link", { name: "성과" });
       expect(
-        within(nav).queryByRole("link", { name: "모델 프로바이더" }) === null,
+        within(nav).queryByRole("link", { name: "AI 모델" }) === null,
       ).toBe(true);
       expect(screen.queryByRole("button", { name: "연결 추가" }) === null).toBe(
         true,
