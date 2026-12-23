@@ -5,7 +5,7 @@ description: 저장소 지정·생략, 미리보기 세션, Idempotency-Key, 목
 
 SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미리보기 조건에 맞춰 세션을 시작하고 조회·공유하는 방법을 안내한다.
 
-세션은 에이전트의 활성 release로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 `WERFT_AGENT_RELEASE_ID` 환경 변수를 사용한다([에이전트 만들기와 설정](/agents/create)).
+세션은 에이전트의 지금 설정, 곧 마지막으로 저장한 설정으로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 에이전트 ID를 담은 `WERFT_AGENT_ID` 환경 변수를 사용한다([에이전트 만들기와 설정](/agents/create)).
 
 <Callout>
 예제의 `GATE-SPEC {…}` 문자열은 [개발용 서버](/run-server/dev-server)의 fake 모델이 읽는 대본이다. 실제 모델로 띄운 서버에서는 일반 지시 문장을 보낸다.
@@ -28,7 +28,7 @@ SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미
 
 ```ts
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"start","steps":[],"final":"started"}',
 });
@@ -55,7 +55,7 @@ created=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"start","steps":[],"final":"started"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')")
+    '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')")
 echo "$created" | jq .
 SID=$(echo "$created" | jq -r .session_id)
 ```
@@ -77,14 +77,14 @@ SID=$(echo "$created" | jq -r .session_id)
 
 | 필드 | 필수 | 설명 |
 | --- | --- | --- |
-| `agent_release_id` | 예 | 대상 에이전트를 식별하는 release ID |
+| `agent_id` | 예 | 대상 에이전트의 ID (미리보기만 [다른 필드](#미리보기)를 쓴다) |
 | `message` | 예 | 첫 턴 입력 (UTF-8 최대 32,768바이트) |
 | `repository_id` | 아니요 | 카탈로그의 저장소 ID (생략 시 저장소 없이 시작) |
-| `model` | 아니요 | 연결이 제공하는 모델 ID (생략 시 release 카드의 모델) |
+| `model` | 아니요 | 연결이 제공하는 모델 ID (생략 시 에이전트 카드의 모델) |
 | `title` | 아니요 | 세션 제목 (생략 시 첫 `message`에서 자동 생성) |
 | `preview` | 아니요 | `true`면 게시 전 미리보기 세션 생성 (웹 로그인 전용) |
 
-`agent_release_id`는 에이전트를 가리키는 식별자이며, 일반 세션은 옛 release ID를 보내더라도 항상 에이전트의 현재 활성 release로 시작한다([세션에 묶기](/agents/create#세션에-묶기)). 실제로 사용된 release는 세션 상세의 `agent`(`release_label`, `release_version_no`, `release_is_active`)에서 확인한다. 연결이 꺼졌거나 모델이 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
+일반 세션은 항상 에이전트의 지금 설정으로 시작한다([세션에 묶기](/agents/create#세션에-묶기)). 지금 설정으로 돌고 있는지는 세션 상세의 `agent.release_is_active`에서 확인한다. 연결이 꺼졌거나 모델이 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
 
 ## 저장소 없이 시작하기 [#without-repository]
 
@@ -95,7 +95,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ```ts
 const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   message: 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}',
 });
 console.log(created.status);
@@ -117,7 +117,7 @@ NOREPO=$(curl -sS "$API/v1/sessions" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg m 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, message: $m}')" | jq -r .session_id)
+    '{agent_id: env.WERFT_AGENT_ID, message: $m}')" | jq -r .session_id)
 curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{repository_id, repository}'
 ```
 
@@ -128,13 +128,14 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 </Tab>
 </Tabs>
 
-시작 저장소가 없으면 저장소의 `CLAUDE.md`를 읽지 않고, 저장소를 붙이지 않은 상태에서 [push 요청](/approvals/request)을 보내면 `409 PUSH_SOURCE_MISSING`이다. 저장소 없는 세션에서 남길 결과물은 작업 공간 루트의 `out/` 아래에 두면 checkpoint가 산출물로 수집한다. 저장소 없는 세션의 checkpoint는 의존성·캐시 폴더(`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`)를 어느 깊이에 있든 담지 않고, 빌드 출력 폴더(`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`)는 작업 공간 맨 위에 있을 때만 담지 않는다. 그래서 다른 worker에서 복원하면 이 폴더가 없으므로 의존성을 다시 설치하고 다시 빌드해야 한다. `src/build/`처럼 더 깊은 곳의 같은 이름 폴더는 그대로 담는다. GitHub 설정이 없는 에이전트가 release에 저장소를 고정해 둔 경우에만 생략 시 그 저장소로 시작한다.
+시작 저장소가 없으면 저장소의 `CLAUDE.md`를 읽지 않고, 저장소를 붙이지 않은 상태에서 [push 요청](/approvals/request)을 보내면 `409 PUSH_SOURCE_MISSING`이다. 저장소 없는 세션에서 남길 결과물은 작업 공간 루트의 `out/` 아래에 두면 checkpoint가 산출물로 수집한다. 저장소 없는 세션의 checkpoint는 의존성·캐시 폴더(`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`)를 어느 깊이에 있든 담지 않고, 빌드 출력 폴더(`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`)는 작업 공간 맨 위에 있을 때만 담지 않는다. 그래서 다른 worker에서 복원하면 이 폴더가 없으므로 의존성을 다시 설치하고 다시 빌드해야 한다. `src/build/`처럼 더 깊은 곳의 같은 이름 폴더는 그대로 담는다. GitHub 설정이 없는 에이전트가 설정에 저장소를 고정해 둔 경우에만 생략 시 그 저장소로 시작한다.
 
 ## 미리보기
 
-에이전트 관리자는 release를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)).
+에이전트 관리자는 에이전트를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)). 시험할 설정은 `agent_id` 대신 `agent_release_id`에 저장한 설정의 ID를 넣어 정한다.
 
-- **보낸 release에 고정**: 한 번도 활성화하지 않은 release로도 시작하며, 일반 세션과 달리 활성 release가 바뀌어도 턴 경계에서 따라가지 않는다.
+- **게시 전에만**: 게시한 에이전트는 저장한 설정을 바로 쓰므로 `400 BAD_REQUEST`(`reason_code: agent_published`)로 거절된다. `preview`를 빼고 일반 세션을 시작한다.
+- **보낸 설정에 고정**: 게시 전에 저장한 설정으로 시작하며, 일반 세션과 달리 지금 설정이 바뀌어도 턴 경계에서 따라가지 않는다.
 - **웹 로그인 관리자 전용**: API 키나 Slack에서 보내면 `400 BAD_REQUEST`(`reason_code: preview_web_only`)다. 에이전트 바깥쪽 사람은 `404`, 읽기만 가능한 사람은 `403 FORBIDDEN`(`reason_code: role`)을 받는다.
 - **본인 전용·실행 중 권한 재검사**: 만든 사람에게만 보이며 공유를 넓힐 수 없다(`409 REVISION_CONFLICT`, `reason_code: preview_session`). 후속 메시지·재개·대기 요청 응답 시점에도 현재 관리자인지 다시 확인한다.
 - **실제 실행·성과 제외**: 동일한 도구와 권한으로 실행되고 비용에 포함되지만 성과 집계에서는 빠진다. 세션 응답의 `preview`가 `true`다.
@@ -150,7 +151,7 @@ SDK는 호출마다 키를 자동 생성해 재시도에 재사용한다. 프로
 
 ```ts
 const params = {
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  agent_id: process.env.WERFT_AGENT_ID ?? "",
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}',
 };
@@ -170,7 +171,7 @@ same session
 ```bash
 IDEM=$(uuidgen)
 BODY=$(jq -nc --arg m 'GATE-SPEC {"id":"retry","steps":[],"final":"once"}' \
-  '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')
+  '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')
 first=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $IDEM" -d "$BODY")
 second=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
@@ -233,7 +234,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 특정 에이전트의 세션만 필터링 |
 | `last_turn_cut_off` | `status=idle`과 함께 쓰면 lease 유실 중단 세션(`true`)·정상 대기(`false`) 구분 |
 
-`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용. 로그인 쿠키 `$WERFT_COOKIE`로 부르며, API 키는 `403` `web_session_required`로 거절된다. 쿠키를 받는 예는 [API 가이드](/reference/api-guide#before-you-start)의 시작하기 전에). 목록과 같은 `status`·`admission_state`·`relation`·`agent_id`·`q` 거르개를 받아 그 조건의 수를 준다. 워크스페이스의 모든 세션을 볼 수 있는 관리자의 응답에는 `out_of_view`도 들어, 호출자가 읽을 수 없어 `counts`에서 빠진 세션을 같은 거르개로 상태별로 센다. 숫자만 담으며, `q`를 보내면 없다. 콘솔 세션 목록의 **전체**·**쉬는 중**·**중단됨**·**멈춤**·**실패** 탭은 수가 1,000개를 넘으면 `1,000+`로 보인다. 각 세션의 `agent`는 에이전트·release 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크, `slack_channel`은 Slack 시작 채널의 `name`·`is_private`를 담는다([비공개 채널 이름이 보이는 범위](/integrations/slack)). `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
+`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용. 로그인 쿠키 `$WERFT_COOKIE`로 부르며, API 키는 `403` `web_session_required`로 거절된다. 쿠키를 받는 예는 [API 가이드](/reference/api-guide#before-you-start)의 시작하기 전에). 목록과 같은 `status`·`admission_state`·`relation`·`agent_id`·`q` 거르개를 받아 그 조건의 수를 준다. 워크스페이스의 모든 세션을 볼 수 있는 관리자의 응답에는 `out_of_view`도 들어, 호출자가 읽을 수 없어 `counts`에서 빠진 세션을 같은 거르개로 상태별로 센다. 숫자만 담으며, `q`를 보내면 없다. 콘솔 세션 목록의 **전체**·**쉬는 중**·**중단됨**·**멈춤**·**실패** 탭은 수가 1,000개를 넘으면 `1,000+`로 보인다. 각 세션의 `agent`는 에이전트와 그 세션이 쓰는 설정의 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크, `slack_channel`은 Slack 시작 채널의 `name`·`is_private`를 담는다([비공개 채널 이름이 보이는 범위](/integrations/slack)). `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
 
 관리 쪽 **세션 관리** 화면(`/sessions`)은 이 목록을 표로 보인다. 열은 제목·에이전트·상태·요청자·시작한 곳·ID·시작·걸린 시간·비용 순이고, 상태는 점과 글(답변 대기는 경과 시간, 쉬는 세션은 복구 필요 같은 부가 글 포함)로 적는다. 시작한 곳은 `channel`의 종류(Slack·웹 콘솔·API)만 보인다. 걸린 시간은 끝난 turn의 합이다. 진행 중인 세션은 "13분 · 진행 중"처럼 그 합에 "진행 중"을 붙이고(폭이 좁으면 합만 보이며 마우스를 올리면 "지금 도는 turn은 빠짐"이 뜬다), 끝난 turn이 없는 쉬는 세션은 "—"이며, 답변을 기다리는 세션은 "끝나지 않음"이고, 표 아래 줄은 이 쪽 세션 수와 이 쪽 비용 합계를 보인다. 모든 세션을 볼 수 있는 관리자에게는 열린 세션 줄 끝에 회색 **관리자 종료** 아이콘 단추가 선다([관리자 종료](/sessions/lifecycle)). 폭이 좁은 화면(폰)에서는 줄마다 제목 아래에 "상태 · 에이전트 · 요청자" 한 줄만 보이고, 종료 단추와 비용 합계는 옆에 남는다.
 
@@ -293,7 +294,7 @@ import { isApiError } from "@werft-ai/sdk";
 
 try {
   await werft.sessions.create({
-    agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+    agent_id: process.env.WERFT_AGENT_ID ?? "",
     repository_id: "sample-app",
     model: "claude-opus-9",
     message: "hello",
@@ -325,9 +326,9 @@ try {
 | 401 | API 키 누락·오류·폐기 |
 | 403 | `sessions:write` 스코프 부족 |
 | 403 `GITHUB_REFUSED` | `repository_id`가 허용 저장소 또는 워크스페이스 상한 밖(`reason_code: repository_not_allowed`) |
-| 404 | release 없음 또는 접근 권한 없는 에이전트 |
+| 404 | 에이전트 없음, 게시 전 에이전트 또는 접근 권한 없는 에이전트 |
 | 409 `IDEMPOTENCY_CONFLICT` | 같은 `Idempotency-Key`에 다른 요청 본문 |
-| 409 `RELEASE_SPEC_UNAVAILABLE` | release 연결이 비활성이거나 모델이 연결 목록에서 제거됨 |
+| 409 `RELEASE_SPEC_UNAVAILABLE` | 에이전트가 쓰는 연결이 비활성이거나 모델이 연결 목록에서 제거됨 |
 | 413 | 메시지 32,768바이트 초과(저장 공간을 넘으면 `STORAGE_LIMIT_EXCEEDED`) |
 | 422 `UNSUPPORTED_CAPABILITY` | 카탈로그에 없는 저장소, 연결 미지원 모델, worker 이미지 미지원 런타임 |
 

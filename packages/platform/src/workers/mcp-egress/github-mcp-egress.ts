@@ -47,7 +47,7 @@ export function githubMcpEgress(deps: {
       if (state === null || state.github === null) {
         return {
           kind: "refused",
-          message: "The session's release carries no GitHub settings",
+          message: "This session has no GitHub settings",
         };
       }
       // Under the agent's settings the server refuses each call: a session's
@@ -78,7 +78,7 @@ export function githubMcpEgress(deps: {
             (tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`,
           ),
         },
-        toolRefused: "The release does not expose this GitHub tool",
+        toolRefused: "The agent's settings do not offer this GitHub tool",
       };
     },
     grantKey: deps.grantKey,

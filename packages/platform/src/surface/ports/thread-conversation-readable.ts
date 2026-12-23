@@ -10,11 +10,18 @@ export type AgentThread = {
  * Where the agent's conversation in a thread with no work stands. `turn`: a
  * turn of its topic out answering, or the oldest one waiting its turn and
  * for how many seconds; null when none is either, or the thread has no
- * topic. `muted`: `!mute` keeps its answers out of the thread.
+ * topic. `muted`: `!mute` keeps its answers out of the thread. Of that turn,
+ * `retrying`: the run it is on, where an earlier one failed; `late`: a
+ * mention still waiting `MENTION_TURN_LATE_LINE_MS` after it came in.
  */
 export interface ThreadConversationReadable {
   conversationOf(thread: AgentThread): Promise<{
-    turn: { state: "answering" } | { state: "waiting"; seconds: number } | null;
+    turn:
+      | ({ retrying?: number } & (
+          | { state: "answering" }
+          | { state: "waiting"; seconds: number; late?: true }
+        ))
+      | null;
     muted: boolean;
   }>;
 }

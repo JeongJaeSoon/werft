@@ -138,7 +138,7 @@ export async function resolveAgentRelease(
         ?.kind === "codex_app_server";
     throw new SessionServiceError(
       "RELEASE_SPEC_UNAVAILABLE",
-      `Connection ${connectionId} of this release is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; release the version again on an enabled connection`,
+      `Connection ${connectionId} of these settings is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; choose an enabled connection in the agent's settings and save`,
       undefined,
       { reason_code: "connection_missing", connection_id: connectionId },
     );
@@ -152,7 +152,7 @@ export async function resolveAgentRelease(
   if (model !== undefined && !connectionModels(connection).includes(model)) {
     throw new SessionServiceError(
       "RELEASE_SPEC_UNAVAILABLE",
-      `Model ${model} of this release was taken off the model list of connection ${connectionId}; release the version again on a model the connection offers`,
+      `Model ${model} of these settings was taken off the model list of connection ${connectionId}; choose a model the connection offers in the agent's settings and save`,
       undefined,
       { reason_code: "model_removed", connection_id: connectionId },
     );
@@ -167,7 +167,7 @@ export async function resolveAgentRelease(
 function removedRuntime(connectionId: string): SessionServiceError {
   return new SessionServiceError(
     "RELEASE_SPEC_UNAVAILABLE",
-    `Connection ${connectionId} of this release ran a runtime this build does not run; release the version again on an enabled connection`,
+    `Connection ${connectionId} of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save`,
     undefined,
     { reason_code: "connection_missing", connection_id: connectionId },
   );
@@ -183,7 +183,7 @@ export function releaseUnreadable(
 ): SessionServiceError {
   return new SessionServiceError(
     "RELEASE_SPEC_UNAVAILABLE",
-    `Release ${unreadable.id} was stored by a newer build and this build cannot read it; upgrade to a newer build, or activate another release`,
+    `The agent's settings (${unreadable.id}) were stored by a newer build and this build cannot read them; upgrade to a newer build, or restore earlier settings from the agent's change history`,
     undefined,
     {
       reason_code: "release_unreadable",
@@ -394,7 +394,7 @@ export function createAgentService(deps: {
   const githubSettingsOwned = () =>
     new SessionServiceError(
       "ALREADY_EXISTS",
-      "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not in a release",
+      "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
       undefined,
       { field: "github", reason_code: "github_settings_exist" },
     );
@@ -507,7 +507,7 @@ export function createAgentService(deps: {
     if (!built.ok) {
       throw new SessionServiceError(
         "UNSUPPORTED_CAPABILITY",
-        `The release's spec cannot be made: ${built.message}`,
+        `The agent cannot run on these settings: ${built.message}`,
         undefined,
         { reason_code: "spec_invalid" },
       );
@@ -823,6 +823,17 @@ export function createAgentService(deps: {
       const record = await store.get(caller.ownerId, agentId);
       if (!record) throw NOT_FOUND();
       // Before any write.
+      if (
+        fields.activate === false &&
+        record.agent.active_release_id !== null
+      ) {
+        throw new SessionServiceError(
+          "BAD_REQUEST",
+          "This agent is published, so saved settings apply at once; leave out `activate: false`",
+          undefined,
+          { reason_code: "agent_published" },
+        );
+      }
       if (fields.security_level !== undefined) {
         assertLevelAvailable(
           deps.installedIsolation?.(),

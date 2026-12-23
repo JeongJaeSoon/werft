@@ -386,7 +386,7 @@ const ROWS: Row[] = [
     { outcome: "not_runnable", reason: "release_unapproved" },
     error(
       "AGENT_NOT_RUNNABLE",
-      "This release was never approved; activate it before starting a session on it",
+      "This agent is not published yet; publish it before starting a session",
       409,
       {
         reason_code: "release_unapproved",
