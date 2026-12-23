@@ -9460,7 +9460,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.
              * @default null
              */
             routine_source: ({
@@ -9473,6 +9473,8 @@ export interface components {
                 /** @constant */
                 withheld: true;
             }) | null;
+            /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
+            routine_deleted?: boolean;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -9617,6 +9619,14 @@ export interface components {
                 state: "next" | "paused";
                 /** Format: date-time */
                 at: string;
+                /** @description When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field. */
+                set_at?: string | null;
+                /** @description The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field. */
+                asked_by?: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
             admin_termination?: {
@@ -9646,7 +9656,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.
              * @default null
              */
             routine_source: ({
@@ -9659,6 +9669,8 @@ export interface components {
                 /** @constant */
                 withheld: true;
             }) | null;
+            /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
+            routine_deleted?: boolean;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -9817,6 +9829,14 @@ export interface components {
                 state: "next" | "paused";
                 /** Format: date-time */
                 at: string;
+                /** @description When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field. */
+                set_at?: string | null;
+                /** @description The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field. */
+                asked_by?: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
             } | null;
             /** @description When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field. */
             admin_termination?: {
@@ -9869,6 +9889,8 @@ export interface components {
                 closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
                 /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
                 closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
+                /** @description When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server. */
+                closed_at?: string | null;
             } | null;
             /** @description The current attempt's workspace limit classification, recorded by the worker as a system event. Hard is storage enforcement, soft is best effort, unknown is unverified. Absent when no classification was recorded or on older servers; absence means unknown on both axes. This is not usage or an exceedance count. */
             workspace_limit_mode?: {
@@ -10098,6 +10120,21 @@ export interface components {
                 carried: boolean;
             } | null;
             /**
+             * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
+             * @default null
+             */
+            routine: ({
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | {
+                /** @constant */
+                deleted: true;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
+            /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
              * @default null
              */
@@ -10203,6 +10240,21 @@ export interface components {
                 auth_method: string | null;
                 carried: boolean;
             } | null;
+            /**
+             * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
+             * @default null
+             */
+            routine: ({
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | {
+                /** @constant */
+                deleted: true;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
             /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
              * @default null

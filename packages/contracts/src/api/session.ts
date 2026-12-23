@@ -433,6 +433,19 @@ export const SESSION_WAKEUP_STATE_VALUES = ["next", "paused"] as const;
 export const sessionWakeupSchema = z.object({
   state: z.enum(SESSION_WAKEUP_STATE_VALUES),
   at: timestampSchema,
+  set_at: timestampSchema.nullable().optional().meta({
+    description:
+      "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
+  }),
+  asked_by: z
+    .object({ user_id: z.uuid(), display_name: z.string() })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
+    }),
 });
 export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
@@ -552,8 +565,12 @@ export const sessionSummarySchema = z.object({
     .optional()
     .meta({
       description:
-        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.",
     }),
+  routine_deleted: z.boolean().optional().meta({
+    description:
+      "True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise.",
+  }),
   // Defaults so a reader ahead of its server, during a rollout, reads a
   // summary from before titles as having none.
   title: z
@@ -769,6 +786,10 @@ export const sessionTaskSchema = z.object({
   closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
     description:
       "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+  }),
+  closed_at: timestampSchema.nullable().optional().meta({
+    description:
+      "When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server.",
   }),
 });
 export type SessionTask = z.infer<typeof sessionTaskSchema>;

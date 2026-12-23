@@ -27,6 +27,7 @@ const turn = (
   channel: "slack",
   created_by: null,
   requester: null,
+  routine: null,
   slack_permalink: null,
   slack_channel: null,
   source_deleted_at,
