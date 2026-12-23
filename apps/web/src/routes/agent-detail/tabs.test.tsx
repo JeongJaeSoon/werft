@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { MAIN_CONTENT_ID } from "../../components/main.tsx";
 import {
   AGENT_ID,
   agentServer,
@@ -320,13 +321,13 @@ describe("에이전트 상세 탭", () => {
   }
 
   /**
-   * Counts how often the old address's section is scrolled to. The panel's
+   * Counts how often the old address's section is scrolled to. The page's
    * size changes, told by hand: the DOM here lays nothing out. Timers set for
    * `LANDING_MS` are held, so a test decides when the landing time is over.
    */
   function watchLanding() {
     const scrolled: string[] = [];
-    const panels: { grow: () => void; live: boolean }[] = [];
+    const pages: { grow: () => void; live: boolean }[] = [];
     const timeUps: { delay: number; fire: () => void }[] = [];
     const scroll = Element.prototype.scrollIntoView;
     const Observer = globalThis.ResizeObserver;
@@ -343,7 +344,7 @@ describe("에이전트 상세 탭", () => {
         };
       }
       observe(target: Element) {
-        if (target.getAttribute("role") === "tabpanel") panels.push(this.watch);
+        if (target.id === MAIN_CONTENT_ID) pages.push(this.watch);
       }
       unobserve() {}
       disconnect() {
@@ -362,7 +363,7 @@ describe("에이전트 상세 탭", () => {
     return {
       landings: () => scrolled.filter((id) => id === "set-release").length,
       grow: () => {
-        for (const panel of panels) if (panel.live) panel.grow();
+        for (const page of pages) if (page.live) page.grow();
       },
       timeUps,
       restore: () => {
@@ -373,7 +374,7 @@ describe("에이전트 상세 탭", () => {
     };
   }
 
-  test("옛 주소의 구역은 위쪽이 늦게 채워져 패널이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
+  test("옛 주소의 구역은 위쪽이 늦게 채워져 쪽이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
     const { landings, grow, restore } = watchLanding();
     try {
       renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
@@ -388,7 +389,7 @@ describe("에이전트 상세 탭", () => {
     }
   });
 
-  test("옛 주소의 구역은 10초가 지나면 패널이 더 자라도 다시 가지 않는다", async () => {
+  test("옛 주소의 구역은 10초가 지나면 쪽이 더 자라도 다시 가지 않는다", async () => {
     const { landings, grow, timeUps, restore } = watchLanding();
     try {
       renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });

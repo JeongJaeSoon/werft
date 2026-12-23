@@ -32,6 +32,7 @@ function turn(
     channel: "web",
     created_by: null,
     requester: null,
+    routine: null,
     slack_permalink: null,
     slack_channel: null,
     source_deleted_at: null,
@@ -427,6 +428,18 @@ describe("readSessionSteps", () => {
     expect(sessionsJa["session.steps.state.moved_on"]).toBe(
       "サーバー停止のため別のサーバーで継続",
     );
+  });
+
+  test("a drained turn nothing carried on reads as stopped", () => {
+    const steps = read({
+      turns: [
+        turn("1", "interrupted", {
+          ended_at: AT,
+          terminal_reason: "worker_drained",
+        }),
+      ],
+    });
+    expect(steps.steps.map((step) => step.state)).toEqual(["stopped"]);
   });
 
   test("a turn stopped to give its slot up, or by a person, still reads as stopped", () => {

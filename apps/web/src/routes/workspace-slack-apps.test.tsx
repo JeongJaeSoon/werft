@@ -203,7 +203,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       within(nav).queryByRole("link", { name: "GitHub 연결 설정" }),
     ).toBeNull();
     expect(
-      screen.queryByRole("link", { name: "자동으로 만든 Slack 앱" }),
+      within(nav).queryByRole("link", { name: "자동으로 만든 Slack 앱" }),
     ).toBeNull();
   });
 

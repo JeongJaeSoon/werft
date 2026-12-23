@@ -2507,11 +2507,11 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 연결·도구 > 모델 프로바이더에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
     ],
     [
       "spend",
-      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 세션 규칙의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
     ],
   ] as const) {
     test(`a call the session's ${session_limit} refusal stopped at its open says why, and what lifts it`, async () => {
@@ -4032,6 +4032,20 @@ describe("a turn its worker's lost lease cut off", () => {
     );
   });
 
+  test("a turn held after repeated shutdowns reads 중단됨 in the head, with no button", async () => {
+    render(
+      () => [
+        { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+      ],
+      undefined,
+      { ...resting, last_turn_cut_off: true } as SessionDetail,
+    );
+    await waitFor(async () =>
+      expect((await head()).textContent).toContain("중단됨"),
+    );
+    expect(screen.queryByRole("button", CONTINUE)).toBeNull();
+  });
+
   test("a message after the lost turn goes on in its place: no button", async () => {
     render(() => [
       lost,
@@ -4098,6 +4112,29 @@ describe("a turn its worker's lost lease cut off", () => {
     await user.click(await screen.findByRole("button", CONTINUE));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", CONTINUE)).toBeTruthy();
+  });
+
+  test("a turn server shutdowns held says by the input that a reply goes on from there", async () => {
+    render(() => [
+      { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+    ]);
+
+    // Seen, not only read out with the field.
+    const line = await screen.findByText("답하면 하던 곳에서 이어 갑니다.");
+    expect(line.tagName).toBe("OUTPUT");
+    expect(line.className).not.toContain("sr-only");
+  });
+
+  test("a drained turn the next one carries on says nothing of a reply", async () => {
+    render(() => [
+      { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+      { ...lost, turn_id: "2", status: "queued", terminal_reason: null },
+    ]);
+
+    expect(
+      await screen.findByText(/지금 턴이 끝나면 다음 턴으로 이어집니다/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/답하면 하던 곳에서/) === null).toBe(true);
   });
 });
 

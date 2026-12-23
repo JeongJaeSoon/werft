@@ -27,6 +27,7 @@ import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 
 type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
 
@@ -80,7 +81,7 @@ export function SlackApps() {
 
   return (
     <SettingsSection
-      id={SLACK_APPS_ANCHOR}
+      {...sectionTarget(SLACK_APPS_ANCHOR)}
       titleAs="h3"
       title={t("workspace.slackApps")}
       description={t("workspace.slackAppsHint")}

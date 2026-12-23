@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { CheckpointRef, WorkerEvent } from "@werft-ai/contracts";
-import type { WorkerFence } from "@werft-ai/platform";
+import { seatStopNoticeText, type WorkerFence } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -650,25 +650,88 @@ describe("events an attempt sends for no turn", () => {
   });
 });
 
-describe("the next turn's input after an idle worker stopped background work", () => {
-  function stopped(
-    sequence: number,
-    commands: unknown,
-    reason?: string,
-  ): WorkerEvent {
-    return {
-      event: "system",
-      data: {
-        type: "system",
-        subtype: "background_tasks_stopped",
-        commands,
-        ...(reason === undefined ? {} : { reason }),
-      },
-      source_sequence: sequence,
-      occurred_at: AT.toISOString(),
-    } as WorkerEvent;
+function stopped(
+  sequence: number,
+  commands: unknown,
+  reason?: string,
+): WorkerEvent {
+  return {
+    event: "system",
+    data: {
+      type: "system",
+      subtype: "background_tasks_stopped",
+      commands,
+      ...(reason === undefined ? {} : { reason }),
+    },
+    source_sequence: sequence,
+    occurred_at: AT.toISOString(),
+  } as WorkerEvent;
+}
+
+describe("the thread of a session whose idle worker stopped background work", () => {
+  async function threaded(): Promise<string> {
+    const sessionId = await sessionWith(A);
+    await turn(sessionId, 1, "completed", A);
+    const [workspace, agent, install] = [0, 1, 2].map(() =>
+      crypto.randomUUID(),
+    );
+    await client.query(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, gen_random_uuid(), 'a', 'a')",
+      [agent, workspace],
+    );
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0SEAT', 'T0SEAT')",
+      [install, workspace],
+    );
+    await client.query(
+      "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url) VALUES (gen_random_uuid(), $1, 'agent', $2, 'created', 'A0SEAT', '1.seat', 'https://example.test')",
+      [workspace, agent],
+    );
+    await client.query(
+      "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id, created_by) VALUES (gen_random_uuid(), $1, 'owner', $2, $3, gen_random_uuid(), $4, 'C0SEAT', '1.000001', '1.000001', $5, 'rel', gen_random_uuid())",
+      [workspace, sessionId, install, `ref-${sessionId}`, agent],
+    );
+    return sessionId;
   }
 
+  const posts = async () =>
+    (await db.select().from(schema.slackOutbox)).map((row) => ({
+      kind: row.kind,
+      threadTs: row.threadTs,
+      text: (row.body as { text: string }).text,
+    }));
+
+  test("is told once that work stopped for the seat, never which", async () => {
+    const sessionId = await threaded();
+    const event = stopped(
+      1,
+      ["npm", "node", "npm run dev --port 3000"],
+      "seat_handover",
+    );
+
+    await append(fenceOf(sessionId, A), [event]);
+    await append(fenceOf(sessionId, A), [event]);
+
+    expect(await posts()).toEqual([
+      {
+        kind: "model_notice",
+        threadTs: "1.000001",
+        text: seatStopNoticeText(null),
+      },
+    ]);
+    expect((await posts())[0]?.text).not.toMatch(/npm|node|3000/);
+  });
+
+  test("is told nothing of work stopped for any other reason", async () => {
+    const sessionId = await threaded();
+
+    await append(fenceOf(sessionId, A), [stopped(1, ["node"])]);
+
+    expect(await posts()).toEqual([]);
+  });
+});
+
+describe("the next turn's input after an idle worker stopped background work", () => {
   async function delivered(sessionId: string, sequence: number) {
     const next = await turn(sessionId, sequence, "queued", null);
     return (

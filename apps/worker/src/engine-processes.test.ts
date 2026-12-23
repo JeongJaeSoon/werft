@@ -35,6 +35,33 @@ describe("EngineProcesses", () => {
     }
   });
 
+  test("reads a process's CPU time and bytes passed, without the bytes when unreadable", async () => {
+    const procRoot = await mkdtemp(join(tmpdir(), "94s-3428-proc-"));
+    try {
+      // comm may hold spaces and parentheses; the four counted fields are
+      // the 14th to the 17th of the line.
+      const stat = "301 (a) b c) S 1 1 1 0 -1 0 9 9 9 9 5 7 11 13 20 0 1 0\n";
+      for (const pid of [301, 302]) {
+        await mkdir(join(procRoot, String(pid)), { recursive: true });
+        await writeFile(join(procRoot, String(pid), "stat"), stat);
+      }
+      await writeFile(
+        join(procRoot, "301", "io"),
+        "rchar: 100\nwchar: 20\nsyscr: 4\nread_bytes: 4096\ncancelled_write_bytes: 8\n",
+      );
+      const engines = new EngineProcesses(procRoot);
+
+      expect(await engines.usage([301, 302, 303])).toEqual(
+        new Map([
+          [301, { cpuTicks: 36, ioBytes: 120 }],
+          [302, { cpuTicks: 36, ioBytes: 0 }],
+        ]),
+      );
+    } finally {
+      await rm(procRoot, { force: true, recursive: true });
+    }
+  });
+
   test("names a process by its command alone, and passes over one that is gone", async () => {
     const procRoot = await mkdtemp(join(tmpdir(), "94s-2370-proc-"));
     try {

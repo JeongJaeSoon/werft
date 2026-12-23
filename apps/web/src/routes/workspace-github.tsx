@@ -62,6 +62,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import {
   appShortfalls,
   neededFor,
@@ -69,6 +70,7 @@ import {
   type Shortfall,
   unapproved,
 } from "./github-permission-table.ts";
+import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import {
   FeatureList,
@@ -131,6 +133,8 @@ function WorkspaceGitHubScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const settings = useGitHubSettings();
   useSetupReturn(setOutcome);
+  const canManage = useHasPermission("workspace.manage");
+  const canSetWebhook = useHasPermission("installation.settings.manage");
   const connected = (settings.data?.connections.length ?? 0) > 0;
   return (
     <>
@@ -145,7 +149,22 @@ function WorkspaceGitHubScreen() {
           onRetry={() => void settings.refetch()}
         />
       ) : (
-        <>
+        <IntegrationSections
+          sections={[
+            "github",
+            ...(connected
+              ? (["github-apps", "github-installations"] as const)
+              : []),
+            ...(connected && canManage
+              ? (["github-repositories"] as const)
+              : []),
+            ...(canSetWebhook ? (["github-webhook"] as const) : []),
+            ...(connected
+              ? (["github-features", "github-user-link"] as const)
+              : []),
+          ]}
+          danger={connected && canManage ? "github-danger" : null}
+        >
           <GitHubCard
             settings={settings.data}
             onOutcome={setOutcome}
@@ -161,7 +180,7 @@ function WorkspaceGitHubScreen() {
               ) : null
             }
           />
-        </>
+        </IntegrationSections>
       )}
     </>
   );
@@ -291,7 +310,11 @@ function GitHubCard({
 
   return (
     <>
-      <section aria-labelledby={titleId} className={SECTIONS}>
+      <section
+        {...sectionTarget("github")}
+        aria-labelledby={titleId}
+        className={cn(SECTION_TARGET, SECTIONS)}
+      >
         <IntegrationHeader
           icon={GitHubTileMark}
           title="GitHub"
@@ -383,7 +406,10 @@ function GitHubCard({
       </section>
       {after}
       {canManage && !empty ? (
-        <DangerZone title={t("workspace.danger")}>
+        <DangerZone
+          {...sectionTarget("github-danger")}
+          title={t("workspace.danger")}
+        >
           {connections.map((connection) => (
             <DangerZoneRow
               key={connection.connection_id}
@@ -528,6 +554,7 @@ function AppList({
   return (
     <>
       <SettingsSection
+        {...sectionTarget("github-apps")}
         titleAs="h3"
         titleRef={headingRef}
         title={t("github.apps.title")}
@@ -1043,6 +1070,7 @@ function Installations({
   );
   const section = (body: ReactNode) => (
     <SettingsSection
+      {...sectionTarget("github-installations")}
       titleAs="h3"
       title={t("github.table.title")}
       description={t("github.table.hint")}
@@ -1258,6 +1286,7 @@ function RepositoriesLine({
   const outside = outsideInstallations(catalog).length;
   return (
     <SettingsSection
+      {...sectionTarget("github-repositories")}
       titleAs="h3"
       title={t("github.repos.title")}
       description={t("github.repos.hint")}
@@ -1300,6 +1329,7 @@ function FeaturesCard({
   const { t } = useI18n();
   return (
     <SettingsSection
+      {...sectionTarget("github-features")}
       title={t("github.ceiling.title")}
       description={t("github.ceiling.hint")}
     >

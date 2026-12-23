@@ -69,9 +69,9 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. Review the objects marked to keep or delete, then re-run the same command without `--dry-run`. With "Checkpoint cleanup dry run" on in the execution settings, it only counts even without the argument.
+2. Review the objects marked to keep or delete, then re-run the same command without `--dry-run`. With "Checkpoint cleanup dry run" on in the session rules, it only counts even without the argument.
 
-To keep scheduled runs in dry-run mode as well, turn on "Checkpoint cleanup dry run" under **Settings > Workspace > Execution settings** in the console. It applies from the next run. The `backup` command stops `maintenance` while backing up. On Kubernetes, use the chart's `checkpointGc.schedule`.
+To keep scheduled runs in dry-run mode as well, turn on "Checkpoint cleanup dry run" under **Settings > System > Session rules** in the console. It applies from the next run. The `backup` command stops `maintenance` while backing up. On Kubernetes, use the chart's `checkpointGc.schedule`.
 
 <a id="확인" />
 ## Verify

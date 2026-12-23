@@ -26,7 +26,7 @@ x-logging: &logging
 # start without them, and read them with one parser, so both services take
 # this one block. This is a local default, not a recommendation: size it
 # per installation. The session limits, the turn time and the provider
-# retries are the owner's, in Settings > Workspace > Execution settings;
+# retries are the owner's, in Settings > System > Session rules;
 # migrate carries a value set the old way in (below).
 x-installation-limits: &installation-limits
   EXECUTION_SLOT_LIMIT: ${EXECUTION_SLOT_LIMIT:-10}
@@ -361,7 +361,7 @@ services:
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
       # /v1 takes API keys only; readiness fails on any other value. A member
-      # makes one in the web console under Personal settings > API keys.
+      # makes one in the web console under My account > Personal API keys.
       # /internal routes carry their own worker authentication.
       AUTH_MODE: ${AUTH_MODE:-api-key}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime

@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.15",
-  "commit": "7e714e4526d009890ecb3c8e4039f551d354df32",
+  "release": "v0.6.16",
+  "commit": "82cea928ee855f9950ac1bc19fffc934dd0c9a11",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -19,6 +19,10 @@
                   "const": true
                 },
                 "user_env": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "session_environment": {
                   "type": "boolean",
                   "const": true
                 },
@@ -103,6 +107,10 @@
                   "const": true
                 },
                 "egress_trust": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "agents_md": {
                   "type": "boolean",
                   "const": true
                 }
@@ -234,6 +242,26 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 2147483647
+            },
+            "session_environment": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": ["repository_file", "api_connection"]
+                  }
+                },
+                "required": ["name", "value", "source"],
+                "additionalProperties": false
+              }
             },
             "telemetry": {
               "oneOf": [
@@ -454,6 +482,10 @@
                 "response_language": {
                   "type": "string",
                   "enum": ["ko", "en", "ja"]
+                },
+                "agents_md": {
+                  "type": "string",
+                  "minLength": 1
                 },
                 "skip_web_fetch_preflight": {
                   "type": "boolean",
@@ -1109,6 +1141,10 @@
                     "type": "string",
                     "enum": ["ko", "en", "ja"]
                   },
+                  "agents_md": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "skip_web_fetch_preflight": {
                     "type": "boolean",
                     "const": true
@@ -1743,6 +1779,8 @@
           "$.runtime_config.engine_settings refine 4d2ad2cc5ed6ac39",
           "$.runtime_config.engine_settings.permissions refine 6d0ef2fa66475207",
           "$.runtime_config.engine_settings.autoMode refine 6d0ef2fa66475207",
+          "$.runtime_config.agents_md refine f37d388058547c82",
+          "$.runtime_config.agents_md refine fb407f349c3dbde2",
           "$.runtime_config.mcp_servers refine 29f7d86bd3a35893",
           "$.runtime_config.extensions refine 81888713b74c3789",
           "$.restore.manifest_version refine 47a98df9d414da3a",
@@ -1752,6 +1790,8 @@
           "$.restore_runtime_configs[].engine_settings refine 4d2ad2cc5ed6ac39",
           "$.restore_runtime_configs[].engine_settings.permissions refine 6d0ef2fa66475207",
           "$.restore_runtime_configs[].engine_settings.autoMode refine 6d0ef2fa66475207",
+          "$.restore_runtime_configs[].agents_md refine f37d388058547c82",
+          "$.restore_runtime_configs[].agents_md refine fb407f349c3dbde2",
           "$.restore_runtime_configs[].mcp_servers refine 29f7d86bd3a35893",
           "$.restore_runtime_configs[].extensions refine 81888713b74c3789"
         ]
@@ -1888,6 +1928,23 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 604800
+                    },
+                    "preface": {
+                      "type": "object",
+                      "properties": {
+                        "agents_md": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["agents_md"]
                     }
                   },
                   "required": [
@@ -1921,7 +1978,10 @@
           },
           "required": ["input", "lease_expires_at"]
         },
-        "opaque": []
+        "opaque": [
+          "$.input.preface.agents_md refine f37d388058547c82",
+          "$.input.preface.agents_md refine fb407f349c3dbde2"
+        ]
       }
     },
     "/heartbeat": {
@@ -4558,6 +4618,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "session_environment": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "permission_rules": {
                   "type": "boolean",
                   "const": true
@@ -4639,6 +4703,10 @@
                   "const": true
                 },
                 "egress_trust": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "agents_md": {
                   "type": "boolean",
                   "const": true
                 }

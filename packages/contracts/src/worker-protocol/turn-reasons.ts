@@ -154,6 +154,12 @@ export const TURN_RAN_LONG_REASON = "ran_long";
 export const TURN_WORKER_DRAINED_REASON = "worker_drained";
 
 /**
+ * The subtype of the system event a session records when server shutdowns kept
+ * cutting a turn and it waits for a person.
+ */
+export const TURN_DRAIN_HELD = "turn_drain_held";
+
+/**
  * `details.reason_code` of the egress authorizer's refusal of an attempt's
  * call once the turn it was handed last was stopped, or a stop of it was
  * accepted: nothing more goes out for that turn. A person's stop, not a

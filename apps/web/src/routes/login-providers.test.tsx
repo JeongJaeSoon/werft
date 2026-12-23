@@ -92,7 +92,7 @@ describe("로그인 공급자 목록", () => {
     );
     expect(api.calls.some((call) => call.path === API)).toBe(false);
     const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "성과 규칙" });
+    await within(nav).findByRole("link", { name: "성과" });
     expect(within(nav).queryByRole("link", { name: "로그인" }) === null).toBe(
       true,
     );

@@ -143,7 +143,7 @@ const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
   {
     id: "general",
     label: "일반",
-    sub: "워크스페이스",
+    sub: "조직 설정",
     icon: <Settings aria-hidden="true" />,
   },
   {
@@ -155,7 +155,7 @@ const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
   {
     id: "preferences",
     label: "언어·테마",
-    sub: "개인 설정",
+    sub: "내 계정",
     icon: <Globe aria-hidden="true" />,
   },
 ].map((item) => ({ group: "화면", ...item }));

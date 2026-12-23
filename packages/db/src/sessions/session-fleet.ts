@@ -7,6 +7,8 @@ import {
   SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
   type SessionStatus,
+  TURN_DRAIN_HELD,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentFleetRead,
@@ -23,7 +25,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, sessions, turns } from "../schema.ts";
+import { agentReleases, agents, events, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
@@ -127,14 +129,20 @@ export function sessionFilter(
   return filterSessions(db, sources, ownerId, query, viewer, true);
 }
 
-// The session's last turn was cut off: by its worker's lost lease, or by an
-// emergency stop of its channel. One cancelled before it ran (an emergency
-// stop's) is not the last.
+// The session's last turn was cut off: by its worker's lost lease, by an
+// emergency stop of its channel, or by a server shutdown after which nothing
+// carries it on (held for a person). One cancelled before it ran (an
+// emergency stop's) is not the last.
 export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
-  SELECT t.status = 'failed' AND t.terminal_reason IN (${sql.join(
+  SELECT (t.status = 'failed' AND t.terminal_reason IN (${sql.join(
     CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
     sql`, `,
-  )})
+  )})) OR (t.status = 'interrupted'
+    AND t.terminal_reason = ${TURN_WORKER_DRAINED_REASON}
+    AND EXISTS (
+      SELECT 1 FROM ${events} e
+      WHERE e.session_id = t.session_id AND e.turn_id = t.id
+        AND e.type = 'system' AND e.payload ->> 'subtype' = ${TURN_DRAIN_HELD}))
   FROM ${turns} t
   WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
   ORDER BY t.sequence DESC LIMIT 1

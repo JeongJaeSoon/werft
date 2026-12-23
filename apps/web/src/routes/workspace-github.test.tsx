@@ -203,7 +203,7 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     renderAt(PATH, routes(unread));
     const table = await installationTable();
     expect(within(table).getByText("확인 못 함")).toBeDefined();
-    await screen.findByText("에이전트가 쓸 수 있는 기능");
+    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
     expect(screen.queryByText(/승인 대기/) === null).toBe(true);
     expect(screen.queryByText("GitHub에서 승인") === null).toBe(true);
   });

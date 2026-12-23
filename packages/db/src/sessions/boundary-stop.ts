@@ -2,16 +2,18 @@ import {
   type BOUNDARY_STOP_TURN_REASONS,
   type BoundaryStopReason,
   carriedFromSchema,
+  TURN_DRAIN_HELD,
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
+import { and, desc, eq, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  events,
   executions,
   pendingRequests,
   sessions,
@@ -20,6 +22,7 @@ import {
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
+import { eventWithNeutralFields } from "./event-payload.ts";
 import { fencedAttempt, type SessionRow } from "./fence.ts";
 import {
   type ContinuationSources,
@@ -28,11 +31,15 @@ import {
 } from "./parked-group.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { recordEvent } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
+import { turnStopAccepted } from "./turn-interrupts.ts";
 
 export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
 export const TURN_RAN_LONG = "turn_ran_long";
 export const TURN_WORKER_DRAINED = "turn_worker_drained";
+/** Continuations in a row a drain may cut before any tool finished. */
+const DRAIN_CONTINUATIONS_WITHOUT_PROGRESS = 3;
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
 const KEPT_AND_MAYBE_GONE =
@@ -319,7 +326,7 @@ export function carriedOnUnsaved(reason: string | null): boolean {
  * any turn's end gives one back. The launch row is another lock order's and
  * is not written. Under the session lock of the finalize that ended the turn.
  */
-export async function carryStoppedTurnOn(
+async function carryStoppedTurnOn(
   tx: Database,
   input: {
     fence: WorkerFence;
@@ -412,6 +419,149 @@ export async function carryStoppedTurnOn(
     },
     turnRowId: input.turnRowId,
     now: input.at,
+  });
+}
+
+/**
+ * What becomes of a turn its finalize ended interrupted. One stopped at a
+ * boundary is carried on by itself, unless a person also stopped it (their
+ * stop stands) or drains keep cutting it before anything finishes: then it is
+ * held for a person. Null for any other end. Under the session lock of the
+ * finalize.
+ */
+export async function endTurnAtBoundary(
+  tx: Database,
+  input: {
+    fence: WorkerFence;
+    session: SessionRow;
+    turn: { id: number; sequence: number };
+    reason: string | null;
+    checkpointed: boolean;
+    sources: ContinuationSources;
+    notices: Pick<SessionThreadNotices, "enqueueDrainHeldNotice">;
+  },
+): Promise<"carried" | "held" | null> {
+  const { fence, turn } = input;
+  if (!endedAtBoundary(input.reason)) return null;
+  if (await turnStopAccepted(tx, turn.id)) return null;
+  const at = await dbNow(tx);
+  if (
+    input.reason === TURN_WORKER_DRAINED_REASON &&
+    (await drainStalled(tx, fence.sessionId, turn.id))
+  ) {
+    await holdDrainedTurn(tx, {
+      fence,
+      turnRowId: turn.id,
+      turnSequence: turn.sequence,
+      notices: input.notices,
+      at,
+    });
+    return "held";
+  }
+  await carryStoppedTurnOn(tx, {
+    fence,
+    session: input.session,
+    turnRowId: turn.id,
+    checkpointed: input.checkpointed,
+    sources: input.sources,
+    at,
+  });
+  return "carried";
+}
+
+/**
+ * Whether the turn a drain just cut is the third continuation in a row in
+ * which no tool finished: carried on again it would likely go the same way,
+ * so its session waits for a person. In a row is by the order turns ran: a
+ * person's turn between a cut and its continuation, or a retried one, ends
+ * the run. Read from the turns and their events, so it holds whichever server
+ * asks. A call the cut refused is stored as `not_run`; one that ran and
+ * failed is progress.
+ */
+async function drainStalled(
+  tx: Database,
+  sessionId: string,
+  turnRowId: number,
+): Promise<boolean> {
+  const columns = {
+    id: turns.id,
+    requesterAuth: turns.requesterAuth,
+    startedAt: turns.startedAt,
+  };
+  let [turn] = await tx
+    .select(columns)
+    .from(turns)
+    .where(eq(turns.id, turnRowId));
+  for (let n = 0; n < DRAIN_CONTINUATIONS_WITHOUT_PROGRESS; n += 1) {
+    const from = carriedFromSchema.safeParse(
+      (turn?.requesterAuth as { carried_from?: unknown } | null)?.carried_from,
+    );
+    if (!turn || !from.success) return false;
+    if (from.data.reason !== CARRIED_BY_BOUNDARY_STOP) return false;
+    const [finished] = await tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          eq(events.turnId, turn.id),
+          eq(events.type, "tool_result"),
+          sql`(${eventWithNeutralFields(sql`${events}`)})->'tool_result'->>'not_run' IS DISTINCT FROM 'true'`,
+        ),
+      )
+      .limit(1);
+    if (finished || !turn.startedAt) return false;
+    const [before] = await tx
+      .select({
+        ...columns,
+        sequence: turns.sequence,
+        terminalReason: turns.terminalReason,
+      })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          lt(turns.startedAt, turn.startedAt),
+        ),
+      )
+      .orderBy(desc(turns.startedAt))
+      .limit(1);
+    if (before?.sequence !== Number(from.data.turn)) return false;
+    if (before.terminalReason !== TURN_WORKER_DRAINED_REASON) return false;
+    turn = before;
+  }
+  return true;
+}
+
+/**
+ * Ends a turn `drainStalled` judged: nothing is queued, its worker goes, and
+ * the stream and the session's thread say why.
+ */
+async function holdDrainedTurn(
+  tx: Database,
+  input: {
+    fence: WorkerFence;
+    turnRowId: number;
+    turnSequence: number;
+    notices: Pick<SessionThreadNotices, "enqueueDrainHeldNotice">;
+    at: Date;
+  },
+): Promise<void> {
+  const { sessionId } = input.fence;
+  await tx
+    .update(attempts)
+    .set({ state: "draining" })
+    .where(fencedAttempt(input.fence, input.at));
+  await recordEvent(tx, {
+    sessionId,
+    type: "system",
+    payload: { type: "system", subtype: TURN_DRAIN_HELD },
+    turnRowId: input.turnRowId,
+    now: input.at,
+  });
+  await input.notices.enqueueDrainHeldNotice(tx, {
+    sessionId,
+    turnSequence: input.turnSequence,
   });
 }
 
