@@ -1385,6 +1385,9 @@ reset() {
   installation="$(rendered scheduler EXECUTION_INSTALLATION_ID)"
   volume_namespace="$(rendered scheduler EXECUTION_VOLUME_LABEL_NAMESPACE)"
   log "reset: deleting project $PROJECT (installation $installation) and ALL its data"
+  # With the runtime's overlay, turned off or not: down -v removes the volume
+  # and network of the files it is given alone.
+  CONVERSATION_RUNTIME=1
   ops_compose down -v --remove-orphans
   docker ps -aq --filter "label=werft.installation=${installation}" | xargs -r docker rm -f >/dev/null
   docker network ls -q --filter "label=werft.installation=${installation}" | xargs -r docker network rm >/dev/null

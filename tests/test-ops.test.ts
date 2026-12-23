@@ -2071,6 +2071,19 @@ exec "${bun}" "$@"
     expect((await run(["start"], env)).exitCode).toBe(0);
   });
 
+  test("reset takes the runtime's volume and network down too, turned off or not", async () => {
+    await deployedSameWorker();
+    expect(
+      (await run(["start", "--no-conversation-runtime"], env)).exitCode,
+    ).toBe(0);
+    await writeFile(calls, "");
+    expect((await run(["reset", "--yes"], env)).exitCode).toBe(0);
+    const [down] = (await dockerCalls())
+      .split("\n")
+      .filter((line) => line.includes(" down "));
+    expect(down).toContain(OVERLAY);
+  });
+
   test("upgrade --conversation-runtime turns it back on", async () => {
     await deployedSameWorker();
     const release = join(dir, "release.json");
