@@ -65728,6 +65728,10 @@
                     "type": "number",
                     "minimum": 0
                   },
+                  "converted_in_workspace": {
+                    "description": "Whether any agent of the workspace has `converted` this month.",
+                    "type": "boolean"
+                  },
                   "reserved": {
                     "type": "number",
                     "minimum": 0,
@@ -65937,6 +65941,10 @@
                           "description": "What nobody bills for, counted at the model's price.",
                           "type": "number",
                           "minimum": 0
+                        },
+                        "converted_in_workspace": {
+                          "description": "Whether any agent of the workspace has `converted` this month.",
+                          "type": "boolean"
                         },
                         "reserved": {
                           "type": "number",

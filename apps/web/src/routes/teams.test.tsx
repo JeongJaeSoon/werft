@@ -892,7 +892,7 @@ describe("팀 화면", () => {
     ).toEqual([
       "Mate",
       "mate@example.com",
-      "멤버",
+      "구성원",
       "활성",
       "10월 11일 09:0010월 11일",
     ]);
@@ -1171,7 +1171,7 @@ describe("팀 화면", () => {
     ).toEqual([
       "Mate",
       "mate@example.com",
-      "멤버",
+      "구성원",
       "활성",
       "10월 11일 09:0010월 11일",
       "",
@@ -1193,7 +1193,7 @@ describe("팀 화면", () => {
       within(filter)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["전체 2", "리드 0", "멤버 2"]);
+    ).toEqual(["전체 2", "리드 0", "구성원 2"]);
     await user.click(within(filter).getByRole("button", { name: /리드/ }));
     expect(
       screen.getByText("팀 역할이 리드인 구성원이 없습니다."),
@@ -1441,7 +1441,7 @@ describe("팀 화면", () => {
         ?.querySelectorAll("[data-slot=badge]") ?? [],
     )
       .map((badge) => badge.textContent)
-      .find((text) => text === "리드" || text === "멤버");
+      .find((text) => text === "리드" || text === "구성원");
   const menuButton = () => screen.findByRole("button", { name: "Mate 메뉴" });
   /** Opens Mate's ⋯ menu and picks the item named `name`. */
   const choose = async (
@@ -1459,7 +1459,7 @@ describe("팀 화면", () => {
     const server = teamServer({ members: [mateMember] });
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
-    await waitFor(async () => expect(await roleBadge()).toBe("멤버"));
+    await waitFor(async () => expect(await roleBadge()).toBe("구성원"));
 
     // The menu offers the other role and removal, nothing else.
     await user.click(await menuButton());
@@ -1480,7 +1480,7 @@ describe("팀 화면", () => {
     await user.click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(rolePatches(api)).toHaveLength(0);
-    expect(await roleBadge()).toBe("멤버");
+    expect(await roleBadge()).toBe("구성원");
 
     await choose(user, "리드로 바꾸기");
     await user.click(
@@ -1506,10 +1506,10 @@ describe("팀 화면", () => {
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     await waitFor(async () => expect(await roleBadge()).toBe("리드"));
-    await choose(user, "멤버로 바꾸기");
+    await choose(user, "구성원으로 바꾸기");
     await waitFor(() =>
       expect(said()).toContain(
-        "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 멤버입니다.",
+        "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 구성원입니다.",
       ),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1544,7 +1544,7 @@ describe("팀 화면", () => {
     await waitFor(async () =>
       expect((await menuButton()).hasAttribute("aria-disabled")).toBe(false),
     );
-    expect(await roleBadge()).toBe("멤버");
+    expect(await roleBadge()).toBe("구성원");
     expect(server.team?.members[0]?.role).toBe("member");
   });
 
@@ -1570,7 +1570,7 @@ describe("팀 화면", () => {
     });
     const user = await setupUser();
     const other = await screen.findByRole("button", { name: "Owner 메뉴" });
-    await choose(user, "멤버로 바꾸기");
+    await choose(user, "구성원으로 바꾸기");
     await waitFor(() => expect(rolePatches(api)).toHaveLength(1));
     await waitFor(() =>
       expect(other.getAttribute("aria-disabled")).toBe("true"),
@@ -1634,7 +1634,7 @@ describe("팀 화면", () => {
     // reads as a badge and its ⋯ is there, named and focusable, but inert.
     expect(within(inactiveRow).queryByRole("combobox")).toBeNull();
     expect(
-      within(inactiveRow).getAllByText("멤버", {
+      within(inactiveRow).getAllByText("구성원", {
         selector: "[data-slot=badge]",
       }).length,
     ).toBeGreaterThan(0);
@@ -3045,7 +3045,7 @@ describe("에이전트 관리자", () => {
     ).toBeNull();
     expect(
       screen.queryByText(
-        "에이전트 관리자 지정 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
+        "에이전트 관리자 지정 권한이 있어야 할 수 있습니다. 지금 역할: 구성원.",
       ),
     ).toBeNull();
   });

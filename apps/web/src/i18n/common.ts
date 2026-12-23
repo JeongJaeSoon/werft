@@ -51,7 +51,7 @@ export const commonKo = {
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
   "role.admin": "어드민",
-  "role.member": "멤버",
+  "role.member": "구성원",
 
   "status.loading.title": "불러오는 중입니다",
   "status.checkingLogin.title": "로그인 상태를 확인하는 중입니다",

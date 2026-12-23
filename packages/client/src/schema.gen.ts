@@ -21068,6 +21068,8 @@ export interface components {
                     billed?: number;
                     /** @description What nobody bills for, counted at the model's price. */
                     converted?: number;
+                    /** @description Whether any agent of the workspace has `converted` this month. */
+                    converted_in_workspace?: boolean;
                     /** @description Held by running calls. */
                     reserved: number;
                     /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
@@ -21122,6 +21124,8 @@ export interface components {
                         billed?: number;
                         /** @description What nobody bills for, counted at the model's price. */
                         converted?: number;
+                        /** @description Whether any agent of the workspace has `converted` this month. */
+                        converted_in_workspace?: boolean;
                         /** @description Held by running calls. */
                         reserved: number;
                         /** @description Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused. */
