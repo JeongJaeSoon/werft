@@ -593,8 +593,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   sessionLimit?: SessionRefusedLimit | null;
   /**
-   * Why the turn did not use the workspace's MCP servers, said under its
-   * answer: `shared_channel`, its place is shared with another organization;
+   * Why the turn did not use the workspace's MCP servers, said to whoever
+   * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
    * for it; `unconfirmed`, Slack could not tell either. Null or absent when
    * none of its exchanges was refused so.

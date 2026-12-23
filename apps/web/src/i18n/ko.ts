@@ -257,7 +257,7 @@ export const slackKo = {
   "slack.proactive.revertOf": "{channel} 되돌리기",
   "slack.proactive.reverted": "그 채널에서 다시 먼저 제안합니다.",
   "slack.proactive.revertFailed": "되돌리지 못했습니다: {channel}. {reason}",
-  "slack.proactive.shared": "다른 조직과 공유한 채널",
+  "slack.proactive.shared": "다른 조직에 공유했거나 초대 중인 채널",
   "slack.proactive.changedSlackBy": "{name} 님이 Slack에서 바꿈",
   "slack.proactive.changedSlack": "Slack에서 바꿈",
   "slack.proactive.changedWebBy": "{name} 님이 웹에서 바꿈",

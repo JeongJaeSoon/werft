@@ -8,7 +8,8 @@ import {
   type StartPlace,
   type TurnRecord,
 } from "@werft-ai/platform";
-import type { turns } from "../schema.ts";
+import { type turns, users, workerLaunches } from "../schema.ts";
+import { workspaceToolsSkippedOfTurn } from "./turn-projections.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 
 export type TurnRead = {
@@ -18,6 +19,15 @@ export type TurnRead = {
   sourceDeletedAt: Date | null;
   /** When the worker that last took the turn was launched. */
   launchedAt: Date | null;
+  /** Why it left the workspace's MCP servers unused; null when it did not. */
+  toolsSkipped: NonNullable<TurnSummary["workspace_tools_skipped"]> | null;
+};
+
+/** What a read of a turn takes from beside its row, its session joined. */
+export const turnBeside = {
+  creatorName: users.displayName,
+  launchedAt: workerLaunches.createdAt,
+  toolsSkipped: workspaceToolsSkippedOfTurn,
 };
 
 // As stored: a kind or method this build does not know is shown, not dropped.
@@ -61,6 +71,7 @@ export function summarizeTurn(
     creatorName,
     sourceDeletedAt,
     launchedAt,
+    toolsSkipped,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
@@ -96,5 +107,6 @@ export function summarizeTurn(
     ended_at: row.endedAt?.toISOString() ?? null,
     context: turnContextOf(row.resultJson),
     timing: turnTimingOf(row, launchedAt),
+    ...(toolsSkipped === null ? {} : { workspace_tools_skipped: toolsSkipped }),
   };
 }

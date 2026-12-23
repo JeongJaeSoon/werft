@@ -309,10 +309,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
-  // Under a turn's answer, once: the workspace's MCP servers were not
+  // To whoever asked for a turn, once: the workspace's MCP servers were not
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
-    "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+    "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -482,7 +482,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenNoRight: "에이전트 관리자나 워크스페이스 관리자만 바꿀 수 있어요.",
   listenAlready: "이 채널에서는 이미 먼저 제안하지 않아요",
   listenUndoAlready: "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
-  listenUndoShared: "다른 조직과 공유한 채널이라 여기서는 되돌릴 수 없어요",
+  listenUndoShared:
+    "다른 조직에 공유했거나 초대 중인 채널이라 여기서는 되돌릴 수 없어요",
   listenUnavailable:
     "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
 } as const;
@@ -710,7 +711,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
-      "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+      "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
@@ -841,7 +842,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoAlready:
       "このチャンネルの設定はすでに変わっているため、元に戻すものがありません",
     listenUndoShared:
-      "他の組織と共有しているチャンネルのため、ここでは元に戻せません",
+      "他の組織と共有中、または招待中のチャンネルのため、ここでは元に戻せません",
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
   },
@@ -1058,7 +1059,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
-      "This channel is shared with another organization, so tools connected to the workspace were not used",
+      "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
@@ -1190,7 +1191,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoAlready:
       "This channel's setting has already changed, so there is nothing to change back",
     listenUndoShared:
-      "This channel is shared with another organization, so it can't be changed back here",
+      "This channel is shared with another organization or has a pending invitation to one, so it can't be changed back here",
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
   },

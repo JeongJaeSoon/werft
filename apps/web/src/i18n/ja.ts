@@ -253,7 +253,7 @@ export const slackJa = {
   "slack.proactive.revertOf": "{channel} を元に戻す",
   "slack.proactive.reverted": "そのチャンネルでまた先に提案します。",
   "slack.proactive.revertFailed": "元に戻せませんでした: {channel}。{reason}",
-  "slack.proactive.shared": "外部の組織と共有しているチャンネル",
+  "slack.proactive.shared": "他の組織と共有中、または招待中のチャンネル",
   "slack.proactive.changedSlackBy": "{name} さんが Slack で変更",
   "slack.proactive.changedSlack": "Slack で変更",
   "slack.proactive.changedWebBy": "{name} さんがウェブで変更",

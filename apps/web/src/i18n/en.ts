@@ -253,7 +253,8 @@ export const slackEn = {
   "slack.proactive.revertOf": "Undo for {channel}",
   "slack.proactive.reverted": "It proposes first in that channel again.",
   "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
-  "slack.proactive.shared": "Shared with another organization",
+  "slack.proactive.shared":
+    "Shared with another organization, or an invitation is pending",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",

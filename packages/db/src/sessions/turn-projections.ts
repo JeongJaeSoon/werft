@@ -174,7 +174,8 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
 
 /**
  * Why the turn left the workspace's MCP servers unused: an exchange of it the
- * egress refused for its place. A refusal the worker met as it started, before
+ * egress refused for its place, looked for among the receipts of the time it
+ * ran, so a long history is not read. A refusal the worker met as it started, before
  * it took the turn, names no turn: its attempt's, up to the turn's end, counts.
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
  * organization asked for it, else `shared_channel`. Only
@@ -192,6 +193,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
   FROM receipts mr
   WHERE mr.owner_id = ${sessions.ownerId}
     AND mr.created_at >= ${turns.createdAt}
+    AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
     AND mr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed')

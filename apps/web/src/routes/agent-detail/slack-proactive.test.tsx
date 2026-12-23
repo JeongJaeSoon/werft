@@ -842,7 +842,7 @@ describe("Slack first-suggestion line", () => {
       }),
     );
     const box = await line();
-    await within(box).findByText("다른 조직과 공유한 채널");
+    await within(box).findByText("다른 조직에 공유했거나 초대 중인 채널");
     expect(
       within(box).queryByRole("button", { name: "#dev 되돌리기" }),
     ).toBeNull();
@@ -874,7 +874,7 @@ describe("Slack first-suggestion line", () => {
     await user.click(
       await within(box).findByRole("button", { name: "#dev 되돌리기" }),
     );
-    await within(box).findByText("다른 조직과 공유한 채널");
+    await within(box).findByText("다른 조직에 공유했거나 초대 중인 채널");
     expect(
       within(box).queryByRole("button", { name: "#dev 되돌리기" }),
     ).toBeNull();
