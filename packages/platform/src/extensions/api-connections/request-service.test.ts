@@ -1,0 +1,455 @@
+import { expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import { SecretKey } from "../../secrets/secret-cipher.ts";
+import { egressClientAddressOf } from "../../workers/egress-forward-service.ts";
+import {
+  type ApiConnectionCaller,
+  type ApiConnectionRequestField,
+  type ApiConnectionRequestRecord,
+  type ApiConnectionRequestStore,
+  createApiConnectionRequestService,
+} from "./request-service.ts";
+import { apiConnectionStandIn } from "./stand-in.ts";
+
+const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+const realValue = () => `not-a-real-key-${randomUUID()}`;
+const address = egressClientAddressOf("192.0.2.7");
+if (address === null) throw new Error("not an address");
+const client = address;
+if (client === null) throw new Error("not an address");
+
+const caller: ApiConnectionCaller = {
+  workspaceId: randomUUID(),
+  agentId: randomUUID(),
+  sessionId: randomUUID(),
+  attemptId: "attempt",
+  turnId: 7,
+  requesterKind: "user",
+  requesterId: "person",
+  requesterSlackKind: null,
+  attemptRequesters: "inside",
+  place: "internal",
+  readOnly: false,
+};
+
+const field = (
+  overrides: Partial<ApiConnectionRequestField> = {},
+): ApiConnectionRequestField => ({
+  connectionId: randomUUID(),
+  agentId: null,
+  opensAddress: true,
+  methods: null,
+  pathPatterns: [],
+  fieldNo: 1,
+  placement: "bearer",
+  paramName: null,
+  fakePrefix: "",
+  fakeLength: null,
+  ...overrides,
+});
+
+const standInOf = (of: ApiConnectionRequestField) =>
+  apiConnectionStandIn(secretKey, { sessionId: caller.sessionId, ...of }, of);
+
+function setUp(options: {
+  fields: ApiConnectionRequestField[];
+  keys?: Partial<Record<"agent" | "workspace", Map<number, string>>>;
+  caller?: Partial<ApiConnectionCaller> | null;
+  /** Each token's own session, where a test drives more than one. */
+  callerOf?: (tokenHash: Uint8Array) => Partial<ApiConnectionCaller>;
+  holds?: string;
+  record?: () => Promise<void>;
+  /** Whether an allowed address opens the host by itself. */
+  allowed?: boolean;
+  /** Whether a block row covers the address. */
+  blocked?: () => Promise<boolean>;
+  /** What asking Slack about the session's channels does. */
+  observe?: (of: { sessionId: string }) => Promise<void>;
+}) {
+  const rows: ApiConnectionRequestRecord[] = [];
+  const read: string[] = [];
+  const store: ApiConnectionRequestStore = {
+    blocked: options.blocked ?? (async () => false),
+    caller: async (tokenHash) =>
+      options.caller === null
+        ? null
+        : { ...caller, ...options.caller, ...options.callerOf?.(tokenHash) },
+    fields: async () => options.fields,
+    allowedApart: async () => options.allowed ?? false,
+    key: async ({ level }) => {
+      read.push(level);
+      const values = options.keys?.[level];
+      return values ? { version: level === "agent" ? 3 : 5, values } : null;
+    },
+    record:
+      options.record ??
+      (async (row) => {
+        rows.push(row);
+      }),
+  };
+  const answer = createApiConnectionRequestService({
+    store,
+    secretKey: () => secretKey,
+    holds: async () => options.holds ?? "token",
+    observePlace: { observe: options.observe ?? (async () => undefined) },
+    placeWaitMs: 50,
+  });
+  const ask = (
+    headers: Record<string, string>,
+    request: {
+      methods?: string[];
+      path?: string;
+      recorded?: string;
+      tokenHash?: Buffer;
+    } = {},
+  ) =>
+    answer({
+      tokenHash: request.tokenHash ?? randomBytes(32),
+      client,
+      host: "api.example.invalid",
+      port: 443,
+      methods: request.methods ?? ["POST"],
+      path: request.path ?? "/v1/things",
+      rawPath: request.path ?? "/v1/things",
+      recordedPath: request.recorded ?? request.path ?? "/v1/things",
+      headers,
+    });
+  return { ask, rows, read };
+}
+
+test("a stand-in becomes its connection's key, the agent's or the workspace's, and the row names which", async () => {
+  const bearer = field({ agentId: caller.agentId });
+  const workspaces = field({ connectionId: bearer.connectionId });
+  const own = realValue();
+  const shared = realValue();
+  const sent = { authorization: `bearer ${standInOf(bearer)}` };
+  const both = setUp({
+    fields: [bearer],
+    keys: { agent: new Map([[1, own]]), workspace: new Map([[1, shared]]) },
+  });
+  expect(await both.ask(sent)).toEqual({
+    decision: "allow",
+    headers: { authorization: `Bearer ${own}` },
+  });
+  expect(both.rows).toMatchObject([
+    {
+      connectionId: bearer.connectionId,
+      key: { level: "agent", version: 3 },
+      method: "POST",
+      path: "/v1/things",
+      turnId: 7,
+    },
+  ]);
+  const workspaceOnly = setUp({
+    fields: [workspaces],
+    keys: { agent: new Map([[1, own]]), workspace: new Map([[1, shared]]) },
+  });
+  expect(await workspaceOnly.ask(sent)).toEqual({
+    decision: "allow",
+    headers: { authorization: `Bearer ${shared}` },
+  });
+  expect(JSON.stringify([both.rows, workspaceOnly.rows])).not.toContain(
+    "not-a-real-key",
+  );
+});
+
+test("a named header is swapped, and its stand-in is masked out of the recorded path", async () => {
+  const header = field({ placement: "header", paramName: "x-api-key" });
+  const value = realValue();
+  const standIn = standInOf(header);
+  const { ask, rows } = setUp({
+    fields: [header],
+    keys: { workspace: new Map([[1, value]]) },
+  });
+  expect(
+    await ask({ "x-api-key": standIn }, { recorded: `/a/${standIn}?q=***` }),
+  ).toEqual({ decision: "allow", headers: { "x-api-key": value } });
+  expect(rows[0]?.path).toBe("/a/***?q=***");
+});
+
+test("[보안] an empty key header goes out only where the address is allowed apart from the connection, recorded with no key", async () => {
+  const closed = setUp({ fields: [field()] });
+  for (const headers of [{}, { authorization: "" }]) {
+    expect(await closed.ask(headers)).toEqual({
+      decision: "deny",
+      reason: "keyless",
+    });
+  }
+  expect(closed.rows).toEqual([]);
+  const { ask, rows, read } = setUp({ fields: [field()], allowed: true });
+  expect(await ask({ authorization: "" })).toEqual({
+    decision: "allow",
+    headers: {},
+  });
+  expect(rows).toMatchObject([{ key: null }]);
+  expect(read).toEqual([]);
+});
+
+test("another value in a key header, and two connections' stand-ins at once, are refused before any key is read", async () => {
+  const bearer = field();
+  const header = field({ placement: "header", paramName: "x-api-key" });
+  const { ask, rows, read } = setUp({ fields: [bearer, header] });
+  for (const authorization of [
+    "Bearer someone-else",
+    standInOf(bearer),
+    `token ${standInOf(bearer)}`,
+  ]) {
+    expect(await ask({ authorization })).toEqual({
+      decision: "deny",
+      reason: "foreign_key",
+    });
+  }
+  expect(
+    await ask({
+      authorization: `Bearer ${standInOf(bearer)}`,
+      "x-api-key": standInOf(header),
+    }),
+  ).toEqual({ decision: "deny", reason: "two_connections" });
+  expect([rows, read]).toEqual([[], []]);
+});
+
+test.each([
+  { place: "external" },
+  { place: "unconfirmed" },
+  { place: "stale" },
+  { requesterSlackKind: "guest" },
+  { requesterSlackKind: "external" },
+  { requesterSlackKind: "unknown" },
+  { attemptRequesters: "outside" },
+  { attemptRequesters: "none" },
+] as const)("no key is read for %o", async (where) => {
+  const bearer = field();
+  const { ask, read } = setUp({
+    fields: [bearer],
+    keys: { agent: new Map([[1, realValue()]]) },
+    caller: where,
+  });
+  expect(await ask({ authorization: `Bearer ${standInOf(bearer)}` })).toEqual({
+    decision: "deny",
+    reason: "place",
+  });
+  expect(read).toEqual([]);
+});
+
+test("[보안] a connection that opens no address sends its key only where the address is allowed apart", async () => {
+  const closed = field({ agentId: caller.agentId, opensAddress: false });
+  const fake = apiConnectionStandIn(
+    secretKey,
+    { sessionId: caller.sessionId, ...closed },
+    closed,
+  );
+  const sent = { authorization: `Bearer ${fake}` };
+  const keys = { agent: new Map([[1, realValue()]]) };
+  const blocked = setUp({ fields: [closed], keys });
+  expect(await blocked.ask(sent)).toEqual({
+    decision: "deny",
+    reason: "not_connected",
+  });
+  expect([blocked.rows, blocked.read]).toEqual([[], []]);
+  const allowed = setUp({ fields: [closed], keys, allowed: true });
+  expect(await allowed.ask(sent)).toMatchObject({ decision: "allow" });
+  expect(allowed.read).toEqual(["agent"]);
+});
+
+test("an agent key that cannot be given is refused, never replaced by the workspace's", async () => {
+  const bearer = field({ agentId: caller.agentId });
+  const { ask, read } = setUp({
+    fields: [bearer],
+    keys: { agent: new Map(), workspace: new Map([[1, realValue()]]) },
+  });
+  expect(await ask({ authorization: `Bearer ${standInOf(bearer)}` })).toEqual({
+    decision: "deny",
+    reason: "key_unusable",
+  });
+  expect(read).toEqual(["agent"]);
+});
+
+test("a connection takes only its own level's key, methods and paths", async () => {
+  const limited = field({
+    methods: ["GET"],
+    pathPatterns: ["^/v1/"],
+  });
+  const sent = { authorization: `Bearer ${standInOf(limited)}` };
+  const { ask, read } = setUp({
+    fields: [limited],
+    keys: { agent: new Map([[1, realValue()]]) },
+  });
+  expect(await ask(sent)).toEqual({ decision: "deny", reason: "method" });
+  expect(await ask(sent, { methods: ["GET"], path: "/v2/things" })).toEqual({
+    decision: "deny",
+    reason: "path",
+  });
+  expect(await ask(sent, { methods: ["GET"], path: "/v1/../v2" })).toEqual({
+    decision: "deny",
+    reason: "traversal",
+  });
+  expect(await ask(sent, { methods: ["GET"] })).toEqual({
+    decision: "deny",
+    reason: "no_key",
+  });
+  expect(read).toEqual(["workspace"]);
+});
+
+test("[보안] a look-around run gets no key, not even to read", async () => {
+  const bearer = field();
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const { ask, rows, read } = setUp({
+    fields: [bearer],
+    keys: { workspace: new Map([[1, realValue()]]) },
+    caller: { readOnly: true },
+  });
+  expect(await ask(sent, { methods: ["GET"] })).toEqual({
+    decision: "deny",
+    reason: "look_around",
+  });
+  expect([rows, read]).toEqual([[], []]);
+});
+
+test("a token not held to the asking address, a lost attempt and a connection turned off get nothing", async () => {
+  const bearer = field();
+  const fields = [bearer];
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const cases: Array<[Parameters<typeof setUp>[0], string]> = [
+    [{ fields, holds: "address" }, "stale"],
+    [{ fields, caller: null }, "stale"],
+    [{ fields: [] }, "not_connected"],
+  ];
+  for (const [options, reason] of cases) {
+    const { ask, rows, read } = setUp(options);
+    expect(await ask(sent)).toMatchObject({ decision: "deny", reason });
+    expect([rows, read]).toEqual([[], []]);
+  }
+});
+
+test("[보안] a block row on an opened address stops its key, and so does a block that cannot be read", async () => {
+  const bearer = field();
+  const fields = [bearer];
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const blocked = setUp({ fields, keys, blocked: async () => true });
+  expect(await blocked.ask(sent)).toEqual({
+    decision: "deny",
+    reason: "not_connected",
+  });
+  expect([blocked.rows, blocked.read]).toEqual([[], []]);
+  const unread = setUp({
+    fields,
+    keys,
+    blocked: async () => {
+      throw new Error("no rows");
+    },
+  });
+  await expect(unread.ask(sent)).rejects.toThrow("no rows");
+  expect([unread.rows, unread.read]).toEqual([[], []]);
+  // A connection stays open across requests, so each one reads the block anew.
+  let added = false;
+  const open = setUp({ fields, keys, blocked: async () => added });
+  expect(await open.ask(sent)).toMatchObject({ decision: "allow" });
+  added = true;
+  expect(await open.ask(sent)).toEqual({
+    decision: "deny",
+    reason: "not_connected",
+  });
+});
+
+test("a channel heard too long ago is asked about once for requests that wait together, and no key goes out without an answer", async () => {
+  const bearer = field();
+  const fields = [bearer];
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const from: Partial<ApiConnectionCaller> = { place: "stale" };
+  let asks = 0;
+  const heard = setUp({
+    fields,
+    keys,
+    caller: from,
+    observe: async () => {
+      asks += 1;
+      await Bun.sleep(5);
+      from.place = "internal";
+    },
+  });
+  const [one, two] = await Promise.all([heard.ask(sent), heard.ask(sent)]);
+  expect([one.decision, two.decision, asks]).toEqual(["allow", "allow", 1]);
+  // The next word grown old is asked for again.
+  from.place = "stale";
+  await heard.ask(sent);
+  expect(asks).toBe(2);
+  for (const observe of [
+    () => new Promise<void>(() => undefined),
+    async () => {
+      throw new Error("Slack is down");
+    },
+  ]) {
+    const silent = setUp({ fields, keys, caller: { place: "stale" }, observe });
+    expect(await silent.ask(sent)).toEqual({
+      decision: "deny",
+      reason: "place",
+    });
+    expect(silent.read).toEqual([]);
+  }
+});
+
+test("[보안] who asked is judged again after Slack is asked, and each session asks its own question", async () => {
+  const bearer = field();
+  const session = () => ({
+    tokenHash: randomBytes(32),
+    from: {
+      sessionId: randomUUID(),
+      place: "stale",
+      attemptRequesters: "inside",
+    } as Partial<ApiConnectionCaller>,
+  });
+  const joined = session();
+  const kept = session();
+  const asked: string[] = [];
+  const { ask, read } = setUp({
+    fields: [bearer],
+    keys: { workspace: new Map([[1, realValue()]]) },
+    callerOf: (tokenHash) =>
+      joined.tokenHash.equals(tokenHash) ? joined.from : kept.from,
+    observe: async ({ sessionId }) => {
+      asked.push(sessionId);
+      await Bun.sleep(5);
+      for (const { from } of [joined, kept]) {
+        if (from.sessionId === sessionId) from.place = "internal";
+      }
+      // A guest's turn started while Slack was being asked.
+      if (sessionId === joined.from.sessionId) {
+        joined.from.attemptRequesters = "outside";
+      }
+    },
+  });
+  const askAs = ({ tokenHash, from }: ReturnType<typeof session>) =>
+    ask(
+      {
+        authorization: `Bearer ${apiConnectionStandIn(
+          secretKey,
+          { sessionId: from.sessionId as string, ...bearer },
+          bearer,
+        )}`,
+      },
+      { tokenHash },
+    );
+  const [refused, allowed] = await Promise.all([askAs(joined), askAs(kept)]);
+  expect(refused).toEqual({ decision: "deny", reason: "place" });
+  expect(allowed).toMatchObject({ decision: "allow" });
+  expect(asked).toEqual(
+    [joined, kept].map(({ from }) => from.sessionId as string),
+  );
+  expect(read).toEqual(["workspace"]);
+});
+
+test("no key is answered when its row cannot be written", async () => {
+  const bearer = field();
+  const { ask } = setUp({
+    fields: [bearer],
+    keys: { workspace: new Map([[1, realValue()]]) },
+    record: async () => {
+      throw new Error("no row");
+    },
+  });
+  await expect(
+    ask({ authorization: `Bearer ${standInOf(bearer)}` }),
+  ).rejects.toThrow("no row");
+});
