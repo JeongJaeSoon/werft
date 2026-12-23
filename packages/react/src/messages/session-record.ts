@@ -29,7 +29,7 @@ export const sessionRecordKo = {
   "session.record.toolsSkipped.unconfirmed":
     "Slack에서 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.earlierRequester":
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
 } as const;
 
 export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
@@ -62,7 +62,7 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.toolsSkipped.unconfirmed":
     "Slack could not confirm whether the channel is shared or who made the request, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.earlierRequester":
-    "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
+    "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
 };
 
 export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
@@ -95,5 +95,5 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.toolsSkipped.unconfirmed":
     "Slackでチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.earlierRequester":
-    "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
+    "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
 };
