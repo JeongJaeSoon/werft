@@ -34,6 +34,8 @@ type Scene = {
   afterEnd?: boolean;
   /** A second refusal of the turn, with this reason. */
   alsoRefused?: string;
+  /** The server the first refusal's receipt names. */
+  server?: string;
 };
 
 const member = { method: "slack_link", slack_user_kind: "member" };
@@ -102,6 +104,28 @@ const SCENES: Record<string, Scene> = {
     refused: "mcp_place_external",
     otherOwner: true,
   },
+  "a guest's turn refused a GitHub tool": {
+    requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+    refused: "mcp_place_external",
+    server: "github",
+  },
+  "a member's turn refused one for an earlier turn, and a connected tool": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    server: "github",
+    alsoRefused: "attempt_outside_requester",
+  },
+  "another turn's refused GitHub tool": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    server: "github",
+    otherTurn: true,
+  },
+  "a GitHub tool refused before a turn": {
+    requesterAuth: member,
+    refused: "attempt_no_turn",
+    server: "github",
+  },
 };
 
 let client: PGlite;
@@ -155,7 +179,10 @@ beforeAll(async () => {
       VALUES (${sessionId}::uuid, 1, 'turn 1', 'completed', 'att-1', now(),
         now(), ${JSON.stringify(scene.requesterAuth ?? null)}::jsonb,
         now() - interval '1 minute')`);
-    for (const reason of [scene.refused, scene.alsoRefused]) {
+    for (const [reason, server] of [
+      [scene.refused, scene.server ?? "docs"],
+      [scene.alsoRefused, "docs"],
+    ]) {
       if (reason === undefined) continue;
       await db.execute(sql`
         INSERT INTO receipts (id, owner_id, operation, target_ref, status,
@@ -169,6 +196,7 @@ beforeAll(async () => {
           })}::jsonb, 'failed',
           ${JSON.stringify({
             reason,
+            server_id: server,
             attempt_id: scene.otherAttempt ? "att-0" : "att-1",
           })}::jsonb,
           '{"code":"CREDENTIAL_UNBOUND"}'::jsonb,
@@ -178,6 +206,22 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(() => client.close());
+
+test("the turns told of a GitHub tool they were refused", async () => {
+  const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
+  expect(
+    [...sessionOf].flatMap(([name, sessionId]) =>
+      rows.some(
+        (row) => row.sessionId === sessionId && row.githubRefused === true,
+      )
+        ? [name]
+        : [],
+    ),
+  ).toEqual([
+    "a guest's turn refused a GitHub tool",
+    "a member's turn refused one for an earlier turn, and a connected tool",
+  ]);
+});
 
 const reader = () => createPostgresSessionReader(db);
 type Read = (sessionId: string) => Promise<(string | null)[]>;
@@ -227,6 +271,12 @@ test.each(Object.keys(READS))(
       "a refusal naming no turn after the turn ended": [null],
       "another turn's refusal": [null],
       "another workspace's receipt": [null],
+      "a guest's turn refused a GitHub tool": [null],
+      "a member's turn refused one for an earlier turn, and a connected tool": [
+        "earlier_requester",
+      ],
+      "another turn's refused GitHub tool": [null],
+      "a GitHub tool refused before a turn": [null],
     });
   },
 );

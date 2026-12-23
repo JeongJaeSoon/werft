@@ -377,6 +377,7 @@ export * from "./titles/session-titler.ts";
 export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
+export { uuidV5 } from "./workers/mcp-egress/mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
 export {
   EXCHANGE_REFUSED_BY,

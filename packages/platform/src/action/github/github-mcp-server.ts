@@ -128,6 +128,7 @@ export function createGitHubMcpServer(deps: {
     store: deps.store,
     authorization: deps.authorization,
     ...(deps.onJudgeError && { onJudgeError: deps.onJudgeError }),
+    ...(deps.onInternalError && { onRecordError: deps.onInternalError }),
     services: (sessionId) =>
       deps.services(sessionBoundAuthorization(sessionId)),
   });
@@ -260,6 +261,7 @@ export function createGitHubMcpServer(deps: {
             source: state.source,
             enabled: state.enabled,
             readsOnly: state.readsOnly,
+            requesterRefusal: state.requesterRefusal,
             ...(state.ceiling === undefined ? {} : { ceiling: state.ceiling }),
           },
         }),

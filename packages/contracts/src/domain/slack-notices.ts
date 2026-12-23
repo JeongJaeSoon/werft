@@ -265,6 +265,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Such a person asked for another turn of the same work; never says who.
   workspaceToolsEarlierRequester:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
+  // A GitHub tool refused for the same people; never says who.
+  githubRefused:
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 새 작업으로 요청하면 쓸 수 있어요",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -624,6 +627,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsEarlierRequester:
       "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
+    githubRefused:
+      "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが新しい作業として依頼すれば使えます",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -935,6 +940,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
     workspaceToolsEarlierRequester:
       "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
+    githubRefused:
+      "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. A workspace member can ask for them as new work",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",

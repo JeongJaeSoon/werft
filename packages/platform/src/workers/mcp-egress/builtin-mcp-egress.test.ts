@@ -44,6 +44,7 @@ const githubState: GitHubMcpSessionState = {
     agent_id: "agent-1",
   },
   readsOnly: false,
+  requesterRefusal: null,
 };
 const rpc = (
   server: string,

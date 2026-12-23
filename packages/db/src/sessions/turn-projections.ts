@@ -201,6 +201,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
     AND mr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester')
+    AND mr.result->>'server_id' IS DISTINCT FROM 'github'
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
       OR (
@@ -233,14 +234,32 @@ export const egressDeniedOfTurn = sql<NonNullable<
   ) d
 )`;
 
+/**
+ * Whether a GitHub tool was refused in the turn for who took part in its work
+ * (`recordRequesterRefusal`). Null when none was.
+ */
+export const githubRefusedOfTurn = sql<true | null>`(
+  SELECT true FROM receipts gr
+  WHERE gr.owner_id = ${sessions.ownerId}
+    AND gr.created_at >= ${turns.createdAt}
+    AND gr.operation = 'call_mcp'
+    AND gr.target_ref->>'session_id' = ${turns.sessionId}::text
+    AND gr.target_ref->>'turn_id' = ${turns.sequence}::text
+    AND gr.result->>'server_id' = 'github'
+    AND gr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester')
+  LIMIT 1
+)`;
+
 /** What the lines under a turn's answer are read from. */
 export const turnNoteColumns = {
+  githubRefused: githubRefusedOfTurn,
   workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
   egressDenied: egressDeniedOfTurn,
 };
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
+  githubRefused: true | null;
   workspaceToolsSkipped: NonNullable<
     SurfaceUnansweredTurn["workspaceToolsSkipped"]
   > | null;
@@ -250,6 +269,7 @@ type TurnNotes = {
 
 /** A row without the notes its turn has none of. */
 export function withoutNullNotes<Rest>({
+  githubRefused,
   workspaceToolsSkipped,
   egressDenied,
   egressWithheld,
@@ -257,6 +277,7 @@ export function withoutNullNotes<Rest>({
 }: Rest & TurnNotes) {
   return {
     ...rest,
+    ...(githubRefused === null ? {} : { githubRefused }),
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressWithheld === null || egressDenied === null

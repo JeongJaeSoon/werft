@@ -17,6 +17,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHub,
   GITHUB_CEILING_DEFAULT,
+  GITHUB_MCP_FIXED_TOOLS,
   permissionModeOf,
   type RoutineLocalTime,
   type RoutineTimeZone,
@@ -154,6 +155,8 @@ let db: PgliteDatabase<typeof schema>;
 let serve: (request: Request) => Promise<Response>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let pushes: Array<{ actor: PushActor; sessionId: string }>;
+/** What the GitHub gate was asked for by the repository route. */
+let clones: Array<{ purpose: string }>;
 let werftParts: WerftMcpPart[];
 // The services a test wants in place of the recording stubs, made with the
 // authorization the call's session is bound to.
@@ -165,6 +168,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   pushes = [];
+  clones = [];
   realServices = null;
   const authorization = createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db),
@@ -191,6 +195,12 @@ beforeEach(async () => {
     authorization,
     pending: createPostgresWorkerPendingStore(db),
     mcp: createPostgresMcpEgressStore(db),
+    github: {
+      grant: async (work: { purpose: string }) => {
+        clones.push(work);
+        return { gitCredential: { username: "x", password: "y" } };
+      },
+    } as never,
     githubMcp: { store, grantKey: SIGNING.github },
     werftMcp: {
       grantKey: SIGNING.werft,
@@ -2150,6 +2160,276 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     expect(record?.actor).toMatchObject({
       principal: { kind: "user", id: world.userId },
     });
+  });
+});
+
+describe("the built-in github MCP server by who asked for the attempt's turns", () => {
+  const slackLink = (kind: "guest" | "member") => ({
+    method: "slack_link",
+    installation_id: randomUUID(),
+    linked_account_id: randomUUID(),
+    linked_account_revision: 1,
+    slack_user_kind: kind,
+  });
+  const call = (
+    token: unknown,
+    name: string,
+    args: Record<string, unknown> = {},
+  ) =>
+    relay(token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+  const answerOf = (answer: { body: unknown }) => JSON.stringify(answer.body);
+
+  /** The first turn of the attempt is this person's, and runs. */
+  async function asked(kind: "guest" | "member") {
+    const world = await seeded();
+    const speaker = randomUUID();
+    await db
+      .update(schema.turns)
+      .set({
+        requesterKind: "user",
+        requesterId: speaker,
+        requesterAuth: slackLink(kind),
+      })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    return { ...world, speaker };
+  }
+
+  /** The running turn ends; `next` is the kind of the turn after it, if any. */
+  async function turnEnds(
+    world: Awaited<ReturnType<typeof asked>>,
+    next?: "member",
+  ) {
+    await db
+      .update(schema.turns)
+      .set({ status: "completed" })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    if (next === undefined) return null;
+    const speaker = randomUUID();
+    await db.insert(schema.turns).values({
+      sessionId: world.claim.session_id,
+      sequence: 2,
+      message: "go on",
+      status: "running",
+      attemptId: world.claim.attempt_id,
+      requesterKind: "user",
+      requesterId: speaker,
+      requesterAuth: slackLink(next),
+    });
+    return speaker;
+  }
+
+  test("a push in a member's turn", async () => {
+    const world = await asked("member");
+    await call(world.token, "request_push");
+    expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).toEqual([
+      world.speaker,
+    ]);
+  });
+
+  test("a push in a guest's turn", async () => {
+    const world = await asked("guest");
+    const answer = await call(world.token, "request_push");
+    expect(pushes).toEqual([]);
+    expect(answerOf(answer)).toContain("forbidden");
+  });
+
+  test("a merge in a guest's turn", async () => {
+    const world = await asked("guest");
+    const answer = await call(world.token, "merge_pull_request", {
+      push_request_id: randomUUID(),
+    });
+    expect(answerOf(answer)).toContain("forbidden");
+  });
+
+  test("every tool is judged on who asked, but for the two that bring an allowed repository", async () => {
+    // Every switch is on, so no tool is refused for being off.
+    const on = {
+      workflows: true,
+      actions: true,
+      checks: true,
+      issues: true,
+      review: true,
+    };
+    const world = await asked("guest");
+    const [agent] = await db
+      .select({ workspaceId: schema.agents.workspaceId })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, world.agentId));
+    if (agent?.workspaceId == null) throw new Error("no workspace");
+    await db.insert(schema.githubWorkspaceSettings).values({
+      workspaceId: agent.workspaceId,
+      ceiling: { ...on, merge: true },
+    });
+    await db.insert(schema.agentGitHubSettings).values({
+      agentId: world.agentId,
+      workspaceId: agent.workspaceId,
+      repositories: ["app"],
+      pushApproval: false,
+      features: on,
+      actionsAllow: [],
+      updatedBy: world.userId,
+    });
+    await db
+      .update(schema.sessions)
+      .set({ githubPolicySource: "agent" })
+      .where(eq(schema.sessions.id, world.claim.session_id));
+    const refused: string[] = [];
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      const answer = answerOf(await call(world.token, tool));
+      if (answer.includes("mcp_place_external")) refused.push(tool);
+    }
+    expect(
+      GITHUB_MCP_FIXED_TOOLS.filter((tool) => !refused.includes(tool)).sort(),
+    ).toEqual(["attach_repository", "list_repositories"]);
+  });
+
+  test("a push after the turn", async () => {
+    const world = await asked("guest");
+    await turnEnds(world);
+    await call(world.token, "request_push");
+    expect(pushes).toEqual([]);
+  });
+
+  test("a merge after the turn", async () => {
+    const world = await asked("guest");
+    await turnEnds(world);
+    const answer = await call(world.token, "merge_pull_request", {
+      push_request_id: randomUUID(),
+    });
+    expect(answerOf(answer)).toContain("forbidden");
+  });
+
+  test("a merge in the next turn", async () => {
+    const world = await asked("guest");
+    await turnEnds(world, "member");
+    const answer = await call(world.token, "merge_pull_request", {
+      push_request_id: randomUUID(),
+    });
+    expect(answerOf(answer)).toContain("forbidden");
+  });
+
+  test("a push in the next turn", async () => {
+    const world = await asked("guest");
+    const member = await turnEnds(world, "member");
+    const answer = await call(world.token, "request_push");
+    expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).not.toContain(
+      member,
+    );
+    expect(answerOf(answer)).toContain("forbidden");
+  });
+
+  test("the record of a refused call, one per tool and turn", async () => {
+    const world = await asked("guest");
+    await call(world.token, "request_push");
+    await call(world.token, "request_push");
+    const member = await turnEnds(world, "member");
+    await call(world.token, "request_push");
+    const rows = await db
+      .select({
+        status: schema.receipts.status,
+        target: schema.receipts.targetRef,
+        result: schema.receipts.result,
+        actor: schema.receipts.actor,
+      })
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "call_mcp"));
+    expect(
+      rows
+        .map((row) => ({
+          status: row.status,
+          turn: (row.target as { turn_id: string }).turn_id,
+          reason: (row.result as { reason: string }).reason,
+          tool: (row.result as { tool: string }).tool,
+          person: (row.actor as { actor_user_id: string }).actor_user_id,
+        }))
+        .sort((a, b) => a.turn.localeCompare(b.turn)),
+    ).toEqual([
+      {
+        status: "failed",
+        turn: "1",
+        reason: "mcp_place_external",
+        tool: "request_push",
+        person: world.speaker,
+      },
+      {
+        status: "failed",
+        turn: "2",
+        reason: "attempt_outside_requester",
+        tool: "request_push",
+        person: member as string,
+      },
+    ]);
+  });
+
+  test("a push in a member's turn of a new attempt", async () => {
+    const world = await asked("guest");
+    // The guest's turn ran on an attempt that is gone.
+    await db
+      .update(schema.turns)
+      .set({ status: "completed", attemptId: "att_before" })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    const speaker = randomUUID();
+    await db.insert(schema.turns).values({
+      sessionId: world.claim.session_id,
+      sequence: 2,
+      message: "go on",
+      status: "running",
+      attemptId: world.claim.attempt_id,
+      requesterKind: "user",
+      requesterId: speaker,
+      requesterAuth: slackLink("member"),
+    });
+    await call(world.token, "request_push");
+    expect(pushes.map(({ actor }) => actor.caller.actor?.userId)).toEqual([
+      speaker,
+    ]);
+  });
+
+  for (const requesterAuth of [
+    { method: "web_session", web_session_id: randomUUID() },
+    { method: "personal_key", api_key_id: randomUUID() },
+  ]) {
+    test(`a push in a turn asked by ${requesterAuth.method}`, async () => {
+      const world = await seeded();
+      await db
+        .update(schema.turns)
+        .set({ requesterAuth })
+        .where(eq(schema.turns.sessionId, world.claim.session_id));
+      await call(world.token, "request_push");
+      expect(pushes).toHaveLength(1);
+    });
+  }
+
+  test("a session's repository is cloned before, in and after any turn", async () => {
+    const world = await asked("guest");
+    const cloned = async () => {
+      const granted = await authorize({
+        token: world.claim.repository_access?.token,
+        purpose: "repository",
+      });
+      return granted.status;
+    };
+    const setTurn = (values: Partial<typeof schema.turns.$inferInsert>) =>
+      db
+        .update(schema.turns)
+        .set(values)
+        .where(eq(schema.turns.sessionId, world.claim.session_id));
+    await setTurn({ status: "queued", attemptId: null });
+    expect(await cloned()).toBe(200);
+    await setTurn({ status: "running", attemptId: world.claim.attempt_id });
+    expect(await cloned()).toBe(200);
+    await setTurn({ status: "completed" });
+    expect(await cloned()).toBe(200);
+    expect(clones.map(({ purpose }) => purpose)).toEqual([
+      "clone",
+      "clone",
+      "clone",
+    ]);
   });
 });
 

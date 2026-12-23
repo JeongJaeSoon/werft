@@ -5,6 +5,7 @@ import {
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_CLASSES,
   GITHUB_MCP_TOOL_OUTPUTS,
+  GITHUB_MCP_TOOL_WRITES,
   type GitHubMcpTool,
   type GitHubRefusal,
   LISTED_REPOSITORY_MEANING,
@@ -142,6 +143,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     approval: CallApproval;
     /** What it was asked for that. */
     approvalsAsked: Parameters<GitHubMcpStore["spendApproval"]>[0][];
+    requesterRefusals: Parameters<
+      GitHubMcpStore["recordRequesterRefusal"]
+    >[0][];
+    recordFails: boolean;
     /** Whether the person who kept an allow may still approve. */
     approverMayApprove: boolean;
     /** The authorizer cannot decide. */
@@ -154,6 +159,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     judgeErrors: [],
     approval: { kind: "not_needed" },
     approvalsAsked: [],
+    requesterRefusals: [],
+    recordFails: false,
     approverMayApprove: true,
     authorizerFails: false,
     judged: [],
@@ -478,6 +485,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          requesterRefusal: null,
           ...state,
         };
       },
@@ -486,6 +494,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         outcome: "recorded",
         receiptId: "receipt-call",
       }),
+      recordRequesterRefusal: async (input) => {
+        control.requesterRefusals.push(input);
+        if (control.recordFails) throw new Error("storage unavailable");
+      },
       spendApproval: async (input) => {
         control.approvalsAsked.push(input);
         return control.approval;
@@ -1485,12 +1497,14 @@ describe("tools/call", () => {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          requesterRefusal: null,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1553,6 +1567,7 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1578,12 +1593,14 @@ describe("tools/call", () => {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          requesterRefusal: null,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1635,6 +1652,7 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -2384,6 +2402,90 @@ describe("a session a routine opened", () => {
     expect(
       payload(await h.call("get_workflow_run", { run_id: 7 })).body,
     ).toMatchObject({ ok: true, result: { id: 7, final: true } });
+  });
+});
+
+describe("an attempt refused for who asked for its turns", () => {
+  const everything = github({
+    actions: true,
+    workflows: true,
+    checks: true,
+    issues: true,
+    review: true,
+  });
+  const refusalOfCall = async (
+    h: ReturnType<typeof harness>,
+    tool: string,
+    args: Record<string, unknown> = {},
+  ) =>
+    payload(await h.call(tool, args)).body.refusal as
+      | { code?: string; details?: { reason_code?: string; hint?: string } }
+      | undefined;
+
+  for (const reason of [
+    "mcp_place_external",
+    "mcp_place_unconfirmed",
+    "attempt_outside_requester",
+    "attempt_no_turn",
+  ] as const) {
+    test(`${reason}: every tool is refused and recorded, but for the two that bring an allowed repository`, async () => {
+      const h = harness({ github: everything, requesterRefusal: reason });
+      // A tool not named here must be refused.
+      const kept = new Set<string>(["list_repositories", "attach_repository"]);
+      for (const tool of Object.keys(GITHUB_MCP_TOOL_WRITES)) {
+        const refusal = await refusalOfCall(h, tool);
+        expect([
+          tool,
+          refusal?.code === "forbidden" &&
+            refusal.details?.reason_code === reason,
+        ]).toEqual([tool, !kept.has(tool)]);
+      }
+      expect(h.pushes).toEqual([]);
+      expect(h.control.intents).toHaveLength(0);
+      expect(h.opened).toEqual([]);
+      expect(h.states).toEqual([]);
+      expect(h.dispatches).toEqual([]);
+      expect(
+        h.control.requesterRefusals.map(({ tool, reason }) => [tool, reason]),
+      ).toEqual(
+        Object.keys(GITHUB_MCP_TOOL_WRITES)
+          .filter((tool) => !kept.has(tool))
+          .map((tool) => [tool, reason]),
+      );
+      expect(payload(await h.call("list_repositories", {})).body).toMatchObject(
+        { ok: true },
+      );
+    });
+  }
+
+  test("the agent is told that the GitHub tools are off, what still works and who can ask, never who took part", async () => {
+    for (const requesterRefusal of [
+      "mcp_place_external",
+      "attempt_outside_requester",
+    ] as const) {
+      const h = harness({ github: everything, requesterRefusal });
+      const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+      expect(hint).toContain("reading included, are off for now");
+      expect(hint).toContain(
+        "a guest or someone who could not be confirmed took part in this work",
+      );
+      expect(hint).toContain("cloning and fetching still work");
+      expect(hint).toContain("in a new session");
+      expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
+    }
+  });
+
+  test("a refusal that cannot be recorded is a refusal all the same", async () => {
+    const h = harness({
+      github: everything,
+      requesterRefusal: "mcp_place_external",
+    });
+    h.control.recordFails = true;
+    expect(await refusalOfCall(h, "request_push")).toMatchObject({
+      code: "forbidden",
+      details: { reason_code: "mcp_place_external" },
+    });
+    expect(h.pushes).toEqual([]);
   });
 });
 

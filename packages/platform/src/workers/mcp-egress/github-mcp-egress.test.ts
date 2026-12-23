@@ -34,6 +34,7 @@ const state: GitHubMcpSessionState = {
     agent_id: "agent-1",
   },
   readsOnly: false,
+  requesterRefusal: null,
 };
 const call = (tool: string | null, method: string | null = "tools/call") => ({
   server: "github",

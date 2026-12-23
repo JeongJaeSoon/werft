@@ -219,7 +219,9 @@ describe("a person's reason survives the tool answer", () => {
           enabled: true,
           actor: stored.requested_by,
           readsOnly: false,
+          requesterRefusal: null,
         }),
+        recordRequesterRefusal: async () => {},
         runningTurn: async () => null,
         recordToolCall: async () => ({
           outcome: "recorded",
