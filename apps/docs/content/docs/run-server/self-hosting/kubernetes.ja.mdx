@@ -403,7 +403,8 @@ worker:
   - 起動スクリプトを `docker` コンテナ以外が付ける、`docker` コンテナが `/opt/werft-docker` に読み取り専用で丸ごと付けていない、またはそのパスを覆う別の mount がある Pod
   - `docker` コンテナの command が `["/bin/sh", "/opt/werft-docker/docker-start.sh"]` でない、または args がある Pod
   - lifecycle hook や probe がある Pod
-  - `docker` コンテナの env が proxy 設定、docker ディスクの大きさ、socket group 以外を含む、または worker コンテナの `DOCKER_HOST` が `docker` コンテナの socket でない Pod
+  - `docker` コンテナの env が proxy 設定と socket group 以外を含む、または worker コンテナの `DOCKER_HOST` が `docker` コンテナの socket でない Pod
+  - init コンテナが `docker-disk` 一つでない、またはそのコンテナが worker コンテナと違うイメージ、scheduler が決めたものと違う command・args、worker コンテナより広い権限、docker ディスクの大きさ以外の env、`/disk` の docker ディスク以外の mount を持つ、または sidecar である Pod
 
   worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置と、worker namespace を release namespace から新しい namespace へ移している間は、新しい namespace でもこのルールは worker ラベルの Pod にだけかかります。
 - **起動スクリプトの ConfigMap**: `docker` コンテナは、chart が digest で固定した公式の `docker:<版>-dind` イメージで chart のファイル `files/docker-start.sh` を動かします。このスクリプトは dockerd を起動する前に、ホストのデバイスが見えるか VM でなければ止まります。chart はスクリプトを専用 namespace に immutable な ConfigMap として描き、名前に内容の hash を入れます。スクリプトが変わると名前と拒否ルールが変わり、動いている docker Pod は置き換えられます。scheduler の Role には ConfigMap の権限がありません。
@@ -418,7 +419,7 @@ worker:
 docker セッションの Pod は、worker の分に加えて docker 枠の分を使います。ノードにその分の余裕を残してください。
 
 - **docker 枠**: `worker.vm.docker.memoryMb`(既定 2048)と `cpus`(既定 1)。requests と limits は同じです。
-- **docker ディスク**: Pod ごとに作られ、Pod とともに消えるボリュームです。大きさは `worker.vm.docker.diskMb`(既定 8192)にファイルシステムの分 256MiB を足したものです。`storageClass` から取り、空ならクラスタの既定です。pull したイメージと docker が動かすコンテナのデータはここに置かれ、セッションが終わると消えます。
+- **docker ディスク**: Pod ごとに作られ、Pod とともに消えるボリュームです。大きさは `worker.vm.docker.diskMb`(既定 8192)にファイルシステムの分 256MiB を足したものです。init コンテナ `docker-disk` が worker イメージと worker コンテナの権限でその上に `diskMb` の大きさの XFS イメージファイルを作り、docker コンテナが VM の中でそのファイルを loop で付けます。docker が使う領域はそのファイルの大きさを超えません。guest カーネルが XFS・loop を付けられなければ、docker コンテナは起動しません。`storageClass` から取り、空ならクラスタの既定です。pull したイメージと docker が動かすコンテナのデータはここに置かれ、セッションが終わると消えます。
 
 chart は次の場合にレンダリングを拒否します。
 

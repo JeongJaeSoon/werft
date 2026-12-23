@@ -403,7 +403,8 @@ worker:
   - 시작 스크립트를 `docker` 칸 밖에서 붙이거나, `docker` 칸이 `/opt/werft-docker`에 읽기 전용으로 통째 붙이지 않거나, 그 경로를 덮는 다른 mount가 있는 Pod
   - `docker` 칸의 command가 `["/bin/sh", "/opt/werft-docker/docker-start.sh"]`가 아니거나 args가 있는 Pod
   - lifecycle hook이나 probe가 있는 Pod
-  - `docker` 칸 env가 proxy 설정, docker 디스크 크기, socket group 밖이거나, worker 칸의 `DOCKER_HOST`가 docker 칸의 socket이 아닌 Pod
+  - `docker` 칸 env가 proxy 설정과 socket group 밖이거나, worker 칸의 `DOCKER_HOST`가 docker 칸의 socket이 아닌 Pod
+  - init 칸이 `docker-disk` 하나가 아니거나, 그 칸이 worker 칸과 다른 이미지, scheduler가 정한 것과 다른 command·args, worker 칸보다 넓은 권한, docker 디스크 크기 밖의 env, `/disk`의 docker 디스크 밖의 mount를 갖거나 sidecar인 Pod
 
   worker namespace의 정책은 privileged 칸을 모두 거부한다. worker가 release namespace에서 도는 옛 설치와, worker namespace를 release namespace에서 새 namespace로 옮기는 동안에는 이 규칙이 새 namespace에서도 worker 라벨 Pod에만 걸린다.
 - **시작 스크립트 ConfigMap**: docker 칸은 chart가 digest로 고정한 공식 `docker:<판>-dind` 이미지에서 chart 파일 `files/docker-start.sh`를 돌린다. 이 스크립트는 dockerd를 띄우기 전에 호스트 장치가 보이거나 VM이 아니면 멈춘다. chart는 스크립트를 전용 namespace에 immutable ConfigMap으로 그리고, 이름에 내용 hash를 넣는다. 스크립트가 바뀌면 이름과 거부 규칙이 바뀌어 떠 있던 docker Pod가 교체된다. scheduler Role에는 ConfigMap 권한이 없다.
@@ -418,7 +419,7 @@ worker:
 docker 세션 Pod 하나는 worker 몫에 더해 docker 칸 몫을 쓴다. 노드에 그만큼 자리를 둔다.
 
 - **docker 칸**: `worker.vm.docker.memoryMb`(기본 2048)와 `cpus`(기본 1). requests와 limits가 같다.
-- **docker 디스크**: Pod마다 만들고 Pod와 함께 지우는 볼륨이다. 크기는 `worker.vm.docker.diskMb`(기본 8192)에 파일 시스템 몫 256MiB를 더한 것이다. `storageClass`에서 받고, 비우면 클러스터 기본값이다. pull한 이미지와 docker가 띄운 컨테이너의 데이터가 여기에 쌓이고, 세션이 끝나면 사라진다.
+- **docker 디스크**: Pod마다 만들고 Pod와 함께 지우는 볼륨이다. 크기는 `worker.vm.docker.diskMb`(기본 8192)에 파일 시스템 몫 256MiB를 더한 것이다. init 칸 `docker-disk`가 worker 이미지와 worker 칸의 권한으로 그 위에 `diskMb` 크기의 XFS 이미지 파일을 만들고, docker 칸이 VM 안에서 그 파일을 loop로 붙인다. docker가 쓰는 자리는 그 파일 크기를 넘지 않는다. guest 커널이 XFS·loop를 붙이지 못하면 docker 칸이 뜨지 않는다. `storageClass`에서 받고, 비우면 클러스터 기본값이다. pull한 이미지와 docker가 띄운 컨테이너의 데이터가 여기에 쌓이고, 세션이 끝나면 사라진다.
 
 chart는 다음 경우에 렌더를 거절한다.
 

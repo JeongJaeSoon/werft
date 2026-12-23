@@ -177,6 +177,17 @@ docker_rules() {
   docker_refused "worker env from a ConfigMap" "${w}.envFrom = [{\"configMapRef\": {\"name\": \"docker-env\"}}]"
   docker_refused "another DOCKER_HOST" "(${w}.env[] | select(.name == \"DOCKER_HOST\") | .value) = \"tcp://10.0.0.1:2375\""
   docker_refused "another image" "${d}.image = \"docker@sha256:\" + (\"0\" * 64)"
+  local i='.spec.initContainers[0]'
+  docker_refused "no init container" "del(.spec.initContainers)"
+  docker_refused "a second init container" ".spec.initContainers += [${i} | .name = \"docker-disk-2\"]"
+  docker_refused "an init container of another name" "${i}.name = \"disk\""
+  docker_refused "an init container off the worker's image" "${i}.image = \"busybox@sha256:\" + (\"0\" * 64)"
+  docker_refused "another init command" "${i}.command = [\"/bin/sh\", \"-c\", \"true\"]"
+  # The API server itself refuses privileged without privilege escalation.
+  docker_refused "a privileged init container" "${i}.securityContext |= (.privileged = true | .allowPrivilegeEscalation = true)"
+  docker_refused "the workspace in the init container" "${i}.volumeMounts += [{\"name\": \"workspace\", \"mountPath\": \"/workspace\"}]"
+  docker_refused "a second init env" "${i}.env += [{\"name\": \"HTTPS_PROXY\", \"value\": \"http://proxy:3128\"}]"
+  docker_refused "an init sidecar" "${i}.restartPolicy = \"Always\""
 }
 
 # docker_refused <what> <jq filter>, inside docker_rules: the filter's copy of

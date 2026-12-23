@@ -403,7 +403,8 @@ On, the chart draws the following.
   - A Pod where a container other than `docker` mounts the start script, where the `docker` container does not mount it whole and read-only at `/opt/werft-docker`, or where another mount covers that path
   - A Pod whose `docker` container's command is not `["/bin/sh", "/opt/werft-docker/docker-start.sh"]`, or has args
   - A Pod with a lifecycle hook or a probe
-  - A Pod whose `docker` container is told more than the proxy settings, the docker disk size and the socket group, or whose worker container's `DOCKER_HOST` is not the `docker` container's socket
+  - A Pod whose `docker` container is told more than the proxy settings and the socket group, or whose worker container's `DOCKER_HOST` is not the `docker` container's socket
+  - A Pod whose init containers are not `docker-disk` alone, or whose `docker-disk` runs another image than the worker container, another command or args than the scheduler's, wider rights than the worker container, env beyond the docker disk size or a mount other than the docker disk at `/disk`, or is a sidecar
 
   The worker namespace's policy refuses every privileged container. On an older install whose workers run in the release namespace, and while the worker namespace moves out of the release namespace to a new one, this rule holds worker-labelled Pods only, in the new namespace too.
 - **Start script ConfigMap**: the `docker` container runs the chart file `files/docker-start.sh` on the official `docker:<version>-dind` image the chart pins by digest. Before dockerd starts, the script stops if it sees a host device or no VM. The chart draws the script as an immutable ConfigMap in the dedicated namespace, with a hash of its content in the name. A changed script changes the name and the admission rules, so running docker Pods are replaced. The scheduler's Role has no ConfigMap permission.
@@ -418,7 +419,7 @@ You need three things.
 A docker session Pod uses the docker slot's share on top of the worker's. Leave that much room on the nodes.
 
 - **Docker slot**: `worker.vm.docker.memoryMb` (default 2048) and `cpus` (default 1), with requests equal to limits.
-- **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
+- **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. The `docker-disk` init container, on the worker image with the worker container's rights, makes an XFS image file of `diskMb` on it, and the docker container loop-mounts that file inside the VM. Docker uses no more than the file's size. If the guest kernel cannot mount XFS over loop, the docker container does not start. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
 
 The chart refuses to render in these cases.
 

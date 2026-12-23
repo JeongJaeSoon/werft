@@ -14,7 +14,7 @@ import {
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
-import { RepositoryRelay } from "./repository-relay.ts";
+import { CredentialRelay } from "./credential-relay.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { ScriptedRun } from "./testing/scripted-run.ts";
@@ -102,8 +102,8 @@ function host(
   return { gateway, worker };
 }
 
-test("worker shutdown closes the repository relay listener", async () => {
-  const relay = new RepositoryRelay("http://127.0.0.1:1");
+test("worker shutdown closes the credential relay listener", async () => {
+  const relay = new CredentialRelay("http://127.0.0.1:1");
   const origin = relay.originFor("fixture");
   const run = new ScriptedRun();
   run.onSend = (sent) => finish(run, sent);
@@ -111,7 +111,7 @@ test("worker shutdown closes the repository relay listener", async () => {
   gateway.enqueue("hello");
   const worker = new WorkerHost({
     checkpoints: unwiredCheckpoints,
-    closeRepositoryRelay: relay.stop,
+    closeCredentialRelay: relay.stop,
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
     runtimes: { launcherFor: () => ({ start: () => run }) },
