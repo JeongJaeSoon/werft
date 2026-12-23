@@ -49,6 +49,12 @@ const DOCKER_IMAGE =
 // The scheduler's DOCKER_START_DIR and DOCKER_START_COMMAND (specs.ts).
 const START_DIR = "/opt/werft-docker";
 const START_COMMAND = ["/bin/sh", `${START_DIR}/docker-start.sh`];
+// The scheduler's DOCKER_DISK_COMMAND (specs.ts).
+const DISK_COMMAND = [
+  "/bin/sh",
+  "-c",
+  'set -e; truncate -s "$WERFT_DOCKER_DISK_BYTES" /disk/docker.img; exec mkfs.xfs -q -f /disk/docker.img',
+];
 const PSA = "pod-security.kubernetes.io/";
 const KEEP = "helm.sh/resource-policy";
 
@@ -272,8 +278,53 @@ export async function checkWorkerDocker(
       "!has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe) && !has(c.startupProbe)",
     ],
     [
-      "docker env beyond the proxy, the disk size and the socket's group",
-      "e.name in ['WERFT_DOCKER_DISK_BYTES', 'WERFT_DOCKER_SOCKET_GID'] && has(e.value) && e.value.matches('^[0-9]+$')",
+      "docker env beyond the proxy and the socket's group",
+      "e.name == 'WERFT_DOCKER_SOCKET_GID' && has(e.value) && e.value.matches('^[0-9]+$')",
+    ],
+    [
+      "no init container or more than one",
+      "size(object.spec.initContainers) == 1",
+    ],
+    [
+      "an init container of another name, or a sidecar",
+      "c.name == 'docker-disk' && !has(c.restartPolicy)",
+    ],
+    [
+      "an init container off the worker's image",
+      "object.spec.containers.exists(w, w.name == 'worker' && w.image == c.image)",
+    ],
+    [
+      "another init command",
+      `has(c.command) && c.command == ${JSON.stringify(DISK_COMMAND)}`,
+    ],
+    ["init args", "&& (!has(c.args) || size(c.args) == 0)"],
+    [
+      "init env from elsewhere, or more than one",
+      "!has(c.envFrom) && has(c.env) && size(c.env) == 1",
+    ],
+    [
+      "init env beyond the disk size",
+      "c.env.all(e, e.name == 'WERFT_DOCKER_DISK_BYTES' && !has(e.valueFrom) && has(e.value) && e.value.matches('^[0-9]+$'))",
+    ],
+    [
+      "more than one init mount",
+      "has(c.volumeMounts) && size(c.volumeMounts) == 1",
+    ],
+    [
+      "an init mount other than the docker disk",
+      "c.volumeMounts.all(m, m.name == 'docker-disk' && m.mountPath == '/disk' && !has(m.subPath) && !has(m.subPathExpr))",
+    ],
+    [
+      "a writable init root",
+      "has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem",
+    ],
+    [
+      "an init capability added",
+      "'ALL' in c.securityContext.capabilities.drop && !has(c.securityContext.capabilities.add)",
+    ],
+    [
+      "an init container without the RuntimeDefault seccomp profile",
+      "has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault'",
     ],
     // Each container's clause by itself: the same words guard both.
     [
