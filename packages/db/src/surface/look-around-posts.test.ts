@@ -247,30 +247,33 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect((await rows()).map((row) => row.kind)).toEqual(["look_around_post"]);
   });
 
-  test("a pass full of proposals whose post never went up still posts another channel's", async () => {
-    const stuck = await run();
-    for (let n = 1; n <= 10; n += 1) {
-      await proposal(stuck.runId, `goal ${n}`, false, "high");
-    }
-    const pass = createPostgresLookAroundPosts(
-      db,
-      createPostgresSlackOutboxStore(db),
-    );
-    await pass(10);
-    await client.query(
-      "UPDATE slack_outbox SET status = 'failed', error_code = 'sharing_unconfirmed' WHERE dedupe_key = $1",
-      [lookAroundPostKey(stuck.runId)],
-    );
-    const other = await run("ended", "C2");
-    const id = await proposal(other.runId, "fix the flaky test");
-    await pass(10);
-    expect(
-      (await rows()).map((row) => [row.dedupe_key, row.channel_id]),
-    ).toEqual([
-      [lookAroundPostKey(stuck.runId), "C1"],
-      [lookAroundProposalKey(id), "C2"],
-    ]);
-  });
+  test.each(["pending", "failed"])(
+    "a pass full of proposals whose post is %s still posts another channel's",
+    async (status) => {
+      const stuck = await run();
+      for (let n = 1; n <= 10; n += 1) {
+        await proposal(stuck.runId, `goal ${n}`, false, "high");
+      }
+      const pass = createPostgresLookAroundPosts(
+        db,
+        createPostgresSlackOutboxStore(db),
+      );
+      await pass(10);
+      await client.query(
+        "UPDATE slack_outbox SET status = $2 WHERE dedupe_key = $1",
+        [lookAroundPostKey(stuck.runId), status],
+      );
+      const other = await run("ended", "C2");
+      const id = await proposal(other.runId, "fix the flaky test");
+      await pass(10);
+      expect(
+        (await rows()).map((row) => [row.dedupe_key, row.channel_id]),
+      ).toEqual([
+        [lookAroundPostKey(stuck.runId), "C1"],
+        [lookAroundProposalKey(id), "C2"],
+      ]);
+    },
+  );
 
   /** The agent's in the routine's channel, made after its likes elsewhere. */
   const channelConversation = async () => {
