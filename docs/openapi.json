@@ -1265,6 +1265,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "requester_departed": {
+            "description": "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
+            "type": "string",
+            "const": "true"
           }
         }
       },
@@ -1874,6 +1879,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "requester_departed": {
+            "description": "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
+            "type": "string",
+            "const": "true"
           }
         }
       },
@@ -8884,7 +8894,7 @@
               "cut_off"
             ],
             "additionalProperties": false,
-            "description": "Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000."
+            "description": "Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000."
           },
           "out_of_view": {
             "description": "For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field.",
@@ -97597,6 +97607,16 @@
               "minLength": 1,
               "maxLength": 200
             }
+          },
+          {
+            "name": "requester_departed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
+              "type": "string",
+              "const": "true"
+            }
           }
         ],
         "responses": {
@@ -97884,6 +97904,16 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "requester_departed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
+              "type": "string",
+              "const": "true"
             }
           }
         ],

@@ -8049,6 +8049,11 @@ export interface components {
             agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
+            /**
+             * @description Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.
+             * @constant
+             */
+            requester_departed?: "true";
         };
         ListAgentsQuery: {
             cursor?: string;
@@ -8272,6 +8277,11 @@ export interface components {
             agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
+            /**
+             * @description Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.
+             * @constant
+             */
+            requester_departed?: "true";
         };
         TimelineQuery: {
             cursor?: string;
@@ -9670,7 +9680,7 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id`, `requester_departed` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
                 queued: number;
                 running: number;
@@ -35418,6 +35428,7 @@ export interface operations {
                 relation?: "all" | "started" | "shared" | "administered";
                 agent_id?: string;
                 q?: string;
+                requester_departed?: "true";
             };
             header?: never;
             path?: never;
@@ -35752,6 +35763,7 @@ export interface operations {
                 relation?: "all" | "started" | "shared" | "administered";
                 agent_id?: string;
                 q?: string;
+                requester_departed?: "true";
             };
             header?: never;
             path?: never;

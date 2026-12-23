@@ -9,6 +9,7 @@ import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
   createPostgresSessionControl,
+  createPostgresSessionReader,
   releaseSharedTakeoverMarks,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -31,6 +32,7 @@ import {
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "../sessions/departed-turns.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   fixtureRelease,
   makeFixtureRelease,
@@ -383,6 +385,64 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     expect(page?.items.map((row) => row.sessionId)).toEqual([shared]);
     expect(page?.items[0]?.departedUserId).toBe(idOf(w.member));
     expect(page?.total).toBe(1);
+  });
+
+  test("the departed filter of the list and counts keeps what an agent's total counts", async () => {
+    const w = await world();
+    const releaseId = await fixtureRelease(db, w.ws);
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    const agentId = release?.agentId ?? "";
+    const shared = await sessionOf(w.ws, w.member);
+    const cleanedUp = await sessionOf(w.ws, w.member);
+    const inChannel = await sessionOf(w.ws, w.member);
+    await db.insert(sessionShares).values({
+      sessionId: inChannel,
+      ownerId: w.ws,
+      workspaceId: w.ws,
+      scope: "private_channel",
+    });
+    const closed = await sessionOf(w.ws, w.member);
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, closed));
+    await sessionOf(w.ws, w.admin);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: releaseId, ...sessionPinColumns() })
+      .where(eq(sessions.workspaceId, w.ws));
+    await seedSessionCleanup(db, {
+      sessionId: cleanedUp,
+      workspaceId: w.ws,
+      state: "deleted",
+    });
+    await disable(async () => {}, w, randomUUID());
+
+    const viewer = { userId: idOf(w.admin), apiKeyId: null };
+    const query = { agent_id: agentId, requester_departed: "true" as const };
+    const reader = createPostgresSessionReader(db);
+    const page = await reader.listSessions(
+      w.ws,
+      { ...query, limit: 100 },
+      viewer,
+    );
+    const counts = await reader.countSessions(w.ws, query, viewer);
+    const total = await createPostgresMemberStore(
+      db,
+    ).listDepartedRequesterSessions({
+      workspaceId: w.ws,
+      agentId,
+      viewer,
+      limit: 100,
+    });
+
+    expect(page.items.map((item) => item.id)).toEqual([shared]);
+    expect(counts.total).toBe(1);
+    expect(total?.items.map((row) => row.sessionId)).toEqual([shared]);
+    expect(total?.total).toBe(1);
   });
 
   test("the upgrade pass releases shared sessions and keeps private ones frozen", async () => {

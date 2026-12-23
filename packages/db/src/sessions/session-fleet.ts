@@ -30,6 +30,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
+import { requesterDeparted } from "./requester-departed.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -100,6 +101,7 @@ function filterSessions(
               ),
             ),
         ),
+    query.requester_departed === undefined ? undefined : requesterDeparted(db),
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),

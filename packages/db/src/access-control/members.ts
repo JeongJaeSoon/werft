@@ -41,6 +41,7 @@ import {
   insertPrincipalReceipt,
   markAwaitingTakeover,
   releaseAwaitingTakeover,
+  requesterDeparted,
   stopRequesterTurns,
   takeOverSession,
 } from "../sessions/index.ts";
@@ -486,19 +487,11 @@ export function createPostgresMemberStore(
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
         .innerJoin(users, eq(users.id, sessions.createdByUserId))
-        .innerJoin(
-          memberships,
-          and(
-            eq(memberships.userId, users.id),
-            eq(memberships.workspaceId, sessions.workspaceId),
-          ),
-        )
         .where(
           and(
             eq(sessions.workspaceId, workspaceId),
             eq(agentReleases.agentId, agent.id),
-            ne(sessions.admissionState, "closed"),
-            or(isNotNull(memberships.disabledAt), isNotNull(users.disabledAt)),
+            requesterDeparted(db),
             sessionVisibleTo(db, viewer),
           ),
         )

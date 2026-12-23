@@ -133,6 +133,7 @@ export {
   sessionRepositoryInputs,
 } from "./repository-inputs.ts";
 export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
+export { requesterDeparted } from "./requester-departed.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
