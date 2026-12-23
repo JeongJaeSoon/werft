@@ -107,6 +107,15 @@ describe("subsetProblems on responses", () => {
     ]);
   });
 
+  test("of two branches the sender could be, the one refusing less is named", () => {
+    const sent = z.string().max(9);
+    const fewer = z.string().max(1);
+    const more = z.string().max(1).regex(/x/);
+    expect(response(sent, z.union([fewer, more])).slice(1)).toEqual([
+      "  $: the receiver's maxLength is 1; the sender's is 9",
+    ]);
+  });
+
   test("lengths and bounds", () => {
     const short = z.object({
       s: z.string().max(10),
