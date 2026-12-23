@@ -45,6 +45,7 @@ function readerWith(options: {
   nextCursor?: string;
   unheard?: Record<string, SlackUnheardReason>;
   token?: string | null;
+  sharingRefused?: Error;
 }) {
   const calls: string[] = [];
   const warned: unknown[] = [];
@@ -67,6 +68,10 @@ function readerWith(options: {
     audience: {
       async channelSharing(question) {
         calls.push(`sharing ${question.channelId}`);
+        if (options.sharingRefused) {
+          question.failed?.(options.sharingRefused);
+          return null;
+        }
         return options.sharing === undefined ? "internal" : options.sharing;
       },
       async authorUnheardReason(question) {
@@ -186,6 +191,7 @@ describe("createSlackThreadReader", () => {
         { ts: "103.0", author: { kind: "bot" }, text: "bot said" },
       ],
       withheld: 3,
+      outsiders: ["101.0", "102.0"],
     });
     expect(calls).toEqual([
       "sharing C0OPS",
@@ -268,6 +274,17 @@ describe("createSlackThreadReader", () => {
       expect(await reader.read(asked)).toEqual({ outcome });
       expect(calls).toEqual(["sharing C0OPS"]);
     }
+    const removed = readerWith({
+      sharingRefused: new SlackApiError(
+        "conversations.info",
+        "channel_not_found",
+        true,
+      ),
+    });
+    expect(await removed.reader.read(asked)).toEqual({
+      outcome: "unavailable",
+      noAccess: true,
+    });
   });
 
   test("a thread Werft holds to be a one-to-one DM is read with no ask whether it is shared; one not held so is asked", async () => {
@@ -318,7 +335,15 @@ describe("createSlackThreadReader", () => {
         true,
       ),
     });
-    expect(await failed.reader.read(asked)).toEqual({ outcome: "unavailable" });
+    expect(await failed.reader.read(asked)).toEqual({
+      outcome: "unavailable",
+      noAccess: true,
+    });
+    expect(
+      await readerWith({
+        posts: new SlackApiError("conversations.replies", "fatal_error", true),
+      }).reader.read(asked),
+    ).toEqual({ outcome: "unavailable" });
     expect(failed.warned).toEqual([
       {
         event: "slack.thread_read.failed",
@@ -328,7 +353,10 @@ describe("createSlackThreadReader", () => {
       },
     ]);
     const none = readerWith({ token: null });
-    expect(await none.reader.read(asked)).toEqual({ outcome: "unavailable" });
+    expect(await none.reader.read(asked)).toEqual({
+      outcome: "unavailable",
+      noAccess: true,
+    });
     expect(none.calls).toEqual([]);
   });
 

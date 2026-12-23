@@ -299,11 +299,13 @@ export const readConversationTurnResponseSchema = z
   })
   .strict();
 
-const auditedBodyStateSchema = z
-  .enum([...CONVERSATION_TURN_BODY_STATE_VALUES, "hidden"])
-  .meta({
-    description: "`hidden`: left out by `audit_slack_text_hidden`.",
-  });
+// The route's description says what the three added values mean.
+const auditedBodyStateSchema = z.enum([
+  ...CONVERSATION_TURN_BODY_STATE_VALUES,
+  "hidden",
+  "no_access",
+  "outsider",
+]);
 
 /**
  * One turn as an audit read shows it: the turn's own read, never withheld,

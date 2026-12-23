@@ -176,7 +176,7 @@ function world(slackTextHidden = false, recordFails = false) {
       CONVERSATION,
       { ...reason, limit: 50 } as never,
     );
-  return { read, reads, slackReads, recorded };
+  return { read, reads, slack, slackReads, recorded };
 }
 
 describe("the primary owner's audit read of a conversation", () => {
@@ -217,6 +217,17 @@ describe("the primary owner's audit read of a conversation", () => {
       { outcome: "allow", resource: CONVERSATION },
       { outcome: "allow", resource: CONVERSATION },
     ]);
+  });
+
+  test("a Slack text that will not come says why, a held message's and a let go one's", async () => {
+    const { read, slack } = world();
+    slack.set("4.000100", { state: "unavailable", why: "no_access" });
+    slack.set("6.000100", { state: "unavailable", why: "outsider" });
+    const page = conversationAuditReadResponseSchema.parse(
+      await read(OWNER, "admin"),
+    );
+    expect(page.items[3]?.messages[0]?.body_state).toBe("no_access");
+    expect(page.items[5]?.slack_only?.body_state).toBe("outsider");
   });
 
   test("a hidden Slack text is not read from Slack", async () => {

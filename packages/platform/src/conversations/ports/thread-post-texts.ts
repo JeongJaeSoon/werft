@@ -9,7 +9,14 @@ import type { SourcePlace } from "../source-sets.ts";
  */
 export type ThreadPostText =
   | { state: "read"; text: string }
-  | { state: "loading" | "unavailable" | "deleted" | "not_loaded" };
+  | {
+      state: "loading" | "unavailable" | "deleted" | "not_loaded";
+      /**
+       * Set on `unavailable` when it will stay so: the app can no longer read
+       * the channel, or the post is a guest's or another organization's.
+       */
+      why?: "no_access" | "outsider";
+    };
 
 /**
  * People's posts in one chat thread, read from the chat each time and never

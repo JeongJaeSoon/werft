@@ -261,6 +261,8 @@ export type ConversationThreadRead =
       messages: ConversationThreadMessage[];
       /** Left out: a guest's, a stranger's, or one whose author was not confirmed. */
       withheld: number;
+      /** The ts of those left out as a guest's or a stranger's. */
+      outsiders?: string[];
       /** Set when the range goes on past this page: pass it as `cursor`. */
       next?: string;
     }
@@ -270,7 +272,8 @@ export type ConversationThreadRead =
       /** What the chat asked to wait; absent when it named no wait. */
       retryAfterMs?: number;
     }
-  | { outcome: "unavailable" };
+  /** `noAccess`: the agent's app can no longer read the channel. */
+  | { outcome: "unavailable"; noAccess?: true };
 
 /** Reads one Slack thread with the agent's bot token. */
 export interface ConversationThreadReader {

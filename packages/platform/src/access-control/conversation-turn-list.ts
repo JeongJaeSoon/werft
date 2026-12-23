@@ -276,25 +276,23 @@ export function createConversationTurnListService(deps: {
         const read = textsOf(row);
         const view = await opened(row, read);
         const post = row.slackOnly?.post;
+        const only =
+          post && (await read({ ts: post.ts, sentAt: row.item.started_at }));
+        const asked = row.message?.post;
+        const said =
+          asked &&
+          (await read({ ts: asked.ts, sentAt: row.message?.sentAt ?? "" }));
         items.push({
           ...view,
-          messages: view.messages.map((message) =>
-            hidden && message.source === "slack"
-              ? { ...message, ...hiddenBody }
-              : message,
-          ),
+          messages: view.messages.map((message) => {
+            if (message.source !== "slack") return message;
+            if (hidden) return { ...message, ...hiddenBody };
+            return saying(message, said);
+          }),
           slack_only: view.slack_only
             ? {
                 ...view.slack_only,
-                ...(hidden
-                  ? hiddenBody
-                  : bodyOf(
-                      post &&
-                        (await read({
-                          ts: post.ts,
-                          sentAt: row.item.started_at,
-                        })),
-                    )),
+                ...(hidden ? hiddenBody : saying(bodyOf(only), only)),
               }
             : null,
           session_ids: row.sessionIds,
@@ -429,6 +427,12 @@ const bodyOf = (
   read?.state === "read"
     ? { body: read.text, body_state: null }
     : { body: null, body_state: read?.state ?? "unavailable" };
+
+// An audit read also says why a text will not come.
+const saying = <T>(shown: T, read: ThreadPostText | null | undefined) =>
+  read && read.state !== "read" && read.why
+    ? { ...shown, body_state: read.why }
+    : shown;
 
 export type ConversationTurnListService = ReturnType<
   typeof createConversationTurnListService
