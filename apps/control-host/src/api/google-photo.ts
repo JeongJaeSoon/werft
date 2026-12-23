@@ -1,6 +1,10 @@
 import type { PhotoContentType } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { Photo, ProfileStore } from "@werft-ai/platform";
+import {
+  OutsideError,
+  type Photo,
+  type ProfileStore,
+} from "@werft-ai/platform";
 import { WorkGate } from "./auth.ts";
 import { OidcUnavailableError } from "./oidc/errors.ts";
 import type { OidcIdentity } from "./oidc/flow.ts";
@@ -19,10 +23,9 @@ const CONCURRENT_FETCHES = 4;
 const QUEUED_FETCHES = 32;
 
 /** Why a photo was not taken. Never carries the address, which is personal. */
-class PhotoRefusedError extends Error {
+class PhotoRefusedError extends OutsideError {
   constructor(readonly reason: string) {
-    super(`Photo not taken: ${reason}`);
-    this.name = "PhotoRefusedError";
+    super("http", `Photo not taken: ${reason}`);
   }
 }
 
