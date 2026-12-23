@@ -140,7 +140,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 
 タイトル・本文・コメントでは秘密値らしい行をマスクし、`@メンション` や `Closes #N` のような自動クローズ語を無害化する。PR 本文の末尾にはセッション id・commit・エージェント・`Requested by` のフッターが自動で付く。
 
-セッション内のエージェントは組み込み MCP ツールで同じ操作を行う：`open_pull_request`、`update_pull_request`（`expected_body_sha256` で競合編集を防止）、`get_pull_request`（64 KiB 超の本文は切り詰め）、`comment_pull_request`、`close_pull_request`、`reopen_pull_request`、`merge_pull_request`（スイッチ有効・自セッション PR・head 一致・ruleset 充足時に squash マージ）、CI 閲覧の `get_ci_status`・`get_workflow_run`（読み取り専用トークンで人承認なし）。
+セッション内のエージェントは組み込み MCP ツールで同じ操作を行う：`open_pull_request`、`update_pull_request`（`expected_body_sha256` で競合編集を防止）、`get_pull_request`（セッションに追加されたリポジトリの PR を、誰が開いたかを問わず番号で読む。64 KiB 超の本文は切り詰め）、`comment_pull_request`、`close_pull_request`、`reopen_pull_request`、`merge_pull_request`（スイッチ有効・自セッション PR・head 一致・ruleset 充足時に squash マージ）、CI 閲覧の `get_ci_status`・`get_workflow_run`（読み取り専用トークンで人承認なし）。
 
 <a id="approved-tool-calls" />
 ### 人が承認したツール呼び出し
