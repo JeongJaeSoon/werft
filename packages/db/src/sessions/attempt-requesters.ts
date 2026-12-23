@@ -94,7 +94,8 @@ export async function attemptRequestersOf(
           AND t.prepend_skip_reason IS NULL
         UNION ALL
         SELECT source.sequence, true FROM turns source
-        WHERE source.session_id = t.session_id
+        WHERE t.requester_auth #>> '{carried_from,turn}' IS NOT NULL
+          AND source.session_id = t.session_id
           AND source.sequence < t.sequence
           AND source.sequence::text = t.requester_auth #>> '{carried_from,turn}'
           AND lower(COALESCE(
