@@ -437,6 +437,11 @@ describe("topic turn fragments", () => {
     expect(await readIn("external")).toEqual(without);
     expect(await readIn(null)).toEqual(without);
     expect(await readIn("internal")).toEqual(withSummary);
+    // Nor is a binding since taken back one to go by.
+    await heard("status = 'revoked', revoked_at = now()");
+    expect(await readIn("internal")).toEqual(without);
+    await heard("status = 'ready', revoked_at = NULL");
+    expect(await readIn("internal")).toEqual(withSummary);
     // An install that is not verified holds no binding to go by.
     await client.query(
       "UPDATE slack_installations SET status = 'pending', verified_at = NULL",
