@@ -301,6 +301,8 @@ export type DeliveredAnswer = {
   answer: PostSessionAnswerRequest;
   inputHash: string;
   answerSurface?: SurfaceKind | null;
+  /** On an allow, whom it is judged on again before it is handed over. */
+  allow?: { ownerScope: string; subject: unknown };
 };
 
 export type PendingControlInput = {

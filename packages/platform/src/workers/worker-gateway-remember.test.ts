@@ -15,6 +15,7 @@ import {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { APPROVER_CHANGED_MESSAGE } from "./answer-recheck.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
@@ -161,6 +162,7 @@ function wired(
           answer: stored,
           inputHash: HASH,
           answerSurface: "slack",
+          allow: { ownerScope: "owner-a", subject: SLACK_SUBJECT },
         },
       ],
     }),
@@ -294,6 +296,27 @@ describe("an answer remembered for the session, across worker versions", () => {
       expect(response.answers[0]).not.toHaveProperty("answer_surface");
     }
   });
+
+  test.each([
+    ["the policy says no", { outcome: "deny" }],
+    ["the policy cannot be read", { failure: new Error("storage") }],
+    ["there is no policy to ask", { authorization: false }],
+  ] as const)(
+    "an allow goes out as a denial that asks for a new one when %s",
+    async (_when, options) => {
+      const response = pendingControlResponseSchema.parse(
+        await wired(options).poll(BOUND),
+      );
+      expect(response.answers.map(({ answer }) => answer)).toEqual([
+        {
+          request_id: "req_1",
+          kind: "permission",
+          decision: "deny",
+          reason: APPROVER_CHANGED_MESSAGE,
+        },
+      ]);
+    },
+  );
 
   test("a claim that announces it carries the rules a parked allow keeps", async () => {
     const claimed = bootstrapClaimResponseSchema.parse(

@@ -1,0 +1,47 @@
+import type { AuthorizationPolicy } from "../access-control/index.ts";
+import { allowStillStands } from "../action/tools/approval.ts";
+import type { DeliveredAnswer } from "../sessions/ports/pending-requests.ts";
+
+/** What the model is told in place of an allow that no longer stands. */
+export const APPROVER_CHANGED_MESSAGE =
+  "The call was approved but not run: the person who approved it may no longer approve here, or that could not be confirmed. It needs a new approval. Make the call again to ask for one.";
+
+/**
+ * The answers as they may be handed to the worker, which runs an allowed call
+ * at once: an allow is judged again on who gave it, and one that no longer
+ * stands goes out as a denial that says so. Nothing is judged after this, for
+ * the call then runs inside the worker.
+ */
+export function standingAnswers(
+  authorization: AuthorizationPolicy | undefined,
+  sessionId: string,
+  answers: readonly DeliveredAnswer[],
+): Promise<DeliveredAnswer[]> {
+  return Promise.all(
+    answers.map(async (item) => {
+      const { answer, allow } = item;
+      if (answer.kind !== "permission" || answer.decision !== "allow") {
+        return item;
+      }
+      const stands =
+        authorization !== undefined &&
+        allow !== undefined &&
+        (await allowStillStands(authorization, {
+          sessionId,
+          ownerScope: allow.ownerScope,
+          allow: { requestId: answer.request_id, subject: allow.subject },
+          requestId: answer.request_id,
+        }));
+      if (stands) return item;
+      return {
+        ...item,
+        answer: {
+          kind: "permission",
+          request_id: answer.request_id,
+          decision: "deny",
+          reason: APPROVER_CHANGED_MESSAGE,
+        },
+      };
+    }),
+  );
+}

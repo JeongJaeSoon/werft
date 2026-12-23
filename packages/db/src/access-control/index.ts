@@ -64,6 +64,7 @@ export {
 export {
   lockWritePermission,
   notifyPermissionChange,
+  readPermissionSources,
 } from "./permission-store.ts";
 export {
   keyReaches,
