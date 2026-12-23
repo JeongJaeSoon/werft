@@ -1,17 +1,23 @@
 import { expect, test } from "bun:test";
+import type { ConversationRuntimeToken } from "@werft-ai/platform";
 import {
   RUNTIME_SILENT_FORGET_MS,
   runRuntimeExpiry,
 } from "./runtime-expiry.ts";
 
-const logger = { info: () => {}, warn: () => {}, error: () => {} };
-
-test("asks for what was silent a day before now, and nothing on a dry pass", async () => {
+test("asks for what was silent a day before now, nothing on a dry pass, and logs only what went", async () => {
   const asked: Date[] = [];
+  const logged: unknown[] = [];
+  const logger = {
+    info: (_message: string, fields?: unknown) => logged.push(fields),
+    warn: () => {},
+    error: () => {},
+  };
+  let gone: ConversationRuntimeToken[] = [];
   const store = {
     forgetSilent: async (before: Date) => {
       asked.push(before);
-      return [];
+      return gone;
     },
   };
   const now = new Date("2026-12-24T00:00:00.000Z");
@@ -20,4 +26,8 @@ test("asks for what was silent a day before now, and nothing on a dry pass", asy
   await runRuntimeExpiry({ logger, dryRun: false, store, now });
   expect(RUNTIME_SILENT_FORGET_MS).toBe(86_400_000);
   expect(asked).toEqual([new Date("2026-12-23T00:00:00.000Z")]);
+  expect(logged).toEqual([]);
+  gone = [{ seat: "gone-seat" } as ConversationRuntimeToken];
+  await runRuntimeExpiry({ logger, dryRun: false, store, now });
+  expect(logged).toEqual([{ seats: ["gone-seat"] }]);
 });

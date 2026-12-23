@@ -240,6 +240,17 @@ describe("the admins' runtime tokens", () => {
     ).toBe(false);
   });
 
+  test("say a server that holds no turn and never asked is not responding", async () => {
+    const h = harness();
+    await h.enrolled("werft-conversation-runtime-0");
+
+    const listed = conversationRuntimeTokensSchema.parse(
+      await h.admin.list(signedIn()),
+    );
+
+    expect(listed.tokens.map((token) => token.responding)).toEqual([false]);
+  });
+
   test("are a signed-in admin's alone: a member and an admin's API key are refused, and nothing changes", async () => {
     const h = harness();
     const runtime = await h.enrolled("werft-conversation-runtime-0");
