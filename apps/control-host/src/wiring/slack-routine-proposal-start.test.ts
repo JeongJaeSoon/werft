@@ -228,7 +228,8 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     const { slackUserId } = await stage.member();
     const card = await routineCard(stage, LOOK_AROUND);
     await db.execute(sql`
-      UPDATE surface_bindings SET external_shared = true
+      UPDATE surface_bindings
+      SET external_shared = true, external_shared_at = now()
       WHERE installation_id = ${stage.installationId}::uuid`);
     const wired = wiredProposalPresses(db, stage);
 

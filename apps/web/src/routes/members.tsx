@@ -478,7 +478,6 @@ function MemberTable({
   // The name button that opened 구성원 편집 gets the keyboard back.
   const editOpener = useRef<HTMLElement | null>(null);
   const editedId = useRef<string | null>(null);
-  const roleSent = useRef(false);
   const self = useMe()?.user?.id;
   const navigate = useNavigate();
 
@@ -516,10 +515,7 @@ function MemberTable({
           body: { role: next },
         }),
       ),
-    onSettled: () => {
-      roleSent.current = false;
-      setEditingId(null);
-    },
+    onSettled: () => setEditingId(null),
     onSuccess: (updated) =>
       settle(
         t("members.roleChanged", {
@@ -854,13 +850,7 @@ function MemberTable({
           onClose={() => {
             if (!changeRole.isPending) setEditingId(null);
           }}
-          onSave={(next) => {
-            // isPending reaches the button a tick later; a second click in
-            // the same tick would send the change again.
-            if (roleSent.current) return;
-            roleSent.current = true;
-            changeRole.mutate({ member: editing, role: next });
-          }}
+          onSave={(next) => changeRole.mutate({ member: editing, role: next })}
           onClosed={() => {
             onEditing(null);
             const opener = editOpener.current;

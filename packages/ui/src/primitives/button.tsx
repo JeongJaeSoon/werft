@@ -1,6 +1,6 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps, JSX } from "react";
+import type { ComponentProps, JSX, KeyboardEvent, MouseEvent } from "react";
 
 import { cn } from "../foundations/cn.ts";
 
@@ -50,13 +50,45 @@ export type ButtonProps = ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     /** Render the single child (a link) with the button's look. */
     readonly asChild?: boolean;
+    /**
+     * The press sends a write, so a second click or a held Enter must not send
+     * it again. Not needed on a form's submit button, or inside `DialogFooter`
+     * or `FormActions`: those are held already.
+     */
+    readonly once?: boolean;
   };
+
+/*
+ * The later clicks of a double click are not more decisions, and a request's
+ * busy state reaches its button only after a render. `detail` counts the clicks
+ * in a row; a key press says 0.
+ */
+function dropRepeatClick(event: MouseEvent): void {
+  if (event.detail <= 1) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/** A held Enter clicks a button again with every repeat of the key. */
+function dropKeyRepeat(event: KeyboardEvent): void {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+}
+
+/** Spread on a write button, or on the box that holds them. */
+export const holdRepeats = {
+  onClickCapture: dropRepeatClick,
+  onKeyDownCapture: dropKeyRepeat,
+};
+
+const submitsForm = (element: HTMLButtonElement): boolean =>
+  element.form != null && element.type === "submit";
 
 export function Button({
   className,
   variant,
   size,
   asChild = false,
+  once = false,
   ...props
 }: ButtonProps): JSX.Element {
   const Comp = asChild ? Slot : "button";
@@ -65,6 +97,12 @@ export function Button({
       data-slot="button"
       data-size={size ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
+      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
+        if (once || submitsForm(event.currentTarget)) dropRepeatClick(event);
+      }}
+      onKeyDownCapture={(event: KeyboardEvent<HTMLButtonElement>) => {
+        if (once || submitsForm(event.currentTarget)) dropKeyRepeat(event);
+      }}
       {...props}
       // A `…Trigger asChild` overrides data-slot; this mark survives it, so
       // an inactive table row can still find its actions (styles.css).

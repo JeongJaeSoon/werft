@@ -402,6 +402,26 @@ describe("Slack payload fixtures: cards", () => {
           }),
         ]),
       ),
+      // What pressing [Start] opens, said over it.
+      starts: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          [
+            { changes: false, new_thread: false },
+            { changes: true, new_thread: true },
+            { new_thread: false },
+          ].map(
+            (starts) =>
+              slackTaskProposalMessage({
+                locale,
+                proposalId: SESSION,
+                text: "I can look into it.",
+                lookAround: true,
+                starts,
+              }).blocks[1],
+          ),
+        ]),
+      ),
       "long-text": slackTaskProposalMessage({
         locale: "en",
         proposalId: SESSION,

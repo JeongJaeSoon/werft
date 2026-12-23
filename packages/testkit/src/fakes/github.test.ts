@@ -183,7 +183,15 @@ test("pull request calls need pull_requests (or issues, for comments) and are re
     errors: [{ message: "not all refs are readable" }],
   });
   const writer = await grant({ contents: "read", pull_requests: "write" });
-  expect((await open(writer)).status).toBe(201);
+  const created = await open(writer);
+  expect(created.status).toBe(201);
+  // The head is the branch's commit, which a caller compares with its push.
+  const sha = (await github.refs("acme", "app"))["refs/heads/feature"];
+  expect(await created.json()).toMatchObject({ head: { sha } });
+  const listed = await fetch(`${github.origin}/repos/acme/app/pulls`, {
+    headers: { authorization: `token ${writer}` },
+  });
+  expect(await listed.json()).toMatchObject([{ head: { sha } }]);
   expect((await open(writer)).status).toBe(422);
 
   const comment = (token: string) =>

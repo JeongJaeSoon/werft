@@ -956,14 +956,14 @@ export async function startFakeGitHub(
       const head = String(input.head ?? "");
       const base = String(input.base ?? "");
       const refs = await runTestGit(
-        ["for-each-ref", "--format=%(refname)"],
+        ["for-each-ref", "--format=%(refname) %(objectname)"],
         join(root, owner, `${name}.git`),
       );
-      const branches = refs.split("\n");
-      if (
-        !branches.includes(`refs/heads/${head}`) ||
-        !branches.includes(`refs/heads/${base}`)
-      ) {
+      const branches = new Map(
+        refs.split("\n").map((line) => line.split(" ") as [string, string]),
+      );
+      const headSha = branches.get(`refs/heads/${head}`);
+      if (!headSha || !branches.has(`refs/heads/${base}`)) {
         return Response.json(
           { message: "Validation Failed", errors: [{ field: "head" }] },
           { status: 422 },
@@ -996,6 +996,7 @@ export async function startFakeGitHub(
         closed_at: null,
         author_app_id: grant.appId,
         html_url: `${htmlBase}/pull/${number}`,
+        head_sha: headSha,
       };
       found.pulls.push(pull);
       found.comments.set(number, []);

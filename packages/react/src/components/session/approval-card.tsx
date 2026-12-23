@@ -157,6 +157,7 @@ export function ApprovalCard({
             className="border border-transparent px-2.5"
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
+            once={true}
             onClick={() => {
               if (blocked) return;
               setDenying(false);
@@ -173,6 +174,7 @@ export function ApprovalCard({
             className="border-border-strong bg-card px-2.5"
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
+            once={true}
             onClick={() => {
               if (blocked) return;
               setDenying(true);
