@@ -51,6 +51,13 @@ export type EgressDestinationServiceDeps = {
     workspaceId: string,
   ) => Promise<(host: string, port: number) => boolean>;
   /**
+   * Which of those a session may also call itself: its row is listed with
+   * `direct_calls`. Left out, none is.
+   */
+  directHosts?: (
+    workspaceId: string,
+  ) => Promise<(host: string, port: number) => boolean>;
+  /**
    * The installation's package download hosts, `host:port` as saved: the
    * packages route alone follows a redirect there, so a worker never
    * reaches one straight.
@@ -243,6 +250,7 @@ export function addedRedirectHostOverlaps(
 const viewOf = (
   record: EgressDestinationRecord,
   routed: ((host: string, port: number) => boolean) | undefined,
+  direct: ((host: string, port: number) => boolean) | undefined,
 ): EgressDestination => ({
   id: record.id,
   agent_id: record.agentId,
@@ -262,6 +270,9 @@ const viewOf = (
   created_at: record.createdAt.toISOString(),
   ...(routed?.(record.host, record.port) === true
     ? { notice: "credential_route" as const }
+    : {}),
+  ...(direct?.(record.host, record.port) === true
+    ? { direct_calls: true as const }
     : {}),
 });
 
@@ -348,7 +359,6 @@ export function createEgressDestinationService(
 
   /** Every judgment an address passes before it is allowed, and what it resolves to. */
   async function judge(
-    _workspaceId: string,
     text: string,
     port: number,
     acknowledgedPrivate: boolean,
@@ -376,14 +386,22 @@ export function createEgressDestinationService(
     return { host: rule.host, network };
   }
 
+  /** A row as the API says it, with what the workspace's routes make of it now. */
+  async function viewer(workspaceId: string) {
+    const [routed, direct] = await Promise.all([
+      deps.routedHosts?.(workspaceId),
+      deps.directHosts?.(workspaceId),
+    ]);
+    return (record: EgressDestinationRecord) => viewOf(record, routed, direct);
+  }
+
   return {
     judge,
 
     async list(caller: Caller): Promise<EgressDestinationList> {
       const change = await manager(caller);
       const records = await store.list(change.workspaceId);
-      const routed = await deps.routedHosts?.(change.workspaceId);
-      return { items: records.map((record) => viewOf(record, routed)) };
+      return { items: records.map(await viewer(change.workspaceId)) };
     },
 
     /**
@@ -403,8 +421,7 @@ export function createEgressDestinationService(
       // A manager is allowed whatever the id names.
       const records = await store.listOfAgent(caller.ownerId, agentId);
       if (records === null) throw NOT_FOUND();
-      const routed = await deps.routedHosts?.(caller.ownerId);
-      return { items: records.map((record) => viewOf(record, routed)) };
+      return { items: records.map(await viewer(caller.ownerId)) };
     },
 
     async add(
@@ -415,7 +432,6 @@ export function createEgressDestinationService(
       const rules = egressEntryRulesOf(body);
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
       const { host, network } = await judge(
-        change.workspaceId,
         body.host,
         port,
         body.acknowledge_private === true,
@@ -444,11 +460,9 @@ export function createEgressDestinationService(
           { reason_code: "agent_not_found" },
         );
       }
+      const view = await viewer(change.workspaceId);
       return {
-        destination: viewOf(
-          added.record,
-          await deps.routedHosts?.(change.workspaceId),
-        ),
+        destination: view(added.record),
         created: added.outcome === "added",
       };
     },

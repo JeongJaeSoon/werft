@@ -277,11 +277,17 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return refuse(tokenHash, question.host, port, "not_listed");
       }
       // An admin's row for a model connection's very endpoint opens it, with
-      // none of our keys. Any other credential route keeps its address, as
-      // does a model endpoint only a wildcard or public web read names.
+      // none of our keys, as far as that row says: a wildcard beside it adds
+      // nothing. Any other credential route keeps its address, as does a
+      // model endpoint only a wildcard or public web read names.
+      const own =
+        found.exact ?? (found.allowedBy === undefined ? found : undefined);
       const direct =
-        found.allowedBy === undefined &&
+        own !== undefined &&
         (await deps.modelEndpoint(found.workspaceId, host, port));
+      const judged = direct
+        ? { network: own.network, rules: own.rules, allowedBy: undefined }
+        : found;
       if (
         !direct &&
         (await deps.credentialRoute(found.workspaceId, host, port))
@@ -321,27 +327,27 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         attemptId: whose.attemptId,
         host,
         port,
-        network: found.network,
-        ...(found.allowedBy === undefined
+        network: judged.network,
+        ...(judged.allowedBy === undefined
           ? {}
-          : { allowedBy: found.allowedBy }),
+          : { allowedBy: judged.allowedBy }),
       });
       return {
         kind: "answer",
         answer: {
           decision: "allow",
-          network: found.network,
+          network: judged.network,
           deny: [...deny],
           credential_hosts: credentialHosts,
-          ...(found.network === "private" ? { recheck: true as const } : {}),
-          ...(found.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
+          ...(judged.network === "private" ? { recheck: true as const } : {}),
+          ...(judged.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
             ? { web_read: true as const }
             : {}),
           // `find` names rules only to a proxy that said it holds them.
-          ...(found.rules === undefined
+          ...(judged.rules === undefined
             ? {}
             : {
-                rules: found.rules.map((rule) => ({
+                rules: judged.rules.map((rule) => ({
                   kind: rule.kind,
                   methods: rule.methods,
                   path_patterns: rule.pathPatterns,

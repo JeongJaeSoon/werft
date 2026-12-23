@@ -267,6 +267,12 @@ describe("the proxy's question about a destination", () => {
       workspaceId,
       network: "public",
     });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      exact: { network: "public" },
+    });
     await row({ workspaceId, host: "*.example.com", kind: "block" });
     expect(await find()).toEqual({ outcome: "unlisted" });
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
@@ -311,6 +317,10 @@ describe("the proxy's question about a destination", () => {
         },
         { kind: "allow", methods: ["POST"], pathPatterns: [] },
       ],
+      exact: {
+        network: "public",
+        rules: [{ kind: "allow", methods: ["POST"], pathPatterns: [] }],
+      },
     });
     expect(
       sortedRules(await find("docs.example.com", 443, undefined, true)),
@@ -327,6 +337,21 @@ describe("the proxy's question about a destination", () => {
         },
       ],
     });
+  });
+
+  test("[보안] an agent's wildcard over the workspace's exact row is told, with what the exact row opens beside it", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await row({ workspaceId, agentId, host: "*.example.com" });
+    await row({ workspaceId, host: "api.example.com" });
+    for (const entryRules of [false, true]) {
+      expect(await find(undefined, undefined, undefined, entryRules)).toEqual({
+        outcome: "listed",
+        workspaceId,
+        network: "public",
+        allowedBy: "*.example.com",
+        exact: { network: "public" },
+      });
+    }
   });
 
   test("[보안] the table refuses a wildcard anywhere but a leading *. over two labels, and a private wildcard", async () => {

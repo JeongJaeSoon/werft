@@ -61,4 +61,15 @@ describe("the credential routes", () => {
     expect(await shared("ws", "mcp.example.com", 443)).toBe(false);
     expect(await shared("ws", "registry.npmjs.org", 443)).toBe(false);
   });
+
+  test("[보안] another path's hold on a model endpoint is that of the workspace asked about", async () => {
+    const model = egressModelEndpoint({
+      ...sources,
+      connectionEndpoints: async () => ["https://mcp.example.com"],
+      mcpServerUrls: async (workspaceId) =>
+        workspaceId === "ws" ? ["https://mcp.example.com/v1/mcp"] : [],
+    });
+    expect(await model("ws", "mcp.example.com", 443)).toBe(false);
+    expect(await model("other", "mcp.example.com", 443)).toBe(true);
+  });
 });

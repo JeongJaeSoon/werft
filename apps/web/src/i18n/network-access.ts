@@ -10,7 +10,9 @@ export const networkAccessKo = {
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
   "networkAccess.notice.credentialRoute":
-    "이 주소는 이미 열려 있고 Werft가 처리합니다. 모델 연결 주소라면 세션이 자기 키로 직접 부를 수도 있게 되며, 그 호출은 사용량과 비용에 잡히지 않습니다.",
+    "이 주소는 이미 열려 있고 Werft가 처리합니다.",
+  "networkAccess.notice.directCalls":
+    "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
   "networkAccess.preset.open": "묶음 가져오기",
   "networkAccess.preset.title": "묶음 가져오기",
@@ -288,7 +290,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
   "networkAccess.notice.credentialRoute":
-    "This address is already open and Werft handles it. If it is a model connection address, a session can also call it directly with its own key, and those calls are not counted in usage or cost.",
+    "This address is already open and Werft handles it.",
+  "networkAccess.notice.directCalls":
+    "A session can call this address directly. The installation's key is not attached, and these calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
   "networkAccess.preset.open": "Import a set",
   "networkAccess.preset.title": "Import a set",
@@ -570,7 +574,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
   "networkAccess.notice.credentialRoute":
-    "このアドレスはすでに開いていて、Werft が処理します。モデル接続のアドレスの場合は、セッションが自分のキーで直接呼び出すこともでき、その呼び出しは使用量と費用に含まれません。",
+    "このアドレスはすでに開いていて、Werft が処理します。",
+  "networkAccess.notice.directCalls":
+    "セッションはこのアドレスを直接呼び出せます。インストールのキーは付かず、この呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
   "networkAccess.preset.open": "セットを取り込む",
   "networkAccess.preset.title": "セットを取り込む",
