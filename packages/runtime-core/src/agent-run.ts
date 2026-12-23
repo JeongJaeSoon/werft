@@ -59,6 +59,12 @@ export interface AgentRun {
   answer(answer: ApprovalAnswer): Promise<AnswerResult>;
   interrupt(): Promise<{ stillQueued: string[] }>;
   /**
+   * Has the engine stop the shell commands it runs in the background, so it
+   * answers none of them: one the host kills behind its back reads to the
+   * engine as finished. Processes no engine task holds are the host's to end.
+   */
+  stopShellTasks?(): Promise<void>;
+  /**
    * Present on a run whose descriptor offers `approval_park`. A run without
    * it cannot be cut where it waits on a person; the host reads that as
    * `{ ok: false, reason: "not_supported" }`.

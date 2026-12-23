@@ -8,12 +8,7 @@ import {
 } from "bun:test";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
-import {
-  callerFor,
-  MANAGEMENT_ROLES,
-  type SecretAudit,
-  SecretKey,
-} from "@werft-ai/platform";
+import { callerFor, type SecretAudit, SecretKey } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -38,7 +33,6 @@ import { createPostgresGitHubWebhookSettingsStore } from "./github-webhook-setti
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const BASE = "https://hooks.example.test/in";
-const MANAGERS = MANAGEMENT_ROLES["workspace.manage"] ?? [];
 const WEBHOOK_VALUE = "fixture-webhook-value-0001";
 
 const pemOf = () =>
@@ -110,7 +104,6 @@ integration("the installation's GitHub webhook settings", () => {
         randomUUID(),
       ),
       receiptId: randomUUID(),
-      roles: MANAGERS,
     });
     return { userId, audit };
   }

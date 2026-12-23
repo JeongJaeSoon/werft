@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ControlAcceptedResponse,
-  TerminateReceiptResult,
+import {
+  type ControlAcceptedResponse,
+  KILL_RECEIPT_OPERATIONS,
+  type TerminateReceiptResult,
+  TURN_AGENT_DELETED_REASON,
+  TURN_PERMISSION_REVOKED_REASON,
 } from "@werft-ai/contracts";
-import { KILL_RECEIPT_OPERATIONS } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   CloseSessionInput,
@@ -158,7 +160,16 @@ type StopBy =
   | "terminate"
   | "execution revocation"
   | "source deletion"
-  | "emergency stop";
+  | "emergency stop"
+  | "agent deletion";
+
+/** The reason a queued turn is cancelled with, where it is not `terminated`. */
+const CANCELLED_REASONS: Partial<
+  Record<StopBy | "permission revocation", string>
+> = {
+  "agent deletion": TURN_AGENT_DELETED_REASON,
+  "permission revocation": TURN_PERMISSION_REVOKED_REASON,
+};
 
 /**
  * Queued input will never run: its turns end as cancelled, its queue
@@ -180,8 +191,7 @@ export async function cancelQueuedInput(
       .set({
         status: "cancelled",
         endedAt: now,
-        terminalReason:
-          by === "permission revocation" ? "permission_revoked" : "terminated",
+        terminalReason: CANCELLED_REASONS[by] ?? "terminated",
       })
       .where(
         and(
@@ -583,7 +593,12 @@ export function createPostgresSessionControl(
         tx: Database,
         attempt: number,
       ): Promise<TerminateSessionResult> {
-        const opened = await openControl(tx, attempt, scope, {
+        const write = {
+          principal: input.principal,
+          action: "session.control",
+          justified: input.adminReason !== undefined,
+        } as const;
+        const opened = await openControl(tx, attempt, scope, write, {
           payloadHash: input.payloadHash,
           expectedRevision: input.expectedRevision,
           now: input.now,

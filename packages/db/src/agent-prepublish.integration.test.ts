@@ -59,7 +59,6 @@ import { createPostgresAgentUsageStore, usageOf } from "./usage/agent-usage.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { storageLimitBytes: 1e15 };
 
 // An agent with no active release is unpublished: only its admins and the
@@ -185,7 +184,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: userId },
-      managerRoles: MANAGERS,
     });
 
   async function world() {
@@ -334,7 +332,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       scope: "private",
       teamIds: [w.usageTeam],
       ifMatch: current?.revision ?? 1,
-      managerRoles: MANAGERS,
     });
     expect(set).toMatchObject({ outcome: "set" });
     const usageOnly = await paths(w, w.usageMember);
@@ -536,7 +533,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId: w.agentId,
         subject: { kind: "user", id: idOf(w.directAdmin) },
-        managerRoles: MANAGERS,
       }),
     ).toMatchObject({ outcome: "removed" });
     expect((await send()).outcome).toBe("preview_refused");
@@ -583,7 +579,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         receiptId: randomUUID(),
         agentId: w.agentId,
         subject: { kind: "user", id: idOf(w.directAdmin) },
-        managerRoles: MANAGERS,
       }),
     ).toMatchObject({ outcome: "removed" });
     const sent = await uow().appendInputAtomic({
@@ -718,7 +713,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         releaseId,
         expectedRevision: row?.revision ?? 0,
         approvedBy: idOf(w.owner),
-        managerRoles: MANAGERS,
         intent: { kind: "direct" },
       });
     };

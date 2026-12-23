@@ -71,7 +71,6 @@ async function activate(
     releaseId: release.releaseId,
     expectedRevision: -1,
     approvedBy: idOf(owner),
-    managerRoles: ["admin"],
     intent: { kind: "direct" },
     ...(runtimeKinds === undefined ? {} : { runtimeKinds }),
   });

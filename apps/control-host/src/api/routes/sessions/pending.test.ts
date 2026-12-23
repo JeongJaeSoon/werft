@@ -346,6 +346,19 @@ describe("pending-request routes", () => {
       },
     });
     expect(
+      await (
+        await answer({ outcome: "emergency_stopped", reason: "agent_deleted" })
+          .response
+      ).json(),
+    ).toMatchObject({
+      error: {
+        code: "REQUEST_EXPIRED",
+        message:
+          "The deletion of the agent cancelled this request; it takes no answer",
+        details: { reason_code: "agent_deleted" },
+      },
+    });
+    expect(
       await detailsOf({
         outcome: "invalid",
         reason: "Question q0 has no option x",

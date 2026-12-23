@@ -176,6 +176,7 @@ function requested(
 ) {
   return forks.request({
     asker: askerOf(by),
+    principal: by,
     firstInput,
     origin: { surface: "slack", note: "kept until the fork ends" },
     requestKey,
@@ -326,6 +327,7 @@ describe("asking for a fork", () => {
     expect(
       await forks.request({
         asker: { ...askerOf(ASKER), ownerId: randomUUID() },
+        principal: ASKER,
         firstInput: "x",
         requestKey: "other-owner",
         sourceSessionId: source,
@@ -769,6 +771,7 @@ describe("opening a fork's session", () => {
     await commitSource(0);
     const made = await forks.request({
       asker: { ownerId: by.ownerId, userId: by.actor?.userId as string },
+      principal: by,
       firstInput: start.message,
       requestKey: randomUUID(),
       sourceSessionId: source,

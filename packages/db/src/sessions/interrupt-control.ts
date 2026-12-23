@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
+  type TURN_PERMISSION_REVOKED_REASON,
   terminalTurnStatusSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -11,6 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { lockSessionWriter } from "../access-control/index.ts";
 import {
   controlReplay,
   findIdempotent,
@@ -65,6 +67,8 @@ export async function interruptTurn(
     ownerId: string;
     actor: ReturnType<typeof receiptActorOf> | null;
     at: Date;
+    /** Kept on the receipt until the turn ends, which then ends as it. */
+    reason?: typeof TURN_PERMISSION_REVOKED_REASON;
   },
   sources: ContinuationSources,
 ): Promise<string> {
@@ -87,7 +91,9 @@ export async function interruptTurn(
       status: open ? "accepted" : "succeeded",
       // A turn that already ended answers at once, naming how it ended.
       result: open
-        ? null
+        ? input.reason
+          ? { reason: input.reason }
+          : null
         : interruptReceiptResult(
             turn.sequence,
             terminalTurnStatusSchema.parse(turn.status),
@@ -190,6 +196,10 @@ export function createPostgresTurnInterrupts(
         const existing = await findIdempotent(tx, scope);
         const replay = controlReplay(existing, input.payloadHash);
         if (replay) return replay;
+        const writer = await lockSessionWriter(tx, {
+          principal: input.principal,
+          action: "session.control",
+        });
 
         // The session row lock is what finalize and the execution-gone path
         // take before they give a turn its terminal, so the turn read below
@@ -208,6 +218,8 @@ export function createPostgresTurnInterrupts(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
+        const refused = await writer.refusal(session);
+        if (refused !== null) return { outcome: refused };
         const sequence = parseTurnSequence(input.targetTurnId);
         const [turn] =
           sequence === null

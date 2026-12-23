@@ -1,6 +1,7 @@
 import type {
   AchievementEvidenceKind,
   AchievementJudgmentError,
+  AchievementJudgmentTrigger,
   AchievementPayload,
   AchievementReviewState,
   AchievementRuleJudge,
@@ -19,14 +20,22 @@ export const ACHIEVEMENT_JUDGMENT_QUIET_MS = 120_000;
 /** After a failed try, a judgment is tried again this long later, once each. */
 export const ACHIEVEMENT_JUDGMENT_RETRY_MS = [60_000, 300_000, 1_800_000];
 
+/**
+ * How long a judgment waits before it looks again whether its connection,
+ * refused by its provider, may be called.
+ */
+export const ACHIEVEMENT_JUDGMENT_REFUSED_MS = 300_000;
+
 /** A judgment the judge holds the lease of. */
 export type ClaimedJudgment = {
   id: string;
   sessionId: string;
   leaseToken: string;
+  /** What queued it last; `manual` is a person asking. */
+  trigger: AchievementJudgmentTrigger;
   /** Tries so far, this one included. */
   attempts: number;
-  /** Why the last finished try failed. */
+  /** Why the last finished try since that trigger failed. */
   errorCode: AchievementJudgmentError | null;
 };
 
@@ -69,6 +78,8 @@ export type OutcomeEvidence =
 export type JudgeInForce = {
   /** The `openai_decisions` connection; null leaves `luna` rules unjudged. */
   connectionId: string | null;
+  /** The connection's provider refuses its key, or Luna to it. */
+  refused: boolean;
   dailyBudgetUsd: number;
   maxPerSession: number;
   /** What the workspace's judgment calls cost since the UTC day began. */
@@ -171,7 +182,10 @@ export type JudgmentResult = {
   | { status: "succeeded" | "skipped" | "failed" }
   /** Tried again after `retryInMs`. */
   | { status: "queued"; retryInMs: number }
-  /** Over the day's budget: picked again at `until`, the next UTC day. */
+  /**
+   * Picked again at `until`: over the day's budget, the next UTC day, or
+   * with an `errorCode`, once the connection may be called again.
+   */
   | { status: "deferred"; until: Date }
 );
 

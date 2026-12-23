@@ -85,13 +85,20 @@ export function PermissionMatrix({ matrix }: { matrix: Matrix }) {
               return t("permissions.reason");
             if (row.check === "resource" && row.action !== "workspace.read")
               return t("permissions.conditional");
-            if (!row.roles.includes(role)) return t("permissions.unset");
+            if (!row.roles.includes(role))
+              return t(
+                row.agent_inside
+                  ? "permissions.conditional"
+                  : "permissions.unset",
+              );
             return row.scope ? t("permissions.scope") : t("permissions.allow");
           }
           const cells = [
             initial("admin"),
             initial("member"),
-            row.agent_admin ? t("permissions.conditional") : "—",
+            row.agent_admin || row.agent_inside
+              ? t("permissions.conditional")
+              : "—",
             row.assignable
               ? t("permissions.assignable")
               : t("permissions.locked"),

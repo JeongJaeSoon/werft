@@ -53,9 +53,10 @@ describe("runtime-core contracts", () => {
       prepareCheckpoint: true,
       ready: true,
       send: true,
+      stopShellTasks: true,
     } satisfies Record<keyof AgentRun, true>;
     expect(Object.keys(runtimeMembers)).toHaveLength(2);
-    expect(Object.keys(runMethods)).toHaveLength(14);
+    expect(Object.keys(runMethods)).toHaveLength(15);
   });
 
   test("a run without pendingWakeups reads as having none; one with it as it says", () => {

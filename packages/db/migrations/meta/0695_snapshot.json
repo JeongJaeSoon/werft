@@ -1,6 +1,6 @@
 {
-  "id": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
-  "prevId": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
+  "id": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
+  "prevId": "96bd1369-d0f1-403e-8d92-ccc4e7184523",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16524,6 +16524,62 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.provider_refusals": {
+      "name": "provider_refusals",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_refused_at": {
+          "name": "first_refused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_refused_at": {
+          "name": "last_refused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "provider_refusals_connection_id_model_pk": {
+          "name": "provider_refusals_connection_id_model_pk",
+          "columns": [
+            "connection_id",
+            "model"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "provider_refusals_status_check": {
+          "name": "provider_refusals_status_check",
+          "value": "(\"provider_refusals\".\"status\" = 401 AND \"provider_refusals\".\"model\" = '') OR (\"provider_refusals\".\"status\" = 403 AND \"provider_refusals\".\"model\" <> '')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.provider_throttles": {
       "name": "provider_throttles",
       "schema": "",
@@ -23346,6 +23402,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "reserve": {
           "name": "reserve",

@@ -1,5 +1,5 @@
 import type { ApiError } from "@werft-ai/client";
-import { permissionReason } from "../auth/guard.tsx";
+import { refusalText } from "../auth/guard.tsx";
 import { errorKey, type Translate } from "../i18n/i18n.tsx";
 
 // The release check's model refusal (release-ids.ts), as "<field>: <message>".
@@ -29,7 +29,7 @@ export function agentRefusal(
   role: string | undefined,
 ): string {
   if (error.code === "FORBIDDEN")
-    return permissionReason(t, "agent.manage", role);
+    return refusalText(t, error, "agent.manage", role);
   // Only making an agent answers this: its slug is taken.
   if (error.code === "ALREADY_EXISTS") return t("agents.slugTaken");
   const model =

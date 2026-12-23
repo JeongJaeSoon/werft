@@ -66,7 +66,7 @@ async function stop(
         tx,
         workspaceId,
         input.actorUserId,
-        input.managerRoles,
+        "workspace.emergency_stop",
       ))
     ) {
       return { outcome: "not_found" };
@@ -127,7 +127,7 @@ async function reenable(
         tx,
         workspaceId,
         input.actorUserId,
-        input.managerRoles,
+        "workspace.emergency_stop",
       ))
     ) {
       return { outcome: "not_found" };

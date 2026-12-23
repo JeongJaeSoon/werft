@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type Caller, MANAGEMENT_ROLES } from "@werft-ai/platform";
+import type { Caller } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -25,8 +25,6 @@ import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency
  * for each other. PGlite runs one statement at a time, so no such wait
  * exists there.
  */
-
-const MANAGERS = MANAGEMENT_ROLES["workspace.emergency_stop"] ?? [];
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -69,7 +67,6 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
       workspaceId,
       actorUserId: idOf(by),
       reason: "a leak suspected",
-      managerRoles: MANAGERS,
     });
 
   async function stoppedSetting(workspaceId: string): Promise<unknown> {

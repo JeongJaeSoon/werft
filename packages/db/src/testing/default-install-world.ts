@@ -1,10 +1,7 @@
 // Test fixtures only: a workspace, its agents and skills, for the default
 // install scenes, written against any Database (PGlite or PostgreSQL).
 import { createHash, randomUUID } from "node:crypto";
-import {
-  agentCardRequestSchema,
-  WORKSPACE_MANAGER_ROLES,
-} from "@werft-ai/contracts";
+import { agentCardRequestSchema } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
 import { createPostgresAgentStore } from "../agents/agents.ts";
 import { createPostgresSkillDefaultInstallStore } from "../extensions/bundles/default-installs.ts";
@@ -41,7 +38,7 @@ export async function newAgent(db: Database, w: World): Promise<string> {
     workspaceId: w.ws,
     slug: `a-${randomUUID().slice(0, 8)}`,
     name: "agent",
-    managingTeam: { id: w.team, managerRoles: [...WORKSPACE_MANAGER_ROLES] },
+    managingTeam: { id: w.team },
     card: agentCardRequestSchema.parse({
       role: "analyst",
       instructions: "x",
@@ -193,7 +190,6 @@ export async function startedWith(
     name,
     defaultInstall: true,
     principal: w.owner,
-    managerRoles: WORKSPACE_MANAGER_ROLES,
   });
   if (saved.outcome !== "saved") throw new Error(saved.outcome);
   return (await skillsOf(db, await newAgent(db, w))).map((row) => row.name);

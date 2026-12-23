@@ -106,7 +106,9 @@ export async function closeSessionAsOperator(
         return result;
       case "replayed":
       case "conflict":
-        // A fresh key each time: nothing to replay or conflict with.
+      case "actor_inactive":
+        // A fresh key each time: nothing to replay or conflict with. And no
+        // person asks, so none is refused.
         throw new Error(`unexpected close outcome ${result.outcome}`);
       default:
         return { outcome: result.outcome };

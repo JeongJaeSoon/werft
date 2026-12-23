@@ -60,6 +60,12 @@ export {
   providerLineAsking,
 } from "./provider-line.ts";
 export {
+  clearProviderRefusals,
+  providerRefusalsOf,
+  providerRefused,
+  readProviderRefusals,
+} from "./provider-refusals.ts";
+export {
   type ProviderThrottleReport,
   type ProviderThrottleRow,
   providerThrottledNow,

@@ -313,7 +313,7 @@ import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   installationHostsHeldRecorder,
-  toolAuditLogger,
+  workerAnswerLogs,
   workerReportStores,
 } from "./gateway-wiring.ts";
 import {
@@ -1943,7 +1943,7 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: toolAuditLogger(logger),
+  ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
@@ -2061,7 +2061,7 @@ const authorizerListener =
                   privateDeny: () => installationHosts(),
                   packagesRedirectHosts: () =>
                     installationConfig.get("packages_redirect_hosts"),
-                  ...wireEgressLedgers({
+                  ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,

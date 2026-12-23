@@ -42,36 +42,21 @@ export const TURN_WORKER_DRAINED = "turn_worker_drained";
 const DRAIN_CONTINUATIONS_WITHOUT_PROGRESS = 3;
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
 
-const KEPT_AND_MAYBE_GONE =
-  "Nothing is wrong. " +
-  "The conversation, the commits and the files git does not ignore were " +
-  "kept. Files git ignores (installed dependencies such as node_modules, " +
-  "build caches), files outside the workspace and every process that was " +
-  "running, a server started with nohup or & included, may be gone: check " +
-  "before relying on them, and install, build or start again what is " +
-  "missing. Continue from where you stopped.";
+const GO_ON = "Nothing is wrong. Continue from where you stopped.";
 
 /**
  * What the turn that carries a stopped turn on is told. The engine was cut
- * before a tool it had asked for, so it reads this and asks again. A
- * checkpoint holds the conversation and what git does not ignore, and no
- * process: it names what may be missing. One text for both ends of the
- * stop, so it says "may": a turn carried on in the same worker lost nothing.
+ * before a tool it had asked for, so it reads this and asks again. What a new
+ * worker does not have is said where the input is handed to it
+ * (cut-off-input.ts): the same worker may carry it on, and lost nothing.
  */
-export const BOUNDARY_STOP_CONTINUATION_MESSAGE = `This work was paused so that other work could run. ${KEPT_AND_MAYBE_GONE}`;
+export const BOUNDARY_STOP_CONTINUATION_MESSAGE = `This work was paused so that other work could run. ${GO_ON}`;
 
-/**
- * The same for a turn that stopped because it ran long. Its worker carries
- * it on, so "may" holds here too: only a worker that left since (a drain, a
- * slot given back at the turn's end) lost what the checkpoint does not hold.
- */
-export const LONG_RUN_CONTINUATION_MESSAGE = `This work ran for a long time, so it was paused between two steps and now goes on. ${KEPT_AND_MAYBE_GONE}`;
+/** The same for a turn that stopped because it ran long. */
+export const LONG_RUN_CONTINUATION_MESSAGE = `This work ran for a long time, so it was paused between two steps and now goes on. ${GO_ON}`;
 
-/**
- * The same for a turn whose worker was told to stop. Another worker carries
- * it on from the checkpoint, so what the checkpoint does not hold is gone.
- */
-export const DRAIN_CONTINUATION_MESSAGE = `This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. ${KEPT_AND_MAYBE_GONE}`;
+/** The same for a turn whose worker was told to stop. */
+export const DRAIN_CONTINUATION_MESSAGE = `This work was paused between two steps because the machine it ran on was shutting down, and now goes on in another one. ${GO_ON}`;
 
 /**
  * `requested`: the ask is written. `moved_on`: the launch, its worker or the

@@ -291,7 +291,6 @@ describe("an agent of the holding team keeps an admin row", () => {
         receiptId: randomUUID(),
         agentId,
         subject: { kind, id },
-        managerRoles: ["admin", "admin"],
       });
 
     const only = await person();
@@ -348,7 +347,6 @@ describe("an agent of the holding team keeps an admin row", () => {
           receiptId: randomUUID(),
           agentId: byStore,
           subject,
-          managerRoles: ["admin", "admin"],
         }),
       ).toMatchObject({ outcome: "removed" });
     }
@@ -369,7 +367,6 @@ describe("an agent of the holding team keeps an admin row", () => {
           receiptId: randomUUID(),
           agentId,
           subject: { kind: "user", id: idOf(only) },
-          managerRoles: ["admin", "admin"],
         }),
       ).toEqual({ outcome: "last_admin" });
     } finally {

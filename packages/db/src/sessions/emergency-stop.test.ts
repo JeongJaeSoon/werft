@@ -76,6 +76,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
   decideRecoveryAtomic as decideRecoveryWith,
@@ -106,7 +107,6 @@ const CATALOG: SessionCatalog = testSessionCatalog({
   },
 });
 const LIMITS = { storageLimitBytes: 1e15 };
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const CHANNEL = "C0STOP";
 
 let client: PGlite;
@@ -227,7 +227,6 @@ async function stage(options: { checkpoint?: boolean } = {}) {
     agentId,
     key,
     credentialRef: "slack-bot-stop",
-    managerRoles: MANAGERS,
   });
   if (linked.outcome !== "linked") throw new Error(linked.outcome);
   const installationId = linked.identity.installationId;
@@ -240,7 +239,6 @@ async function stage(options: { checkpoint?: boolean } = {}) {
     mode: "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
   const conversation = await createPostgresConversationStore(
@@ -291,7 +289,6 @@ const stop = (s: Stage, principal: Caller, reason = "a leak suspected") =>
     agentId: s.agentId,
     bindingId: s.bindingId,
     reason,
-    managerRoles: MANAGERS,
   });
 
 const turnOn = (s: Stage, principal: Caller, reason?: string) =>
@@ -304,7 +301,6 @@ const turnOn = (s: Stage, principal: Caller, reason?: string) =>
     mode: "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
-    managerRoles: MANAGERS,
     ...(reason === undefined ? {} : { reason }),
   });
 
@@ -409,7 +405,9 @@ async function nextWorker(sessionId: string) {
 async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
-  return next.input;
+  // What a new worker is told ahead of an input is cut-off-input's to test.
+  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  return { ...next.input, message };
 }
 
 /** A new worker restores the session a resume left resuming. */
@@ -995,7 +993,6 @@ describe("work that meets an emergency stop as it runs", () => {
       agentId: s.agentId,
       key: second,
       credentialRef: "slack-bot-second",
-      managerRoles: MANAGERS,
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     const bound = await turnOn(s, s.owner);
@@ -1366,7 +1363,6 @@ describe("the same channel id in another Slack team", () => {
       agentId: s.agentId,
       key: other,
       credentialRef: "slack-bot-other",
-      managerRoles: MANAGERS,
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     // The newest install is the one a save writes.
@@ -1538,7 +1534,6 @@ describe("two installs of one Slack team in the channel", () => {
       agentId: s.agentId,
       key: second,
       credentialRef: "slack-bot-second",
-      managerRoles: MANAGERS,
     });
     if (linked.outcome !== "linked") throw new Error(linked.outcome);
     return { appRowId, installationId: linked.identity.installationId };
@@ -1844,7 +1839,6 @@ describe("two installs of one Slack team in the channel", () => {
       mode: "off",
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGERS,
     });
     if (saved.outcome !== "set") throw new Error(saved.outcome);
     expect(saved.binding.id).not.toBe(s.bindingId);
@@ -1875,7 +1869,6 @@ describe("two installs of one Slack team in the channel", () => {
         ...DEFAULT_SURFACE_CEILING,
         actions: DEFAULT_SURFACE_CEILING.actions.slice(0, 1),
       },
-      managerRoles: MANAGERS,
     });
     if (narrowed.outcome !== "set") throw new Error(narrowed.outcome);
     const other = narrowed.binding.id;
@@ -1909,7 +1902,6 @@ describe("two installs of one Slack team in the channel", () => {
       agentId: s.agentId,
       bindingId: s.bindingId,
       reason: "checked it",
-      managerRoles: ["admin", "member"],
     });
     if (ended.outcome !== "ended") throw new Error(ended.outcome);
     expect(ended.bindingId).toBe(s.bindingId);
@@ -1962,7 +1954,6 @@ describe("two installs of one Slack team in the channel", () => {
       agentId: s.agentId,
       bindingId: s.bindingId,
       reason: "checked it",
-      managerRoles: ["admin", "member"],
     });
     expect(ended.outcome).toBe("ended");
     expect(await first()).toEqual({ mode: "off", stopped: null, prior: null });
@@ -2081,7 +2072,6 @@ describe("a member of the channel turns it on (reenable)", () => {
       agentId: s.agentId,
       bindingId: s.bindingId,
       reason,
-      managerRoles: ["admin", "member"],
     });
 
   const bindingOf = async (bindingId: string) => {
@@ -2109,7 +2099,6 @@ describe("a member of the channel turns it on (reenable)", () => {
       mode: "off",
       home: false,
       ceiling: DEFAULT_SURFACE_CEILING,
-      managerRoles: MANAGERS,
     });
 
   const counts = async (s: Stage) => ({
@@ -2292,7 +2281,6 @@ describe("a member of the channel turns it on (reenable)", () => {
           agentId: randomUUID(),
           bindingId: s.bindingId,
           reason: "checked it",
-          managerRoles: ["admin", "member"],
         })
       ).outcome,
     ).toBe("not_found");

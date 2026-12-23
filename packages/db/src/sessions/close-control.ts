@@ -212,7 +212,11 @@ export function closeAtomic(
   const startedAt = Date.now();
 
   return transactionWithBindingRetry(db, async (tx, attempt) => {
-    const opened = await openControl(tx, attempt, scope, {
+    const write = {
+      principal: input.principal,
+      action: "session.control",
+    } as const;
+    const opened = await openControl(tx, attempt, scope, write, {
       payloadHash: input.payloadHash,
       expectedRevision: input.expectedRevision,
       now: input.now,

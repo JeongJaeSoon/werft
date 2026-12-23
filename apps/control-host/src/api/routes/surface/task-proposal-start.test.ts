@@ -60,14 +60,14 @@ const unpressed: Start = async () => {
 };
 
 describe("GET /v1/task-proposals", () => {
-  test("answers the service's page, the query passed on", async () => {
+  test("an open proposal names its routine and run: the service's page, the query passed on", async () => {
     const page: ListTaskProposalsResponse = {
       items: [
         {
           id: PROPOSAL,
           agent_id: AGENT,
           agent_name: "Release helper",
-          routine: { id: ROUTINE, name: "advisories" },
+          routine: { id: ROUTINE, name: "advisories", run_id: randomUUID() },
           opened_at: "2026-11-24T00:00:09.000Z",
           expires_at: "2026-11-25T00:00:09.000Z",
           title: null,

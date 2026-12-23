@@ -73,6 +73,7 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "place_unreachable",
   "thread_work_stopped",
   "budget_refused",
+  "provider_refused",
   "membership_unconfirmed",
   "sharing_unconfirmed",
   "unchanged",
@@ -84,7 +85,7 @@ export const ROUTINE_SKIP_REASON_VALUES = [
  * writes one moves it to the list above; the CHECK, sorted, stays as it is
  * and needs no migration.
  */
-export const ROUTINE_SKIP_REASONS_TO_COME = ["budget_zero", "provider_refused"];
+export const ROUTINE_SKIP_REASONS_TO_COME = ["budget_zero"];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",
   "daily",
