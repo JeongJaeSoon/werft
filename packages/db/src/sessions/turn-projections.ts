@@ -6,6 +6,7 @@ import {
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   UNFINISHED_TURN_STATUSES,
+  type WorkspaceToolsSkippedReason,
 } from "@werft-ai/contracts";
 import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -180,11 +181,10 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
  * organization asked for it, else `shared_channel`. Only
  * `mcp_place_unconfirmed`: `unconfirmed`. Only for who asked for another turn
- * of the attempt: `earlier_requester`. Null when none was refused so.
+ * of the attempt: `earlier_requester`. Null when none was refused so. Read no
+ * further than a minute past the turn's end: `receipts` has no index by turn.
  */
-export const workspaceToolsSkippedOfTurn = sql<NonNullable<
-  SurfaceUnansweredTurn["workspaceToolsSkipped"]
-> | null>`(
+export const workspaceToolsSkippedOfTurn = sql<WorkspaceToolsSkippedReason | null>`(
   SELECT CASE
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_external')
     THEN CASE WHEN ${turnAskedByOutsider} THEN 'requester' ELSE 'shared_channel' END
@@ -196,6 +196,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
   FROM receipts mr
   WHERE mr.owner_id = ${sessions.ownerId}
     AND mr.created_at >= ${turns.createdAt}
+    AND mr.created_at <= coalesce(${turns.endedAt} + interval '1 minute', 'infinity')
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
     AND mr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester')
@@ -208,6 +209,11 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
       )
     )
 )`;
+
+/** The same for a turn list, read only where the session started with such a server. */
+export const workspaceToolsSkippedOfListedTurn = sql<WorkspaceToolsSkippedReason | null>`CASE
+  WHEN ${sessions.workspaceMcpStart} IS NOT NULL
+  THEN ${workspaceToolsSkippedOfTurn} END`;
 
 /**
  * The addresses off the lists that the egress refused in the turn, in any of
@@ -239,9 +245,7 @@ export const turnNoteColumns = {
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  workspaceToolsSkipped: NonNullable<
-    SurfaceUnansweredTurn["workspaceToolsSkipped"]
-  > | null;
+  workspaceToolsSkipped: WorkspaceToolsSkippedReason | null;
   egressDenied: NonNullable<SurfaceUnansweredTurn["egressDenied"]> | null;
   egressWithheld: true | null;
 };

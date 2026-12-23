@@ -10580,6 +10580,11 @@ export interface components {
             source_deleted_at: string | null;
             terminal_reason: string | null;
             /**
+             * @description Why the turn left the workspace's MCP servers unused: `shared_channel` (a channel it answers in is shared with another organization), `requester` (a Slack guest or a person of another organization asked for it), `unconfirmed` (Slack could not tell whether the place is shared, or who asked) or `earlier_requester` (such a person asked for another turn of the same work). A client ignores any other value. Absent when none of its calls was refused so, and from a server before the field.
+             * @enum {string}
+             */
+            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester";
+            /**
              * @description The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.
              * @default null
              */
@@ -10700,6 +10705,11 @@ export interface components {
              */
             source_deleted_at: string | null;
             terminal_reason: string | null;
+            /**
+             * @description Why the turn left the workspace's MCP servers unused: `shared_channel` (a channel it answers in is shared with another organization), `requester` (a Slack guest or a person of another organization asked for it), `unconfirmed` (Slack could not tell whether the place is shared, or who asked) or `earlier_requester` (such a person asked for another turn of the same work). A client ignores any other value. Absent when none of its calls was refused so, and from a server before the field.
+             * @enum {string}
+             */
+            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester";
             /**
              * @description The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.
              * @default null
@@ -11553,6 +11563,11 @@ export interface components {
                      */
                     source_deleted_at: string | null;
                     terminal_reason: string | null;
+                    /**
+                     * @description Why the turn left the workspace's MCP servers unused: `shared_channel` (a channel it answers in is shared with another organization), `requester` (a Slack guest or a person of another organization asked for it), `unconfirmed` (Slack could not tell whether the place is shared, or who asked) or `earlier_requester` (such a person asked for another turn of the same work). A client ignores any other value. Absent when none of its calls was refused so, and from a server before the field.
+                     * @enum {string}
+                     */
+                    workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester";
                     /**
                      * @description The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.
                      * @default null

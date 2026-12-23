@@ -2,13 +2,18 @@ import {
   knownSurface,
   type TurnSummary,
   turnStatusSchema,
+  type WorkspaceToolsSkippedReason,
 } from "@werft-ai/contracts";
 import {
   publicStatus,
   type StartPlace,
   type TurnRecord,
 } from "@werft-ai/platform";
-import type { turns } from "../schema.ts";
+import { eq, type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { attempts, sessions, turns, users, workerLaunches } from "../schema.ts";
+import { actionableOfTurn } from "./pending-status.ts";
+import { workspaceToolsSkippedOfListedTurn } from "./turn-projections.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 
 export type TurnRead = {
@@ -18,7 +23,31 @@ export type TurnRead = {
   sourceDeletedAt: Date | null;
   /** When the worker that last took the turn was launched. */
   launchedAt: Date | null;
+  workspaceToolsSkipped: WorkspaceToolsSkippedReason | null;
 };
+
+/** Reads turns, each with whether it is waiting on a person, in one statement. */
+export const selectTurnReads = (
+  db: Database,
+  sourceDeletedAt: SQL<Date | null>,
+) =>
+  db
+    .select({
+      turn: turns,
+      awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
+      creatorName: users.displayName,
+      sourceDeletedAt,
+      launchedAt: workerLaunches.createdAt,
+      workspaceToolsSkipped: workspaceToolsSkippedOfListedTurn,
+    })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .leftJoin(users, eq(users.id, turns.actorId))
+    .leftJoin(attempts, eq(attempts.id, turns.attemptId))
+    .leftJoin(
+      workerLaunches,
+      eq(workerLaunches.executionId, attempts.executionId),
+    );
 
 // As stored: a kind or method this build does not know is shown, not dropped.
 function requesterView(row: {
@@ -61,6 +90,7 @@ export function summarizeTurn(
     creatorName,
     sourceDeletedAt,
     launchedAt,
+    workspaceToolsSkipped,
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
@@ -86,6 +116,9 @@ export function summarizeTurn(
     routine: null,
     // A reason an engine wrote may quote what the turn read.
     terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
+    ...(workspaceToolsSkipped === null
+      ? {}
+      : { workspace_tools_skipped: workspaceToolsSkipped }),
     prepended_turn_id:
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)

@@ -15,6 +15,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
   UserLocale,
+  WorkspaceToolsSkippedReason,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
@@ -630,18 +631,9 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   sessionLimit?: SessionRefusedLimit | null;
   /**
    * Why the turn did not use the workspace's MCP servers, said under its
-   * answer: `shared_channel`, its place is shared with another organization;
-   * `requester`, a Slack guest or a person of another organization asked
-   * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
-   * such a person asked for another turn of the same work. Null or absent
-   * when none of its exchanges was refused so.
+   * answer. Null or absent when none of its exchanges was refused so.
    */
-  workspaceToolsSkipped?:
-    | "shared_channel"
-    | "requester"
-    | "unconfirmed"
-    | "earlier_requester"
-    | null;
+  workspaceToolsSkipped?: WorkspaceToolsSkippedReason | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none

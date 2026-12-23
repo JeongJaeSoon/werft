@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  SLACK_NOTICE_MESSAGES,
+  WORKSPACE_TOOLS_NOTICES,
+} from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceUnansweredTurn,
@@ -72,27 +75,27 @@ test("a turn whose workspace tools went unused for its place says why once, unde
     { kind: "reply", text: said },
     {
       kind: "reply",
-      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsSharedChannel}`,
+      text: `${said}\n\n${WORKSPACE_TOOLS_NOTICES.ko.shared_channel}`,
     },
     {
       kind: "reply",
-      text: `${saidJa}\n\n${SLACK_NOTICE_MESSAGES.ja.workspaceToolsRequester}`,
+      text: `${saidJa}\n\n${WORKSPACE_TOOLS_NOTICES.ja.requester}`,
     },
     {
       kind: "failure_notice",
-      text: `${SLACK_NOTICE_MESSAGES.en.failed}\n\n${SLACK_NOTICE_MESSAGES.en.workspaceToolsSharedChannel}`,
+      text: `${SLACK_NOTICE_MESSAGES.en.failed}\n\n${WORKSPACE_TOOLS_NOTICES.en.shared_channel}`,
     },
     {
       kind: "reply",
-      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsUnconfirmed}`,
+      text: `${said}\n\n${WORKSPACE_TOOLS_NOTICES.ko.unconfirmed}`,
     },
     {
       kind: "reply",
-      text: `${said}\n\n이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요`,
+      text: `${said}\n\n게스트나 확인되지 않은 사람이 이 작업에 참여해, 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요.`,
     },
     {
       kind: "reply",
-      text: `${saidJa}\n\n${SLACK_NOTICE_MESSAGES.ja.workspaceToolsEarlierRequester}`,
+      text: `${saidJa}\n\n${WORKSPACE_TOOLS_NOTICES.ja.earlier_requester}`,
     },
   ]);
   expect(said).not.toBe("");
