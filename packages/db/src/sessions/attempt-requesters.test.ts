@@ -320,6 +320,25 @@ describe("a turn asked off Slack", () => {
       }
     });
 
+    test(`counts with members who asked the same way: ${told}`, async () => {
+      // Enough that some are read after them, in whatever order ids come.
+      const id = await linked(told);
+      const members = await Promise.all(
+        Array.from({ length: 12 }, () => linked("unlinked")),
+      );
+      const [asked] = await ways(id);
+      let sequence = 1;
+      await turn(sequence, { attemptId: randomUUID(), ...asked });
+      for (const member of members) {
+        const [theirs] = await ways(member);
+        await turn(++sequence, { attemptId: randomUUID(), ...theirs });
+      }
+      await turn(++sequence, { status: "running", ...agentsOwn() });
+      expect((await read()).attemptRequesters).toBe(
+        expected === "outside" ? "session_outside" : expected,
+      );
+    });
+
     test(`counts for a turn no person started, on a later attempt: ${told}`, async () => {
       for (const asked of await ways(await linked(told))) {
         await turn(1, { attemptId: randomUUID(), ...asked });

@@ -167,16 +167,16 @@ async function outsiderAskedBefore(
       ),
     );
   // Those who did not ask in Slack are looked up, each once.
-  const others = new Map<string, Asker & { workspaceId: string | null }>();
+  const others = new Map<
+    string | null,
+    Asker & { workspaceId: string | null }
+  >();
   for (const turn of asked) {
     const kind = requesterSlackKindOf(turn.requesterAuth);
     if (outside(kind)) return true;
     if (kind !== null) continue;
     const asker = askerOf(turn);
-    others.set(`${asker.kind} ${asker.id}`, {
-      ...asker,
-      workspaceId: turn.workspaceId,
-    });
+    others.set(asker.id, { ...asker, workspaceId: turn.workspaceId });
   }
   for (const { workspaceId, ...asker } of others.values()) {
     if (outside(await unlinkedKindOf(db, workspaceId, asker))) return true;
