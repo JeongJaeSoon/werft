@@ -7,7 +7,8 @@
  *   bun scripts/worker-protocol-baseline.ts --ref v1.2.3 --check
  *                                                           exit 1 unless the committed file is exactly that
  *   ... --check --changed-since HEAD^1                      for a pull request: a stale file is only a
- *                                                           notice unless its changes reach the protocol
+ *                                                           notice unless HEAD's protocol differs from
+ *                                                           that revision's
  *
  * --ref installs the tag's own dependencies and reads its own zod, so the
  * schemas are the ones its worker image was built with.
@@ -32,8 +33,7 @@ import {
 
 const BASELINE_PATH = "tests/fixtures/worker-protocol-baseline.json";
 export const BASELINE_FILE = join(import.meta.dir, "..", BASELINE_PATH);
-/** The package a protocol is read from. */
-const CONTRACTS = "packages/contracts";
+const REPO = join(import.meta.dir, "..");
 
 function run(command: string, args: string[], cwd: string): string {
   const result = spawnSync(command, args, { cwd, encoding: "utf8" });
@@ -50,14 +50,16 @@ async function describeTree(
   release: string | null,
 ): Promise<Protocol> {
   const contracts = (await import(
-    join(root, CONTRACTS, "src/index.ts")
+    join(root, "packages/contracts/src/index.ts")
   )) as Partial<ContractsModule>;
   if (!contracts.WORKER_PROTOCOL_ROUTES || !contracts.apiErrorResponseSchema) {
     throw new Error(
       `${release ?? root} has no WORKER_PROTOCOL_ROUTES table; a baseline needs a tree from after the table was introduced`,
     );
   }
-  const z = await import(Bun.resolveSync("zod", join(root, CONTRACTS)));
+  const z = await import(
+    Bun.resolveSync("zod", join(root, "packages/contracts"))
+  );
   const commit = run("git", ["rev-parse", "HEAD"], root);
   return describeProtocol(contracts as ContractsModule, z, {
     release,
@@ -65,49 +67,64 @@ async function describeTree(
   });
 }
 
+/** `revision`'s protocol, read from a temporary worktree with its own dependencies. */
+async function describeRevision(
+  revision: string,
+  release: string | null,
+): Promise<Protocol> {
+  const tree = mkdtempSync(join(tmpdir(), "worker-protocol-baseline-"));
+  try {
+    run(
+      "git",
+      ["worktree", "add", "--detach", tree, `${revision}^{commit}`],
+      REPO,
+    );
+    run("bun", ["install", "--frozen-lockfile"], tree);
+    return await describeTree(tree, release);
+  } finally {
+    spawnSync("git", ["worktree", "remove", "--force", tree], { cwd: REPO });
+    rmSync(tree, { recursive: true, force: true });
+  }
+}
+
 export function serialize(protocol: Protocol): string {
   return `${JSON.stringify(protocol, null, 2)}\n`;
 }
 
 /**
- * Whether the changes since `since` reach what a protocol is read from. Changes
- * that cannot be listed count as reaching it.
+ * Whether HEAD speaks another protocol than `base`. A side that cannot be
+ * described counts as another protocol.
  */
-function reachesProtocol(repo: string, since: string): boolean {
-  const diff = spawnSync(
-    "git",
-    ["diff", "--name-only", "--no-renames", "-z", since, "HEAD"],
-    { cwd: repo, encoding: "utf8" },
-  );
-  return (
-    diff.status !== 0 ||
-    diff.stdout
-      .split("\0")
-      .some(
-        (path) =>
-          path === BASELINE_PATH ||
-          (path.startsWith(`${CONTRACTS}/`) && !path.endsWith(".test.ts")),
-      )
-  );
+export async function changesProtocol(
+  base: string,
+  describe = (revision: string) => describeRevision(revision, null),
+): Promise<boolean> {
+  try {
+    const before = await describe(base);
+    const after = await describe("HEAD");
+    return !sameProtocol({ ...before, commit: "" }, { ...after, commit: "" });
+  } catch (error) {
+    console.error(error);
+    return true;
+  }
 }
 
 /**
- * The exit code of --check. A stale baseline fails, except where `since` names a
- * pull request's base and its changes stay away from the protocol.
+ * The exit code of --check. A stale baseline fails, except where `changes`
+ * tells that a pull request leaves the protocol as it was.
  */
-export function checkBaseline(
+export async function checkBaseline(
   committed: Protocol,
   released: Protocol,
   ref: string,
-  since?: string,
-  repo = join(import.meta.dir, ".."),
-): number {
+  changes?: () => Promise<boolean>,
+): Promise<number> {
   if (sameProtocol(committed, released)) {
     console.log(`baseline matches ${ref}`);
     return 0;
   }
   const message = `${BASELINE_PATH} is not the worker protocol of ${ref}. Refresh it in a pull request: bun scripts/worker-protocol-baseline.ts --ref ${ref}`;
-  if (since === undefined || reachesProtocol(repo, since)) {
+  if (changes === undefined || (await changes())) {
     console.error(message);
     return 1;
   }
@@ -130,37 +147,26 @@ async function main() {
     // This checkout's baseline names HEAD, which a committed file never is.
     throw new Error("--check compares against a release: pass --ref vX.Y.Z");
   }
-  const repo = join(import.meta.dir, "..");
   let protocol: Protocol;
   if (values.ref === undefined) {
-    protocol = await describeTree(repo, null);
+    protocol = await describeTree(REPO, null);
   } else {
-    const ref = values.ref;
-    if (!/^v\d+\.\d+\.\d+$/.test(ref)) {
-      throw new Error(`--ref takes a release tag like v1.2.3, not ${ref}`);
-    }
-    const tree = mkdtempSync(join(tmpdir(), "worker-protocol-baseline-"));
-    try {
-      run(
-        "git",
-        ["worktree", "add", "--detach", tree, `${ref}^{commit}`],
-        repo,
+    if (!/^v\d+\.\d+\.\d+$/.test(values.ref)) {
+      throw new Error(
+        `--ref takes a release tag like v1.2.3, not ${values.ref}`,
       );
-      run("bun", ["install", "--frozen-lockfile"], tree);
-      protocol = await describeTree(tree, ref);
-    } finally {
-      spawnSync("git", ["worktree", "remove", "--force", tree], { cwd: repo });
-      rmSync(tree, { recursive: true, force: true });
     }
+    protocol = await describeRevision(values.ref, values.ref);
   }
   if (values.check) {
     const committed = JSON.parse(readFileSync(BASELINE_FILE, "utf8"));
+    const base = values["changed-since"];
     process.exit(
-      checkBaseline(
+      await checkBaseline(
         committed,
         protocol,
         values.ref as string,
-        values["changed-since"],
+        base === undefined ? undefined : () => changesProtocol(base),
       ),
     );
   }

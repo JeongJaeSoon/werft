@@ -1,80 +1,80 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as contracts from "@werft-ai/contracts";
+import * as z from "zod";
 import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import type { Protocol } from "../scripts/lib/worker-protocol-compat.ts";
+  describeProtocol,
+  type Protocol,
+} from "../scripts/lib/worker-protocol-compat.ts";
 import {
   BASELINE_FILE,
+  changesProtocol,
   checkBaseline,
 } from "../scripts/worker-protocol-baseline.ts";
 
 describe("worker-protocol-baseline.ts --check", () => {
   const released: Protocol = JSON.parse(readFileSync(BASELINE_FILE, "utf8"));
   const stale: Protocol = { ...released, release: "v0.0.0" };
-  const repos: string[] = [];
-  afterAll(() => {
-    for (const repo of repos) rmSync(repo, { force: true, recursive: true });
+
+  type Routes = typeof contracts.WORKER_PROTOCOL_ROUTES;
+  const describeWith = (routes: Routes, commit: string) =>
+    describeProtocol(
+      { ...contracts, WORKER_PROTOCOL_ROUTES: routes } as never,
+      z as never,
+      { release: null, commit },
+    );
+  /** A pull request whose head has `routes`, on a base with today's. */
+  const pullRequest = (routes: Routes) => () =>
+    changesProtocol("base", async (revision) =>
+      revision === "base"
+        ? describeWith(contracts.WORKER_PROTOCOL_ROUTES, "a")
+        : describeWith(routes, "b"),
+    );
+
+  const check = (committed: Protocol, changes?: () => Promise<boolean>) =>
+    checkBaseline(committed, released, "v1.2.3", changes);
+
+  test("a stale baseline fails on main, where there is no base", async () => {
+    expect(await check(stale)).toBe(1);
   });
 
-  /** A repository whose last commit changes `path`. */
-  function changing(path: string): string {
-    const repo = mkdtempSync(join(tmpdir(), "baseline-check-"));
-    repos.push(repo);
-    const git = (...args: string[]) =>
-      expect(
-        spawnSync(
-          "git",
-          ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-          { cwd: repo },
-        ).status,
-      ).toBe(0);
-    git("init", "-q");
-    git("commit", "-q", "--allow-empty", "-m", "base");
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), "changed\n");
-    git("add", "-A");
-    git("commit", "-q", "-m", "change");
-    return repo;
-  }
-
-  const check = (committed: Protocol, since?: string, path = "README.md") =>
-    checkBaseline(committed, released, "v1.2.3", since, changing(path));
-
-  test("a stale baseline fails on main, where there is no base", () => {
-    expect(check(stale)).toBe(1);
+  test("a stale baseline only notes itself on a pull request that changes other contracts", async () => {
+    expect(
+      await check(stale, pullRequest(contracts.WORKER_PROTOCOL_ROUTES)),
+    ).toBe(0);
   });
 
-  test.each([
-    "packages/contracts/src/worker-protocol/index.ts",
-    "packages/contracts/package.json",
-    "tests/fixtures/worker-protocol-baseline.json",
-  ])("a stale baseline fails a pull request that changes %s", (path) => {
-    expect(check(stale, "HEAD^1", path)).toBe(1);
+  test("a stale baseline fails a pull request that changes a worker protocol field", async () => {
+    const [path, route] = Object.entries(contracts.WORKER_PROTOCOL_ROUTES)[0]!;
+    const routes = {
+      ...contracts.WORKER_PROTOCOL_ROUTES,
+      [path]: {
+        ...route,
+        request: z.intersection(route.request, z.object({ added: z.string() })),
+      },
+    } as Routes;
+    expect(await check(stale, pullRequest(routes))).toBe(1);
   });
 
-  test.each(["README.md", "packages/contracts/src/index.test.ts"])(
-    "a stale baseline only notes itself on a pull request that changes %s",
-    (path) => {
-      expect(check(stale, "HEAD^1", path)).toBe(0);
+  test.each(["base", "HEAD"])(
+    "a stale baseline fails when the protocol of %s cannot be read",
+    async (broken) => {
+      const changes = () =>
+        changesProtocol("base", async (revision) => {
+          if (revision === broken) throw new Error("unreadable");
+          return released;
+        });
+      expect(await check(stale, changes)).toBe(1);
     },
   );
 
-  test("a stale baseline fails when the changes cannot be listed", () => {
-    expect(check(stale, "no-such-revision")).toBe(1);
-  });
-
-  test("a current baseline passes on main and on any pull request", () => {
-    expect(check(released)).toBe(0);
-    expect(check(released, "HEAD^1", "packages/contracts/package.json")).toBe(
-      0,
-    );
+  test("a current baseline passes without reading the pull request", async () => {
+    const changes = async (): Promise<boolean> => {
+      throw new Error("not to be read");
+    };
+    expect(await check(released)).toBe(0);
+    expect(await check(released, changes)).toBe(0);
   });
 
   test("the workflow names a base on a pull request and none on main", () => {
