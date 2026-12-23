@@ -83,6 +83,7 @@ export {
 export {
   approverCandidatePages,
   behindPrivateChannel,
+  conversationVisibleTo,
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,

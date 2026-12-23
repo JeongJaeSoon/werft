@@ -31,6 +31,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionPinColumns } from "../testing/spec-pins.ts";
 import {
   type EndedModelCall,
   type ModelCallOwner,
@@ -108,6 +109,7 @@ async function sessionOf(it: World) {
     ownerId: it.workspaceId,
     workspaceId: it.workspaceId,
     agentReleaseId: it.releaseId,
+    ...sessionPinColumns(),
     runtimeSpec: { connection: { id: it.connectionId } },
     repoUrl: "https://github.com/acme/app.git",
     branch: "main",
@@ -170,6 +172,7 @@ async function conversationCall(
   options: { state?: "in_flight" | "timed_out"; startedAgoMs?: number } = {},
 ) {
   const id = randomUUID() as ConversationCallId;
+  const conversationId = randomUUID() as ConversationId;
   const exchangeId = randomUUID();
   const { state = "in_flight", startedAgoMs = 1_000 } = options;
   const timedOut = state === "timed_out";
@@ -190,7 +193,7 @@ async function conversationCall(
     startedAt: ago(startedAgoMs),
     endedAt: timedOut ? new Date() : null,
     unknownAt: timedOut ? new Date() : null,
-    conversationId: randomUUID() as ConversationId,
+    conversationId,
     callClass,
     callKey: `in-${id}:${callClass}` as ConversationCallKey,
     attempt: 1,
@@ -205,7 +208,7 @@ async function conversationCall(
     state: "reserved",
     unknownAt: timedOut ? new Date() : null,
   });
-  return { exchangeId, owner: { conversationCallId: id } };
+  return { exchangeId, owner: { conversationCallId: id }, conversationId };
 }
 
 const ended = (
@@ -254,18 +257,28 @@ describe("a call's record", () => {
         { ...own, kind: "session_title", sessionId: title.owner.sessionId },
         { ...own, kind: "achievement_judgment", sessionId: judged.sessionId },
       );
+      for (const of of expected.slice(-3)) of.conversationId = null;
       for (const kind of ["m1", "m2", "summary"] as const) {
-        await record(await conversationCall(it, kind));
-        expected.push({ ...own, kind, sessionId: null });
+        const { conversationId, ...call } = await conversationCall(it, kind);
+        await record(call);
+        expected.push({ ...own, kind, sessionId: null, conversationId });
       }
     }
     const kept = (await rows()).map(
-      ({ kind, workspaceId, agentId, connectionId, sessionId }) => ({
+      ({
+        kind,
+        workspaceId,
+        agentId,
+        connectionId,
+        sessionId,
+        conversationId,
+      }) => ({
         workspaceId,
         agentId,
         connectionId,
         kind,
         sessionId,
+        conversationId,
       }),
     );
     expect(kept).toHaveLength(12);

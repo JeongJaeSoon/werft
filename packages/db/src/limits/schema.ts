@@ -201,8 +201,11 @@ export const modelCalls = pgTable(
     workspaceId: uuid("workspace_id"),
     agentId: uuid("agent_id"),
     connectionId: text("connection_id"),
-    // A session's call or its achievement judgment's; null for a conversation's.
+    // Where it was asked for, which says who may see it: a session, for its
+    // own call or its achievement judgment's, or else a conversation. Neither
+    // on a conversation's call an image from before that column issued.
     sessionId: uuid("session_id"),
+    conversationId: uuid("conversation_id").$type<ConversationId>(),
     // A session's call alone: its attempt, which outlives here the released
     // provider_exchanges row, and the number of the turn it went in
     // (turns.sequence), null before a first turn and when `unreported`.
@@ -242,6 +245,17 @@ export const modelCalls = pgTable(
       "model_calls_times_check",
       sql`${table.firstHeaderMs} >= 0 AND ${table.durationMs} >= 0`,
     ),
+    // A workspace's calls of a period, and a page of them, newest first.
+    index("model_calls_workspace_idx")
+      .on(table.workspaceId, table.startedAt)
+      .where(sql`${table.workspaceId} IS NOT NULL`),
+    // One session's calls, and through it an attempt's or a turn's.
+    index("model_calls_session_idx")
+      .on(table.sessionId, table.startedAt)
+      .where(sql`${table.sessionId} IS NOT NULL`),
+    index("model_calls_provider_request_idx")
+      .on(table.providerRequestId)
+      .where(sql`${table.providerRequestId} IS NOT NULL`),
   ],
 );
 

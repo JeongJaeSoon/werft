@@ -224,25 +224,28 @@ export async function sessionCostsSeen(
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
-  const present = presentIn(viewer);
   return withinShare(
     db,
     viewer,
     // A share still the channel's holds its members alone, though the channel
     // is public now.
-    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, present)}
+    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
-      ELSE EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
-        {
-          userId: viewer.userId,
-          agentIds: viewer.agentIds,
-          presentIn: present,
-          ...(viewer.guest && { guest: viewer.guest }),
-        },
-        sql`oc`,
-      )}) END)`,
+      ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );
 }
+
+/** Whether `viewer` sees the conversation with the id `at`. */
+export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
+    {
+      userId: viewer.userId,
+      agentIds: viewer.agentIds,
+      presentIn: presentIn(viewer),
+      ...(viewer.guest && { guest: viewer.guest }),
+    },
+    sql`oc`,
+  )})`;
 
 // The channels the viewer is in now; no key is a channel member.
 const presentIn = (viewer: SessionViewer): readonly string[] =>
