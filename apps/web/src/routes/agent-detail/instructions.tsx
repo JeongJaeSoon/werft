@@ -201,28 +201,22 @@ export function AgentInstructions({
   const bytes = text === null ? 0 : utf8.encode(text).length;
   // The server takes the instructions' own size only from a workspace admin's
   // console; anyone else's whole body fits REQUEST_BODY_MAX_BYTES, so the
-  // instructions get what the rest of it leaves. Measured as a draft save,
-  // the longest body, so neither button sends what the server refuses.
+  // instructions get what the rest of it leaves.
   const max =
     role === "admin" || text === null || !base
       ? REPOSITORY_INSTRUCTIONS_MAX_BYTES
       : REQUEST_BODY_MAX_BYTES -
-        (utf8.encode(JSON.stringify(requestBody(detail, base, text, false)))
-          .length -
+        (utf8.encode(
+          JSON.stringify(requestBody(detail, base, text, !unpublished)),
+        ).length -
           bytes);
   const over = bytes - max;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // A textarea never submits on Enter, so only the enabled buttons get here.
+    // A textarea never submits on Enter, so only the enabled button gets here.
     if (text === null || !base) return;
-    const asDraft =
-      (event.nativeEvent as SubmitEvent).submitter?.dataset.draft === "true";
     // An unpublished agent is published only by its own button.
-    save.mutate({
-      card: base,
-      agentsMd: text,
-      activate: !asDraft && !unpublished,
-    });
+    save.mutate({ card: base, agentsMd: text, activate: !unpublished });
   };
 
   return (
@@ -269,13 +263,10 @@ export function AgentInstructions({
                       <TableCell>{t("agent.instructions.console")}</TableCell>
                       <TableCell>{t("agent.instructions.here")}</TableCell>
                       <TableCell>
-                        {t("agent.instructions.changedAt", {
-                          date: new Intl.DateTimeFormat(locale, {
-                            month: "short",
-                            day: "numeric",
-                          }).format(new Date(changed.created_at)),
-                          version: changed.version_no,
-                        })}
+                        {new Intl.DateTimeFormat(locale, {
+                          month: "short",
+                          day: "numeric",
+                        }).format(new Date(changed.created_at))}
                       </TableCell>
                     </TableRow>
                   </TableBody>
@@ -333,16 +324,6 @@ export function AgentInstructions({
               <Button type="submit" disabled={over > 0 || save.isPending}>
                 {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
               </Button>
-              {unpublished ? null : (
-                <Button
-                  type="submit"
-                  variant="outline"
-                  data-draft="true"
-                  disabled={over > 0 || save.isPending}
-                >
-                  {t("agent.instructions.saveDraft")}
-                </Button>
-              )}
               <Button
                 type="button"
                 variant="ghost"

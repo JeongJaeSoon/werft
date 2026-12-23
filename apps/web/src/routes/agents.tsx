@@ -51,9 +51,9 @@ import {
 } from "../components/agent-admins.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import {
+  AgentLastChange,
   AgentModel,
   AgentNow,
-  AgentRelease,
   agentNowText,
   Dash,
   SlackActionMark,
@@ -630,7 +630,7 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                   <AgentModel agent={agent} />
                 </TableCell>
                 <TableCell variant="nowrap" className="text-subtle-foreground">
-                  <AgentRelease agent={agent} />
+                  <AgentLastChange agent={agent} />
                 </TableCell>
                 <TableCell variant="numeric">{costOf(agent.id)}</TableCell>
               </TableRow>

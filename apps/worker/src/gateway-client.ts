@@ -101,6 +101,7 @@ const REFUSABLE_CAPABILITIES = [
   "boundary_stop",
   "egress_start_bind",
   "workspace_restore",
+  "remote_base_restore",
   "egress_trust",
   "agents_md",
   "session_environment",

@@ -1,5 +1,10 @@
-import type { RuntimeConfig } from "@werft-ai/contracts";
-import { unrestoredInputLine } from "./unrestored-input.ts";
+import type { RuntimeConfig, StashLeftOut } from "@werft-ai/contracts";
+import type { ReplacedWorkspace } from "./replaced-workspace.ts";
+import {
+  replacedBaseInputLine,
+  stashInputLine,
+  unrestoredInputLine,
+} from "./unrestored-input.ts";
 
 const NAMES_SHOWN = 20;
 
@@ -36,10 +41,14 @@ export function leftOutInputLine(
 export function firstInputLine(
   before: string | undefined,
   unrestored: Parameters<typeof unrestoredInputLine>[0] | undefined,
+  stash?: StashLeftOut,
+  replaced?: ReplacedWorkspace,
 ): string | undefined {
   const lines = [
     before,
+    replaced === undefined ? undefined : replacedBaseInputLine(replaced),
     unrestored === undefined ? undefined : unrestoredInputLine(unrestored),
+    stash === undefined ? undefined : stashInputLine(stash),
   ].filter((line) => line !== undefined);
   return lines.length === 0 ? undefined : lines.join("\n\n");
 }
