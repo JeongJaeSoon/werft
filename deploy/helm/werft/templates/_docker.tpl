@@ -20,6 +20,8 @@ is never left without them.
 {{- /* Where the docker slot mounts its start script, and runs it: the scheduler's DOCKER_START_* in specs.ts. */ -}}
 {{- $startDir := "/opt/werft-docker" -}}
 {{- $command := list "/bin/sh" (printf "%s/docker-start.sh" $startDir) -}}
+{{- /* The init container that makes the docker disk's image file: the scheduler's DOCKER_DISK_COMMAND in specs.ts. */ -}}
+{{- $diskCommand := list "/bin/sh" "-c" "set -e; truncate -s \"$WERFT_DOCKER_DISK_BYTES\" /disk/docker.img; exec mkfs.xfs -q -f /disk/docker.img" -}}
 {{- $match := dict "resourceRules" (list (dict "apiGroups" (list "") "apiVersions" (list "v1") "operations" (list "CREATE" "UPDATE") "resources" (list "pods" "pods/ephemeralcontainers"))) -}}
 # Every Pod in a docker namespace, whoever makes it: the highest level's VM
 # only, with the worker labels (so the worker NetworkPolicy holds it), nothing
@@ -92,10 +94,10 @@ spec:
         object.spec.containers.filter(c, c.name == 'docker').all(c, !has(c.envFrom)
           && (!has(c.env) || c.env.all(e, !has(e.valueFrom)
             && (e.name in ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy']
-              || (e.name in ['WERFT_DOCKER_DISK_BYTES', 'WERFT_DOCKER_SOCKET_GID'] && has(e.value) && e.value.matches('^[0-9]+$'))))))
+              || (e.name == 'WERFT_DOCKER_SOCKET_GID' && has(e.value) && e.value.matches('^[0-9]+$'))))))
         && object.spec.containers.filter(c, c.name == 'worker').all(c, !has(c.envFrom)
           && (!has(c.env) || c.env.all(e, e.name != 'DOCKER_HOST' || (has(e.value) && e.value == 'unix:///run/docker-sock/docker.sock'))))
-      message: the docker container is told only the proxy, its disk size and its socket's group, and the worker's DOCKER_HOST is that socket
+      message: the docker container is told only the proxy and its socket's group, and the worker's DOCKER_HOST is that socket
     # Named by what it allows: a device plugin's resource or a DRA claim of
     # any name is a host device.
     - expression: >-
@@ -111,6 +113,27 @@ spec:
         object.spec.containers.all(c, c.name == 'docker' || !({{ $privileged }}))
         && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, !({{ $privileged }})))
       message: in the docker namespace only the container named docker is privileged
+    # One init container makes the docker disk's image file, as the worker:
+    # the worker's image, rights and no network values, the disk alone.
+    - expression: >-
+        has(object.spec.initContainers) && size(object.spec.initContainers) == 1
+        && object.spec.initContainers.all(c, c.name == 'docker-disk' && !has(c.restartPolicy)
+          && object.spec.containers.exists(w, w.name == 'worker' && w.image == c.image)
+          && has(c.command) && c.command == {{ toJson $diskCommand }}
+          && (!has(c.args) || size(c.args) == 0)
+          && !has(c.envFrom) && has(c.env) && size(c.env) == 1
+          && c.env.all(e, e.name == 'WERFT_DOCKER_DISK_BYTES' && !has(e.valueFrom) && has(e.value) && e.value.matches('^[0-9]+$'))
+          && has(c.volumeMounts) && size(c.volumeMounts) == 1
+          && c.volumeMounts.all(m, m.name == 'docker-disk' && m.mountPath == '/disk' && !has(m.subPath) && !has(m.subPathExpr))
+          && has(c.securityContext)
+          && has(c.securityContext.privileged) && !c.securityContext.privileged
+          && has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation
+          && has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot
+          && has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem
+          && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop)
+          && 'ALL' in c.securityContext.capabilities.drop && !has(c.securityContext.capabilities.add)
+          && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault')
+      message: a Pod in the docker namespace has one init container, docker-disk, running the scheduler's disk command on the worker's image with the worker's rights, its disk size and the docker disk alone
     - expression: >-
         object.spec.containers.filter(c, c.name == 'worker').all(c, has(c.securityContext)
           && has(c.securityContext.privileged) && !c.securityContext.privileged

@@ -4445,7 +4445,7 @@ describe("architecture", () => {
     );
   });
 
-  test("the image and worker assembly install the engine guard and close the repository relay", async () => {
+  test("the image and worker assembly install the engine guard and close the credential relay", async () => {
     const [image, composition] = await Promise.all([
       Bun.file(join(root, "apps/worker/Dockerfile")).text(),
       Bun.file(join(root, "apps/worker/src/composition.ts")).text(),
@@ -4457,7 +4457,7 @@ describe("architecture", () => {
       "ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so",
     );
     expect(composition).toMatch(
-      /closeRepositoryRelay:\s*repositoryRelay\.stop,/,
+      /closeCredentialRelay:\s*credentialRelay\.stop,/,
     );
   });
 

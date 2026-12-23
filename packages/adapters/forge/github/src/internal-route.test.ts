@@ -46,6 +46,16 @@ describe("an added internal registry address", () => {
     expect(filesAddingInternalRoute(diff, matcher)).toEqual(["Gemfile.lock"]);
   });
 
+  test("the route on a worker's own relay is the route, whatever its port", () => {
+    const diff = [
+      diffOf("bun.lock", [
+        '+"is-number": ["is-number@7.0.0", "http://127.0.0.1:49152/packages/npm/is-number/-/is-number-7.0.0.tgz", {}],',
+      ]),
+      diffOf("README.md", ["+Open http://127.0.0.1:3000/packages/left-pad/"]),
+    ].join("\n");
+    expect(filesAddingInternalRoute(diff, matcher)).toEqual(["bun.lock"]);
+  });
+
   test("a Python lockfile's index or file on the route is the route", () => {
     const diff = [
       diffOf("uv.lock", [
