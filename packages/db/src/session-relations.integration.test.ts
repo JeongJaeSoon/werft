@@ -71,6 +71,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
   const viewer = (who: keyof typeof people): SessionViewer => ({
     userId: people[who].id,
     apiKeyId: null,
+    agentIds: [],
   });
 
   async function readAll(
@@ -360,7 +361,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
   });
 
   test("a key no person stands behind starts only its own and is shared or administers nothing", async () => {
-    const key = { userId: null, apiKeyId: serviceKey };
+    const key = { userId: null, apiKeyId: serviceKey, agentIds: [] };
     expect(named(await readAll(key, { relation: "started" }))).toEqual([
       "keyToAlice",
       "serviceKey",
@@ -588,7 +589,11 @@ integration("who started a session on PostgreSQL", () => {
   const alice = randomUUID();
   const bob = randomUUID();
   const ids = {} as Record<string, string>;
-  const as = (userId: string): SessionViewer => ({ userId, apiKeyId: null });
+  const as = (userId: string): SessionViewer => ({
+    userId,
+    apiKeyId: null,
+    agentIds: [],
+  });
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "session_starter_it" });

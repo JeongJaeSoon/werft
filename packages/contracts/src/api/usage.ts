@@ -5,7 +5,6 @@ import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
-  privateChannelsPendingSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
@@ -642,10 +641,9 @@ export const usageToolCallsQuerySchema = usagePeriodQuerySchema
   });
 
 /**
- * `session_id` and `title` are null for a session the caller may not read;
- * the call's time, duration, outcome and agent still show. `agent` is null
- * for a session made without one. `per_day` has every UTC date the period
- * touches, zeros included.
+ * `calls` are those of the sessions the caller may read; `per_day` counts
+ * every session's, on every UTC date the period touches, zeros included.
+ * `title` is null for an untitled session, `agent` for one made without one.
  */
 export const usageToolCallsResponseSchema = z
   .object({
@@ -653,7 +651,7 @@ export const usageToolCallsResponseSchema = z
       .array(
         z
           .object({
-            session_id: sessionIdSchema.nullable(),
+            session_id: sessionIdSchema,
             title: z.string().nullable(),
             agent: z.string().nullable(),
             occurred_at: timestampSchema,
@@ -667,7 +665,6 @@ export const usageToolCallsResponseSchema = z
     per_day: z.array(
       z.object({ date: z.iso.date(), calls: countSchema }).strict(),
     ),
-    private_channels_pending: privateChannelsPendingSchema,
   })
   .strict();
 
@@ -817,61 +814,6 @@ export const usageAchievementsQuerySchema = usagePeriodQuerySchema
     }
   });
 
-/**
- * What a recent achievement row says whoever may read its session or not.
- * `session_cost_usd` is the session's cost; `session_achievement_count` its
- * achievements in force (`auto` and `confirmed`) under the same filters.
- */
-const recentAchievementShape = {
-  id: z.uuid(),
-  created_at: timestampSchema,
-  rule_id: z.uuid(),
-  rule_title: z.string(),
-  evidence_kind: achievementEvidenceKindSchema,
-  judge: achievementRuleJudgeSchema,
-  review_state: achievementReviewStateSchema,
-  type_key: z.string(),
-  type_name: z.string(),
-  agent_id: agentIdSchema.nullable(),
-  agent_name: z.string().nullable(),
-  session_cost_usd: costUsdSchema,
-  session_achievement_count: countSchema,
-  // A pull request row's merge, as its outcome recorded it; null for any
-  // other row. Counts only, so a hidden row keeps them.
-  file_changes: pullRequestFileChangesSchema.nullable().optional(),
-};
-
-const PULL_REQUEST_PATH =
-  /^\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)\/pull\/([1-9][0-9]*)$/;
-
-/**
- * The pull request a link is, as `https://github.com/<owner>/<repo>/pull/<n>`,
- * a review's anchor dropped; null for anything else (another host, an issue,
- * a file, a query), so a link that might name more than the pull request is
- * never shown.
- */
-export function pullRequestAddress(link: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    return null;
-  }
-  if (
-    url.protocol !== "https:" ||
-    url.host !== "github.com" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.search !== "" ||
-    (url.hash !== "" && !/^#pullrequestreview-[0-9]+$/.test(url.hash))
-  ) {
-    return null;
-  }
-  const path = PULL_REQUEST_PATH.exec(url.pathname);
-  if (path === null) return null;
-  return `https://github.com/${path[1]}/${path[2]}/pull/${path[3]}`;
-}
-
 /** The most achievements `recent` lists, the newest first. */
 export const USAGE_RECENT_ACHIEVEMENTS_LIMIT = 20;
 
@@ -898,7 +840,6 @@ export const usageAchievementsResponseSchema = z
       .strict(),
     refreshed_at: timestampSchema,
     session_count: countSchema,
-    private_channels_pending: privateChannelsPendingSchema,
     sessions_with_achievement_count: countSchema,
     cost_usd: costUsdSchema,
     cost_complete: z.boolean(),
@@ -961,32 +902,38 @@ export const usageAchievementsResponseSchema = z
         })
         .strict(),
     ),
-    // An achievement of a session the caller may not read is a `hidden` row:
-    // what can name the session (its id and title, the achievement's title)
-    // is absent, and its link only as a pull request's address. It counts
-    // toward the limit as any row. `session_id` stays nullable for older
-    // readers.
+    // The totals above hold every session's achievements and cost; the rows
+    // are those of the sessions the caller may read. `session_cost_usd` is
+    // the session's cost; `session_achievement_count` its achievements in
+    // force (`auto` and `confirmed`) under the same filters.
     recent: z
       .array(
-        z.discriminatedUnion("hidden", [
-          z
-            .object({
-              ...recentAchievementShape,
-              hidden: z.literal(false),
-              session_id: sessionIdSchema.nullable(),
-              session_title: z.string().nullable(),
-              title: z.string().nullable(),
-              link: z.string().nullable(),
-            })
-            .strict(),
-          z
-            .object({
-              ...recentAchievementShape,
-              hidden: z.literal(true),
-              link: z.string().optional(),
-            })
-            .strict(),
-        ]),
+        z
+          .object({
+            id: z.uuid(),
+            created_at: timestampSchema,
+            rule_id: z.uuid(),
+            rule_title: z.string(),
+            evidence_kind: achievementEvidenceKindSchema,
+            judge: achievementRuleJudgeSchema,
+            review_state: achievementReviewStateSchema,
+            type_key: z.string(),
+            type_name: z.string(),
+            agent_id: agentIdSchema.nullable(),
+            agent_name: z.string().nullable(),
+            session_cost_usd: costUsdSchema,
+            session_achievement_count: countSchema,
+            // A pull request row's merge, as its outcome recorded it; null
+            // for any other row.
+            file_changes: pullRequestFileChangesSchema.nullable().optional(),
+            // Always false: a web app from before reads it.
+            hidden: z.literal(false),
+            session_id: sessionIdSchema,
+            session_title: z.string().nullable(),
+            title: z.string(),
+            link: z.string(),
+          })
+          .strict(),
       )
       .max(USAGE_RECENT_ACHIEVEMENTS_LIMIT),
   })

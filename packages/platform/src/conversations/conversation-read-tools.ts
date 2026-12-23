@@ -410,6 +410,8 @@ export function createConversationReadTools(deps: {
       ? {
           userId: turn.requester.id,
           apiKeyId: null,
+          // The turn is the person's use of this agent, judged as it began.
+          agentIds: [turn.agentId],
           privateChannels: member === "member" ? [turn.conversationId] : [],
         }
       : null;

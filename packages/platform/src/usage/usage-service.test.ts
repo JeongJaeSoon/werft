@@ -121,6 +121,8 @@ function serviceKey(): Caller {
   );
 }
 
+/** Sees the session `record` names and is not told its cost. */
+const COST_HIDDEN_FROM = crypto.randomUUID();
 const asked: UsageTotalsFilter[] = [];
 // What the reader says of the calls marked as of unknown price, and what it
 // was asked for.
@@ -207,6 +209,8 @@ function service(
         );
       },
       sessionUsage: async () => session,
+      sessionCostSeen: async (sessionId, viewer) =>
+        sessionId === record.sessionId && viewer.userId !== COST_HIDDEN_FROM,
       unknownPriceUsage: async (of) => {
         unknownPriceAsked.push(of);
         return unknownPrice;
@@ -404,7 +408,7 @@ function service(
         return {
           calls: [
             {
-              sessionId: null,
+              sessionId: record.sessionId,
               title: null,
               agent: null,
               occurredAt: readAt,
@@ -601,6 +605,31 @@ describe("usage service", () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(SessionServiceError);
     expect((error as SessionServiceError).code).toBe("NOT_FOUND");
+  });
+
+  test("a session's usage is refused, not missing, to someone who sees the session and not its cost", async () => {
+    const outsider = callerFor(
+      {
+        kind: "user",
+        id: COST_HIDDEN_FROM,
+        workspace_id: WORKSPACE,
+        role: "member",
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+    const error = await service()
+      .getSessionUsage(outsider, record.sessionId)
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect(
+      (await service().getSessionUsage(user("member"), record.sessionId)).cost
+        .amount_usd,
+    ).toBe(record.costUsd);
   });
 
   test("a zero spend under a sub-micro limit is not over budget, the next micro-dollar is", async () => {
@@ -860,7 +889,7 @@ describe("usage service", () => {
     expect(usageToolCallsResponseSchema.parse(body)).toEqual({
       calls: [
         {
-          session_id: null,
+          session_id: record.sessionId,
           title: null,
           agent: null,
           occurred_at: readAt.toISOString(),
@@ -883,6 +912,7 @@ describe("usage service", () => {
           userId: USER,
           apiKeyId: null,
           keyAgentId: null,
+          agentIds: [],
           privateChannels: [],
         },
       },
@@ -1086,6 +1116,7 @@ describe("usage service", () => {
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
+        sessionCostSeen: async () => true,
         usageSummary: async () => {
           throw new Error("not read");
         },
@@ -1432,6 +1463,7 @@ describe("usage service", () => {
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
+        sessionCostSeen: async () => true,
         usageSummary: async () => {
           throw new Error("not read");
         },
@@ -1545,6 +1577,7 @@ describe("usage service", () => {
             agentExists: async () => false,
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
+            sessionCostSeen: async () => true,
             usageSummary: notRead,
             unknownPriceUsage: notRead,
             adminZeroedUsage: notRead,
@@ -1655,6 +1688,7 @@ describe("usage service", () => {
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
+        sessionCostSeen: async () => true,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
         adminZeroedUsage: notRead,
@@ -1901,12 +1935,16 @@ describe("usage service", () => {
       "week",
     ]);
   });
-  test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them; the judge's estimated calls pass through", async () => {
+  test("a recent achievement names its session, titles, link and file changes, never as a hidden row; the judge's estimated calls pass through", async () => {
     const notRead = async () => {
       throw new Error("not read");
     };
     const shown = {
       id: crypto.randomUUID(),
+      sessionId: crypto.randomUUID(),
+      sessionTitle: null,
+      title: "acme/shop#7",
+      link: "https://github.com/acme/shop/pull/7",
       createdAt: new Date("2026-10-02T00:00:00.000Z"),
       ruleId: crypto.randomUUID(),
       ruleTitle: "Merged PR",
@@ -1930,6 +1968,7 @@ describe("usage service", () => {
         agentExists: async () => false,
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
+        sessionCostSeen: async () => true,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
         adminZeroedUsage: notRead,
@@ -1966,10 +2005,7 @@ describe("usage service", () => {
               ...shown,
               evidenceKind: "github_pull_request",
               fileChanges: { added: 2, modified: 3, removed: 0 },
-              hidden: true,
-              link: "https://github.com/acme/shop/pull/7",
             },
-            { ...shown, id: crypto.randomUUID(), hidden: true, link: null },
           ],
         }),
       },
@@ -1984,48 +2020,15 @@ describe("usage service", () => {
       ),
     );
     expect([body.judge_calls, body.judge_estimated_call_count]).toEqual([3, 2]);
-    const { recent } = body;
-    expect(recent.map((row) => Object.keys(row).sort())).toEqual([
-      [
-        "agent_id",
-        "agent_name",
-        "created_at",
-        "evidence_kind",
-        "file_changes",
-        "hidden",
-        "id",
-        "judge",
-        "link",
-        "review_state",
-        "rule_id",
-        "rule_title",
-        "session_achievement_count",
-        "session_cost_usd",
-        "type_key",
-        "type_name",
-      ],
-      [
-        "agent_id",
-        "agent_name",
-        "created_at",
-        "evidence_kind",
-        "file_changes",
-        "hidden",
-        "id",
-        "judge",
-        "review_state",
-        "rule_id",
-        "rule_title",
-        "session_achievement_count",
-        "session_cost_usd",
-        "type_key",
-        "type_name",
-      ],
-    ]);
-    expect(recent[0]?.link).toBe("https://github.com/acme/shop/pull/7");
-    expect(recent.map((row) => row.file_changes)).toEqual([
-      { added: 2, modified: 3, removed: 0 },
-      null,
+    expect(body.recent).toMatchObject([
+      {
+        hidden: false,
+        session_id: shown.sessionId,
+        session_title: null,
+        title: shown.title,
+        link: shown.link,
+        file_changes: { added: 2, modified: 3, removed: 0 },
+      },
     ]);
   });
 });

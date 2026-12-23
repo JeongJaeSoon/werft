@@ -428,7 +428,8 @@ export function SessionDetail({
         </Text>
       ) : null}
       <SessionInputNeeded requests={mine} onShow={showRequests} />
-      {usage.error
+      {/* Refused: a session open to someone its cost is not told to. */}
+      {usage.error && !isApiError(usage.error, "FORBIDDEN")
         ? renderError(usage.error, () => void usage.refetch())
         : null}
       <div className="relative flex min-h-64 min-w-0 flex-[1_1_0px] flex-col">
