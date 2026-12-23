@@ -119,6 +119,8 @@ const REFUSED: Record<WaitArmRefusal, string> = {
     "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
   past_end:
     "the time to stop waiting has passed. Say in your reply how far the work got.",
+  outsider:
+    "a guest, or someone who could not be confirmed, took part in this work, so GitHub is not watched for it. Say in your reply what is left, and that a member of the workspace can ask for it again later or as new work.",
 };
 
 const GITHUB_REFUSED: Partial<Record<GitHubRefusal, string>> = {
@@ -256,6 +258,10 @@ export function waitPart(deps: {
                   ? "This session was not waiting for that."
                   : "Stopped waiting for that.",
               );
+            }
+            const outsider = await deps.store.readRefused(call);
+            if (outsider !== null) {
+              return refused(`Refused: ${REFUSED[outsider]}`);
             }
             let found: Found;
             try {

@@ -7,10 +7,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   agentWorkBudget,
+  attemptRequesterRefusal,
   expiresAtOnArm,
   type WaitArmRefusal,
   type WaitArmRequest,
   type WaitArmStore,
+  type WaitCall,
   waitExpired,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
@@ -19,6 +21,7 @@ import { dbNow } from "../db-clock.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
+import { attemptRequestersOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   armWait,
@@ -77,6 +80,17 @@ async function askerOf(
   return routine?.madeBy ? { kind: "user", id: routine.madeBy } : null;
 }
 
+/** As every path that lends a credential judges who asked for the turns. */
+async function requestersRefused(
+  db: Database,
+  { sessionId, attemptId }: WaitCall,
+): Promise<"no_turn" | "outsider" | null> {
+  const asked = await attemptRequestersOf(db, { sessionId, attemptId });
+  const refused = attemptRequesterRefusal(asked, { connecting: false });
+  if (refused === null) return null;
+  return refused === "attempt_no_turn" ? "no_turn" : "outsider";
+}
+
 /**
  * What names the pull request beside its repository: its number or the push
  * that opens it, and for checks the session's push still on its way to its
@@ -117,6 +131,8 @@ export function createPostgresWaitArmStore(
   parts: WaitArmParts,
 ): WaitArmStore {
   return {
+    readRefused: (call) => requestersRefused(db, call),
+
     arm: (call, { id, target, reading, note, until }) =>
       db.transaction(async (tx) => {
         const refused = (reason: WaitArmRefusal) => ({
@@ -137,6 +153,8 @@ export function createPostgresWaitArmStore(
         if (agent === undefined || turn === undefined) {
           return refused("no_turn");
         }
+        const outsider = await requestersRefused(tx, call);
+        if (outsider !== null) return refused(outsider);
         const { workspaceId, agentId } = agent;
         const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
         // Null where no wait woke the turn.

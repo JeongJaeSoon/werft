@@ -106,6 +106,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
     sessionId: OPEN_SESSION,
     state: "waiting",
     heldReason: null,
+    heldCause: null,
     connectionRefused: false,
     endReason: null,
     target: {
@@ -360,6 +361,18 @@ describe("what a person sees watched", () => {
   });
 });
 
+test("a wait says what its turns were refused only where they were", async () => {
+  const held = { state: "held", heldReason: "same_failure" } as const;
+  const { watches } = service([
+    at("300.5", wait({ ...held, heldCause: "mixed" })),
+    at("100.5", wait(held)),
+  ]);
+  const { items } = await watches.list(person(ADMIN), QUERY);
+  const waits = items.map((item) => item.type === "wait" && item.wait);
+  expect(waits[0]).toMatchObject({ held_cause: "mixed" });
+  expect(waits[1]).not.toHaveProperty("held_cause");
+});
+
 describe("the stopped waits of a person's inbox", () => {
   const stopped = {
     id: crypto.randomUUID() as WaitId,
@@ -368,6 +381,7 @@ describe("the stopped waits of a person's inbox", () => {
     agentId: AGENT,
     agentName: "deploy",
     reason: "same_failure",
+    heldCause: "budget",
     repository: "acme/api",
     pullRequestNumber: 491,
     stoppedAt: new Date(Date.UTC(2026, 11, 15)),
@@ -401,6 +415,7 @@ describe("the stopped waits of a person's inbox", () => {
         agent_id: AGENT,
         agent_name: "deploy",
         reason: "same_failure",
+        held_cause: "budget",
         repository: "acme/api",
         pull_request_number: 491,
         stopped_at: "2026-12-15T00:00:00.000Z",

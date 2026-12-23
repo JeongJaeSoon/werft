@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS "inbound_events" (
         AND octet_length("inbound_events"."facts"::text) <= 8192),
 	CONSTRAINT "inbound_events_payload_check" CHECK ("inbound_events"."payload" IS NULL OR "inbound_events"."state" IN ('received', 'failed')),
 	CONSTRAINT "inbound_events_reason_check" CHECK (CASE "inbound_events"."state"
-        WHEN 'dropped' THEN "inbound_events"."reason" IS NOT NULL AND "inbound_events"."reason" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone')
+        WHEN 'dropped' THEN "inbound_events"."reason" IS NOT NULL AND "inbound_events"."reason" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone','needs_person')
         WHEN 'failed' THEN "inbound_events"."reason" IS NOT NULL AND char_length("inbound_events"."reason") BETWEEN 1 AND 64
         ELSE "inbound_events"."reason" IS NULL
       END),
@@ -94,7 +94,7 @@ ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_target_check", 
             AND "agent_waits"."repository_id" IS NULL AND "agent_waits"."pull_request_number" IS NULL
       END) NOT VALID;--> statement-breakpoint
 ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_target_check";--> statement-breakpoint
-ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_end_reason_check", ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_end_reason_check", ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone','needs_person')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_end_reason_check";--> statement-breakpoint
 ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_place_check", ADD CONSTRAINT "agent_waits_place_check" CHECK (("agent_waits"."session_id" IS NULL) = ("agent_waits"."armed_turn_sequence" IS NULL)
         AND ("agent_waits"."topic_id" IS NULL) = ("agent_waits"."armed_turn_id" IS NULL)

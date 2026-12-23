@@ -39,6 +39,36 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   ],
   [
     "pr_checks",
+    { is: "held", reason: "same_failure", cause: "budget" },
+    `이번 달 에이전트 예산이 모자라 PR #412 일을 세 번 이어 가지 못해 멈췄어요. 워크스페이스 어드민이 월 예산을 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "same_failure", cause: "session_limit" },
+    `세션 한도에 닿아 PR #412 일을 세 번 이어 가지 못해 멈췄어요. 세션 한도를 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "same_failure", cause: "unknown_price" },
+    `모델의 단가를 알 수 없어 PR #412 일을 세 번 이어 가지 못해 멈췄어요. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "same_failure", cause: "limits" },
+    `예산이나 한도에 닿아 PR #412 일을 세 번 이어 가지 못해 멈췄어요. 예산이나 한도를 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "same_failure", cause: "mixed" },
+    `PR #412 일을 세 번 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "same_failure", cause: "withheld" },
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
+  ],
+  [
+    "pr_checks",
     { is: "held", reason: "budget" },
     `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요. 워크스페이스 어드민에게 월 예산을 올려 달라고 해 주세요.`,
   ],
@@ -86,6 +116,31 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
     "pr_checks",
     { is: "asker_gone" },
     "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 PR #412 일을 이어서 하지 않아요.",
+  ],
+  [
+    "pr_checks",
+    { is: "needs_person", seen: "checks" },
+    "PR #412의 CI가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
+  ],
+  [
+    "pr_review",
+    { is: "needs_person", seen: "review" },
+    "PR #412에 리뷰가 왔어요. 여기에 글을 쓰면 이어서 해요.",
+  ],
+  [
+    "pr_merged",
+    { is: "needs_person", seen: "merged" },
+    "PR #412의 머지가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
+  ],
+  [
+    "pr_merged",
+    { is: "needs_person", seen: "closed" },
+    "PR #412: 머지하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
+  ],
+  [
+    "pr_checks",
+    { is: "needs_person", seen: "push_failed" },
+    "PR #412 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
   ],
 ];
 

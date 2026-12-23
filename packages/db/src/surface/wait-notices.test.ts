@@ -119,11 +119,74 @@ async function read(id: WaitId, seen = checksSeen()) {
   await store.record(due, seen);
 }
 
-async function endLast(status: "completed" | "interrupted") {
+async function endLast(status: "completed" | "interrupted" | "failed") {
   const last = (await turnsOf(db, world.sessionId)).at(-1);
   if (last === undefined) throw new Error("no turn");
   await endTurn(db, world.sessionId, last.sequence, status);
   return last.sequence;
+}
+
+/** The person asked in a channel known to hold members alone. */
+async function membersAlone(kind: "member" | "guest" | null = "member") {
+  const [at] = await db
+    .select()
+    .from(sessionLinks)
+    .where(eq(sessionLinks.id, linkId));
+  if (at === undefined) throw new Error("no thread");
+  const { installationId, channelId } = at;
+  const [account] = await db.select().from(linkedAccounts);
+  if (account === undefined) throw new Error("the asker has no account");
+  await db.execute(sql`UPDATE workspaces
+    SET settings = settings || '{"slack_guest_enabled": true}'::jsonb`);
+  await db.update(turns).set({
+    requesterAuth: {
+      method: "slack_link",
+      installation_id: installationId,
+      linked_account_id: account.id,
+      linked_account_revision: account.revision,
+      ...(kind === null ? {} : { slack_user_kind: kind }),
+    } as never,
+  });
+  const seenAt = new Date();
+  await db
+    .update(surfaceBindings)
+    .set({ externalShared: false, externalSharedAt: seenAt });
+  await db
+    .insert(slackPeopleKinds)
+    .values({ installationId, slackUserId: ASKER, kind: "member", seenAt });
+  await db.insert(slackChannelMemberCache).values({
+    installationId,
+    channelId,
+    memberIds: [ASKER],
+    fetchedAt: seenAt,
+  });
+}
+
+/** Has the model refused to the turn the wait last woke. */
+const refuseLast = async (refused: Record<string, unknown>) =>
+  db.insert(events).values({
+    sessionId: world.sessionId,
+    turnId: (await turnsOf(db, world.sessionId)).at(-1)?.id as number,
+    type: "error",
+    payload: { code: "BUDGET_EXCEEDED", ...refused },
+  });
+
+const BUDGET_REFUSAL = { budget_owner: "agent" };
+
+/** Woken three times, each turn refused the model so, or failing for null. */
+async function refusedThrice(
+  id: WaitId,
+  refusals: readonly (Record<string, unknown> | null)[],
+) {
+  for (const refusal of refusals) {
+    await read(id);
+    expect((await wake()).woken).toBe(1);
+    if (refusal !== null) await refuseLast(refusal);
+    await endLast("failed");
+    await wake();
+  }
+  await read(id);
+  expect((await wake()).held).toBe(1);
 }
 
 /** Wakes the agent on failing checks, three times over. */
@@ -206,6 +269,175 @@ describe("a wait that goes no further", () => {
     },
   );
 
+  describe("whose woken turns were refused the model", () => {
+    const COUNTS =
+      "so work on PR #412 could not carry on three times and has stopped.";
+    const SHORT = "I can't answer right now. Please call me again in a moment.";
+
+    test.each([
+      [
+        "by the agent's month",
+        [BUDGET_REFUSAL, BUDGET_REFUSAL, BUDGET_REFUSAL],
+        `The agent's budget for this month ran short, ${COUNTS}`,
+      ],
+      [
+        "by the session's limit",
+        Array(3).fill({ session_limit: "spend" }),
+        `The session's limit was reached, ${COUNTS}`,
+      ],
+      [
+        "by both",
+        [BUDGET_REFUSAL, { session_limit: "spend" }, BUDGET_REFUSAL],
+        `A budget or limit was reached, ${COUNTS}`,
+      ],
+      [
+        "twice, and failing once",
+        [BUDGET_REFUSAL, BUDGET_REFUSAL, null],
+        "Some of those times a budget or limit was reached, and some failed for another reason.",
+      ],
+    ])("%s, the line says that and no amount", async (_, refusals, text) => {
+      await membersAlone();
+      await refusedThrice(await armedWait(db, world), refusals);
+      const [line, ...more] = await lines();
+      expect(more).toEqual([]);
+      expect(line?.calls).toEqual([ASKER]);
+      expect(line?.text).toContain(text);
+      expect(line?.text).toContain("call me again in this thread");
+      expect(line?.text).not.toContain("same failure");
+      expect(line?.text).not.toContain("$");
+    });
+
+    test("three failures alone are the same failure, as before", async () => {
+      await membersAlone();
+      await refusedThrice(await armedWait(db, world), [null, null, null]);
+      expect((await lines()).map(({ text }) => text)).toEqual([
+        `<@${ASKER}> ${HELD_FAILURE}`,
+      ]);
+    });
+
+    test.each([
+      ["is shared", { externalShared: true }],
+      ["was never heard to be shared or not", { externalSharedAt: null }],
+      [
+        "is one the agent has left",
+        { status: "revoked", revokedAt: new Date() },
+      ],
+    ] as const)(
+      "a channel that %s is told no more than a call the budget refuses there",
+      async (_, set) => {
+        await membersAlone();
+        await db.update(surfaceBindings).set(set);
+        await refusedThrice(
+          await armedWait(db, world),
+          Array(3).fill(BUDGET_REFUSAL),
+        );
+        expect((await lines()).map(({ text }) => text)).toEqual([
+          `<@${ASKER}> ${SHORT}`,
+        ]);
+      },
+    );
+  });
+
+  describe("in a session someone not known to be a member took part in", () => {
+    const firstAskedBy = (kind: "guest" | "external" | "member") =>
+      db
+        .update(turns)
+        .set({
+          attemptId: randomUUID(),
+          requesterAuth: {
+            method: "slack_link",
+            installation_id: randomUUID(),
+            linked_account_id: randomUUID(),
+            linked_account_revision: 1,
+            slack_user_kind: kind,
+          } as never,
+        })
+        .where(
+          and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)),
+        );
+
+    /** A guest's turn, and a member's after it that arms the wait. */
+    async function afterGuest(kind: "guest" | "external" = "guest") {
+      await sendInput(db, world.asker, world.sessionId, "wait for it");
+      await endTurn(db, world.sessionId, 2, "completed");
+      await firstAskedBy(kind);
+      return armedWait(db, world, {
+        place: { sessionId: world.sessionId, armedTurnSequence: 2 },
+      });
+    }
+    const TOLD = `<@${ASKER}> CI has finished on PR #412. Write here and I'll carry on.`;
+
+    test("what came ends the wait and is told to whoever armed it, once, muted or not; no turn is started", async () => {
+      const id = await afterGuest();
+      await mute();
+      await read(id);
+      expect(await wake()).toMatchObject({ woken: 0, ended: 1 });
+      await wake();
+      expect(await lines()).toEqual([{ text: TOLD, calls: [ASKER] }]);
+      expect(await posted()).toEqual([TOLD]);
+      expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+      const wait = await getWait(db, world.workspaceId, id);
+      expect([wait?.state, wait?.endReason]).toEqual(["ended", "needs_person"]);
+    });
+
+    test.each([
+      ["merged", { merged: true }, "PR #412 was merged."],
+      ["closed", { merged: false }, "PR #412 was closed without being merged."],
+    ])("a pull request %s is told as that", async (_, facts, text) => {
+      const id = await afterGuest("external");
+      await db
+        .update(schema.agentWaits)
+        .set({ targetKind: "pr_merged" })
+        .where(eq(schema.agentWaits.id, id));
+      await read(id, {
+        ...checksSeen(),
+        seen: { kind: "pr_merged", pullRequestNumber: 412 },
+        facts,
+      });
+      await wake();
+      expect((await lines()).map((line) => line.text)).toEqual([
+        `<@${ASKER}> ${text} Write here and I'll carry on.`,
+      ]);
+    });
+
+    test("a review is told as that", async () => {
+      const id = await afterGuest();
+      await db
+        .update(schema.agentWaits)
+        .set({ targetKind: "pr_review" })
+        .where(eq(schema.agentWaits.id, id));
+      await read(id, {
+        ...checksSeen(),
+        seen: { kind: "pr_review", reviewId: "7" },
+        facts: { author: "mina", review_state: "APPROVED" },
+      });
+      await wake();
+      expect((await lines()).map((line) => line.text)).toEqual([
+        `<@${ASKER}> PR #412 got a review. Write here and I'll carry on.`,
+      ]);
+    });
+
+    test("it is told over the budget and over a stopped session, and a budget opening again says nothing of carrying on", async () => {
+      const id = await afterGuest();
+      await firstAskedBy("member");
+      await setWaitBudget(db, world, null);
+      await read(id);
+      expect((await wake()).held).toBe(1);
+      const told = (await lines()).length;
+      await firstAskedBy("guest");
+      await setWaitBudget(db, world, 10);
+      await waitDue(db, id);
+      await wake();
+      await read(id);
+      await setWaitBudget(db, world, null);
+      await endTurn(db, world.sessionId, 2, "interrupted");
+      await wake();
+      expect((await lines()).slice(told).map(({ text }) => text)).toEqual([
+        TOLD,
+      ]);
+    });
+  });
+
   test("work that stopped calls them too, and a muted thread does not take it", async () => {
     const id = await armedWait(db, world);
     await read(id);
@@ -277,44 +509,12 @@ describe("a wait that goes no further", () => {
     const UNFINISHED = `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`;
     const CONNECTION = `<@${ASKER}> Work on PR #412 could not carry on because of a problem with the model connection, and the end date, DAY, has passed, so I've stopped waiting. If you still need it, let a workspace admin know, then tell me to carry on.`;
 
-    /** The person asked in a channel known to hold members alone. */
-    async function membersAlone(kind: "member" | "guest" | null = "member") {
-      const [at] = await db
-        .select()
-        .from(sessionLinks)
-        .where(eq(sessionLinks.id, linkId));
-      if (at === undefined) throw new Error("no thread");
-      const { installationId, channelId } = at;
-      const [account] = await db.select().from(linkedAccounts);
-      if (account === undefined) throw new Error("the asker has no account");
-      await db.execute(sql`UPDATE workspaces
-        SET settings = settings || '{"slack_guest_enabled": true}'::jsonb`);
-      await db.update(turns).set({
-        requesterAuth: {
-          method: "slack_link",
-          installation_id: installationId,
-          linked_account_id: account.id,
-          linked_account_revision: account.revision,
-          ...(kind === null ? {} : { slack_user_kind: kind }),
-        } as never,
-      });
-      const seenAt = new Date();
-      await db
-        .update(surfaceBindings)
-        .set({ externalShared: false, externalSharedAt: seenAt });
-      await db
-        .insert(slackPeopleKinds)
-        .values({ installationId, slackUserId: ASKER, kind: "member", seenAt });
-      await db.insert(slackChannelMemberCache).values({
-        installationId,
-        channelId,
-        memberIds: [ASKER],
-        fetchedAt: seenAt,
-      });
-    }
-
     /** Its checks came in, its connection is refused, and its end date passed. */
-    async function endRefused(seen = true, armedTurnSequence = 1) {
+    async function endRefused(
+      seen = true,
+      armedTurnSequence = 1,
+      judgedBefore = true,
+    ) {
       const now = new Date();
       await db.insert(providerRefusals).values({
         connectionId: TEST_CONNECTION_ID,
@@ -327,8 +527,10 @@ describe("a wait that goes no further", () => {
         place: { sessionId: world.sessionId, armedTurnSequence },
       });
       if (seen) await read(id);
-      await wake();
-      expect(await lines()).toEqual([]);
+      if (judgedBefore) {
+        await wake();
+        expect(await lines()).toEqual([]);
+      }
       await waitPastEnd(db, id);
       await wake();
       return (await lines()).map(({ text }) => text);
@@ -404,6 +606,22 @@ describe("a wait that goes no further", () => {
         },
       ],
       [
+        "its sharing was never heard",
+        async () => {
+          await membersAlone();
+          await db.update(surfaceBindings).set({ externalSharedAt: null });
+        },
+      ],
+      [
+        "the agent has left it",
+        async () => {
+          await membersAlone();
+          await db
+            .update(surfaceBindings)
+            .set({ status: "revoked", revokedAt: new Date() });
+        },
+      ],
+      [
         "a guest is a member of it",
         async () => {
           await membersAlone();
@@ -424,7 +642,8 @@ describe("a wait that goes no further", () => {
       "where not members alone read it (%s), the end says nothing of the connection",
       async (_, place) => {
         await place();
-        expect(await endRefused()).toEqual([UNFINISHED]);
+        // Judged first at its end: what came for a guest is told at once.
+        expect(await endRefused(true, 1, false)).toEqual([UNFINISHED]);
       },
     );
   });

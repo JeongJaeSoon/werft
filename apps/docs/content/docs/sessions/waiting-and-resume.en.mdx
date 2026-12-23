@@ -237,11 +237,13 @@ A turn that carries the work on runs with the permissions of the person who firs
 | Reason | To carry on |
 |---|---|
 | The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
+| Three of the turns it started were stopped by a budget or the session's limit | Raise the budget or limit, then write in the session or its Slack thread |
 | The agent's budget for this month ran short | An admin raises the monthly budget, or the next month starts |
 | The session was stopped, or waits for a person's answer | Resume the session, or answer |
 | The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
 | The end date passed. It is seven days unless you name another | Ask again |
 | The person who asked can no longer give this agent work | Someone who can asks again |
+| What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
 | The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |
 
@@ -249,7 +251,7 @@ Nothing carries on while the workspace is under an emergency stop or the agent i
 
 ### See and turn off waits
 
-- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access.
+- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
 - **Web console**: **Watching** on the agent's **Conversations** tab shows the status and end date of each wait. Expand a row to see what has come in. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
 - **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
 

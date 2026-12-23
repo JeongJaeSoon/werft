@@ -39,6 +39,21 @@ export const WAIT_HELD_REASON_VALUES = [
 ] as const;
 export type WaitHeldReason = (typeof WAIT_HELD_REASON_VALUES)[number];
 
+/**
+ * What a `same_failure` hold really was, where its woken turns were refused
+ * the model and did not break: the agent's month (`budget`), the session's
+ * own limit, a model of unknown price, more than one of those (`limits`), or
+ * some of those and some failures (`mixed`).
+ */
+export const WAIT_HELD_CAUSE_VALUES = [
+  "budget",
+  "session_limit",
+  "unknown_price",
+  "limits",
+  "mixed",
+] as const;
+export type WaitHeldCause = (typeof WAIT_HELD_CAUSE_VALUES)[number];
+
 /** Why a wait ended. */
 export const WAIT_END_REASON_VALUES = [
   // The woken turn ended without arming again.
@@ -53,13 +68,16 @@ export const WAIT_END_REASON_VALUES = [
   "place_gone",
   // The person who asked can no longer use the agent or reach the session.
   "asker_gone",
+  // What it waited for came, in work someone not known to be a member took
+  // part in: a person has to write for it to go on.
+  "needs_person",
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
 
 /** The holds and ends the person who asked must hear of: they may have to act. */
 export type WaitStopReason =
   | Extract<WaitHeldReason, "same_failure" | "budget">
-  | Extract<WaitEndReason, "expired" | "asker_gone">;
+  | Extract<WaitEndReason, "expired" | "asker_gone" | "needs_person">;
 
 // The inbound event box: one row for each thing from outside on its way to
 // becoming an agent's turn, kept as the record of what moved the agent.
@@ -112,5 +130,7 @@ export const INBOUND_DROP_REASON_VALUES = [
   "superseded",
   // The person who asked can no longer use the agent or left the channel.
   "asker_gone",
+  // Told to the person who asked instead: they have to write for more.
+  "needs_person",
 ] as const;
 export type InboundDropReason = (typeof INBOUND_DROP_REASON_VALUES)[number];

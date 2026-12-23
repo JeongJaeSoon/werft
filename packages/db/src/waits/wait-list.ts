@@ -1,6 +1,7 @@
 import type {
   AgentId,
   SessionId,
+  WaitHeldCause,
   WaitId,
   WaitTargetKind,
   WorkspaceId,
@@ -25,6 +26,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { heldCauseOfWait } from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
 import {
   cancelWait,
@@ -48,6 +50,7 @@ type ListedRow = WaitRow & {
   channel_id: string | null;
   thread_ts: string | null;
   connection_refused: boolean;
+  held_cause: WaitHeldCause | null;
 };
 
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
@@ -58,7 +61,8 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     -- Only once its thing happened (nothing more to check): it says why the
     -- agent has not gone on.
     (w.state = 'waiting' AND w.next_check_at IS NULL
-      AND ${nextCallRefused(sql`w.session_id`)}) AS connection_refused
+      AND ${nextCallRefused(sql`w.session_id`)}) AS connection_refused,
+    ${heldCauseOfWait} AS held_cause
   FROM agent_waits w
   LEFT JOIN catalog_repositories r ON r.id = w.repository_id
   LEFT JOIN LATERAL (
@@ -109,6 +113,7 @@ async function listedOf(
       ...recordOf(row),
       sessionId: row.session_id,
       connectionRefused: row.connection_refused,
+      heldCause: row.held_cause,
       target: {
         kind: row.target_kind,
         repository: row.repository ?? row.repository_id,

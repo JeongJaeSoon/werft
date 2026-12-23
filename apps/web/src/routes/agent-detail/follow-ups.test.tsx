@@ -268,6 +268,34 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 예산이 다시 열리면 저절로 이어서 합니다.",
     ],
     [
+      "turns refused by the budget",
+      { state: "held", held_reason: "same_failure", held_cause: "budget" },
+      "멈춤 · 월 예산이 모자라 세 번 이어 가지 못함",
+      "이번 달 에이전트 예산이 모자라 세 번 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤",
+    ],
+    [
+      "turns refused by the session's limit",
+      {
+        state: "held",
+        held_reason: "same_failure",
+        held_cause: "session_limit",
+      },
+      "멈춤 · 세션 한도에 닿아 세 번 이어 가지 못함",
+      "세션 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    ],
+    [
+      "turns refused and failed",
+      { state: "held", held_reason: "same_failure", held_cause: "mixed" },
+      "멈춤 · 세 번 이어 가지 못함",
+      "다른 까닭으로 실패한 때도 있습니다.",
+    ],
+    [
+      "a session that needs a member to write",
+      { state: "ended", end_reason: "needs_person", ended_at: SET_AT },
+      "12월 14일 · 구성원이 글을 쓰면 이어 감",
+      "에이전트가 스스로 이어 가지 않습니다. 구성원이 글을 쓰면 이어서 합니다.",
+    ],
+    [
       "a stopped session",
       { state: "held", held_reason: "work_stopped" },
       "멈춤 · 세션이 멈춰 있음",

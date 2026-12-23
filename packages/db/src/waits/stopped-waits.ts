@@ -1,6 +1,7 @@
 import type {
   AgentId,
   SessionId,
+  WaitHeldCause,
   WaitId,
   WaitStopReason,
 } from "@werft-ai/contracts";
@@ -13,6 +14,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import type { SessionSourceParticipation } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { heldCauseOfWait } from "./held-cause.ts";
 import { timestamp } from "./wait-store.ts";
 
 type StoppedRow = {
@@ -22,6 +24,7 @@ type StoppedRow = {
   agent_id: AgentId;
   agent_name: string | null;
   reason: WaitStopReason;
+  held_cause: WaitHeldCause | null;
   repository: string;
   pull_request_number: number | null;
   stopped_at: Date | string;
@@ -41,6 +44,7 @@ export function createPostgresStoppedWaitStore(
             ${parts.servedTitle("sessions")} AS session_title,
             ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
             coalesce(w.end_reason, w.held_reason) AS reason,
+            ${heldCauseOfWait} AS held_cause,
             coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
             w.pull_request_number, ${STOPPED_AT} AS stopped_at
           FROM agent_waits w
@@ -48,7 +52,7 @@ export function createPostgresStoppedWaitStore(
           LEFT JOIN catalog_repositories r ON r.id = w.repository_id
           WHERE w.workspace_id = ${workspaceId}::uuid
             AND w.asked_by_id = ${askedBy}
-            AND (w.end_reason IN ('expired', 'asker_gone')
+            AND (w.end_reason IN ('expired', 'asker_gone', 'needs_person')
               OR (w.state = 'held' AND w.held_reason IN ('same_failure', 'budget')))
             AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
             AND ${sessionVisibleTo(db, viewer)}
@@ -74,6 +78,7 @@ export function createPostgresStoppedWaitStore(
         agentId: row.agent_id,
         agentName: row.agent_name,
         reason: row.reason,
+        heldCause: row.held_cause,
         repository: row.repository,
         pullRequestNumber: row.pull_request_number,
         stoppedAt: new Date(row.stopped_at),

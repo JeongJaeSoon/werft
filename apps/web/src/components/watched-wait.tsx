@@ -51,6 +51,15 @@ const HELD_LABEL = {
   work_stopped: "waits.held.work_stopped",
 } as const satisfies Record<NonNullable<Wait["held_reason"]>, MessageKey>;
 
+/** Instead of `same_failure`, where its turns were refused the model. */
+const HELD_CAUSE_LABEL = {
+  budget: "waits.cause.budget",
+  session_limit: "waits.cause.session_limit",
+  unknown_price: "waits.cause.unknown_price",
+  limits: "waits.cause.limits",
+  mixed: "waits.cause.mixed",
+} as const satisfies Record<NonNullable<Wait["held_cause"]>, MessageKey>;
+
 const END_LABEL = {
   done: "waits.end.done",
   expired: "waits.end.expired",
@@ -59,6 +68,7 @@ const END_LABEL = {
   push_cancelled: "waits.end.push_cancelled",
   place_gone: "waits.end.place_gone",
   asker_gone: "waits.end.asker_gone",
+  needs_person: "waits.end.needs_person",
 } as const satisfies Record<NonNullable<Wait["end_reason"]>, MessageKey>;
 
 const RESULT_LABEL = {
@@ -76,6 +86,7 @@ const DROP_LABEL = {
   expired: "waits.drop.expired",
   superseded: "waits.drop.superseded",
   asker_gone: "waits.drop.asker_gone",
+  needs_person: "waits.drop.needs_person",
 } as const satisfies Record<InboundDropReason, MessageKey>;
 
 const REVIEW_LABEL = {
@@ -95,6 +106,12 @@ const NEXT_LABEL = {
   push_cancelled: "waits.next.push_cancelled",
   place_gone: "waits.next.place_gone",
   asker_gone: "waits.next.asker_gone",
+  needs_person: "waits.next.needs_person",
+  refused_budget: "waits.next.refused.budget",
+  refused_session_limit: "waits.next.refused.session_limit",
+  refused_unknown_price: "waits.next.refused.unknown_price",
+  refused_limits: "waits.next.refused.limits",
+  refused_mixed: "waits.next.refused.mixed",
 } as const satisfies Record<string, MessageKey>;
 
 export function labelOf(
@@ -158,7 +175,10 @@ export function WaitTitle({
 /** Why what came in has not been carried on from; null when nothing holds it. */
 function stuckOn(wait: Wait): MessageKey | null {
   if (wait.connection_refused) return "waits.stuck.connection";
-  return wait.held_reason && labelOf(HELD_LABEL, wait.held_reason);
+  return (
+    (wait.held_cause && labelOf(HELD_CAUSE_LABEL, wait.held_cause)) ||
+    (wait.held_reason && labelOf(HELD_LABEL, wait.held_reason))
+  );
 }
 
 /** "● 멈춤 · 같은 실패 세 번". */
@@ -242,7 +262,8 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
   const at =
     wait.state === "waiting" || wait.state === "waking"
       ? wait.state
-      : (wait.end_reason ?? wait.held_reason);
+      : (wait.end_reason ??
+        (wait.held_cause ? `refused_${wait.held_cause}` : wait.held_reason));
   const key = wait.connection_refused
     ? "waits.next.connection"
     : at === "expired"

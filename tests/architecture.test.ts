@@ -4866,12 +4866,20 @@ describe("architecture", () => {
       return found.sort();
     };
     expect(await callers("attemptRequesterRefusal")).toEqual([
+      "packages/db/src/waits/wait-arm.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
     ]);
     expect(await callers("requesterSlackKindOf")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
       "packages/db/src/sessions/memory-turns.ts",
+      // Lends nothing: who reads a line in the thread, for its words.
+      "packages/db/src/surface/wait-notices.ts",
+    ]);
+    // Whether the agent may carry on by itself: the same file's answer.
+    expect(await callers("carryingOnNeedsPerson")).toEqual([
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/waits/wait-wakes.ts",
     ]);
   });
 

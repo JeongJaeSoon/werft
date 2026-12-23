@@ -241,6 +241,12 @@ describe("when what was waited for happens", () => {
       expect(await endOf(id)).toBe("asker_gone");
       return;
     }
+    if (one.is !== "member") {
+      // They may ask, and only by writing: nothing carries on for them.
+      expect(woken).toBe(0);
+      expect(await endOf(id)).toBe("needs_person");
+      return;
+    }
     expect(woken).toBe(1);
     expect(await turnKind()).toBe(one.is);
     expect(await handOut()).not.toBeNull();
@@ -249,7 +255,9 @@ describe("when what was waited for happens", () => {
 });
 
 describe("when the woken turn is handed out", () => {
-  test.each(named)("%s", async (_, one) => {
+  // Woken while they were a member; one who was not by then is told instead.
+  const woken = named.filter(([, { as }]) => as === "member");
+  test.each(woken)("%s", async (_, one) => {
     await admitGuests(true);
     const id = await happened(one.as);
     expect((await wake()).woken).toBe(1);
@@ -260,9 +268,7 @@ describe("when the woken turn is handed out", () => {
       expect(await turnKind()).toBe(one.is);
       // The turn that armed the wait keeps what they asked as.
       const [armed] = await turnsOf(db, world.sessionId);
-      expect(requesterSlackKindOf(armed?.requesterAuth)).toBe(
-        one.as === "never told" ? "unknown" : one.as,
-      );
+      expect(requesterSlackKindOf(armed?.requesterAuth)).toBe("member");
       return;
     }
     expect(input).toBeNull();
@@ -350,8 +356,8 @@ describe("whose word on them counts", () => {
       role: "admin",
     });
     await admitGuests(true);
-    await happened("never told");
+    const wait = await happened("never told");
     await wake();
-    expect(await turnKind()).toBe("unknown");
+    expect(await endOf(wait)).toBe("needs_person");
   });
 });

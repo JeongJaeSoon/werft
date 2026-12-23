@@ -3,6 +3,7 @@ import type {
   SessionId,
   UserId,
   WaitEndReason,
+  WaitHeldCause,
   WaitHeldReason,
   WaitId,
   WaitState,
@@ -23,6 +24,8 @@ export type WaitListed = {
   sessionId: SessionId;
   state: WaitState;
   heldReason: WaitHeldReason | null;
+  /** Of a `same_failure` hold whose turns were refused the model. */
+  heldCause: WaitHeldCause | null;
   /** What it waited for came, and the provider refuses the call that carries on. */
   connectionRefused: boolean;
   endReason: WaitEndReason | null;
@@ -68,6 +71,8 @@ export type StoppedWait = {
   agentId: AgentId;
   agentName: string | null;
   reason: WaitStopReason;
+  /** Of a `same_failure` hold whose turns were refused the model. */
+  heldCause: WaitHeldCause | null;
   /** `owner/name`, or the catalog's id once the repository left it. */
   repository: string;
   /** Null where its pull request was never opened. */

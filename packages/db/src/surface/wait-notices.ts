@@ -12,7 +12,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { SessionWait, WaitNotices } from "../waits/index.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
-import { readByMembersAlone } from "./read-by-members.ts";
+import { readByMembersAlone, readByOutsider } from "./read-by-members.ts";
 
 /**
  * The outbox key prefix of the lines a muted thread takes too (passesMute):
@@ -42,6 +42,7 @@ function lineOf(wait: SessionWait, notice: WaitNotice, now: Date) {
       return line(false, false, `resumed:${notice.heldAt.getTime()}`);
     case "expired":
     case "asker_gone":
+    case "needs_person":
       return line(true, true, "ended");
   }
 }
@@ -72,8 +73,9 @@ async function slackUserOf(
   return account?.slackUserId ?? null;
 }
 
-/** Whether the thread, and the person who asked there, are members alone. */
-async function membersAloneRead(
+/** What `judge` says of the thread and the person who asked there. */
+async function readBy(
+  judge: typeof readByOutsider,
   tx: Database,
   wait: SessionWait,
   link: { installationId: string; channelId: string },
@@ -88,17 +90,17 @@ async function membersAloneRead(
         eq(turns.sequence, wait.place.armedTurnSequence),
       ),
     );
-  const [row] = rowsOf<{ alone: boolean }>(
+  const [row] = rowsOf<{ judged: boolean }>(
     await tx.execute(
-      sql`SELECT ${readByMembersAlone({
+      sql`SELECT ${judge({
         installationId: sql`${link.installationId}::uuid`,
         channelId: sql`${link.channelId}::text`,
         slackUserId: sql`${asker}::text`,
         judgedKind: sql`${requesterSlackKindOf(armedBy?.auth)}::text`,
-      })} AS alone`,
+      })} AS judged`,
     ),
   );
-  return row?.alone === true;
+  return row?.judged === true;
 }
 
 /**
@@ -116,13 +118,18 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
   if (!link) return;
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
   const asker = calls ? await slackUserOf(tx, wait, link.installationId) : null;
-  // That a model connection fails is for members alone to read.
-  const shown: WaitNotice =
-    notice.is === "expired" &&
-    notice.while === "connection" &&
-    !(await membersAloneRead(tx, wait, link, asker))
-      ? { is: "expired", while: "unfinished" }
-      : notice;
+  let shown = notice;
+  if (notice.is === "expired" && notice.while === "connection") {
+    // That a model connection fails is for members alone to read.
+    if (!(await readBy(readByMembersAlone, tx, wait, link, asker))) {
+      shown = { is: "expired", while: "unfinished" };
+    }
+  }
+  if (notice.is === "held" && notice.cause) {
+    if (await readBy(readByOutsider, tx, wait, link, asker)) {
+      shown = { ...notice, cause: "withheld" };
+    }
+  }
   const text = waitNoticeText(
     locale,
     {

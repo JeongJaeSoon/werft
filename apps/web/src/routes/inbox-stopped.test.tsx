@@ -37,7 +37,22 @@ const detail = async () => {
 beforeEach(() => setSystemTime(new Date("2026-12-07T09:00:00.000Z")));
 afterEach(() => setSystemTime());
 
-test.each<[string, string, (number | null)?]>([
+test.each<[string, string, (number | null)?, string?]>([
+  ...(
+    [
+      ["budget", "이번 달 에이전트 예산이 모자라 hanbit/payments PR #491 일을"],
+      ["session_limit", "세션 한도에 닿아 hanbit/payments PR #491 일을"],
+      ["unknown_price", "모델의 단가를 알 수 없어 hanbit/payments PR #491"],
+      ["limits", "예산이나 한도에 닿아 hanbit/payments PR #491 일을"],
+      ["mixed", "다른 까닭으로 실패한 때도 있습니다."],
+    ] as const
+  ).map(([cause, words]): [string, string, number, string] => [
+    "same_failure",
+    words,
+    491,
+    cause,
+  ]),
+  ["needs_person", "hanbit/payments PR #491에서 기다리던 일이 끝났습니다."],
   ["same_failure", "hanbit/payments PR #491에서 같은 실패가 세 번 이어져"],
   ["same_failure", "hanbit/payments 새 PR에서 같은 실패가 세 번", null],
   ["expired", "hanbit/payments에서 PR이 열리지 않아 그만 기다립니다", null],
@@ -50,14 +65,20 @@ test.each<[string, string, (number | null)?]>([
   ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
 ])(
   "work that stopped for %s is a line of its own kind, and says why",
-  async (reason, words, pull_request_number = 491) => {
+  async (reason, words, pull_request_number = 491, held_cause) => {
     renderAt("/inbox", {
       "GET /v1/auth/me": () => json(200, me()),
       [LIST]: () =>
         json(200, {
           items: [],
           more: false,
-          stopped_waits: [stopped({ reason, pull_request_number })],
+          stopped_waits: [
+            stopped({
+              reason,
+              pull_request_number,
+              ...(held_cause === undefined ? {} : { held_cause }),
+            }),
+          ],
         }),
     });
     const panel = await detail();

@@ -7,8 +7,10 @@ import {
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
   WAIT_TARGET_KIND_VALUES,
+  type WaitHeldCause,
   type WaitId,
   type WaitNotice,
+  type WaitSeen,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
@@ -51,6 +53,7 @@ import {
   askerNow,
   budgetRefusedOnTurn,
   type CutTurnRequesterParticipation,
+  carryingOnNeedsPerson,
   enqueueWithin,
   newTurnQueue,
   personWaitsOnTurn,
@@ -61,6 +64,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { heldCauseOf } from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
 import {
   cancelWait,
@@ -179,7 +183,7 @@ async function lockOpenWait(
 
 const EVENT_DROPPED_AT_END: Readonly<
   Record<
-    "expired" | "push_cancelled" | "place_gone" | "asker_gone",
+    "expired" | "push_cancelled" | "place_gone" | "asker_gone" | "needs_person",
     InboundDropReason
   >
 > = {
@@ -187,6 +191,7 @@ const EVENT_DROPPED_AT_END: Readonly<
   push_cancelled: "target_ended",
   place_gone: "target_ended",
   asker_gone: "asker_gone",
+  needs_person: "needs_person",
 };
 
 /** Tells the person who asked that the wait goes no further for now. */
@@ -213,6 +218,29 @@ async function callRefusedNow(
     ),
   );
   return row?.refused === true;
+}
+
+/** What the woken turns of a wait stopped now were refused, if anything. */
+async function refusedCause(
+  tx: Database,
+  wait: SessionWait,
+  now: Date,
+): Promise<WaitHeldCause | null> {
+  const { sessionId } = wait.place;
+  const [row] = rowsOf<{ cause: WaitHeldCause | null }>(
+    await tx.execute(
+      sql`SELECT ${heldCauseOf(sql`${sessionId}::uuid`, timestamp(now))} AS cause`,
+    ),
+  );
+  return row?.cause ?? null;
+}
+
+/** What came for the wait, as its line says it. */
+function seenOf({ kind, facts }: InboundEvent): WaitSeen {
+  if ("push_failure" in facts) return "push_failed";
+  if (kind === "pr_checks") return "checks";
+  if (kind === "pr_review") return "review";
+  return facts.merged === true ? "merged" : "closed";
 }
 
 /** What the line of an expired wait says of it, as it stood till then. */
@@ -253,6 +281,13 @@ async function endWait(
   }
   if (reason === "asker_gone") {
     await tellStopped(tx, wait, { is: "asker_gone" }, parts, now);
+  }
+  if (reason === "needs_person") {
+    const events = createPostgresInboundEventStore(tx);
+    const { open } = await events.ofWait(wait.workspaceId, wait.id);
+    if (open === null) throw new Error(`wait ${wait.id} has no event to tell`);
+    const notice = { is: "needs_person", seen: seenOf(open) } as const;
+    await tellStopped(tx, wait, notice, parts, now);
   }
   if (reason === "done") return;
   await dropOpenEvent(
@@ -823,7 +858,13 @@ async function resumeHeld(
         WHERE id = ${wait.id}::uuid`);
       return null;
     }
-    if (wait.heldAt !== null) {
+    const armedBy = requesterRootOf(await armingTurnOf(tx, wait));
+    const { root } = await askerNow(tx, wait.workspaceId, armedBy, parts);
+    const { sessionId } = wait.place;
+    if (
+      wait.heldAt !== null &&
+      !(await carryingOnNeedsPerson(tx, { sessionId, root }))
+    ) {
       const resumed = { is: "resumed", heldAt: wait.heldAt, now } as const;
       await parts.tell(tx, wait, resumed, now);
     }
@@ -863,15 +904,19 @@ async function judgeHappened(
     counted,
     outcomeSeenIn(event.kind, event.facts),
   );
+  const { sessionId } = wait.place;
+  const place =
+    asker.stands === "no"
+      ? "asker_gone"
+      : (await carryingOnNeedsPerson(tx, { sessionId, root: asker.root }))
+        ? "needs_person"
+        : facts.stopped
+          ? "work_stopped"
+          : "open";
   const verdict = wakeVerdict({
     now,
     expiresAt: wait.expiresAt,
-    place:
-      asker.stands === "no"
-        ? "asker_gone"
-        : facts.stopped
-          ? "work_stopped"
-          : "open",
+    place,
     budgetTakesAgentWork: budgetTakesAgentWork(
       await parts.budgetOf(tx, workspaceId, agentId),
     ),
@@ -879,10 +924,12 @@ async function judgeHappened(
     turnsFailed: wokenTurnsFailed(counted),
   });
   switch (verdict.outcome) {
-    case "end":
-      await endWait(tx, wait, "asker_gone", parts, now);
+    case "end": {
+      const reason = place === "needs_person" ? place : "asker_gone";
+      await endWait(tx, wait, reason, parts, now);
       return "ended";
-    case "hold":
+    }
+    case "hold": {
       // The event stays received, to be judged again with the shape it has.
       await moveWait(tx, workspaceId, id, {
         to: "held",
@@ -897,11 +944,18 @@ async function judgeHappened(
       await tellStopped(
         tx,
         wait,
-        { is: "held", reason: verdict.reason },
+        {
+          is: "held",
+          reason: verdict.reason,
+          ...(verdict.reason === "same_failure"
+            ? { cause: await refusedCause(tx, wait, now) }
+            : {}),
+        },
         parts,
         now,
       );
       return "held";
+    }
     case "wake": {
       // No call nobody asked for goes there: the wait goes on with this same
       // event once the refusal is over, or ends on its date.

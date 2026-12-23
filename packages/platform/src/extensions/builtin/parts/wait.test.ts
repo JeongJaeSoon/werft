@@ -47,15 +47,19 @@ function world(
     ended?: number;
     push?: SessionPush;
     judge?: Error;
+    outsider?: true;
   } = {},
 ) {
   const reads: unknown[] = [];
   const judged: unknown[] = [];
   const armed: Parameters<WaitArmStore["arm"]>[] = [];
   const takenBack: unknown[] = [];
+  const looked: unknown[] = [];
   const [tool] =
     waitPart({
       store: {
+        readRefused: async (call) =>
+          options.outsider && call === CALL ? "outsider" : null,
         arm: async (...asked) => {
           armed.push(asked);
           return (
@@ -65,8 +69,10 @@ function world(
             }
           );
         },
-        pushOf: async (call, id) =>
-          call === CALL && id === PUSH ? (options.push ?? null) : null,
+        pushOf: async (call, id) => {
+          looked.push(id);
+          return call === CALL && id === PUSH ? (options.push ?? null) : null;
+        },
         takeBack: async (...asked) => {
           takenBack.push(asked);
           return options.ended ?? 1;
@@ -95,7 +101,7 @@ function world(
       text: result.content.map(({ text }) => text).join("\n"),
     };
   };
-  return { tool, ask, reads, judged, armed, takenBack };
+  return { tool, ask, reads, judged, armed, takenBack, looked };
 }
 
 describe("wait_for", () => {
@@ -201,6 +207,36 @@ describe("wait_for", () => {
       });
       expect(armed).toEqual([]);
     }
+  });
+
+  test("in work someone not known to be a member took part in, nothing is read or armed, on a number or a push", async () => {
+    const happened = { ...NOT_YET, kind: "happened" as const };
+    for (const args of [
+      {},
+      { pull_request_number: undefined, push_intent_id: PUSH },
+    ]) {
+      const { ask, reads, judged, looked, armed } = world({
+        outsider: true,
+        push: ASKED,
+        read: {
+          ...happened,
+          seen: { kind: "pr_merged", pullRequestNumber: 412 },
+          facts: { merged: true },
+        },
+      });
+      const answer = await ask(args);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain("Refused: a guest, or someone who could");
+      expect([reads, judged, looked, armed]).toEqual([[], [], [], []]);
+    }
+  });
+
+  test("a wait is taken back whoever took part", async () => {
+    const { ask, takenBack } = world({ outsider: true });
+    expect((await ask({ take_back: true, note: undefined })).isError).toBe(
+      false,
+    );
+    expect(takenBack).toHaveLength(1);
   });
 
   test("a fault of the server's own is not told as GitHub's", async () => {

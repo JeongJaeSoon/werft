@@ -12,6 +12,7 @@ import {
   INBOUND_KIND_VALUES,
   INBOUND_STATE_VALUES,
   WAIT_END_REASON_VALUES,
+  WAIT_HELD_CAUSE_VALUES,
   WAIT_HELD_REASON_VALUES,
   WAIT_STATE_VALUES,
   WAIT_TARGET_KIND_VALUES,
@@ -61,6 +62,8 @@ export const waitItemSchema = z.object({
   session_id: sessionIdSchema,
   state: z.enum(WAIT_STATE_VALUES),
   held_reason: z.enum(WAIT_HELD_REASON_VALUES).nullable(),
+  /** For `same_failure`: its turns were refused the model for this. */
+  held_cause: z.enum(WAIT_HELD_CAUSE_VALUES).optional(),
   /**
    * While `waiting`: what it waited for came, but the model provider refuses
    * the session's connection. It carries on once the connection works.

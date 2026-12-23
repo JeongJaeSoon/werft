@@ -33,7 +33,9 @@ export type WaitArmRefusal =
   /** A person turned off the wait that woke this turn. */
   | "turned_off"
   /** The end date is not after now. */
-  | "past_end";
+  | "past_end"
+  /** Someone not known to be a member took part (`attemptRequesterRefusal`). */
+  | "outsider";
 
 export type WaitArmOutcome =
   | { outcome: "armed"; expiresAt: Date }
@@ -45,6 +47,13 @@ export type WaitArmOutcome =
  * running; nothing in a tool's arguments names them.
  */
 export interface WaitArmStore {
+  /**
+   * Why the call's turn may not have GitHub read for a wait, judged before
+   * anything is read, or null. `arm` judges the same again.
+   */
+  readRefused(
+    call: WaitCall,
+  ): Promise<Extract<WaitArmRefusal, "no_turn" | "outsider"> | null>;
   arm(call: WaitCall, request: WaitArmRequest): Promise<WaitArmOutcome>;
   /** The session's own push of that id, or null, as for one there is not. */
   pushOf(call: WaitCall, pushIntentId: string): Promise<SessionPush | null>;

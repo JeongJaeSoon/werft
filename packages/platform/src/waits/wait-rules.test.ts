@@ -468,6 +468,9 @@ describe("the order a wake is judged in", () => {
       outcome: "end",
       reason: "place_gone",
     });
+    expect(
+      wakeVerdict({ ...all, now: open.now, place: "needs_person" }),
+    ).toEqual({ outcome: "end", reason: "needs_person" });
     expect(wakeVerdict({ ...all, now: open.now, place: "asker_gone" })).toEqual(
       { outcome: "end", reason: "asker_gone" },
     );

@@ -179,10 +179,15 @@ export const wokenTurnsFailed = (shapes: readonly string[]) =>
 /**
  * Whether the session a wait carries on in can take its turn now: `open`,
  * `work_stopped` (it waits on a person, stopped, or has a turn cut off),
- * `closed`, or `asker_gone` (the person who asked can no longer have it
- * carry on).
+ * `closed`, `asker_gone` (the person who asked can no longer have it carry
+ * on), or `needs_person` (the agent may not carry on there by itself).
  */
-export type WaitPlaceStands = "open" | "work_stopped" | "closed" | "asker_gone";
+export type WaitPlaceStands =
+  | "open"
+  | "work_stopped"
+  | "closed"
+  | "asker_gone"
+  | "needs_person";
 
 export type WaitVerdict =
   | { outcome: "wake" }
@@ -208,8 +213,8 @@ export function wakeVerdict(facts: {
     return { outcome: "end", reason: "expired" };
   }
   if (facts.place === "closed") return { outcome: "end", reason: "place_gone" };
-  if (facts.place === "asker_gone") {
-    return { outcome: "end", reason: "asker_gone" };
+  if (facts.place === "asker_gone" || facts.place === "needs_person") {
+    return { outcome: "end", reason: facts.place };
   }
   if (facts.place === "work_stopped") {
     return { outcome: "hold", reason: "work_stopped" };

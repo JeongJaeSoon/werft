@@ -258,6 +258,51 @@ describe("arming", () => {
   });
 });
 
+describe("in work someone not known to be a member took part in", () => {
+  const slack = (kind?: string) => ({
+    requesterAuth: {
+      method: "slack_link",
+      installation_id: randomUUID(),
+      linked_account_id: randomUUID(),
+      linked_account_revision: 1,
+      ...(kind === undefined ? {} : { slack_user_kind: kind }),
+    } as never,
+  });
+
+  test.each(["guest", "external", undefined])(
+    "a turn of theirs (%s) has nothing read and arms nothing",
+    async (kind) => {
+      const call = await running(slack(kind));
+      expect(await store().readRefused(call)).toBe("outsider");
+      expect(await store().arm(call, request())).toEqual({
+        outcome: "refused",
+        reason: "outsider",
+      });
+      expect(await rows()).toEqual([]);
+    },
+  );
+
+  test("a member's turn on the same attempt is refused too, and on a new one arms", async () => {
+    const { attemptId } = await running(slack("guest"));
+    await endTurn(db, world.sessionId, 1, "completed");
+    await sendInput(db, world.asker, world.sessionId, "wait for it");
+    const same = await running({ attemptId });
+    const call = { ...same, attemptId };
+    expect(await store().readRefused(call)).toBe("outsider");
+    expect(await store().arm(call, request())).toMatchObject({
+      outcome: "refused",
+    });
+    const next = await running();
+    expect(await store().readRefused(next)).toBeNull();
+    expect((await store().arm(next, request())).outcome).toBe("armed");
+  });
+
+  test("with no turn run there is nothing to judge, and nothing is read", async () => {
+    const call = { sessionId: world.sessionId, attemptId: randomUUID() };
+    expect(await store().readRefused(call)).toBe("no_turn");
+  });
+});
+
 describe("arming on a push of the session", () => {
   const byPush = (
     pushIntentId: string,

@@ -674,7 +674,9 @@ function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
           "inbox.stopped",
           number === null && wait.reason === "expired"
             ? "not_opened"
-            : wait.reason,
+            : wait.held_cause
+              ? `refused_${wait.held_cause}`
+              : wait.reason,
           {
             repository: wait.repository,
             pr:

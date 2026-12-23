@@ -80,6 +80,7 @@ function waitItem(wait: WaitListed): WaitItem {
     session_id: wait.sessionId,
     state: wait.state,
     held_reason: wait.heldReason,
+    ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
     connection_refused: wait.connectionRefused,
     end_reason: wait.endReason,
     target: {
@@ -161,6 +162,7 @@ export function createStoppedWaitService({
         agent_id: wait.agentId,
         agent_name: wait.agentName,
         reason: wait.reason,
+        ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
         repository: wait.repository,
         pull_request_number: wait.pullRequestNumber,
         stopped_at: wait.stoppedAt.toISOString(),

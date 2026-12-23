@@ -82,17 +82,18 @@ async function end(id: WaitId, reason: WaitEndReason, ago = 0) {
   await moveWait(db, world.workspaceId, id, { to: "ended", reason, now });
 }
 
-test("the four stops are listed with what stopped, longest stopped first; no other hold or end is", async () => {
+test("the stops are listed with what stopped, longest stopped first; no other hold or end is", async () => {
   await db
     .update(sessions)
     .set({ title: "Fix the build" })
     .where(eq(sessions.id, world.sessionId));
-  const [open, failing, short, late, gone, paused, done, closed, off] =
-    await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9].map(waitOn));
+  const [open, failing, short, late, gone, paused, done, closed, off, told] =
+    await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(waitOn));
   await hold(failing as WaitId, "same_failure", 40);
   await hold(short as WaitId, "budget", 30);
   await end(late as WaitId, "expired", 20);
   await end(gone as WaitId, "asker_gone", 10);
+  await end(told as WaitId, "needs_person", 5);
   await hold(paused as WaitId, "work_stopped");
   await end(done as WaitId, "done");
   await end(closed as WaitId, "place_gone");
@@ -104,6 +105,7 @@ test("the four stops are listed with what stopped, longest stopped first; no oth
     [short, "budget"],
     [late, "expired"],
     [gone, "asker_gone"],
+    [told, "needs_person"],
   ] as never);
   expect(listed[0]).toMatchObject({
     sessionId: world.sessionId,
