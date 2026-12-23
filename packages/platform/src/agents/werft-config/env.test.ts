@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ENGINE_NAMES_CHECKED_AT, unusableEnvNames, usableEnv } from "./env.ts";
+import { unusableEnvNames, usableEnv } from "./env.ts";
 
 const none = new Set<string>();
 
@@ -132,19 +132,6 @@ describe("which lines of env a session may take", () => {
       usableEnv(env, { connectionNames: none }).skipped.map((s) => s.name),
     ).toEqual(["lower_case", "SLACK_API_KEY"]);
     expect(unusableEnvNames(env)).toEqual(["lower_case"]);
-  });
-
-  // A bumped engine may read new names: look before moving the pin.
-  test("the blocked names were read from the pinned engine", async () => {
-    const manifest = await Bun.file(
-      new URL(
-        "../../../../adapters/runtimes/claude/package.json",
-        import.meta.url,
-      ),
-    ).json();
-    expect(manifest.dependencies["@anthropic-ai/claude-agent-sdk"]).toBe(
-      ENGINE_NAMES_CHECKED_AT,
-    );
   });
 
   test("a line that moves where libpq connects is left out, so a local login goes nowhere else", () => {

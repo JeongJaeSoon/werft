@@ -54,6 +54,49 @@ export const ENV_RESERVED_NAMES = [
   "PGSYSCONFDIR",
 ] as const;
 
+/**
+ * The engine version whose setting names the two lists below were read from.
+ * After an engine bump, look through its new names for ones that change cost,
+ * compaction, time limits or tools, then move this.
+ */
+export const ENGINE_NAMES_CHECKED_AT = "0.3.334";
+
+export const ENGINE_SETTING_PREFIXES = ["DISABLE_PROMPT_CACHING"] as const;
+
+/** What a turn costs and how the engine behaves. */
+export const ENGINE_SETTING_NAMES = [
+  "API_FORCE_IDLE_TIMEOUT",
+  "API_TIMEOUT_MS",
+  "DISABLE_AUTO_COMPACT",
+  "DISABLE_COMPACT",
+  "DISABLE_INTERLEAVED_THINKING",
+  "ENABLE_BETA_TRACING_DETAILED",
+  "ENABLE_CLAUDEAI_MCP_SERVERS",
+  "ENABLE_ENHANCED_TELEMETRY_BETA",
+  "ENABLE_LSP_TOOL",
+  "ENABLE_MCP_LARGE_OUTPUT_FILES",
+  "ENABLE_PROMPT_CACHING_1H_BEDROCK",
+  "ENABLE_SESSION_BACKGROUNDING",
+  "ENABLE_SESSION_PERSISTENCE",
+  "ENABLE_STUB_TOOLS",
+  "ENABLE_TOOL_SEARCH",
+  "FALLBACK_FOR_ALL_PRIMARY_MODELS",
+  "FORCE_PROMPT_CACHING_5M",
+  "MAX_MCP_OUTPUT_TOKENS",
+  "MAX_STRUCTURED_OUTPUT_RETRIES",
+  "MAX_THINKING_TOKENS",
+  "MCP_CONNECTION_NONBLOCKING",
+  "MCP_CONNECT_TIMEOUT_MS",
+  "MCP_REMOTE_SERVER_CONNECTION_BATCH_SIZE",
+  "MCP_SERVER_CONNECTION_BATCH_SIZE",
+  "MCP_TIMEOUT",
+  "MCP_TOOL_TIMEOUT",
+  "MCP_TRUNCATION_PROMPT_OVERRIDE",
+  "TASK_MAX_OUTPUT_LENGTH",
+  "USE_API_CONTEXT_MANAGEMENT",
+  "USE_BUILTIN_RIPGREP",
+] as const;
+
 export const ENV_NAME_PROBLEM_VALUES = ["invalid", "reserved"] as const;
 export type EnvNameProblem = (typeof ENV_NAME_PROBLEM_VALUES)[number];
 
