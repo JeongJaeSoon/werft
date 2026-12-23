@@ -75,13 +75,15 @@ describe("kata-docker-check pod", () => {
     );
   });
 
-  test("pins every image by digest", () => {
+  test("pins every image by digest, but the tools image it builds on the pinned CLI image", () => {
+    const runSh = read("deploy/kata-check/run.sh");
+    expect(runSh).toContain(
+      `printf 'FROM %s\\nRUN apk add --no-cache xfsprogs\\n' "$CLI_IMAGE" | docker build -t "$TOOLS_IMAGE" -`,
+    );
     const images = [
-      ...[
-        ...read("deploy/kata-check/run.sh").matchAll(
-          /^[A-Z_]+_IMAGE="([^$"]+)"/gm,
-        ),
-      ].map((m) => m[1] ?? ""),
+      ...[...runSh.matchAll(/^([A-Z_]+)_IMAGE="([^$"]+)"/gm)]
+        .filter((m) => m[1] !== "TOOLS")
+        .map((m) => m[2] ?? ""),
       ...imagesOf(read("deploy/kata-check/plain.yaml")),
       ...imagesOf(read("deploy/kata-check/compose.yaml")),
       ...imagesOf(read("deploy/kata-check/cast.yaml")),
