@@ -172,6 +172,9 @@ docker_rules() {
   docker_refused "a mount over the script" "${d}.volumeMounts += [{\"name\": \"docker-sock\", \"mountPath\": \"/opt/werft-docker/docker-start.sh\"}]"
   docker_refused "an exec probe" "${d}.livenessProbe = {\"exec\": {\"command\": [\"true\"]}}"
   docker_refused "an env the rules do not name" "${d}.env += [{\"name\": \"WERFT_DOCKER_DEV_DIR\", \"value\": \"/tmp\"}]"
+  docker_refused "docker env from a ConfigMap" "${d}.envFrom = [{\"configMapRef\": {\"name\": \"docker-env\"}}]"
+  docker_refused "a named docker env from elsewhere" "${d}.env += [{\"name\": \"HTTPS_PROXY\", \"valueFrom\": {\"fieldRef\": {\"fieldPath\": \"status.podIP\"}}}]"
+  docker_refused "worker env from a ConfigMap" "${w}.envFrom = [{\"configMapRef\": {\"name\": \"docker-env\"}}]"
   docker_refused "another DOCKER_HOST" "(${w}.env[] | select(.name == \"DOCKER_HOST\") | .value) = \"tcp://10.0.0.1:2375\""
   docker_refused "another image" "${d}.image = \"docker@sha256:\" + (\"0\" * 64)"
 }
