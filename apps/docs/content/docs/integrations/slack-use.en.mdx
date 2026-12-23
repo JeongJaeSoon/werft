@@ -14,7 +14,7 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 ## Call an agent
 
 - **Channel**: Mention `@<agent-slug>` in a connected channel. If channel **Use** is off, mentions are ignored.
-- **Thread**: Replies post in the mentioned message's thread under the agent's name. Follow-ups in an open task thread go to that session. While the task is still opening, a follow-up waits for it; if it has not opened after 10 minutes, one line in the thread says the message was not delivered and asks you to send it again.
+- **Thread**: Replies post in the mentioned message's thread under the agent's name. Follow-ups in an open task thread go to that session. While the task is still opening, a follow-up waits for it; if it has not opened after 10 minutes, one line in the thread says the message was not delivered and asks you to send it again. A line only you see (a refusal, a command's answer) to a new mention in a channel shows in the channel, not under the thread; to a mention inside a thread it shows in that thread.
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
 - **Start a work session from chat**: Short chat turns do not load MCP servers or skills. Ask the agent to start a task when you need code edits or tools.
 

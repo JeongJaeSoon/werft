@@ -24,6 +24,7 @@ import { agentSlackJa } from "./agent-slack.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
+import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { budgetZeroJa } from "./budget-zero.ts";
@@ -518,6 +519,7 @@ export const ja: Record<MessageKey, string> = {
   ...budgetZeroJa,
   ...slackChannelKindCheckJa,
   ...auditLogJa,
+  ...auditViewJa,
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,

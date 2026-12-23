@@ -13,6 +13,8 @@ import type {
 export type JudgmentBufferPlace = {
   rollout: ConversationRollout;
   agentActive: boolean;
+  /** Not active because it was deleted. */
+  agentDeleted?: boolean;
   channelState: ConversationChannelState;
   /** The agent's whole workspace is emergency-stopped. */
   workspaceStopped?: boolean;

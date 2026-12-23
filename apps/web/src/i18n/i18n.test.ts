@@ -92,6 +92,7 @@ import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
+import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import {
   budgetTimeZoneEn,
@@ -809,6 +810,7 @@ describe("i18n", () => {
         budgetTimeZoneKo,
         slackChannelKindCheckKo,
         auditLogKo,
+        auditViewKo,
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
@@ -882,6 +884,7 @@ describe("i18n", () => {
         budgetTimeZoneJa,
         slackChannelKindCheckJa,
         auditLogJa,
+        auditViewJa,
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
@@ -955,6 +958,7 @@ describe("i18n", () => {
         budgetTimeZoneEn,
         slackChannelKindCheckEn,
         auditLogEn,
+        auditViewEn,
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,

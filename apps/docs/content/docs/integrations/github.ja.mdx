@@ -174,7 +174,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 
 ## push 完了後に PR が開く仕組み
 
-push リクエストに PR 作成を予約すると（`POST …/pull-request?schedule=true`、202 `scheduled`）、push が `pushed` になったあと control-host が自動で PR を開く。作成前にブランチの全状態の PR を検索して重複を防ぎ、結果は連携済み Slack スレッドへセッション開始者の言語で一度だけ通知する。
+push リクエストに PR 作成を予約すると（`POST …/pull-request?schedule=true`、202 `scheduled`）、push が `pushed` になったあと control-host が自動で PR を開く。作成前にブランチの全状態の PR を検索して重複を防ぎ、結果は連携済み Slack スレッドへ[通知の言語](/integrations/slack#通知の言語)の順で選んだ言語で一度だけ通知する。
 
 | 状態 | 意味 |
 | --- | --- |

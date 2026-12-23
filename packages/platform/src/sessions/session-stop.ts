@@ -57,6 +57,8 @@ export function createSessionStop(deps: {
   authorization: AuthorizationPolicy;
   stops: SessionStops;
   interrupts: Pick<ReturnType<typeof createInterruptService>, "interrupt">;
+  /** The thread's own stops, whose answer the thread already gets. */
+  fromThread?: true;
 }) {
   // The stop itself, for a stop and for a restart, which is one that marks
   // the session for a new context in the same transaction.
@@ -123,6 +125,7 @@ export function createSessionStop(deps: {
         await deps.interrupts.interrupt(actor, sessionId, {
           idempotencyKey: input.idempotencyKey,
           body: { target_turn_id: queued.runningTurnId },
+          ...(deps.fromThread ? { fromThread: true as const } : {}),
         });
         interrupted = true;
       } catch (error) {

@@ -290,7 +290,9 @@ export function SessionTabs({
         ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
-        className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+        // Slides sideways with no bar; y stays hidden so the underline's 1px
+        // overhang does not scroll.
+        className="w-auto justify-start gap-4.5 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:px-4 md:w-full"
       >
         {["all" as const, ...statuses].map((name) => (
           <TabsTrigger

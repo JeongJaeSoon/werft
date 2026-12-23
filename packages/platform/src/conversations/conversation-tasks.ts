@@ -526,6 +526,8 @@ export type UnopenedThreadTask = {
   effect: "refused" | "voided" | "failed";
   line: SlackNoticeMessage | null;
   reason: string;
+  /** The session refusal itself, for a caller that says more of it. */
+  cause: SessionServiceError;
 };
 
 /**
@@ -560,15 +562,22 @@ export async function openThreadTask(
         effect: "refused",
         line: "taskRepository",
         reason: reason ?? error.code,
+        cause: error,
       };
     }
     if (error.code === "SOURCE_DELETED") {
-      return { effect: "voided", line: null, reason: "source_deleted" };
+      return {
+        effect: "voided",
+        line: null,
+        reason: "source_deleted",
+        cause: error,
+      };
     }
     return {
       effect: "failed",
       line: "taskFailed",
       reason: reason ?? error.code,
+      cause: error,
     };
   }
 }
