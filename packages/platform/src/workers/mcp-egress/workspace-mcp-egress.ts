@@ -8,7 +8,10 @@ import {
   type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
-import { attemptRequesterRefusal } from "../attempt-requesters.ts";
+import {
+  attemptRequesterRefusal,
+  refusedCallActor,
+} from "../attempt-requesters.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
@@ -147,7 +150,7 @@ export function createWorkspaceMcpEgress(deps: {
           sessionId: fenced.sessionId,
           turnId: state.turnId,
           status,
-          actor: state.actor,
+          actor: refusedCallActor(why, state.actor),
           result: {
             attempt_id: fenced.attemptId,
             agent_id: state.agentId,
@@ -156,7 +159,8 @@ export function createWorkspaceMcpEgress(deps: {
             workspace_server_id: state.serverId,
             connection_generation: generation,
             reason: why,
-            ...state.routine,
+            // Read as who made the call, as the actor is.
+            ...refusedCallActor(why, state.routine),
           },
           message: REFUSAL_MESSAGES[why],
         },
