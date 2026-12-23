@@ -1,16 +1,23 @@
 import { randomUUID } from "node:crypto";
 import {
+  type DeletionRecords,
   SESSION_PURGE_CLAIM_MS,
   SESSION_PURGE_ROWS_PER_STATEMENT,
   SESSION_PURGES_PER_RUN,
   type SessionPurge,
   type SessionPurgeClaim,
+  type SessionPurgeRecord,
   type SessionPurgeRows,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
+import {
+  claimDeletionRecord,
+  deletionRecordNotWritten,
+  recordDeletion,
+} from "../deletion-records.ts";
 import { forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -22,6 +29,7 @@ import {
   SESSION_SKELETON,
   TURN_SKELETON,
 } from "./cleanup-skeleton.ts";
+import { cleanupLapsed } from "./cleanup-sweep.ts";
 import type { SESSION_TABLES_ON_PURGE } from "./cleanup-tables.ts";
 import { INACTIVE_CLEANUP } from "./close-control.ts";
 import {
@@ -31,6 +39,7 @@ import {
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
+import { closeSessionRow } from "./recovery-control.ts";
 
 /** The receipt of a deleted session purged. */
 export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
@@ -124,11 +133,61 @@ const DENIED = sql`(kind = 'permission' AND (answer ->> 'decision') = 'deny'
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 /**
+ * Leaves a closed session to the purge, which takes over a claim this old at
+ * once. There is no restore from there.
+ */
+export async function leaveToPurge(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
+      period_days, last_used_at, notified_at, slack_notice, deleted_at,
+      purge_after, purge_claimed_at)
+    SELECT s.id, s.workspace_id, 'purging', ${randomUUID()}::uuid, 30,
+      s.updated_at, now(), 'no_thread', now(), now(), 'epoch'
+    FROM sessions s WHERE s.id = ${sessionId}::uuid
+    ON CONFLICT (session_id) DO UPDATE SET state = 'purging',
+      deleted_at = coalesce(session_cleanups.deleted_at, now()),
+      purge_after = now(), purge_claimed_at = 'epoch',
+      deferred_at = NULL, deferred_reason = NULL
+    WHERE session_cleanups.state NOT IN ('purging', 'purged')`);
+}
+
+/**
+ * Carries out a recorded purge in a restored database: the session is hidden
+ * from here, and the next purge takes its content and objects. False when it
+ * was already.
+ */
+export function purgeSessionAgain(
+  db: Database,
+  record: SessionPurgeRecord,
+): Promise<boolean> {
+  return transactionWithBindingRetry(db, async (tx, attempt) => {
+    if (!(await claimDeletionRecord(tx, record))) return false;
+    const sessionId = record.session_id;
+    const session = await lockSessionForControl(tx, { sessionId, attempt });
+    if (!session) return true;
+    if (session.admissionState !== "closed") {
+      await closeSessionRow(
+        tx,
+        session,
+        new Date(),
+        "superseded by the session's recorded deletion",
+      );
+    }
+    await leaveToPurge(tx, sessionId);
+    return true;
+  });
+}
+
+/**
  * The purge of sessions deleted as long unused, with the parts of the
  * surface their threads are on. Refused without them, before any statement.
  */
 export function createPostgresSessionPurge(
   db: Database,
+  records: DeletionRecords,
   close: SessionCloseParticipation,
   surface: SessionPurgeParticipation,
 ): SessionPurge {
@@ -151,7 +210,8 @@ export function createPostgresSessionPurge(
    * Takes a session for this run, judged under its lock. A deleted one must
    * be closed, with nothing keeping it and its workspace given up; one
    * already being purged is taken over once its claim is old, whatever
-   * else, as there is no way back from there.
+   * else, as there is no way back from there. Recorded either way: one an
+   * uninstall left here, or an older release began, has no record yet.
    */
   function claimOne(sessionId: string) {
     return transactionWithBindingRetry(db, async (tx, attempt) => {
@@ -189,7 +249,12 @@ export function createPostgresSessionPurge(
           WHERE session_id = ${sessionId}::uuid AND state = ${row.state}
           RETURNING session_id`),
       );
-      return claimed.length === 0 ? null : { sessionId, takenOver };
+      if (claimed.length === 0) return null;
+      await recordDeletion(tx, records, {
+        kind: "session_purged",
+        session_id: sessionId,
+      });
+      return { sessionId, takenOver };
     });
   }
 
@@ -199,7 +264,8 @@ export function createPostgresSessionPurge(
         await db.execute(sql`
           SELECT c.session_id AS id FROM session_cleanups c
           WHERE c.state IN ('deleted', 'purging') AND c.purge_after <= now()
-            AND (c.state = 'deleted' OR c.purge_claimed_at <= now()
+            AND ((c.state = 'deleted' AND NOT ${cleanupLapsed})
+              OR c.purge_claimed_at <= now()
               - make_interval(secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int))
           ORDER BY random() LIMIT ${SESSION_PURGES_PER_RUN}`),
       );
@@ -213,6 +279,8 @@ export function createPostgresSessionPurge(
           else if (taken !== null) claimed.push(taken);
         } catch (error) {
           onFailure?.(error);
+          // The store would keep each of the rest waiting as long.
+          if (deletionRecordNotWritten(error)) break;
         }
       }
       return { claimed, waiting };

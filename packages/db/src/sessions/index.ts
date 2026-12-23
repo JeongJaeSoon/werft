@@ -5,7 +5,11 @@ export { spendCallApproval } from "./approval-spends.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
-export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
+export {
+  leaveToPurge,
+  purgeSessionAgain,
+  type SessionPurgeParticipation,
+} from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";

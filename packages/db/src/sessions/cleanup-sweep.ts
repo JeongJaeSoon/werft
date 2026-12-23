@@ -92,6 +92,14 @@ export const cleanupWithoutSurface: SessionCleanupNotices = {
 // reads for one to let go: more than it acts on, as most read are left.
 const READ_PER_RUN = SESSION_CLEANUPS_PER_RUN * 5;
 
+/**
+ * Whether the cleanup has not run for a day, as SQL. Its notices and restore
+ * days then start over: a restored database has the times of its backup, and
+ * they would run out with nobody told since.
+ */
+export const cleanupLapsed = sql`EXISTS (SELECT 1 FROM session_cleanup_sweep w
+  WHERE w.last_run_at < now() - interval '1 day')`;
+
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;
 
@@ -449,21 +457,25 @@ export function createPostgresSessionCleanup(
         const [left] = rowsOf<{ some: boolean }>(
           await db.execute(sql`
             SELECT EXISTS (SELECT 1 FROM session_cleanups c
-              WHERE c.state = 'notified'
-                OR (c.state = 'deleted' AND c.purge_after <= now())) AS some`),
+              WHERE c.state IN ('notified', 'deleted')) AS some`),
         );
         if (!left?.some) return null;
       }
       // One replica takes the hour; the row is not held while it works.
-      const taken = rowsOf(
-        await db.execute(sql`
-          INSERT INTO session_cleanup_sweep AS w (id, last_run_at)
-          VALUES (true, now())
-          ON CONFLICT (id) DO UPDATE SET last_run_at = now()
-          WHERE w.last_run_at <= now()
-            - make_interval(secs => ${SESSION_CLEANUP_RUN_EVERY_MS / 1000}::int)
-          RETURNING w.id`),
-      );
+      const taken = await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          DELETE FROM session_cleanups
+          WHERE state IN ('notified', 'deleted') AND ${cleanupLapsed}`);
+        return rowsOf(
+          await tx.execute(sql`
+            INSERT INTO session_cleanup_sweep AS w (id, last_run_at)
+            VALUES (true, now())
+            ON CONFLICT (id) DO UPDATE SET last_run_at = now()
+            WHERE w.last_run_at <= now()
+              - make_interval(secs => ${SESSION_CLEANUP_RUN_EVERY_MS / 1000}::int)
+            RETURNING w.id`),
+        );
+      });
       if (taken.length === 0) return null;
 
       const applied: SessionCleanupApplied = {
