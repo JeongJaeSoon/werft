@@ -2,12 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import { LINE_STALL_MS } from "@werft-ai/db/pool";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import { deletionRecord, deletionRecordKey } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  DELETION_RECORD_WRITE_MS,
   deletionRecordStore,
   deletionRecordsAtStart,
 } from "./deletion-records.ts";
@@ -46,15 +48,19 @@ describe("the deletion records in the checkpoint bucket", () => {
     const s3 = await bucket({ "sessions/one/notes.md": "not a record" });
     const store = deletionRecordStore(s3, logged().logger);
     const record = erasure();
-    await store.write(record);
-    await store.write(record);
+    expect(await store.write(record)).toBe("stored");
+    expect(await store.write(record)).toBe("stored");
     expect(await store.list()).toEqual([deletionRecordKey(record)]);
     expect(JSON.parse(await store.read(deletionRecordKey(record)))).toEqual(
       record,
     );
   });
 
-  test("a store that does not answer in time fails the write, with a line that names the record's key", async () => {
+  test("a deletion waits for the store less long than another request waits for a database connection", () => {
+    expect(DELETION_RECORD_WRITE_MS).toBeLessThan(LINE_STALL_MS);
+  });
+
+  test("a store that does not answer in time leaves the write unknown, with a line that names the record's key", async () => {
     const log = logged();
     const store = deletionRecordStore(
       { ...(await bucket()), putImmutable: () => new Promise(() => {}) },
@@ -66,17 +72,34 @@ describe("the deletion records in the checkpoint bucket", () => {
     expect(log.lines()).toEqual([
       [
         "warn",
-        "A deletion record could not be written to the object store, so the deletion was refused",
+        "It is not known whether the object store has a deletion record, so the deletion was not made; the next start makes it if the record is there",
       ],
     ]);
     expect(log.text()).toContain(deletionRecordKey(record));
   });
 
-  test("another object under the record's key fails the write", async () => {
+  test("a record the store refuses, or whose key holds another object, is known not to be stored, with a line that names its key", async () => {
     const record = erasure();
-    const s3 = await bucket({ [deletionRecordKey(record)]: "something else" });
-    const store = deletionRecordStore(s3, logged().logger);
-    await expect(store.write(record)).rejects.toThrow("Another object");
+    const denied = Object.assign(new Error("denied"), {
+      name: "AccessDenied",
+      $metadata: { attempts: 1, httpStatusCode: 403 },
+    });
+    for (const [s3, line] of [
+      [
+        { ...(await bucket()), putImmutable: () => Promise.reject(denied) },
+        "The object store refused a deletion record, so the deletion was refused",
+      ],
+      [
+        await bucket({ [deletionRecordKey(record)]: "something else" }),
+        "Another object is stored under a deletion record's key, so the deletion was refused",
+      ],
+    ] as const) {
+      const log = logged();
+      const store = deletionRecordStore(s3, log.logger);
+      expect(await store.write(record)).toBe("refused");
+      expect(log.lines()).toEqual([["warn", line]]);
+      expect(log.text()).toContain(deletionRecordKey(record));
+    }
   });
 });
 

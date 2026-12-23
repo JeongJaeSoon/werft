@@ -99,11 +99,11 @@ export function parseDeletionRecord(
 
 export interface DeletionRecordStore {
   /**
-   * Settles once the record is stored; storing it again changes nothing.
-   * Throws when it is not known to be stored, within a time a transaction
-   * may wait.
+   * Answers `stored` once the record is; storing it again changes nothing.
+   * `refused` when it is known not to be stored. Throws when neither is
+   * known, within a time a transaction may wait.
    */
-  write(record: DeletionRecord): Promise<void>;
+  write(record: DeletionRecord): Promise<"stored" | "refused">;
   /** Every key under `DELETION_RECORDS_PREFIX`. */
   list(): Promise<string[]>;
   read(key: string): Promise<string>;

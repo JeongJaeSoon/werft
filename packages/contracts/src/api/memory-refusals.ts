@@ -89,10 +89,16 @@ export const eraseMemoryRevisionParamsSchema = memoryHeldRevisionParamsSchema;
 
 /**
  * `details.reason_code` of a 503 BACKEND_UNAVAILABLE for an erasure that did
- * not happen: the record that keeps it from being undone by a restore could
- * not be written. The text is as it was.
+ * not happen: the object store refused the record that keeps it from being
+ * undone by a restore. The text is as it was.
  */
 export const MEMORY_DELETION_RECORD_NOT_WRITTEN = "deletion_record_not_written";
+
+/**
+ * The same, when it is not known whether the record was stored. The text is
+ * there now, and the API's next start erases it if the record was stored.
+ */
+export const MEMORY_DELETION_RECORD_UNCONFIRMED = "deletion_record_unconfirmed";
 
 /**
  * The revision whose text is gone: the first erasure's time and person,

@@ -1,6 +1,7 @@
 import {
   type AgentId,
   MEMORY_DELETION_RECORD_NOT_WRITTEN,
+  MEMORY_DELETION_RECORD_UNCONFIRMED,
 } from "@werft-ai/contracts";
 import {
   appliedRecordId,
@@ -53,17 +54,26 @@ export async function recordDeletion(
   if (records === "disabled") return;
   const record = deletionRecord(deletion);
   await claimed(tx, deletionRecordKey(record));
+  let written: "stored" | "refused";
   try {
-    await records.write(record);
+    written = await records.write(record);
   } catch (error) {
-    const refused = new SessionServiceError(
+    const unconfirmed = new SessionServiceError(
       "BACKEND_UNAVAILABLE",
-      "Nothing was deleted: the record that keeps a deletion from being undone by a restore could not be written to the object store",
+      "Nothing is deleted yet: it is not known whether the object store has the record that keeps a deletion from being undone by a restore. If it does, the next start of the API carries the deletion out",
+      { afterSeconds: 5 },
+      { reason_code: MEMORY_DELETION_RECORD_UNCONFIRMED },
+    );
+    unconfirmed.cause = error;
+    throw unconfirmed;
+  }
+  if (written === "refused") {
+    throw new SessionServiceError(
+      "BACKEND_UNAVAILABLE",
+      "Nothing was deleted: the object store refused the record that keeps a deletion from being undone by a restore",
       { afterSeconds: 5 },
       { reason_code: MEMORY_DELETION_RECORD_NOT_WRITTEN },
     );
-    refused.cause = error;
-    throw refused;
   }
 }
 

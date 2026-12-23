@@ -7,15 +7,19 @@ import {
   deletionRecordKey,
 } from "@werft-ai/platform";
 import type { CheckpointObjectStore } from "@werft-ai/runtime-core";
-import { isObjectStoreUnreachable } from "@werft-ai/storage";
+import {
+  isObjectStoreRefusal,
+  isObjectStoreUnreachable,
+} from "@werft-ai/storage";
 import type { StartupWait } from "./startup-wait.ts";
 
 /**
  * How long a deletion's transaction waits for its record to be stored. It
- * holds the agent's memory folder meanwhile: under the request's own
- * deadline and the database's limit on an idle transaction, both 30 s.
+ * holds the agent's memory folder and a pooled connection meanwhile: shorter
+ * than the pool lets others wait for a connection (`LINE_STALL_MS`), so that
+ * a store that does not answer fails deletions and nothing else.
  */
-export const DELETION_RECORD_WRITE_MS = 10_000;
+export const DELETION_RECORD_WRITE_MS = 4_000;
 
 /** The deletion records in the checkpoint bucket. */
 export function deletionRecordStore(
@@ -42,14 +46,21 @@ export function deletionRecordStore(
             );
           }),
         ]);
-        if (stored.outcome === "conflict") {
-          throw new Error("Another object is stored under the record's key");
-        }
-      } catch (error) {
+        if (stored.outcome !== "conflict") return "stored";
         logger.warn(
-          "A deletion record could not be written to the object store, so the deletion was refused",
+          "Another object is stored under a deletion record's key, so the deletion was refused",
+          { key },
+        );
+        return "refused";
+      } catch (error) {
+        const refused = isObjectStoreRefusal(error);
+        logger.warn(
+          refused
+            ? "The object store refused a deletion record, so the deletion was refused"
+            : "It is not known whether the object store has a deletion record, so the deletion was not made; the next start makes it if the record is there",
           { key, ...(error instanceof Error ? { error } : {}) },
         );
+        if (refused) return "refused";
         throw error;
       } finally {
         clearTimeout(timer);

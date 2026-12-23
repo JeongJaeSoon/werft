@@ -589,7 +589,7 @@ export function createEnforcedPool(
 }
 
 // No transaction waits on anything but its own statements (as audited), but
-// for a deletion of agent memory, whose record is stored within 10 s
+// for a deletion of agent memory, whose record is stored within 4 s
 // (DELETION_RECORD_WRITE_MS). One left idle this long belongs to a holder
 // that has stopped:
 // the server ends that session and its row locks go with it.

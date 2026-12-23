@@ -188,6 +188,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
         write: async (record) => {
           if (storeDown) throw new Error("the object store is down");
           recorded.push(record);
+          return "stored";
         },
         list: async () => [],
         read: async () => "",
@@ -297,7 +298,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
     ]);
   });
 
-  test("an erasure whose record cannot be stored is refused with its reason and changes nothing; asked again, it is made and recorded without the text or the person", async () => {
+  test("an erasure whose record is not known to be stored is refused with its reason and changes nothing; asked again, it is made and recorded without the text or the person", async () => {
     const admin = user("admin", "admin");
     const before = await receipts();
     recorded.length = 0;
@@ -306,7 +307,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
     storeDown = false;
     expect(refused).toMatchObject({
       code: "BACKEND_UNAVAILABLE",
-      details: { reason_code: "deletion_record_not_written" },
+      details: { reason_code: "deletion_record_unconfirmed" },
     });
     expect(await revision(docs.plan, 4)).toEqual({
       body: "# Plan\n- four\n",

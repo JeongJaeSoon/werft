@@ -531,6 +531,7 @@ function EraseRevision({
           error,
           {
             deletion_record_not_written: "agent.memory.held.eraseNotRecorded",
+            deletion_record_unconfirmed: "agent.memory.held.eraseUnconfirmed",
           },
           "agent.manage",
           role,

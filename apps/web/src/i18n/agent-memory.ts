@@ -66,6 +66,8 @@ export const agentMemoryKo = {
   "agent.memory.held.erasedAtRestore": "백업을 복원할 때 다시 지웠습니다",
   "agent.memory.held.eraseNotRecorded":
     "지우지 못했습니다. 내용은 그대로 있습니다. 백업을 복원해도 되살아나지 않게 하는 기록을 저장소에 남기지 못했습니다. 잠시 뒤 다시 누르세요. 계속 실패하면 서버 관리자에게 객체 저장소를 확인해 달라고 하세요.",
+  "agent.memory.held.eraseUnconfirmed":
+    "지웠는지 확인하지 못했습니다. 지금은 내용이 남아 있고, 서버가 다시 시작할 때 지워질 수 있습니다. 바로 지우려면 잠시 뒤 다시 누르세요. 계속 실패하면 서버 관리자에게 객체 저장소를 확인해 달라고 하세요.",
   "agent.memory.reason.folderUnread": "폴더 전체를 읽지 못함",
   "agent.memory.unavailable.title": "아직 이 기록을 볼 수 없습니다",
   "agent.memory.unavailable.body":
@@ -144,6 +146,8 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
     "Text erased again when a backup was restored",
   "agent.memory.held.eraseNotRecorded":
     "The text was not erased and is unchanged. Werft could not write the record that keeps it erased after a backup is restored. Try again in a moment. If it keeps failing, ask your server administrator to check the object store.",
+  "agent.memory.held.eraseUnconfirmed":
+    "Werft could not confirm that the text was erased. It is still there now, and may be erased when the server next starts. To erase it now, try again in a moment. If it keeps failing, ask your server administrator to check the object store.",
   "agent.memory.reason.folderUnread": "The whole folder could not be read",
   "agent.memory.unavailable.title": "This list is not available yet",
   "agent.memory.unavailable.body":
@@ -218,6 +222,8 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.held.erasedAtRestore": "バックアップの復元時に再度消去しました",
   "agent.memory.held.eraseNotRecorded":
     "消去できませんでした。内容はそのまま残っています。バックアップを復元しても元に戻らないようにする記録を、ストレージに保存できませんでした。しばらくしてからもう一度押してください。失敗が続く場合は、サーバー管理者にオブジェクトストレージの確認を依頼してください。",
+  "agent.memory.held.eraseUnconfirmed":
+    "消去できたか確認できませんでした。内容は今は残っていますが、サーバーが次に起動するときに消去されることがあります。すぐに消去するには、しばらくしてからもう一度押してください。失敗が続く場合は、サーバー管理者にオブジェクトストレージの確認を依頼してください。",
   "agent.memory.reason.folderUnread": "フォルダ全体を読み取れなかった",
   "agent.memory.unavailable.title": "この記録はまだ表示できません",
   "agent.memory.unavailable.body":

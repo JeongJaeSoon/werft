@@ -32,11 +32,13 @@ const put = (
 /** The bucket: it outlives every database here, as the real one does. */
 function bucket() {
   const objects = new Map<string, string>();
-  const state = { down: false };
+  const state = { down: false, refusing: false };
   const store: DeletionRecordStore = {
     async write(record) {
       if (state.down) throw new Error("the bucket is away");
+      if (state.refusing) return "refused";
       objects.set(deletionRecordKey(record), JSON.stringify(record));
+      return "stored";
     },
     list: async () => [...objects.keys()].sort(),
     read: async (key) => objects.get(key) as string,
@@ -325,7 +327,7 @@ describe("deletions of agent memory and a database restored from an older backup
     expect(await live.paths(agent.agentId)).toEqual(["moved.md", "purged.md"]);
   });
 
-  test("no deletion happens when its record cannot be stored: the harvest keeps nothing of its turn, the erased text and the purged file stay, and asked again each is done with one record", async () => {
+  test("no deletion happens when its record is refused or not known to be stored, each with its own reason: the harvest keeps nothing of its turn, the erased text and the purged file stay, and asked again each is done with one record", async () => {
     const s3 = bucket();
     const live = await database(migrated, s3.store);
     const agent = await agentOf(live.h);
@@ -349,18 +351,24 @@ describe("deletions of agent memory and a database restored from an older backup
       () => live.erase(agent.agentId, b, 1),
       () => live.memory.purgeFile(purge),
     ];
-    s3.state.down = true;
-    for (const attempt of attempts) {
-      const refused = await attempt().then(
-        () => null,
-        (error: unknown) => error,
-      );
-      expect(refused).toBeInstanceOf(SessionServiceError);
-      expect(refused).toMatchObject({
-        code: "BACKEND_UNAVAILABLE",
-        retry: { afterSeconds: 5 },
-        details: { reason_code: "deletion_record_not_written" },
-      });
+    for (const [fault, reason_code] of [
+      ["down", "deletion_record_unconfirmed"],
+      ["refusing", "deletion_record_not_written"],
+    ] as const) {
+      s3.state[fault] = true;
+      for (const attempt of attempts) {
+        const refused = await attempt().then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(refused).toBeInstanceOf(SessionServiceError);
+        expect(refused).toMatchObject({
+          code: "BACKEND_UNAVAILABLE",
+          retry: { afterSeconds: 5 },
+          details: { reason_code },
+        });
+      }
+      s3.state[fault] = false;
     }
     expect(await live.paths(agent.agentId)).toEqual(["a.md", "b.md"]);
     expect((await live.revisionsOf(b)).map((row) => row.body)).toEqual([
@@ -374,7 +382,6 @@ describe("deletions of agent memory and a database restored from an older backup
         )
       ).rows,
     ).toEqual([{ n: 0 }]);
-    s3.state.down = false;
     for (const attempt of attempts) await attempt();
     expect(await live.paths(agent.agentId)).toEqual(["c.md"]);
     expect(s3.records().map((record) => record.kind)).toEqual([

@@ -332,6 +332,7 @@ integration("a memory harvest on PostgreSQL", () => {
           objects.set(deletionRecordKey(record), JSON.stringify(record));
           stored.resolve();
           await answer.promise;
+          return "stored";
         },
         list: async () => [...objects.keys()],
         read: async (key) => objects.get(key) as string,
