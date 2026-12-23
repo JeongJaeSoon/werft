@@ -12,6 +12,7 @@ import { createPostgresWorkerPendingStore } from "./index.ts";
 import * as schema from "./schema.ts";
 import { events, receipts, turns } from "./schema.ts";
 import { closeSessionAsOperator } from "./sessions/operator-close.ts";
+import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import {
   deliverTurn,
   finalizeTurn,
@@ -74,11 +75,11 @@ integration("operator close on PostgreSQL", () => {
   }
 
   const operatorClose = (sessionId: string) =>
-    closeSessionAsOperator(db, {
-      sessionId,
-      reason: "idle worker holds the node",
-      now: new Date(),
-    });
+    closeSessionAsOperator(
+      db,
+      { sessionId, reason: "idle worker holds the node", now: new Date() },
+      slackOutsideStopNotices,
+    );
 
   test("an idle worker drains and releases, the session closes, and the stream names the operator", async () => {
     const { session, worker } = await idleWorker("idle-worker");

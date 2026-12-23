@@ -610,6 +610,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/github-packages/token",
         "/v1/workspaces/{id}/github-packages/allowlist",
         "/v1/workspaces/{id}/slack/config-token",
+        "/v1/workspaces/{id}/slack/overdue-purges",
         "/v1/workspaces/{id}/slack/apps/{app_id}",
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
