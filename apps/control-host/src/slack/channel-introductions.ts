@@ -180,8 +180,8 @@ export function createChannelIntroductionWakes(deps: {
     const budget = agentWorkBudget(
       await deps.budgets.get(intro.workspaceId, intro.agentId),
     );
-    // No limit at all is an agent no one gave a budget: greeted, no model
-    // asked. A limit that has stopped the agent's work may pass: it waits.
+    // An agent with a budget of 0 is greeted, no model asked. A budget the
+    // month's use has stopped the agent's work at passes: it waits.
     if (budget === "none") return { outcome: "no_budget" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;

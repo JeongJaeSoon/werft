@@ -60,6 +60,7 @@ export function createFakeControlApi(
       options.deleteStatus
         ? refused(options.deleteStatus)
         : Response.json({}, { status: agents.delete(id) ? 200 : 404 }),
+    "PUT /v1/agents/:id/budget-limit": () => Response.json({}),
     "POST /v1/agents/:id/releases": () =>
       options.releaseStatus
         ? refused(options.releaseStatus)
