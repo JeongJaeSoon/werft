@@ -426,12 +426,17 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
   ]);
 });
 
-test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest or where the channel is shared or not known", async () => {
+test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest, to a Slack account linked to no one or where the channel is shared or not known", async () => {
   const { retries, connect, refused, told } = await refusedMentions();
-  const tell = async (kind?: "guest") => {
-    expect(await retries.tell(await refused("budget", kind), "budget")).toBe(
-      "enqueued",
-    );
+  const tell = async (kind?: "guest" | "unlinked") => {
+    const turn = await refused("budget", kind === "guest" ? kind : undefined);
+    if (kind === "unlinked") {
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'slack_user', requester_id = 'U0ASKER' WHERE id = $1",
+        [turn],
+      );
+    }
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
     return (await told()).at(-1);
   };
   const line = (text: string) => ({
@@ -450,6 +455,7 @@ test("a mention refused with too little of the budget left is told so in its thr
     ),
   );
   expect(await tell("guest")).toEqual(noReason);
+  expect(await tell("unlinked")).toEqual(noReason);
   await client.query("UPDATE surface_bindings SET external_shared = true");
   expect(await tell()).toEqual(noReason);
 });
