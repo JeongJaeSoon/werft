@@ -868,6 +868,19 @@ export function createPostgresSlackOutboxStore(
         ) {
           return "link_closed";
         }
+        // A turn deleted with its conversation's records since it was read
+        // has nothing more to say. Locked, so a delete under way is waited
+        // for, and one that comes later sees this row.
+        if (
+          input.conversationTurnId != null &&
+          rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_turns
+              WHERE id = ${input.conversationTurnId}::uuid FOR KEY SHARE`),
+          ).length === 0
+        ) {
+          return "duplicate";
+        }
         // A row of no session (an input's mirror) keeps its sources as given.
         const sources =
           input.sources == null

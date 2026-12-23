@@ -106,7 +106,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | [Admin delete](#대화-기록의-관리자-삭제) (keeps web input rows) | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, [Admin delete](#대화-기록의-관리자-삭제) | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
-| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
+| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge, [Admin delete](#대화-기록의-관리자-삭제) (posts of conversation turns) | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced) | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
@@ -139,7 +139,7 @@ If settings cannot be read, reconciler skips cleanup and the purge job exits `1`
 <a id="대화-기록의-관리자-삭제" />
 ## Admin delete of conversation records
 
-Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). Preview counts with `--dry-run` first.
+Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. Preview counts with `--dry-run` first.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
@@ -147,6 +147,8 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 ```
 
 Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`. Sessions, input text, checkpoints, receipts, and web-input rows remain; sessions sourced from deleted records stop with `admin_deleted` (`SOURCE_DELETED`). `--by` must name an active workspace admin; completion writes audit receipt `delete_conversation_records` and prints JSON (exit `0` ok, `1` error, `2` usage, `3` not found, `4` refused). If the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) cannot be written to the object store, nothing is deleted and it exits `4` (`deletion_record_not_written`). It also exits `4` (`deletion_record_unconfirmed`) when no answer came and the record may have been written. If it was written, the deletion is made the next time the API starts.
+
+Messages already in Slack stay, and so do the outbox rows of the replies a session posted in its thread. The turn of a routine run that has not started its work also stays, so run the same command again once it has. The same command can be run any number of times: it deletes what is there at the time within the scope above, or ends with `unchanged` when there is nothing.
 
 ## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
 

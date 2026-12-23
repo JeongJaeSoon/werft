@@ -1164,6 +1164,8 @@ export interface SurfaceOutboxStore {
   /** Absent in stores without the card settle columns. */
   cards?: SurfaceCardSettleStore;
   /**
+   * `duplicate`: a row with its key is there, or the conversation turn it is
+   * of was deleted; nothing is written.
    * `link_closed`: the entry's link is closed, and the entry is not the
    * notice that one of that link's own rows went uncertain.
    * `whileHome`: insert only while that binding is the agent's live home

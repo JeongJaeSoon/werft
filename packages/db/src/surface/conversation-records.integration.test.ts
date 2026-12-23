@@ -283,6 +283,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
         summaryLines: 1,
         buffered: 1,
         turns: 0,
+        posts: 0,
         marked: 1,
       },
       sessionsStopped: [holder.sessionId],
@@ -346,6 +347,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
           summary_lines: 1,
           buffered: 1,
           turns: 0,
+          posts: 0,
           marked: 1,
           by: "operator_cli",
         },
@@ -365,6 +367,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
         summaryLines: 0,
         buffered: 0,
         turns: 0,
+        posts: 0,
         marked: 0,
       },
       sessionsStopped: [],
@@ -471,6 +474,85 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       },
     });
     expect((await recordsLeft(place)).buffered).toBe(0);
+  }, 30_000);
+
+  test("waits for a send that holds the post, holding no message the send still asks for", async () => {
+    const place = await channel();
+    const held = await buffered(place);
+    const installation = randomUUID();
+    const app = randomUUID();
+    const post = randomUUID();
+    await pool.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0SEND', $3)",
+      [installation, workspaceId, TEAM],
+    );
+    await pool.query(
+      "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', 'A0SEND', 'client', $3)",
+      [app, workspaceId, agentId],
+    );
+    await pool.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, conversation_turn_id)
+       VALUES ($1, $2, $3, $4, $5, 'conversation_reply', $6, $7, '{"text":"answer"}', $8, $9)`,
+      [
+        post,
+        workspaceId,
+        agentId,
+        app,
+        installation,
+        place.channelId,
+        held.ts,
+        `conversation_reply:${post}`,
+        randomUUID(),
+      ],
+    );
+    // As a send does: its row, then the marks of the messages it is from.
+    const send = await pool.connect();
+    const pid = (await send.query("SELECT pg_backend_pid() AS pid")).rows[0]
+      .pid;
+    await send.query("BEGIN");
+    await send.query("SELECT 1 FROM slack_outbox WHERE id = $1 FOR UPDATE", [
+      post,
+    ]);
+    const deleting = deleteConversationRecords(db, {
+      conversationId: idOf(place.conversationId),
+      by: adminEmail,
+    });
+    while (
+      (await count(
+        "SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        [pid],
+      )) === 0
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    // Shorter than deadlock_timeout: a mark the delete held would not come.
+    await send.query("SET LOCAL lock_timeout = '200ms'");
+    const mark = await drizzle(send, { schema })
+      .execute(
+        lockSlackSourceMark({
+          workspaceId,
+          teamId: TEAM,
+          channelId: place.channelId,
+          ts: held.ts,
+        }),
+      )
+      .then(
+        () => "locked",
+        () => "refused",
+      );
+    await send.query(mark === "locked" ? "COMMIT" : "ROLLBACK");
+    send.release();
+
+    expect(mark).toBe("locked");
+    expect(await deleting).toMatchObject({
+      outcome: "deleted",
+      counts: { buffered: 1, turns: 0, posts: 1, marked: 1 },
+    });
+    expect(
+      await count("SELECT count(*) AS n FROM slack_outbox WHERE id = $1", [
+        post,
+      ]),
+    ).toBe(0);
   }, 30_000);
 
   test("a dry run counts and changes nothing", async () => {
