@@ -746,10 +746,10 @@ describe("a provider that refuses", () => {
     });
   };
   /** The agent's settings name another connection and model since. */
-  const agentMoved = () =>
+  const agentMoved = (of = world) =>
     activatedRelease(
       db,
-      world.releaseId,
+      of.releaseId,
       { model: OTHER.model },
       { connectionId: OTHER.connectionId },
     );
@@ -783,15 +783,22 @@ describe("a provider that refuses", () => {
     expect((await waitOf(id)).endReason).toBe("expired");
   });
 
+  test("another session's refused connection holds only that one's wake", async () => {
+    const other = await waitWorld(db);
+    await agentMoved(other);
+    for (const at of [world, other]) await read(await armedWait(db, at));
+    await refuses(OTHER.connectionId);
+    expect((await wake()).woken).toBe(1);
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+    expect(await turnsOf(db, other.sessionId)).toHaveLength(1);
+  });
+
   /** Only a refusal of exactly what the next turn calls holds the wake. */
   const callsOnly = async (called: Call, not: Call) => {
     const id = await armedWait(db, world);
     await read(id);
-    for (const refusal of [
-      [called.connectionId],
-      [called.connectionId, called.model],
-    ] as const) {
-      await refuses(...refusal);
+    for (const model of [undefined, called.model]) {
+      await refuses(called.connectionId, model);
       expect((await wake()).woken).toBe(0);
       await db.delete(providerRefusals);
     }
