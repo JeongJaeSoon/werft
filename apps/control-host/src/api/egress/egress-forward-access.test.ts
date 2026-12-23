@@ -394,6 +394,46 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     expect(await open()).toMatchObject({ decision: "deny" });
   });
 
+  test("[보안] a token not yet bound, expired or of another purpose turns no stand-in into a key", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    const { standIn } = await connected(sessionId, secretKey);
+    const serve = listener(recordingLogger().logger, secretKey);
+    const request = post.bind(null, "/connection-request", {
+      token: WORKER_TOKEN,
+      host: "keys.example.com",
+      port: 443,
+      client: "10.0.3.2",
+      methods: ["GET"],
+      path: "/",
+      raw_path: "/",
+      recorded_path: "/",
+      headers: { authorization: `Bearer ${standIn}` },
+    });
+    const answer = async () => (await serve(request())).json();
+    expect(await answer()).toMatchObject({ decision: "allow" });
+    const held = {
+      binding: "10.0.3.2",
+      expiresAt: new Date(Date.now() + 60_000),
+      purpose: "egress_report" as const,
+    };
+    const token = eq(workerCredentials.tokenHash, hashToken(WORKER_TOKEN));
+    for (const changed of [
+      // What a claim leaves until the worker's own bind.
+      { binding: "start_bind_pending" },
+      { expiresAt: new Date(0) },
+      { purpose: "packages" as const },
+    ]) {
+      await db.update(workerCredentials).set(changed).where(token);
+      expect(await answer()).toEqual({ decision: "deny", reason: "stale" });
+      await db.update(workerCredentials).set(held).where(token);
+    }
+    expect(await db.select().from(egressRequests)).toHaveLength(1);
+  });
+
   test("a channel heard too long ago is asked about again before its key goes out", async () => {
     const secretKey = SecretKey.fromHex(
       randomBytes(32).toString("hex"),
