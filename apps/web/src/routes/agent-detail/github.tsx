@@ -32,6 +32,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  formatSettingLabel,
   Input,
   IntegrationHeader,
   Link,
@@ -266,7 +267,9 @@ function ReceiptRow({
       ? t(`agentGitHub.refusalNext.${result.reason_code}`)
       : null,
     release
-      ? t("agentGitHub.activity.release", { release: release.label })
+      ? t("agentGitHub.activity.release", {
+          release: formatSettingLabel(release.label, locale),
+        })
       : null,
     receipt.operation === "set_agent_github"
       ? t("agentGitHub.activity.byAdmin")

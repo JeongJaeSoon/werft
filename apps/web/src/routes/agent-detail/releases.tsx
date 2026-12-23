@@ -7,6 +7,7 @@ import {
   Badge,
   ConfirmDialog,
   EmptyState,
+  formatSettingLabel,
   RelativeTime,
   RowAction,
   Section,
@@ -286,9 +287,10 @@ export function Releases({
                   const item = entry.item;
                   const active = item.id === detail.agent.active_release_id;
                   // `??`: an API from before the label omits it mid-rollout.
-                  const name = item.label ?? item.created_at;
-                  // A narrow cell breaks between the date and the time, not inside.
-                  const [day, time] = name.split("_");
+                  const name = formatSettingLabel(
+                    item.label ?? item.created_at,
+                    locale,
+                  );
                   const label = t("agent.releaseLabel", {
                     release: name,
                     connection: item.connection_id,
@@ -355,14 +357,7 @@ export function Releases({
                             weight="medium"
                             className="tabular-nums wrap-anywhere"
                           >
-                            {time === undefined ? (
-                              name
-                            ) : (
-                              <>
-                                {day}_<wbr />
-                                {time}
-                              </>
-                            )}
+                            {name}
                           </Text>
                           {changes}
                           <InstructionsNote release={item} />
@@ -442,14 +437,16 @@ function RollbackConfirm({
   readonly onClose: () => void;
   readonly onActivate: (release: AgentRelease) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <ConfirmDialog
       open={release !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("agent.rollback.title", { release: release?.label ?? "" })}
+      title={t("agent.rollback.title", {
+        release: formatSettingLabel(release?.label ?? "", locale),
+      })}
       consequence={
         <RollbackConsequence
           t={t}

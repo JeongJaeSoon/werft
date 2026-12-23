@@ -3,6 +3,7 @@ import { isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import {
   Badge,
+  formatSettingLabel,
   Link,
   NativeSelect,
   NativeSelectOption,
@@ -70,7 +71,7 @@ function InstructionsLine({
   readonly newer: boolean;
   readonly headRefusal: unknown;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const snapshot = release?.instructions_snapshot;
   const lines: string[] = [];
   if (!release) lines.push(t("slack.judgments.noRelease"));
@@ -81,7 +82,7 @@ function InstructionsLine({
     lines.push(t("agent.releases.instructionsReadFailed"));
   else {
     const vars = {
-      release: release.label,
+      release: formatSettingLabel(release.label, locale),
       commit: snapshot.commit.slice(0, 7),
     };
     lines.push(

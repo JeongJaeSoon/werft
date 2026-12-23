@@ -3956,7 +3956,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(recent.textContent).toContain("끼어들기");
     expect(recent.textContent).toContain("에이전트가 필요함");
     expect(document.body.textContent).toContain(
-      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 10월 11일 10:01, commit abcdef0",
     );
   });
 
@@ -4631,7 +4631,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
         ).toBe(true),
       );
       expect(document.body.textContent).toContain(
-        "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
+        "M1 지침: 설정 10월 11일 10:01, commit abcdef0",
       );
       expect(screen.queryByText(NEWER)).toBeNull();
     });
@@ -4700,7 +4700,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     await waitFor(() => expect(heads()).toBe(2));
     await waitFor(() => expect(screen.queryByText(NEWER)).toBeNull());
     expect(document.body.textContent).toContain(
-      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 10월 11일 10:01, commit abcdef0",
     );
   });
 

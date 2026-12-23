@@ -33,6 +33,7 @@ const { act, render, renderAt, screen, waitFor, within } = await appHarness();
 // it, and its dialogs then never reach the page.
 const { agentRefusal } = await import("../components/agent-refusal.ts");
 const { translate } = await import("../i18n/i18n.tsx");
+const { formatSettingLabel } = await import("@werft-ai/ui");
 const { createBrowserHistory } = await import("@tanstack/react-router");
 const { App } = await import("../app.tsx");
 const { createServices } = await import("../services.tsx");
@@ -3485,12 +3486,13 @@ describe("게시 전 에이전트", () => {
       "false",
       "true",
     ]);
-    expect(rows[0]?.textContent).toContain(second?.label ?? "missing");
-    // A narrow cell breaks between the date and the time.
-    expect(
-      rows[0]?.querySelector("wbr")?.previousSibling?.textContent,
-    ).toEndWith("_");
-    expect(tab.textContent).not.toContain(unused?.label ?? "missing");
+    const savedAt = formatSettingLabel(second?.label ?? "missing");
+    // Named by when it was saved, never by the server's name for it.
+    expect(rows[0]?.textContent).toContain(savedAt);
+    expect(tab.textContent).not.toContain(second?.label ?? "missing");
+    expect(tab.textContent).not.toContain(
+      formatSettingLabel(unused?.label ?? "missing"),
+    );
     expect(
       within(tab).getByRole("columnheader", { name: "저장 시각" }),
     ).toBeDefined();
@@ -3503,13 +3505,13 @@ describe("게시 전 에이전트", () => {
     expect(actions(rows[1])).toEqual([]);
     await user.click(
       within(rows[0] as HTMLElement).getByRole("button", {
-        name: `${second?.label} · ${CONNECTION}의 설정으로 되돌리기`,
+        name: `${savedAt} · ${CONNECTION}의 설정으로 되돌리기`,
       }),
     );
     const confirm = await screen.findByRole("dialog");
     expect(
       within(confirm).getByRole("heading", {
-        name: `${second?.label}의 설정으로 되돌릴까요?`,
+        name: `${savedAt}의 설정으로 되돌릴까요?`,
       }),
     ).toBeDefined();
     expect(
@@ -4054,7 +4056,7 @@ describe("에이전트 상세", () => {
     const table = await screen.findByRole("table");
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(table.textContent).not.toContain("2026-10-11_10:05:00");
+    expect(table.textContent).not.toContain("10월 11일 10:05");
     expect(table.textContent).not.toContain("쓴 적 없음");
   });
 
@@ -4384,7 +4386,7 @@ describe("에이전트 상세", () => {
       }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: `${newer.label}에서 바뀐 것`,
+      name: `${formatSettingLabel(newer.label)}에서 바뀐 것`,
     });
     const repositories = within(dialog).getByRole("region", {
       name: "허용 저장소",
@@ -4394,7 +4396,9 @@ describe("에이전트 상세", () => {
     expect(within(secrets).getAllByText("변경됨")).toHaveLength(1);
     for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME"])
       expect(dialog.textContent).not.toContain(value);
-    expect(dialog.textContent).toContain(`직전 설정 ${older.label}와 비교`);
+    expect(dialog.textContent).toContain(
+      `직전 설정 ${formatSettingLabel(older.label)}와 비교`,
+    );
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
@@ -4464,7 +4468,7 @@ describe("두 탭 동시 되돌리기", () => {
     await releasedTwice(server);
     const [first, second] = server.releases;
     // The fake server makes its releases a minute apart from 10:00 in Seoul.
-    const label = (no: number) => `2026-10-11_10:0${no - 1}:00 · ${CONNECTION}`;
+    const label = (no: number) => `10월 11일 10:0${no - 1} · ${CONNECTION}`;
     const rollbackTo = (no: number) => ({
       name: `${label(no)}의 설정으로 되돌리기`,
     });
