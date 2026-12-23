@@ -169,6 +169,7 @@ function wired() {
     gate,
     store: {
       channelBinding: async () => state.binding,
+      markInternalRead: async () => true,
       recordRepositoryRead: async (_turnId, place) => {
         places.push(place);
         return "recorded";
@@ -388,7 +389,13 @@ describe("wireConversationReads", () => {
         true,
       );
       topicSessionChecks.ended(turnId, true);
-      last = { turnId, ended: true, sources: [], overflow: false };
+      last = {
+        turnId,
+        ended: true,
+        sources: [],
+        overflow: false,
+        readInternal: false,
+      };
       return {
         started: out.fresh_input.text,
         notice: out.instructions_notice?.split("\n\n")[1],

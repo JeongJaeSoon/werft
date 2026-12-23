@@ -474,7 +474,13 @@ describe("topic turn fragments", () => {
         async previousTurn() {
           return last === null
             ? null
-            : { turnId: last, ended: true, sources: [], overflow: false };
+            : {
+                turnId: last,
+                ended: true,
+                sources: [],
+                overflow: false,
+                readInternal: false,
+              };
         },
       },
       instructions: () => Promise.resolve(""),

@@ -263,6 +263,12 @@ export function createConversationReadTools(deps: {
     }
   }
 
+  async function internalRead(turn: ConversationToolTurn): Promise<void> {
+    if (!(await deps.store.markInternalRead(turn.turnId))) {
+      throw new ReadAfterTurnEnded();
+    }
+  }
+
   async function readThread(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
@@ -356,6 +362,7 @@ export function createConversationReadTools(deps: {
       dropLast,
     );
     const kept = (JSON.parse(text) as { lines: unknown[] }).lines.length;
+    await internalRead(turn);
     await sourcesRead(
       turn,
       lines.slice(0, kept).flatMap((line) => line.sources),
@@ -366,9 +373,10 @@ export function createConversationReadTools(deps: {
   async function readTurns(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
+    const internal = (await deps.contexts.sharing(turn)) === "internal";
     const records = await deps.store.endedTurns({
       turn,
-      topicOnly: (await deps.contexts.sharing(turn)) !== "internal",
+      topicOnly: !internal,
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
     const text = fittedReadResult(
@@ -384,6 +392,7 @@ export function createConversationReadTools(deps: {
       dropLast,
     );
     const kept = (JSON.parse(text) as { turns: unknown[] }).turns.length;
+    if (internal) await internalRead(turn);
     await sourcesRead(
       turn,
       records.slice(0, kept).flatMap((record) => record.sources),

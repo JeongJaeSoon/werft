@@ -108,6 +108,8 @@ export type ConversationTopicTurn = {
   sources: SourceKey[];
   /** More than the set holds: what the turn held is not known whole. */
   overflow: boolean;
+  /** A tool of it read what only an internal channel's turn is given. */
+  readInternal: boolean;
 };
 
 /**
@@ -194,6 +196,11 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId,
     keys: readonly SourceKey[],
   ): Promise<boolean>;
+  /**
+   * Keeps that a tool read what only an internal channel's turn is given,
+   * before it is handed on; false when the turn is no longer running.
+   */
+  markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
   /** The places among `places` Slack or an admin deleted. */
   deletedAmong(
     workspaceId: string,

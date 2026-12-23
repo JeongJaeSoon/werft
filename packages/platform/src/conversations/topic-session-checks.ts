@@ -170,6 +170,8 @@ export function createTopicSessionChecks(deps: {
       ) {
         return null;
       }
+      // The channel may have been judged internal only while that turn ran.
+      entry.internal ||= before.readInternal;
       const merged = mergeSources([entry.keys, before.sources]);
       if (merged.overflow) return null;
       const deleted = await deps.contexts.anyDeleted(

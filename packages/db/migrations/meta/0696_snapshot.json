@@ -1,5 +1,5 @@
 {
-  "id": "76e27659-975c-4b2c-90e7-6887a491c4c3",
+  "id": "bdca9a8b-e23e-45b1-a92b-cabd31abaf00",
   "prevId": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
   "version": "7",
   "dialect": "postgresql",
@@ -8354,6 +8354,13 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'{}'::text[]"
+        },
+        "read_internal": {
+          "name": "read_internal",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "repository_reads_closed_at": {
           "name": "repository_reads_closed_at",

@@ -556,6 +556,8 @@ describe("the read tools' store on PostgreSQL", () => {
       // sources of a read admitted before it.
       expect(await admit(turn)).toEqual({ outcome: "not_holder" });
       expect(await store().addDirectSources(turn.turnId, [read])).toBe(false);
+      expect(await store().markInternalRead(turn.turnId)).toBe(false);
+      expect((await permitOf(turn.turnId))?.readInternal).toBe(false);
       const live = (await permitOf(turn.turnId))?.expiresAt.getTime() ?? 0;
       expect(live).toBeGreaterThan(Date.now());
       // Whatever its runtime reports of a decision, the end leaves the record.
@@ -1593,7 +1595,12 @@ describe("the read tools' store on PostgreSQL", () => {
       ended: false,
       sources: [read],
       overflow: false,
+      readInternal: false,
     });
+    expect(await store_.markInternalRead(first.turnId)).toBe(true);
+    expect(
+      (await store_.previousTurn({ ...ask, turnId: second }))?.readInternal,
+    ).toBe(true);
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })

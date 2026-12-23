@@ -444,6 +444,18 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
+    async markInternalRead(turnId) {
+      const marked = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_turn_permits p SET read_internal = true
+          FROM conversation_turns ct
+          WHERE p.turn_id = ${turnId}::uuid AND ct.id = p.turn_id
+            AND ct.state = 'running'
+          RETURNING p.turn_id`),
+      );
+      return marked.length > 0;
+    },
+
     async deletedAmong(workspaceId, places) {
       if (places.length === 0) return [];
       // No mark lock: a read that misses a delete under way withholds the
@@ -638,9 +650,14 @@ export function createPostgresConversationReadToolStore(
         id: ConversationTurnId;
         ended_at: Date | string | null;
         sources: unknown;
+        read_internal: boolean;
       }>(
         await db.execute(sql`
-          SELECT id, ended_at, sources FROM conversation_turns
+          SELECT id, ended_at, sources,
+            EXISTS (SELECT 1 FROM conversation_turn_permits p
+              WHERE p.turn_id = conversation_turns.id
+                AND p.read_internal) AS read_internal
+          FROM conversation_turns
           WHERE topic_id = ${topicId}::uuid
             AND workspace_id = ${workspaceId}::uuid
             AND origin = 'm2'
@@ -655,6 +672,7 @@ export function createPostgresConversationReadToolStore(
         ended: row.ended_at !== null,
         sources: [...set.direct, ...set.inherited],
         overflow: set.overflow,
+        readInternal: row.read_internal,
       };
     },
 

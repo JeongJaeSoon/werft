@@ -86,6 +86,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
     running: true,
+    marks: true as boolean | Error,
     recorded: { outcome: "recorded", state: "decided" } as Awaited<
       ReturnType<ConversationReadToolStore["recordDecision"]>
     >,
@@ -104,6 +105,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
+    marked: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
     decisions: [] as unknown[],
@@ -130,6 +132,11 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async addDirectSources(_turnId, keys) {
       seen.added.push([...keys]);
       return state.running;
+    },
+    async markInternalRead(turnId) {
+      seen.marked.push(turnId);
+      if (state.marks instanceof Error) throw state.marks;
+      return state.marks;
     },
     async deletedAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
@@ -642,6 +649,20 @@ describe("createConversationReadTools", () => {
           ? ["this thread", "another thread"]
           : ["this thread"],
       );
+      if (sharing !== "internal") expect(s.seen.marked).toEqual([]);
+    },
+  );
+
+  test.each(["read_channel_summary", "read_turns"] as const)(
+    "%s in an internal channel is kept on its turn as an internal read, and hands on nothing when that is not kept",
+    async (tool) => {
+      const s = setup();
+      expect((await s.call(tool)).outcome).toBe("read");
+      expect(s.seen.marked).toEqual([s.turn.turnId]);
+      s.state.marks = false;
+      expect(await s.call(tool)).toEqual({ outcome: "not_holder" });
+      s.state.marks = new Error("database down");
+      await expect(s.call(tool)).rejects.toThrow("database down");
     },
   );
 
