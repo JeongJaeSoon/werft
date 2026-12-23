@@ -171,7 +171,7 @@ import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { slackTurnNoteColumns } from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
-import { channelLeft } from "./slack-channel-left.ts";
+import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
   channelNoticeCurrent,
   channelNoticeListening,
@@ -265,33 +265,6 @@ const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
-
-// Only the notice that a channel waits for approval (a `notice` of no
-// session) may go to a channel whose binding waits, or was rejected and has no live binding since. A
-// channel the bot left takes nothing at all, a notice included: the bot is
-// not in it.
-const channelNotWaiting = (row: SQL) => sql`(
-  NOT ${channelLeft(sql`${row}.installation_id`, sql`${row}.channel_id`)}
-  -- An emergency stop's line, and a publish notice (it only tells; approval
-  -- is for answering), go to a waiting channel too, never to one the bot left.
-  AND ((${row}.kind = 'notice' AND ${row}.session_id IS NULL)
-    OR ${row}.kind IN ('emergency_stop_notice', 'publish_notice') OR NOT EXISTS (
-    SELECT 1 FROM surface_bindings b
-    WHERE b.installation_id = ${row}.installation_id
-      AND b.external_surface_id = ${row}.channel_id
-      AND (
-        (b.status = 'pending_approval' AND b.revoked_at IS NULL)
-        OR (b.status = 'revoked' AND b.approved_at IS NULL
-            AND b.surface_kind = 'private_channel')
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM surface_bindings r
-        WHERE r.installation_id = b.installation_id
-          AND r.external_surface_id = b.external_surface_id
-          AND r.status = 'ready' AND r.revoked_at IS NULL
-      )
-  ))
-)`;
 
 // Where a row may still go: an installation not revoked, for a session's row
 // the link it names (a row from before the column: its session's link in its
