@@ -31,7 +31,7 @@ function stopped(over: Partial<StoppedWait> = {}): StoppedWait {
 
 const detail = async () => {
   await screen.findByRole("table");
-  return screen.findByRole("complementary", { name: "요청 상세" });
+  return screen.findByRole("complementary", { name: "상세" });
 };
 
 beforeEach(() => setSystemTime(new Date("2026-12-07T09:00:00.000Z")));
