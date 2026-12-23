@@ -146,12 +146,6 @@ const endLastTurn = async (
     reason ?? null,
   );
 
-/** The asker writes in the session and the turn ends. */
-async function askerWrites() {
-  await sendInput(db, world.asker, world.sessionId, "carry on");
-  await endLastTurn("completed");
-}
-
 /** The woken turn arms the wait again and ends. */
 async function armedAgain(id: WaitId) {
   const { sequence } = await lastTurn();
@@ -1017,10 +1011,24 @@ describe("who and where", () => {
         .update(sessions)
         .set({ takeoverRequiredAt: null })
         .where(eq(sessions.id, world.sessionId));
-      await askerWrites();
+      await sendInput(db, world.asker, world.sessionId, "carry on");
+      expect(await wake()).toEqual(NOTHING);
+      await endLastTurn("completed");
       expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
     },
   );
+
+  test("a turn that waits for a person's answer holds the wait until it is answered", async () => {
+    const id = await armedWait(db, world);
+    await read(id);
+    await sendInput(db, world.asker, world.sessionId, "do this");
+    await endLastTurn("needs_input");
+    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
+    expect((await waitOf(id)).heldReason).toBe("work_stopped");
+    expect(await wake()).toEqual(NOTHING);
+    await endLastTurn("completed");
+    expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
+  });
 
   test("a woken turn taken back or cut off holds the wait", async () => {
     for (const status of [

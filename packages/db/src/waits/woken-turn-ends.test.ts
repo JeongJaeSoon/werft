@@ -62,12 +62,12 @@ const wake = () =>
     throw error;
   });
 
-/** The wait's checks have passed: nothing of them says stop. */
-async function readPassed(id: WaitId) {
+/** The wait's checks finished; where none failed, nothing of them says stop. */
+async function readPassed(id: WaitId, failed: readonly string[] = []) {
   await waitDue(db, id);
   const store = createPostgresWaitReadStore(db);
   const due = await store.claimDue({ limit: 10, leaseMs: 120_000 });
-  for (const wait of due) await store.record(wait, checksSeen());
+  for (const wait of due) await store.record(wait, checksSeen(failed));
 }
 
 const waitOf = async (id: WaitId) => {
@@ -119,11 +119,15 @@ const askerLeaves = () =>
     );
 
 /** Wakes over and over, each woken turn ending as `ends` has it. */
-async function rounds(id: WaitId, ends: (round: number) => Promise<unknown>) {
+async function rounds(
+  id: WaitId,
+  ends: (round: number) => Promise<unknown>,
+  failed: (round: number) => readonly string[] = () => [],
+) {
   let woken = 0;
   for (let round = 0; round < 8; round += 1) {
     if ((await waitOf(id)).state !== "waiting") break;
-    await readPassed(id);
+    await readPassed(id, failed(round));
     if ((await wake()).woken === 0) break;
     woken += 1;
     await ends(round);
@@ -272,6 +276,17 @@ describe("how often a woken turn that does nothing is woken again", () => {
     expect((await wake()).woken).toBe(0);
     expect(await standsAt(id)).toEqual(stands);
     expect(await turnsOf(db, world.sessionId)).toHaveLength(1 + times);
+  });
+
+  test("the checks failing in a new way each time do not hide it", async () => {
+    const id = await armedWait(db, world);
+    const woken = await rounds(
+      id,
+      () => end("failed", "engine_crashed"),
+      (round) => [`check ${round}`],
+    );
+    expect(woken).toBe(3);
+    expect(await standsAt(id)).toEqual(["held", "same_failure"]);
   });
 
   test("a turn that did its work and armed the wait again starts the count over", async () => {
