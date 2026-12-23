@@ -17,15 +17,16 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  type GridTableColumnAlign,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   PageBreadcrumb,
   PageBreadcrumbLink,
   RowAction,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   TableTime,
   Text,
   Textarea,
@@ -37,20 +38,13 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 // The contract's; the web takes contracts as types only, so a test pins it.
 export const REVOKE_REASON_MAX = 1000;
-
-const COLUMNS = "minmax(0,1fr) max-content max-content max-content";
-const ALIGN: readonly GridTableColumnAlign[] = [
-  "start",
-  "start",
-  "start",
-  "action",
-];
 
 /** The revoke was turned down, so the key is as it was. */
 const refused = (error: ApiError) =>
@@ -128,61 +122,80 @@ function MemberKeys() {
           {items.length === 0 ? (
             <EmptyState className="w-full" title={t("members.keys.empty")} />
           ) : (
-            <GridTable
-              aria-label={t("members.keys.title")}
-              columns={COLUMNS}
-              align={ALIGN}
-              narrowAt={640}
-              narrowCards={true}
-              framed={true}
-            >
-              <GridTableHeader>
-                <GridTableColumnHeader>
-                  {t("members.keys.column.name")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("members.keys.column.created")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("members.keys.column.lastUsed")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("members.column.actions")}
-                </GridTableColumnHeader>
-              </GridTableHeader>
-              {items.map((key) => (
-                <GridTableRow key={key.id} data-key-id={key.id}>
-                  <GridTableCell className="min-w-0">
-                    <Text
-                      as="span"
-                      weight="medium"
-                      className="[overflow-wrap:anywhere]"
+            <TableContainer label={t("members.keys.title")} framed>
+              <Table aria-label={t("members.keys.title")} stackOnPhone>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col" ratio={1}>
+                      {t("members.keys.column.name")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0} variant="nowrap">
+                      {t("members.keys.column.created")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0} variant="nowrap">
+                      {t("members.keys.column.lastUsed")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0} variant="actions">
+                      <span className="sr-only">
+                        {t("members.column.actions")}
+                      </span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((key) => (
+                    <TableRow
+                      key={key.id}
+                      data-key-id={key.id}
+                      className={PHONE_ROW}
                     >
-                      {nameOf(key)}
-                    </Text>
-                  </GridTableCell>
-                  <GridTableCell cardLabel={t("members.keys.column.created")}>
-                    <TableTime value={key.created_at} locale={locale} />
-                  </GridTableCell>
-                  <GridTableCell cardLabel={t("members.keys.column.lastUsed")}>
-                    {key.last_used_at === null ? (
-                      t("members.keys.neverUsed")
-                    ) : (
-                      <TableTime value={key.last_used_at} locale={locale} />
-                    )}
-                  </GridTableCell>
-                  <GridTableCell raised={true}>
-                    <RowAction
-                      variant="danger"
-                      aria-label={t("apiKeys.revokeFor", { key: nameOf(key) })}
-                      onClick={() => setRevoking(key)}
-                    >
-                      {t("apiKeys.revoke")}
-                    </RowAction>
-                  </GridTableCell>
-                </GridTableRow>
-              ))}
-            </GridTable>
+                      <TableCell
+                        className={`${PHONE_LINE} whitespace-normal wrap-anywhere`}
+                      >
+                        <Text as="span" weight="medium">
+                          {nameOf(key)}
+                        </Text>
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="nowrap"
+                        className={PHONE_LINE}
+                        data-label={t("members.keys.column.created")}
+                      >
+                        <TableTime value={key.created_at} locale={locale} />
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="nowrap"
+                        className={PHONE_LINE}
+                        data-label={t("members.keys.column.lastUsed")}
+                      >
+                        {key.last_used_at === null ? (
+                          t("members.keys.neverUsed")
+                        ) : (
+                          <TableTime value={key.last_used_at} locale={locale} />
+                        )}
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="actions"
+                        className={`${PHONE_LINE} max-md:text-left`}
+                      >
+                        <RowAction
+                          variant="danger"
+                          aria-label={t("apiKeys.revokeFor", {
+                            key: nameOf(key),
+                          })}
+                          onClick={() => setRevoking(key)}
+                        >
+                          {t("apiKeys.revoke")}
+                        </RowAction>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           )}
           <PagedListFooter list={keys} />
         </div>

@@ -84,7 +84,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     );
     expect(list.getAttribute("data-slot")).toBe("table");
     expect(list.querySelectorAll("[data-slot=table-head]").length).toBe(6);
-    expect(list.querySelectorAll("[data-slot=table-row]").length).toBe(2);
+    expect(list.querySelectorAll("tbody [data-slot=table-row]").length).toBe(2);
     expect(second.textContent).toContain(
       "매주 월, 금 18:30 (America/New_York)",
     );
@@ -119,22 +119,13 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     });
     const list = await table();
     const [row] = (await bodyRows(list, 1)) as [HTMLElement];
+    // A stacked table hides every cell but the first, unless it is kept.
+    expect(list.hasAttribute("data-stack")).toBe(true);
     const [name, ...rest] = within(row).getAllByRole("cell");
-    expect(rest.map((cell) => cell.hasAttribute("data-hide-narrow"))).toEqual([
-      true,
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(name?.hasAttribute("data-hide-narrow")).toBe(false);
-    expect(name?.textContent).toContain("켜짐");
-    expect(name?.textContent).toContain("평일 09:00 (Asia/Seoul)");
-    expect(
-      within(list)
-        .getAllByRole("columnheader")
-        .map((header) => header.hasAttribute("data-hide-narrow")),
-    ).toEqual([false, true, true, true, true, true]);
+    expect(rest.filter((cell) => cell.hasAttribute("data-keep"))).toEqual([]);
+    const summary = name?.querySelector("[data-slot=table-summary]");
+    expect(summary?.textContent).toContain("켜짐");
+    expect(summary?.textContent).toContain("평일 09:00 (Asia/Seoul)");
   });
 
   test("a row is one link to the routine's page and holds no button, so Enter on it opens the page", async () => {
@@ -185,6 +176,33 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         .getByRole("link", { name: "정해진 시간 실행" })
         .getAttribute("href"),
     ).toBe(`/agents/${AGENT_ID}?tab=routines`);
+  });
+
+  test("a click outside the link opens the routine too, a modified one stays", async () => {
+    const line = routine();
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([line]),
+      [`GET ${routinePath(line.id)}`]: () => detailOf(line),
+    });
+    const [row] = (await bodyRows(await table(), 1)) as [HTMLElement];
+    const [, cell] = within(row).getAllByRole("cell") as HTMLElement[];
+    const user = await setupUser();
+    for (const key of ["Meta", "Control", "Shift"]) {
+      await user.keyboard(`{${key}>}`);
+      await user.click(cell as HTMLElement);
+      await user.keyboard(`{/${key}}`);
+    }
+    // The page change is not immediate; give a wrong one time to show.
+    await Bun.sleep(100);
+    expect(
+      screen.queryByRole("table", { name: "정해진 시간 실행" }),
+    ).not.toBeNull();
+    await user.click(cell as HTMLElement);
+    expect(
+      await screen.findByRole("heading", { name: "어제 실패한 배포" }),
+    ).toBeDefined();
   });
 
   test("an agent with none says so, and tells a reader who makes them", async () => {

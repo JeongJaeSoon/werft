@@ -36,15 +36,17 @@ import {
   DialogTitle,
   DialogTrigger,
   EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Link,
   RowLines,
   Section,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -59,6 +61,7 @@ import {
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { reasonRefusal } from "../../components/refusal.ts";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
@@ -363,10 +366,8 @@ function HeldSection({
   );
 }
 
-// Time | why | path | turn | body.
-const HELD_COLUMNS =
-  "max-content minmax(0,1fr) minmax(0,1.5fr) max-content max-content";
-const HELD_ALIGN = ["start", "start", "start", "start", "end"] as const;
+// A reason is a sentence and a path has no spaces: both wrap.
+const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
 
 function HeldTable({
   agentId,
@@ -384,91 +385,105 @@ function HeldTable({
     body: t("agent.memory.held.column.body"),
   };
   return (
-    <GridTable
-      aria-label={t("agent.memory.held.title")}
-      columns={HELD_COLUMNS}
-      align={HELD_ALIGN}
-      narrowAt={640}
-      narrowCards={true}
-      framed={true}
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>{column.time}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.reason}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.path}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.session}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.body}</GridTableColumnHeader>
-      </GridTableHeader>
-      {rows.map((row) => (
-        <GridTableRow key={`${row.document_id}:${row.revision}`}>
-          <GridTableCell>
-            <TableTime value={row.created_at} locale={locale} />
-          </GridTableCell>
-          <GridTableCell cardLabel={column.reason} className="min-w-0">
-            <Text as="span" className="min-w-0 whitespace-normal">
-              {t(
-                Object.hasOwn(HELD_CAUSE_LABEL, row.cause)
-                  ? HELD_CAUSE_LABEL[row.cause]
-                  : "agent.memory.reason.unknown",
-              )}
-            </Text>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.path} className="min-w-0">
-            <Text
-              as="span"
-              dir="ltr"
-              translate="no"
-              className="min-w-0 wrap-anywhere font-mono"
-              title={shownPath(row.path)}
+    <TableContainer label={t("agent.memory.held.title")} framed>
+      <Table aria-label={t("agent.memory.held.title")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={0}>
+              {column.time}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {column.reason}
+            </TableHead>
+            <TableHead scope="col" ratio={1.5}>
+              {column.path}
+            </TableHead>
+            <TableHead scope="col" ratio={0}>
+              {column.session}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="actions">
+              {column.body}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow
+              key={`${row.document_id}:${row.revision}`}
+              className={PHONE_ROW}
             >
-              {shownPath(row.path)}
-            </Text>
-          </GridTableCell>
-          <GridTableCell cardLabel={column.session}>
-            {row.session_id ? (
-              <Link asChild variant="table">
-                <RouterLink
-                  to="/sessions/$id"
-                  params={{ id: row.session_id }}
-                  title={row.session_id}
-                >
-                  {row.turn_id === null
-                    ? t("agent.memory.held.session")
-                    : t("agent.memory.held.turn", { turn: row.turn_id })}
-                </RouterLink>
-              </Link>
-            ) : (
-              <Text as="span" variant="meta">
-                {t("agent.memory.held.noSession")}
-              </Text>
-            )}
-          </GridTableCell>
-          <GridTableCell cardLabel={column.body} className="min-w-0">
-            {row.erased_at ? (
-              <RowLines>
+              <TableCell className={PHONE_LINE}>
+                <TableTime value={row.created_at} locale={locale} />
+              </TableCell>
+              <TableCell keepOnPhone className={WRAPPED}>
+                {t(
+                  Object.hasOwn(HELD_CAUSE_LABEL, row.cause)
+                    ? HELD_CAUSE_LABEL[row.cause]
+                    : "agent.memory.reason.unknown",
+                )}
+              </TableCell>
+              <TableCell keepOnPhone className={WRAPPED}>
                 <Text
                   as="span"
-                  variant="meta"
-                  className="whitespace-normal wrap-anywhere"
+                  dir="ltr"
+                  translate="no"
+                  className="wrap-anywhere font-mono"
+                  title={shownPath(row.path)}
                 >
-                  {row.erased_by
-                    ? t("agent.memory.held.erasedBy", {
-                        name: row.erased_by.name,
-                      })
-                    : t("agent.memory.held.erasedAtRestore")}
+                  {shownPath(row.path)}
                 </Text>
-                <TableTime value={row.erased_at} locale={locale} />
-              </RowLines>
-            ) : (
-              <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal">
-                <HeldBody agentId={agentId} row={row} />
-                <EraseRevision agentId={agentId} row={row} />
-              </div>
-            )}
-          </GridTableCell>
-        </GridTableRow>
-      ))}
-    </GridTable>
+              </TableCell>
+              <TableCell
+                keepOnPhone
+                className={PHONE_LINE}
+                data-label={column.session}
+              >
+                {row.session_id ? (
+                  <Link asChild variant="table">
+                    <RouterLink
+                      to="/sessions/$id"
+                      params={{ id: row.session_id }}
+                      title={row.session_id}
+                    >
+                      {row.turn_id === null
+                        ? t("agent.memory.held.session")
+                        : t("agent.memory.held.turn", { turn: row.turn_id })}
+                    </RouterLink>
+                  </Link>
+                ) : (
+                  <Text as="span" variant="meta">
+                    {t("agent.memory.held.noSession")}
+                  </Text>
+                )}
+              </TableCell>
+              <TableCell keepOnPhone variant="actions" className={PHONE_LINE}>
+                {row.erased_at ? (
+                  <RowLines>
+                    <Text
+                      as="span"
+                      variant="meta"
+                      className="whitespace-normal wrap-anywhere"
+                    >
+                      {row.erased_by
+                        ? t("agent.memory.held.erasedBy", {
+                            name: row.erased_by.name,
+                          })
+                        : t("agent.memory.held.erasedAtRestore")}
+                    </Text>
+                    <TableTime value={row.erased_at} locale={locale} />
+                  </RowLines>
+                ) : (
+                  <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal max-md:justify-start">
+                    <HeldBody agentId={agentId} row={row} />
+                    <EraseRevision agentId={agentId} row={row} />
+                  </div>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
@@ -658,10 +673,6 @@ function HeldBody({
   );
 }
 
-// Time | reason | path; one card per row at 640px or less.
-const COLUMNS = "max-content minmax(0,1fr) minmax(0,1.5fr)";
-const ALIGN = ["start", "start", "start"] as const;
-
 function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
   const { t, locale } = useI18n();
   const column = {
@@ -670,71 +681,74 @@ function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
     path: t("agent.memory.column.path"),
   };
   return (
-    <GridTable
-      aria-label={t("agent.memory.title")}
-      columns={COLUMNS}
-      align={ALIGN}
-      narrowAt={640}
-      narrowCards={true}
-      framed={true}
-    >
-      <GridTableHeader>
-        <GridTableColumnHeader>{column.time}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.reason}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.path}</GridTableColumnHeader>
-      </GridTableHeader>
-      {rows.map((row, index) => {
-        // A folder that could not be listed is recorded as the whole turn with
-        // the path reason; it is not a name that cannot be a memory file.
-        const reasonKey: MessageKey =
-          row.path === WHOLE_TURN_PATH && row.reason === "path"
-            ? "agent.memory.reason.folderUnread"
-            : row.reason === "size" &&
-                row.cause != null &&
-                Object.hasOwn(SIZE_CAUSE_LABEL, row.cause)
-              ? SIZE_CAUSE_LABEL[row.cause]
-              : Object.hasOwn(REASON_LABEL, row.reason)
-                ? REASON_LABEL[row.reason]
-                : "agent.memory.reason.unknown";
-        const path =
-          row.path === WHOLE_TURN_PATH
-            ? t("agent.memory.wholeTurn")
-            : shownPath(row.path) +
-              ([...row.path].length >= RECORDED_PATH_LENGTH ? "…" : "");
-        return (
-          // A path and body make a row; neither is unique alone on a page.
-          // biome-ignore lint/suspicious/noArrayIndexKey: the page's order is the server's
-          <GridTableRow key={index}>
-            <GridTableCell>
-              <RowLines>
-                <TableTime value={row.last_at} locale={locale} />
-                {row.first_at !== row.last_at ? (
-                  <Text variant="meta">
-                    {t("agent.memory.firstAt")}{" "}
-                    <TableTime value={row.first_at} locale={locale} />
+    <TableContainer label={t("agent.memory.title")} framed>
+      <Table aria-label={t("agent.memory.title")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={0}>
+              {column.time}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {column.reason}
+            </TableHead>
+            <TableHead scope="col" ratio={1.5}>
+              {column.path}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row, index) => {
+            // A folder that could not be listed is recorded as the whole turn with
+            // the path reason; it is not a name that cannot be a memory file.
+            const reasonKey: MessageKey =
+              row.path === WHOLE_TURN_PATH && row.reason === "path"
+                ? "agent.memory.reason.folderUnread"
+                : row.reason === "size" &&
+                    row.cause != null &&
+                    Object.hasOwn(SIZE_CAUSE_LABEL, row.cause)
+                  ? SIZE_CAUSE_LABEL[row.cause]
+                  : Object.hasOwn(REASON_LABEL, row.reason)
+                    ? REASON_LABEL[row.reason]
+                    : "agent.memory.reason.unknown";
+            const path =
+              row.path === WHOLE_TURN_PATH
+                ? t("agent.memory.wholeTurn")
+                : shownPath(row.path) +
+                  ([...row.path].length >= RECORDED_PATH_LENGTH ? "…" : "");
+            return (
+              // A path and body make a row; neither is unique alone on a page.
+              // biome-ignore lint/suspicious/noArrayIndexKey: the page's order is the server's
+              <TableRow key={index} className={PHONE_ROW}>
+                <TableCell className={PHONE_LINE}>
+                  <RowLines>
+                    <TableTime value={row.last_at} locale={locale} />
+                    {row.first_at !== row.last_at ? (
+                      <Text variant="meta">
+                        {t("agent.memory.firstAt")}{" "}
+                        <TableTime value={row.first_at} locale={locale} />
+                      </Text>
+                    ) : null}
+                  </RowLines>
+                </TableCell>
+                <TableCell keepOnPhone className={WRAPPED}>
+                  {t(reasonKey)}
+                </TableCell>
+                <TableCell keepOnPhone className={WRAPPED}>
+                  <Text
+                    as="span"
+                    dir="ltr"
+                    translate="no"
+                    className="wrap-anywhere font-mono"
+                    title={path}
+                  >
+                    {path}
                   </Text>
-                ) : null}
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.reason} className="min-w-0">
-              <Text as="span" className="min-w-0 whitespace-normal">
-                {t(reasonKey)}
-              </Text>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.path} className="min-w-0">
-              <Text
-                as="span"
-                dir="ltr"
-                translate="no"
-                className="min-w-0 wrap-anywhere font-mono"
-                title={path}
-              >
-                {path}
-              </Text>
-            </GridTableCell>
-          </GridTableRow>
-        );
-      })}
-    </GridTable>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
