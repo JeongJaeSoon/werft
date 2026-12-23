@@ -18,6 +18,7 @@ import {
 } from "../schema.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { createPostgresLoginMethodStore } from "./login-methods.ts";
+import { disableLoginProvider } from "./login-providers.ts";
 import { createPostgresProfileStore } from "./profiles.ts";
 
 const ISSUER = "https://accounts.example.invalid";
@@ -281,6 +282,16 @@ describe("a person's photo", () => {
       await profiles.syncPhoto(source, photo());
       expect(await profiles.photoVersion(source.userId)).toBeNull();
     }
+  });
+
+  test("turning the provider off for the installation deletes nobody's", async () => {
+    const issuer = "https://off.example.invalid";
+    const provider = await seedLoginProvider(db, { issuer });
+    const person = await newPerson();
+    const { source } = await linked(person, issuer);
+    await profiles.syncPhoto(source, photo());
+    expect(await disableLoginProvider(db, provider.id)).not.toBeNull();
+    expect(await profiles.photoVersion(person.userId)).not.toBeNull();
   });
 
   test("only the person's own workspace reads it", async () => {
