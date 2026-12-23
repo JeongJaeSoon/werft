@@ -288,10 +288,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
-  // A mention's try no runtime took for its whole wait: said once, with
-  // no try after it.
+  // A mention's try no runtime took for its whole wait: said once to its
+  // caller, with no try after it. The short one is for a guest, and for a
+  // channel another organization shares.
   mentionExpired:
-    "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
+  mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   // Once for a mention still waiting a while after that: no button, it
@@ -692,7 +694,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
-      "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
+      "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
+    mentionExpiredShort:
+      "今はお答えできません。しばらくしてからもう一度呼んでください。",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
@@ -1036,7 +1040,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
-      "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
+      "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
+    mentionExpiredShort:
+      "I can't answer right now. Please call me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",

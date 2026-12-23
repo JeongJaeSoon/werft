@@ -375,7 +375,9 @@ describe("topic turn fragments", () => {
     });
     expect(assembled).toMatchObject({
       outcome: "assembled",
-      text: "[your earlier answer] the deploy is at five\n[now] when was it?",
+      text: expect.stringMatching(
+        /\n\| \[your earlier answer\] the deploy is at five\nDATA>>>\n\n\[now\] when was it\?$/,
+      ),
     });
   });
 
@@ -407,6 +409,7 @@ describe("topic turn fragments", () => {
             : { turnId: last, ended: true, sources: [], overflow: false };
         },
       },
+      instructions: () => Promise.resolve(""),
       now: () => clock,
     });
     const turnOf = (text: string) =>
@@ -433,7 +436,7 @@ describe("topic turn fragments", () => {
     const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
     const serve = async (text: string) => {
       const turn = turnOf(text);
-      const out = await checks.handOut(turn, runtimeId);
+      const out = await checks.handOut(turn, runtimeId, true);
       checks.ended(turn.turn_id, true);
       last = turn.turn_id;
       return out;

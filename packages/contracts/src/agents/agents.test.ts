@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-import { canonicalJson } from "../shared/index.ts";
+import {
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+  CONVERSATION_TURN_FRESH_TEXT_MAX,
+  canonicalJson,
+  conversationInstructions,
+} from "../shared/index.ts";
 import {
   AGENT_SUMMARY_INSTRUCTIONS_MAX,
   type AgentCard,
@@ -491,8 +496,23 @@ describe("agents_md", () => {
   test("warns past 40,000 characters and never at or under it", () => {
     const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
     expect(agentsMdWarnings(undefined)).toEqual([]);
-    expect(agentsMdWarnings(atLine)).toEqual([]);
-    expect(agentsMdWarnings(`${atLine}a`)).toEqual(["agents_md_long"]);
+    expect(agentsMdWarnings(atLine)).not.toContain("agents_md_long");
+    expect(agentsMdWarnings(`${atLine}a`)).toContain("agents_md_long");
+  });
+
+  test("warns when a conversation turn cannot carry them, by length and by escaped bytes", () => {
+    const heading = conversationInstructions("").length;
+    const warned: ReturnType<typeof agentsMdWarnings> = [
+      "agents_md_past_conversation_turn",
+    ];
+    const ascii = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX - heading);
+    expect(agentsMdWarnings(ascii)).toEqual([]);
+    expect(agentsMdWarnings(`${ascii}a`)).toEqual(warned);
+    // Two quotes around the text, and each line break of the heading is two.
+    const room = CONVERSATION_TOPIC_SESSION_MAX_BYTES / 2 - 2 - heading - 2;
+    const korean = "가".repeat(Math.floor(room / 3)) + "a".repeat(room % 3);
+    expect(agentsMdWarnings(korean)).toEqual([]);
+    expect(agentsMdWarnings(`${korean}a`)).toEqual(warned);
   });
 
   test("a save answer's warnings are absent or name at least one known warning", () => {

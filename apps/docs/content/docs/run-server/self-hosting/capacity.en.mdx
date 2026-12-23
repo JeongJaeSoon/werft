@@ -176,6 +176,8 @@ Turning it on makes the chart create a read-only ClusterRole for Nodes (`nodes` 
 
 In an installation with `conversationRuntime.enabled: true`, the conversation runtime Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. On a single node, this much comes out of the workers' share.
 
+`conversationRuntime.replicas` (default 1) sets how many of these Pods run, and each requests the memory above. An upgrade replaces them one at a time without starting an extra one, so with 1 no runtime answers while its Pod is replaced. With 2 or more they are spread over zones and nodes, and a PodDisruptionBudget lets a node drain evict only one at a time.
+
 At start the runtime reads its container's memory limit and runs up to (memory limit − 512MiB) ÷ 250MiB turns of different topics at once, rounded down. It keeps as many idle topic sessions.
 
 - 250MiB is one engine. One engine idle after a turn measured about 215MiB RSS (on macOS arm64), plus headroom for a turn in progress.

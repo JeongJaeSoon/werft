@@ -60,7 +60,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
   },
 });
 const LIMITS = { storageLimitBytes: 1e15 };
-const PREPENDED = `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`;
+const PREPENDED = `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`;
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -491,7 +491,7 @@ describe("a cut-off input that cannot be given again", () => {
     await cutOff(worker);
     const next = await nextWorker(worker.sessionId);
     expect((await delivered(next)).message).toBe(
-      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`,
+      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
 
     await markDeleted(workspaceId);

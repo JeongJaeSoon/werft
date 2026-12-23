@@ -95,17 +95,23 @@ describe("the notice ahead of a resume's first input", () => {
   test("a resume whose instructions changed says so and carries them", () => {
     expect(
       instructionsChangedNotice({ ...resumed, instructionsChanged: true }),
-    ).toBe("지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:\n\nnew rules\n");
+    ).toBe(
+      "The instruction file (AGENTS.md, else CLAUDE.md) of the repository you are working in changed. This version replaces the one you were given before:\n\nnew rules\n",
+    );
   });
 
-  test("instructions that went away read as none", () => {
-    expect(
-      instructionsChangedNotice({
-        ...resumed,
-        instructionsChanged: true,
-        repositoryClaudeMd: { contents: null },
-      }),
-    ).toBe("지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요: (지침 없음)");
+  test("a file that is gone or blank is told as removed, and the old one as not to be followed", () => {
+    for (const contents of [null, " \n"]) {
+      expect(
+        instructionsChangedNotice({
+          ...resumed,
+          instructionsChanged: true,
+          repositoryClaudeMd: { contents },
+        }),
+      ).toBe(
+        "The instruction file (AGENTS.md, else CLAUDE.md) of the repository you are working in was removed. Disregard the one you were given before.",
+      );
+    }
   });
 
   test("nothing for a resume whose instructions did not change, a new session, or a run without them", () => {
