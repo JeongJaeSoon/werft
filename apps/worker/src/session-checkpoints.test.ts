@@ -3813,49 +3813,63 @@ describe("SessionCheckpoints taking a sealed volume as it is", () => {
     expect(existsSync(ignored())).toBe(true);
   });
 
+  const missing = () => join(scratch, "missing.git");
+  const silent = () => "http://127.0.0.1:1/docs.git";
   test.each([
-    ["has no repository there", () => join(scratch, "missing.git")],
-    ["gets no answer", () => "http://127.0.0.1:1/docs.git"],
-  ])("starts from the checkpoint when a fetch %s", async (_name, remote) => {
-    const volume = await sealed();
-    const docs = join(scratch, "docs");
-    await mkdir(docs);
-    await git(docs, "init", "--quiet", "--initial-branch=trunk");
-    await writeFile(join(docs, "OLD.md"), "old\n");
-    await git(docs, "add", "--all");
-    await git(docs, "commit", "--quiet", "-m", "docs");
-    const commit = (await git(docs, "rev-parse", "HEAD")).trim();
-    const real = new GitWorkspace(workspace, []);
-    const listed = { id: "docs", url: docs, branch: "trunk", commit };
-    await real.attachRepository(listed, neverStopped());
+    ["has no repository there", missing, true, ["attach_failed"], 2],
+    ["gets no answer", silent, true, ["attach_failed"], 2],
+    ["fails after a restore", missing, false, [], 1],
+  ])(
+    "starts from the checkpoint when a fetch %s",
+    async (_name, remote, offered, reasons, plans) => {
+      const volume = await sealed();
+      const docs = join(scratch, "docs");
+      await mkdir(docs);
+      await git(docs, "init", "--quiet", "--initial-branch=trunk");
+      await writeFile(join(docs, "OLD.md"), "old\n");
+      await git(docs, "add", "--all");
+      await git(docs, "commit", "--quiet", "-m", "docs");
+      const commit = (await git(docs, "rev-parse", "HEAD")).trim();
+      const real = new GitWorkspace(workspace, []);
+      const listed = { id: "docs", url: docs, branch: "trunk", commit };
+      await real.attachRepository(listed, neverStopped());
 
-    const h = restoring(volume.from);
-    const claim = await claimOf(h.gateway);
-    const startup = new WorkerStartup({
-      checkpoints: h.port,
-      logger: h.logger,
-      options: { workspace: real, gateway: h.gateway },
-      preparation: new AbortController(),
-      scope: scopeOf(claim),
-      untilStopped: <T>(work: Promise<T>) => work,
-      withRetry: <T>(call: () => Promise<T>) => call(),
-    } as unknown as WorkerStartupDeps);
-    const plan = await startup.startUp({
-      ...claim,
-      workspace: {
-        repository: null,
-        additional_repositories: [{ ...listed, url: remote() }],
-      },
-      workspace_reuse: { nonce, fingerprint: volume.offer.fingerprint },
-    });
+      const h = restoring(volume.from);
+      const claim = await claimOf(h.gateway);
+      const startup = new WorkerStartup({
+        checkpoints: h.port,
+        logger: h.logger,
+        options: { workspace: real, gateway: h.gateway },
+        preparation: new AbortController(),
+        scope: scopeOf(claim),
+        untilStopped: <T>(work: Promise<T>) => work,
+        withRetry: <T>(call: () => Promise<T>) => call(),
+      } as unknown as WorkerStartupDeps);
+      const plan = await startup.startUp({
+        ...claim,
+        workspace: {
+          repository: null,
+          additional_repositories: [{ ...listed, url: remote() }],
+        },
+        ...(offered
+          ? {
+              workspace_reuse: {
+                nonce,
+                fingerprint: volume.offer.fingerprint,
+              },
+            }
+          : {}),
+      });
 
-    if (plan?.mode !== "resume") throw new Error("expected a resume plan");
-    expect(plan.reusedVolume).toBeUndefined();
-    expect(existsSync(ignored())).toBe(false);
-    await expect(git(workspace, "cat-file", "-e", commit)).rejects.toThrow();
-    expect(declines(h.infos)).toEqual(["attach_failed"]);
-    expect(startup["startKind"]).toBe("restore");
-  });
+      if (plan?.mode !== "resume") throw new Error("expected a resume plan");
+      expect(plan.reusedVolume).toBeUndefined();
+      expect(existsSync(ignored())).toBe(false);
+      await expect(git(workspace, "cat-file", "-e", commit)).rejects.toThrow();
+      expect(declines(h.infos)).toEqual(reasons);
+      expect(h.gateway.restorePlans).toHaveLength(plans);
+      expect(startup["startKind"]).toBe("restore");
+    },
+  );
 
   /** An object nothing refers to, holding what its name does not say. */
   async function spoiledObject() {
