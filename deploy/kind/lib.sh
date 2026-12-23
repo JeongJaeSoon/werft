@@ -121,6 +121,55 @@ kind_worker_namespace() {
     -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_K8S_NAMESPACE")].value}'
 }
 
+# out_of_mesh <namespace> <pod>: fails unless the Pod has no istio-proxy or
+# istio-init container (1.31 and later inject the proxy as a native sidecar)
+# and carries both labels that keep it out.
+out_of_mesh() {
+  local spec
+  spec="$(kubectl -n "$1" get pod "$2" -o json)"
+  echo "$2 containers: $(jq -c '[.spec.initContainers[]?.name, .spec.containers[].name]' <<<"$spec")"
+  echo "$2 mesh labels: $(jq -c '.metadata.labels | {"sidecar.istio.io/inject", "istio.io/dataplane-mode"}' <<<"$spec")"
+  jq -e '[.spec.initContainers[]?.name, .spec.containers[].name]
+    | all(. != "istio-proxy" and . != "istio-init")' <<<"$spec" >/dev/null ||
+    fail "$2 in $1 was given an istio-proxy sidecar or its istio-init"
+  jq -e '.metadata.labels["sidecar.istio.io/inject"] == "false" and
+    .metadata.labels["istio.io/dataplane-mode"] == "none"' <<<"$spec" >/dev/null ||
+    fail "$2 in $1 lacks the labels that keep it out of the mesh"
+}
+
+# all_out_of_mesh <namespace> <label selector>: out_of_mesh for every Ready Pod
+# with that label that is not terminating; fails when there is none.
+all_out_of_mesh() {
+  local pods pod
+  pods="$(kubectl -n "$1" get pods -l "$2" -o json | jq -r '.items[]
+    | select(.metadata.deletionTimestamp == null and
+        any(.status.conditions[]?; .type == "Ready" and .status == "True"))
+    | .metadata.name')"
+  [ -n "$pods" ] || fail "no Ready Pod with $2 in $1"
+  for pod in $pods; do out_of_mesh "$1" "$pod"; done
+}
+
+# injection_on <namespace>: fails unless Istio's injector is asked to serve it.
+injection_on() {
+  [ "$(kubectl get namespace "$1" -o jsonpath='{.metadata.labels.istio-injection}')" = enabled ] ||
+    fail "namespace $1 lost istio-injection=enabled: its Pods prove nothing"
+}
+
+# webhook_retry <command...>: the command's stdout, run again for up to 120s
+# while it fails because an admission webhook does not answer yet. Any other
+# failure returns at once.
+webhook_retry() {
+  local deadline=$((SECONDS + 120)) errors="$STATE_DIR/webhook.err" out
+  until out="$("$@" 2>"$errors")"; do
+    { grep -q "failed calling webhook" "$errors" && [ "$SECONDS" -lt "$deadline" ]; } || {
+      cat "$errors" >&2
+      return 1
+    }
+    sleep 3
+  done
+  printf '%s\n' "$out"
+}
+
 # probe_pod <name> <labels> <sleep seconds> [namespace]: a busybox Pod
 # (PROBE_IMAGE) with those labels, Ready, in NAMESPACE unless named. Callers
 # dial addresses, not names: the probes themselves must not need DNS.

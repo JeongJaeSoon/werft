@@ -119,6 +119,119 @@ test("kind_setup_link_token says nothing for a new link or an existing owner", (
   ).toEqual({ code: 0, out: "", err: "" });
 });
 
+/** Runs `call` with lib.sh sourced, over a kubectl that runs `kubectl`. */
+function lib(kubectl: string, call: string) {
+  fake("bin/kubectl", kubectl);
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      `set -euo pipefail; . "$1"; kind_suite t; current=t; NAMESPACE=werft; STATE_DIR="$2"; ${call}`,
+      "bash",
+      join(kindDir, "lib.sh"),
+      dir,
+    ],
+    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+const meshLabels = {
+  "sidecar.istio.io/inject": "false",
+  "istio.io/dataplane-mode": "none",
+};
+
+/** all_out_of_mesh over the Pods named, each with its containers and state. */
+function meshCheck(
+  pods: Record<
+    string,
+    { init?: string[]; names?: string[]; ready?: string; deleted?: boolean }
+  >,
+) {
+  const items = Object.entries(pods).map(([name, pod]) => ({
+    metadata: {
+      name,
+      labels: meshLabels,
+      ...(pod.deleted ? { deletionTimestamp: new Date().toISOString() } : {}),
+    },
+    spec: {
+      initContainers: (pod.init ?? []).map((n) => ({ name: n })),
+      containers: (pod.names ?? ["egress-proxy"]).map((n) => ({ name: n })),
+    },
+    status: { conditions: [{ type: "Ready", status: pod.ready ?? "True" }] },
+  }));
+  for (const item of items) {
+    writeFileSync(join(dir, item.metadata.name), JSON.stringify(item));
+  }
+  writeFileSync(join(dir, "pods"), JSON.stringify({ items }));
+  return lib(
+    `case "$*" in
+  *" get pods -l "*) cat "${dir}/pods" ;;
+  *" get pod "*) cat "${dir}/$5" ;;
+esac`,
+    "all_out_of_mesh werft component=egress-proxy",
+  );
+}
+
+test("all_out_of_mesh looks at every Ready Pod, not the first", () => {
+  const clean = meshCheck({ a: {}, b: {} });
+  expect(clean.code).toBe(0);
+  expect(clean.out).toContain("b containers:");
+
+  const second = meshCheck({ a: {}, b: { init: ["istio-proxy"] } });
+  expect(second.err).toContain("b in werft was given an istio-proxy");
+  expect(second.code).toBe(1);
+});
+
+test("all_out_of_mesh counts an istio-init left without its proxy", () => {
+  expect(meshCheck({ a: { init: ["istio-init"] } }).code).toBe(1);
+});
+
+test("all_out_of_mesh skips terminating and unready Pods, and fails on none left", () => {
+  const injected = { names: ["istio-proxy"] };
+  expect(
+    meshCheck({
+      old: { ...injected, deleted: true },
+      starting: { ...injected, ready: "False" },
+      a: {},
+    }).code,
+  ).toBe(0);
+
+  const none = meshCheck({ old: { deleted: true } });
+  expect(none.err).toContain("no Ready Pod with component=egress-proxy");
+  expect(none.code).toBe(1);
+});
+
+test("injection_on fails for a namespace without the label", () => {
+  expect(lib("echo enabled", "injection_on werft").code).toBe(0);
+  expect(lib(":", "injection_on werft").err).toContain(
+    "namespace werft lost istio-injection=enabled",
+  );
+});
+
+test("webhook_retry tries again only while the webhook does not answer", () => {
+  // The first call meets no webhook, the second answers.
+  const flaky = `echo call >>"${dir}/calls"
+[ "$(grep -c call "${dir}/calls")" -gt 1 ] || { echo 'failed calling webhook' >&2; exit 1; }
+echo answered`;
+  expect(lib(flaky, "webhook_retry kubectl run")).toMatchObject({
+    code: 0,
+    out: "answered\n",
+  });
+
+  const refused = lib(
+    `echo call >>"${dir}/refused"; echo 'violates PodSecurity' >&2; exit 1`,
+    "webhook_retry kubectl run",
+  );
+  expect(refused.err).toContain("violates PodSecurity");
+  expect(refused.code).toBe(1);
+  expect(readFileSync(join(dir, "refused"), "utf8")).toBe("call\n");
+});
+
 test("netpol.sh finds the proxy beside the headless Service of the same label", () => {
   fake("bin/kind", ":");
   fake("deploy/kind/up.sh", ":");
