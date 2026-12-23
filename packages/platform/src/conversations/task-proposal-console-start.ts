@@ -7,7 +7,6 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
-  permitted,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -24,7 +23,7 @@ import type { TaskProposalPress } from "./task-proposal-start.ts";
  * alone can tell a private channel's members. Whoever the console lists it
  * for may press it: a signed-in person inside the agent. A task started from
  * a thread carries that thread on, so one who may not view the conversation
- * may not start it either.
+ * may not start it either: it is not there for them.
  */
 export function createConsoleTaskProposalStart(deps: {
   authorization: AuthorizationPolicy;
@@ -68,19 +67,10 @@ export function createConsoleTaskProposalStart(deps: {
       if (proposal === null || proposal.workspaceId !== caller.ownerId) {
         throw NOT_FOUND();
       }
-      if (
-        !(await permitted(deps.authorization, caller, "conversation.view", {
-          kind: "conversation",
-          id: proposal.conversationId,
-        }))
-      ) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "Only those who may view this conversation start its proposal",
-          undefined,
-          { reason_code: "conversation_withheld" },
-        );
-      }
+      await requirePermitted(deps.authorization, caller, "conversation.view", {
+        kind: "conversation",
+        id: proposal.conversationId,
+      });
       const { thread } = proposal;
       // One Slack account a person links in a team, so a page holds it.
       const account = (await deps.links.list(caller.ownerId, userId, 100)).find(

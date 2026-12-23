@@ -1,5 +1,5 @@
 {
-  "id": "88788cdf-478b-456b-b8f4-6e6e6cc5182e",
+  "id": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
   "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
   "version": "7",
   "dialect": "postgresql",
@@ -9574,7 +9574,7 @@
       "checkConstraints": {
         "conversations_records_deleted_check": {
           "name": "conversations_records_deleted_check",
-          "value": "(\"conversations\".\"records_deleted_at\" IS NULL) = (\"conversations\".\"records_deleted_by_user_id\" IS NULL)"
+          "value": "\"conversations\".\"records_deleted_by_user_id\" IS NULL OR \"conversations\".\"records_deleted_at\" IS NOT NULL"
         },
         "conversations_kind_check": {
           "name": "conversations_kind_check",
@@ -18363,6 +18363,38 @@
           "value": "\"memory_workspace_settings\".\"access_ceiling\" IN ('off', 'read_only', 'read_write')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.pending_deletion_records": {
+      "name": "pending_deletion_records",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_at": {
+          "name": "written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.routine_proposals": {
@@ -31170,30 +31202,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "approval_started_by": {
-          "name": "approval_started_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approval_started_at": {
-          "name": "approval_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approved_by": {
-          "name": "approved_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approved_at": {
-          "name": "approved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by_token_user": {
           "name": "created_by_token_user",
           "type": "text",
@@ -32053,12 +32061,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "return_to": {
-          "name": "return_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
@@ -32121,12 +32123,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "slack_install_states_return_to_check": {
-          "name": "slack_install_states_return_to_check",
-          "value": "\"slack_install_states\".\"return_to\" IS NULL OR \"slack_install_states\".\"return_to\" IN ('approvals','agent')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.slack_installations": {

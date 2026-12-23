@@ -514,6 +514,7 @@ domains:
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
       - tests/ci-images.
+      - tests/ci-kind-node.
       - tests/ci-services.
       - tests/ci-plan.
       - tests/ci-reuse.
@@ -742,3 +743,4 @@ domains:
       - tests/third-party-notices.
       - tests/turn-end-sites.
       - tests/turn-insert-sites.
+      - tests/viewing-decisions.

@@ -58,6 +58,42 @@ function asAdmin() {
   );
 }
 
+test("the sessions of a departed requester are read through the doors the policy finds", async () => {
+  const AGENT = crypto.randomUUID();
+  const doors = {
+    conversationIds: [crypto.randomUUID()],
+    agentIds: [AGENT],
+    guest: { publicIn: [crypto.randomUUID()], dms: true },
+  };
+  const viewers: unknown[] = [];
+  const service = createMemberService({
+    authorization: {
+      ...createAuthorizationPolicy({ decisions: { record: async () => {} } }),
+      privateChannelsOf: async () => ({ ...doors, pending: false }),
+    },
+    store: {
+      setAccess: async () => ({ outcome: "not_found" }),
+      listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+      listDepartedRequesterSessions: async ({ viewer }) => {
+        viewers.push(viewer);
+        return { items: [], total: 0 };
+      },
+      takeOver: async () => ({ outcome: "not_found" }),
+    },
+    sessions: { privateChannels: async () => [] },
+  });
+  await service.listDepartedRequesterSessions(asAdmin(), AGENT);
+  expect(viewers).toEqual([
+    {
+      userId: ADMIN,
+      apiKeyId: null,
+      agentIds: doors.agentIds,
+      privateChannels: doors.conversationIds,
+      guest: doors.guest,
+    },
+  ]);
+});
+
 describe("member access", () => {
   test("turning yourself off is the store's refusal, under its locks", async () => {
     const { service, calls } = serviceAnswering({ outcome: "self_protected" });

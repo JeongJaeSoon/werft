@@ -8,7 +8,9 @@ import {
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
+  createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
@@ -27,8 +29,10 @@ import {
   type ConversationThreadReader,
   createSurfaceBindingService,
   createTaskProposalListService,
+  type DeletionRecords,
   messageOf,
   type RoutineThreadFinder,
+  type SecretKey,
   type SecretStore,
   type SessionPlaceObserver,
   type SessionService,
@@ -382,16 +386,27 @@ export interface SlackServicesStageDeps {
   logger: StructuredLogger;
 }
 
-/** The events service's stores that only close over `db`. */
+/** The stores by which an app is removed: by Slack's event, or in the console. */
+export const slackRemovalStores = (
+  db: Database,
+  key: SecretKey,
+  deletionRecords: DeletionRecords,
+) => ({
+  apps: createPostgresSlackAppStore(db, key, deletionRecords),
+  installs: createPostgresSlackInstallStore(db, deletionRecords),
+});
+
+/** The events service's stores that only close over what they are given. */
 export function slackEventsStores(
   db: Database,
+  deletionRecords: DeletionRecords,
 ): Pick<
   SlackServicesStageDeps,
   "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
 > {
   return {
     inbox: createPostgresSlackInboundEventStore(db),
-    sourceMarks: createPostgresSlackSourceMarkStore(db),
+    sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
   };

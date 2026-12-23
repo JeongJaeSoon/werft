@@ -22,9 +22,9 @@ const ROW =
   "grid min-h-10 grid-cols-[1fr_auto_72px] items-center gap-3 border-b last:border-b-0";
 
 /**
- * One tool's latest calls: the session (a link only when the viewer may read
- * it), agent and time, how long it took and how it ended. An unknown outcome
- * is never drawn as success.
+ * One tool's latest calls in the sessions the viewer may read: the session,
+ * agent and time, how long it took and how it ended. The note says the totals
+ * hold more, to everyone alike. An unknown outcome is never drawn as success.
  */
 export function ToolCalls({
   calls,
@@ -73,23 +73,14 @@ export function ToolCalls({
       ) : (
         <ul className="m-0 list-none p-0">
           {calls.map((call) => (
-            <li
-              key={`${call.occurred_at}-${call.session_id ?? call.agent}`}
-              className={ROW}
-            >
+            <li key={`${call.occurred_at}-${call.session_id}`} className={ROW}>
               <span className="flex min-w-0 flex-col [&>*]:truncate">
-                {call.session_id !== null ? (
-                  renderLink({
-                    to: "session",
-                    id: call.session_id,
-                    className: "text-link no-underline hover:underline",
-                    children: call.title ?? call.session_id,
-                  })
-                ) : (
-                  <span className="text-subtle-foreground">
-                    {messages.hidden}
-                  </span>
-                )}
+                {renderLink({
+                  to: "session",
+                  id: call.session_id,
+                  className: "text-link no-underline hover:underline",
+                  children: call.title ?? call.session_id,
+                })}
                 <Text as="span" variant="meta" className="leading-4">
                   {call.agent === null ? "" : `${call.agent} · `}
                   {time.format(new Date(call.occurred_at))}

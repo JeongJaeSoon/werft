@@ -99,6 +99,7 @@ integration("agent access on PostgreSQL", () => {
     userId: idOf(caller),
     apiKeyId: null,
     keyAgentId: null,
+    agentIds: [],
   });
 
   async function team(
@@ -553,11 +554,17 @@ integration("agent access on PostgreSQL", () => {
       userId: null,
       apiKeyId,
       keyAgentId,
+      agentIds: [],
     });
     expect(await sees(c.ws, c.id, asKey(own, c.agentId))).toBe(true);
     expect(await sees(c.ws, c.id, asKey(foreign, other.agentId))).toBe(false);
     expect(
-      await sees(c.ws, c.id, { userId: null, apiKeyId: own, keyAgentId: null }),
+      await sees(c.ws, c.id, {
+        userId: null,
+        apiKeyId: own,
+        keyAgentId: null,
+        agentIds: [],
+      }),
     ).toBe(false);
     expect(await reaches(c.ws, c.id, asKey(own, c.agentId), null)).toBe("ok");
     expect(await reaches(c.ws, c.id, asKey(foreign, other.agentId), null)).toBe(
@@ -567,6 +574,7 @@ integration("agent access on PostgreSQL", () => {
       userId: idOf(caller),
       apiKeyId: await key(c.ws, { creator: caller }),
       keyAgentId: null,
+      agentIds: [],
     });
     expect(await sees(c.ws, c.id, await creatorKey(c.member))).toBe(true);
     expect(await sees(c.ws, c.id, await creatorKey(c.outsider))).toBe(false);

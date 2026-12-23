@@ -277,7 +277,9 @@ export const slackJa = {
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
-    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。非公開チャンネルの記録と数も表示されます。",
+    "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。",
+  "slack.judgments.visibleOnly":
+    "非公開チャンネルの記録はそのチャンネルにいる人だけに表示され、数は自分が見られるチャンネルだけを数えたものです。",
   "slack.judgments.hintQuiet": "今はSlackに投稿しません。",
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",

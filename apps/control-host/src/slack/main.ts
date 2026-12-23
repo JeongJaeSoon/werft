@@ -30,6 +30,7 @@ import {
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
   createPostgresLinkedAccountStore,
+  createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
@@ -116,7 +117,10 @@ import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
-import { wireAuthorization } from "../wiring/authorization.ts";
+import {
+  wireAuthorization,
+  wireLinkedSlackKinds,
+} from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
@@ -169,6 +173,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import { slackLinkedKindFill } from "./linked-kinds.ts";
 import {
   slackPublishDms,
   slackPublishNoticeStep,
@@ -1159,6 +1164,18 @@ export async function main(
         })({ limit: settings.batchSize }),
       logger,
     );
+    await slackLinkedKindFill({
+      accounts: createPostgresLinkedSlackAccountStore(db),
+      kinds: wireLinkedSlackKinds({
+        db,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        appStore: createPostgresSlackAppStore(db, secretKey),
+        secrets: () => createPostgresSecretStore(db, secretKey),
+        logger,
+      }),
+      logger,
+    });
     // Before the outbox, so a line a changed channel writes goes out now.
     await slackChannelKindCheckStep(
       slackChannelKindCheck({

@@ -7,7 +7,7 @@ import type {
   AgentListItem,
   CountAgentsResponse,
 } from "@werft-ai/contracts";
-import { privateChannelsPending, usageAgentCostsQuery } from "@werft-ai/core";
+import { usageAgentCostsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { ListToolbar, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -79,7 +79,6 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewAgentFlow } from "../components/new-agent-flow.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { TABLE_ROW_LINK } from "../components/row-link.ts";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
@@ -443,9 +442,6 @@ function AgentList({
           ? ""
           : t("agents.shown", { count: shown })}
       </output>
-      <PrivateChannelsPending
-        pending={privateChannelsPending(paged ? pages.data : summaries.data)}
-      />
       {paged ? (
         counts.all === 0 ? (
           <EmptyState title={t("agents.empty")} />

@@ -11,7 +11,11 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
-import { agentsAdministeredBy, insideAgent } from "./administers.ts";
+import {
+  agentsAdministeredBy,
+  agentUsable,
+  insideAgent,
+} from "./administers.ts";
 
 export function createDatabaseAgentAuthority(
   db: Database,
@@ -128,6 +132,20 @@ export function createDatabaseAgentAuthority(
         who,
         lock: false,
       });
+    },
+
+    async usableAgents(workspaceId, who) {
+      if (!UUID.test(workspaceId)) return [];
+      const rows = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            agentUsable(db, workspaceId, who, agents.id),
+          ),
+        );
+      return rows.map((row) => row.id);
     },
 
     async isInside(workspaceId, agentId, userId) {

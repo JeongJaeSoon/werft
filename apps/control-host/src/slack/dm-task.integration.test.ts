@@ -666,6 +666,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
           schema.sessionVisibleTo(db, {
             userId,
             apiKeyId: null,
+            agentIds: [],
             privateChannels: [],
           }),
         )
@@ -930,6 +931,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
           viewer: {
             userId: fixture.ownerId,
             apiKeyId: null,
+            agentIds: [],
             privateChannels: [],
           },
           limit: 20,

@@ -30,6 +30,8 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 
 At an organization admin's request, an operator can delete the engagement records, channel summary, and judgment buffer of a channel conversation ([Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records)).
 
+If an operator restores the server from an older backup, messages deleted in Slack and content purged as described above since that backup are deleted again, and an app removed since then is disconnected again ([Content deleted since the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
+
 ## Audit reads
 
 The workspace's primary owner can read other people's conversations and sessions after recording a reason ([audit read](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)). An instruction deleted in Slack stays in the session record, and the primary owner can still read it in an audit read. Every other view shows it as empty. Werft does not store the text of DM and channel conversations, so once such a message is deleted in Slack an audit read only says that it was deleted. To leave what people wrote in Slack out of audit reads, the primary owner turns on Slack text hiding. Passages that an agent answer or a channel summary repeats, and text read by Slack MCP tools your organization added, still show.
