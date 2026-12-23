@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
   type ConversationTopicId,
+  type ConversationTurnId,
   type LookAroundTargetKey,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
@@ -11,12 +12,13 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   lookAroundCardStage,
   PROPOSAL_DRAFT,
   PROPOSAL_MESSAGE,
+  PROPOSAL_WORDS,
   type ProposalPressStage,
   proposalPost,
   proposalPressStage,
@@ -227,6 +229,87 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     ]);
   });
 });
+
+test.each(["thread", "look-around run"])(
+  "the name of the task a %s's proposal opens",
+  async (from) => {
+    const thread = await proposalPressStage(db);
+    const stage =
+      from === "thread"
+        ? thread
+        : await lookAroundCardStage(db, thread, "alone");
+    const wired = wiredProposalPresses(db, stage);
+    await wired.press((await stage.member()).slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    const sessionId = wired.created[0]?.sessionId ?? "none";
+
+    const [link] = await db
+      .select()
+      .from(schema.sessionLinks)
+      .where(eq(schema.sessionLinks.sessionId, sessionId));
+    if (link === undefined) throw new Error("no link");
+    const outbox = schema.createPostgresSlackOutboxStore(db);
+    await outbox.enqueue({
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      appId: stage.slackAppId,
+      installationId: stage.installationId,
+      kind: "reply",
+      channelId: link.channelId,
+      threadTs: link.threadId,
+      surfaceUserId: null,
+      sessionId,
+      sessionLinkId: link.id,
+      body: { text: "Done." },
+      dedupeKey: `reply:${link.id}:1`,
+    });
+    const claim = (await outbox.claim({ limit: 100, leaseMs: 30_000 })).find(
+      (row) => row.sessionId === sessionId,
+    );
+    if (claim === undefined) throw new Error("no claim");
+    expect(await outbox.beginSend(claim)).toMatchObject({
+      taskTitle: PROPOSAL_WORDS,
+    });
+
+    const place = { teamId: "T0PRESS", channelId: link.channelId };
+    const read = {
+      turn: {
+        turnId: randomUUID() as ConversationTurnId,
+        workspaceId: stage.workspaceId,
+        agentId: stage.agentId,
+        conversationId: stage.conversationId,
+        topicId: stage.topicId,
+        requester: { kind: "agent" as const, id: stage.agentId },
+        installationId: stage.installationId,
+        place: { kind: "channel" as const, ...place, private: false },
+        thread: { ...place, ts: link.threadId },
+      },
+      viewer: null,
+    };
+    const tasks = schema.createPostgresConversationReadToolStore(db);
+    expect(await tasks.openTasks({ ...read, limit: 10 })).toMatchObject([
+      { title: PROPOSAL_WORDS },
+    ]);
+    expect(await tasks.threadTask({ ...read, events: 1 })).toMatchObject({
+      title: PROPOSAL_WORDS,
+    });
+
+    // Its first turn done, no model is asked for another.
+    const attemptId = randomUUID();
+    await db
+      .update(schema.turns)
+      .set({ status: "completed", attemptId })
+      .where(eq(schema.turns.sessionId, sessionId));
+    expect(
+      await schema.createPostgresSessionTitleStore(db).issueAtomic({
+        sessionId,
+        attemptId,
+        tokenHash: randomBytes(32),
+        ttlMs: 60_000,
+      }),
+    ).toEqual({ outcome: "skipped" });
+  },
+);
 
 describe("a look-around run's card [Start] through the API role's interactions", () => {
   const spawns = (wired: ReturnType<typeof wiredProposalPresses>) =>

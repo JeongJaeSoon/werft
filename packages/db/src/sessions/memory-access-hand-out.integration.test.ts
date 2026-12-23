@@ -267,6 +267,23 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     expect(await judged(worker.sessionId)).toEqual(["read_write"]);
   });
 
+  test.each([
+    ["external", true],
+    ["internal", false],
+    ["unconfirmed", false],
+    ["stale", false],
+  ] as const)(
+    "the input of a turn in a place that is %s has the line on sharing ahead of it: %p, a redelivery's too",
+    async (place, said) => {
+      const gateway = gatewayAt(place);
+      const worker = await memberSession(gateway, "off");
+      for (const _ of ["first", "again"]) {
+        const { message } = await handOut(gateway, worker);
+        expect(message.startsWith("The Slack channel")).toBe(said);
+      }
+    },
+  );
+
   test("the agent's setting and the workspace ceiling cap it", async () => {
     const gateway = gatewayAt();
     const off = await memberSession(gateway, "off");

@@ -31,10 +31,12 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { planLaunchFor } from "../testing/launches.ts";
+import { routineInput, routineWorld } from "../testing/routines.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE, stoppedBackgroundLine } from "./cut-off-input.ts";
@@ -372,12 +374,15 @@ function stage({ db, connectForLock }: Opened) {
     expect(committed.outcome).toBe("committed");
   }
 
-  const pass = (slotLimit: number) =>
+  const pass = (
+    slotLimit: number,
+    logger: Parameters<typeof runScheduler>[0]["logger"] = NO_LOGS,
+  ) =>
     runScheduler({
       backend,
       image: "sha256:worker",
       installedIsolation: { standard: true, highest: false },
-      logger: NO_LOGS,
+      logger,
       resources: RESOURCES,
       slotLimit,
       store,
@@ -1196,13 +1201,41 @@ function seatHandover(open: () => Promise<Opened>) {
     const s = await staged();
     const worker = await s.background(600);
     await s.inLine(KEY, "agent:key", 900);
-    await s.inLine({ kind: "routine" }, "agent:routine", 900);
     await s.inLine({ kind: "slack_bot" }, "agent:bot", 900);
+    const looking = await s.inLine({ kind: "routine" }, "agent:routine", 900);
+    const world = await routineWorld(s.db);
+    const look = await createPostgresRoutineStore(s.db).create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      }),
+    );
+    await s.db
+      .update(turns)
+      .set({ requesterId: look.id })
+      .where(eq(turns.sessionId, looking));
 
     const summary = await s.pass(1);
 
     expect(summary.seatHandoversAsked).toEqual([]);
     expect((await s.stateOf(worker)).asked).toBe(false);
+  }, 60_000);
+
+  test("a routine's session in line asks a handover", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+    await s.inLine({ kind: "slack_bot" }, "agent:bot", 900);
+    await s.inLine({ kind: "routine" }, "agent:routine", 900);
+    const sink = new MemoryLogSink();
+
+    const summary = await s.pass(1, createLogger({ sinks: [sink] }));
+
+    expect(summary.seatHandoversAsked).toEqual([worker.ref]);
+    expect(
+      sink.records.find((record) =>
+        record.message.startsWith("Background work asked to stop"),
+      ),
+    ).toMatchObject({ fields: { person_waiting: 0, routine_waiting: 1 } });
   }, 60_000);
 
   test("a handover stops no work for good: the session comes back on its next input from the checkpoint its worker took, told what was stopped", async () => {

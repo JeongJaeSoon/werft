@@ -69,6 +69,7 @@ import {
   useRole,
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -634,6 +635,10 @@ function MemberTable({
                 }
               >
                 <span className="flex min-w-0 items-center gap-1.5">
+                  <MemberPhoto
+                    name={member.display_name}
+                    photo={member.photo_url}
+                  />
                   <Text
                     as="span"
                     weight="medium"
