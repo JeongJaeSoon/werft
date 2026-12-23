@@ -246,6 +246,11 @@ function Inbox() {
     ? going.item
     : listed.find((item) => item.id === effectiveId);
 
+  // What the panel shows now, for a proposal's answer that comes later: the
+  // pick moves only if the person still looks at that proposal.
+  const viewingRef = useRef(effectiveId);
+  viewingRef.current = effectiveId;
+
   // After an answer, the keyboard goes to the request now picked.
   useEffect(() => {
     if (focusId === undefined) return;
@@ -637,10 +642,14 @@ function Inbox() {
                     key={picked.id}
                     proposal={picked.proposal}
                     onPressed={() => {
+                      if (viewingRef.current !== picked.id) return;
                       setPickedId(picked.id);
                       setGoing({ id: picked.id, item: picked });
                     }}
-                    onSkipped={() => leave(nextAfter(picked.id))}
+                    onSkipped={() => {
+                      if (viewingRef.current === picked.id)
+                        leave(nextAfter(picked.id));
+                    }}
                   />
                 ) : picked.setup ? (
                   <SetupDetail setup={picked.setup} />

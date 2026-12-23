@@ -4,7 +4,8 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
+  await appHarness();
 
 const NOW = new Date("2026-12-07T09:00:00.000Z");
 const LIST = "GET /v1/task-proposals";
@@ -16,7 +17,8 @@ afterEach(() => {
 });
 
 const AGENT = randomUUID();
-const [FIRST, SECOND, ROUTINE, RUN] = [
+const [FIRST, SECOND, THIRD, ROUTINE, RUN] = [
+  randomUUID(),
   randomUUID(),
   randomUUID(),
   randomUUID(),
@@ -162,6 +164,155 @@ test("start opens the session and its result stays once the row is gone", async 
   expect(api.calls.filter((call) => call.path.endsWith("/start"))).toHaveLength(
     1,
   );
+  // Nothing is left to press on what has started.
+  expect(within(detail).queryByRole("button", { name: "시작" })).toBeNull();
+  expect(within(detail).queryByRole("button", { name: "넘기기" })).toBeNull();
+});
+
+test("a start that needs an account link keeps both buttons", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [proposal(FIRST, "보안 경고")], {
+      [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]: () =>
+        json(200, { result: "unavailable", reason: "unlinked" }),
+    }),
+  );
+  const user = await setupUser();
+  const detail = await panel();
+  await user.click(await within(detail).findByRole("button", { name: "시작" }));
+  await within(detail).findByRole("status");
+  expect(within(detail).getByRole("button", { name: "시작" })).toBeTruthy();
+  expect(within(detail).getByRole("button", { name: "넘기기" })).toBeTruthy();
+});
+
+test("the second click of a double click does not skip the next one", async () => {
+  let items = [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")];
+  const { api } = renderAt(
+    "/inbox",
+    routes(() => items, {
+      [`POST /v1/task-proposals/${FIRST}/skip`]: () => {
+        items = items.slice(1);
+        return json(200, {});
+      },
+    }),
+  );
+  const user = await setupUser();
+  const detail = await panel();
+  await user.click(
+    await within(detail).findByRole("button", { name: "넘기기" }),
+  );
+  await waitFor(() =>
+    expect(within(detail).getByRole("heading", { level: 2 }).textContent).toBe(
+      "용량 점검",
+    ),
+  );
+  fireEvent.click(within(detail).getByRole("button", { name: "넘기기" }), {
+    detail: 2,
+  });
+  expect(api.calls.filter((call) => call.path.endsWith("/skip"))).toHaveLength(
+    1,
+  );
+});
+
+for (const [name, button, path, result] of [
+  ["skip", "넘기기", `/v1/task-proposals/${FIRST}/skip`, {}],
+  [
+    "start",
+    "시작",
+    `/v1/agents/${AGENT}/task-proposals/${FIRST}/start`,
+    { result: "started", reason: null },
+  ],
+] as const)
+  test(`a late ${name} answer leaves the row picked meanwhile`, async () => {
+    let items = [
+      proposal(FIRST, "보안 경고"),
+      proposal(SECOND, "용량 점검"),
+      proposal(THIRD, "만료 점검"),
+    ];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((open) => {
+      release = open;
+    });
+    renderAt(
+      "/inbox",
+      routes(() => items, {
+        [`POST ${path}`]: async () => {
+          await gate;
+          items = items.slice(1);
+          return json(200, result);
+        },
+      }),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    await user.click(
+      await within(detail).findByRole("button", { name: button }),
+    );
+    await user.click(screen.getByRole("link", { name: "만료 점검" }));
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("table").textContent).not.toContain("보안 경고"),
+    );
+    expect(
+      within(await panel()).getByRole("heading", { level: 2 }).textContent,
+    ).toBe("만료 점검");
+  });
+
+test("a list that cannot be read again keeps what it showed", async () => {
+  let fails = false;
+  const { services } = renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, me()),
+    [LIST]: () =>
+      fails
+        ? apiError(500, "INTERNAL", "boom")
+        : json(200, {
+            items: [proposal(FIRST, "보안 경고")],
+            next_cursor: null,
+          }),
+  });
+  await screen.findByRole("row", { name: /보안 경고/ });
+  fails = true;
+  await services.queryClient.invalidateQueries();
+  expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
+  expect(screen.getByRole("row", { name: /보안 경고/ })).toBeTruthy();
+});
+
+test("the badge stops short while the proposals cannot be read", async () => {
+  renderAt(
+    "/inbox",
+    routes(() => [], {
+      ...NO_AGENTS,
+      [LIST]: () => apiError(500, "INTERNAL", "boom"),
+      "GET /v1/repository-docker-notices": () =>
+        json(200, {
+          items: [
+            {
+              agent_id: AGENT,
+              agent_name: "배포 지기",
+              repository_id: "acme/billing",
+              notified_at: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        }),
+    }),
+  );
+  await screen.findByRole("button", { name: "다시 시도" });
+  await waitFor(() => expect(badge()).toContain("1+"));
+});
+
+test("an API key does not read the proposals", async () => {
+  const key = me();
+  const { api } = renderAt("/inbox", {
+    ...routes(() => []),
+    "GET /v1/auth/me": () =>
+      json(200, {
+        ...key,
+        principal: { ...key.principal, kind: "api_key" },
+      }),
+  });
+  const asked = () => api.calls.map((call) => call.path);
+  await waitFor(() => expect(asked()).toContain("/v1/pending-requests"));
+  expect(asked()).not.toContain("/v1/task-proposals");
 });
 
 test("skip drops the row and picks the next", async () => {

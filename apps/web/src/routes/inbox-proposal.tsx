@@ -37,6 +37,8 @@ export function ProposalInboxDetail({
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
+  // Start came to something a second press would not change.
+  const [ended, setEnded] = useState(false);
   const skip = async () => {
     setSkipping(true);
     setFailed(null);
@@ -118,19 +120,27 @@ export function ProposalInboxDetail({
           <ProposalStart
             agentId={proposal.agent_id}
             proposalId={proposal.id}
-            open
-            onPressed={onPressed}
+            open={!ended}
+            onPressed={(said) => {
+              // A person who has to link their account presses again after.
+              if (said !== null && said.reason !== "unlinked") setEnded(true);
+              onPressed();
+            }}
           />
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={skipping}
-          onClick={() => void skip()}
-        >
-          {t("inbox.proposal.skip")}
-        </Button>
+        {ended ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={skipping}
+            // The next proposal's [Skip] takes this one's place.
+            once={true}
+            onClick={() => void skip()}
+          >
+            {t("inbox.proposal.skip")}
+          </Button>
+        )}
       </div>
       {failed ? (
         <Text variant="sub" role="alert">

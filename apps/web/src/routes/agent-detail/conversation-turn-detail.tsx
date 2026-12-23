@@ -299,8 +299,8 @@ export function ProposalStart({
   readonly agentId: string;
   readonly proposalId: string;
   readonly open: boolean;
-  /** The press is answered, before anything is read again. */
-  readonly onPressed?: () => void;
+  /** The press is answered, before anything is read again; null when it failed. */
+  readonly onPressed?: (said: StartTaskProposalResponse | null) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -312,14 +312,14 @@ export function ProposalStart({
     setBusy(true);
     setSaid(null);
     setFailed(null);
+    let answer: StartTaskProposalResponse | null = null;
     try {
-      setSaid(
-        await unwrap(
-          client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
-            params: { path: { id: agentId, proposal_id: proposalId } },
-          }),
-        ),
+      answer = await unwrap(
+        client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
+          params: { path: { id: agentId, proposal_id: proposalId } },
+        }),
       );
+      setSaid(answer);
     } catch (error) {
       setFailed(
         isApiError(error)
@@ -329,7 +329,7 @@ export function ProposalStart({
     } finally {
       setBusy(false);
     }
-    onPressed?.();
+    onPressed?.(answer);
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: scopedKey(client, "agent-conversation-turn", agentId),
