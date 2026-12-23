@@ -40,8 +40,8 @@ const NOT_BY_ID = /not our ref|unadvertised object/i;
 const REFUSED =
   /returned error: 40[134]\b|Repository not found|repository '[^']*' not found|Authentication failed|could not read Username/i;
 
-function failed(result: GitResult): Error {
-  const said = result.stderr.trim();
+/** A network git command's failure, as refused or as not answered. */
+export function remoteFailure(said: string): Error {
   return REFUSED.test(said)
     ? new RemoteBaseRefused(said)
     : new RemoteBaseUnreachable(said);
@@ -116,13 +116,13 @@ async function fetchCommits(
     commits.map((commit) => `+${commit}:refs/remote-base/${commit}`),
   );
   if (byId.code === 0) return true;
-  if (!NOT_BY_ID.test(byId.stderr)) throw failed(byId);
+  if (!NOT_BY_ID.test(byId.stderr)) throw remoteFailure(byId.stderr.trim());
   // Whole history here: the commit is rarely a branch's tip.
   const branches = await fetch(
     [options.filter],
     ["+refs/heads/*:refs/remote-branches/*"],
   );
-  if (branches.code !== 0) throw failed(branches);
+  if (branches.code !== 0) throw remoteFailure(branches.stderr.trim());
   for (const commit of commits) {
     if ((await git(["cat-file", "-e", `${commit}^{commit}`])).code !== 0) {
       return false;

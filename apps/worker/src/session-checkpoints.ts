@@ -91,6 +91,7 @@ import {
   RemoteBaseRefused,
   RemoteBaseUnreachable,
   type RepositoryAccess,
+  remoteFailure,
   remoteHolds,
   repositoryGit,
 } from "./remote-base.ts";
@@ -638,8 +639,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       access === undefined || light === undefined || replaced
         ? undefined
         : await this.#fetchBaseBesideTree(access, light.commits, signal);
-    if (replaced) await remote?.clone(claim.workspace, signal);
-    else await clearWorkspace(workspaceRoot, signal, fetched);
+    if (replaced) {
+      await remote?.clone(claim.workspace, signal).catch((error: unknown) => {
+        // A clone the repository turned down or did not answer is waited out
+        // or reported as the fetches are; anything else is the volume's.
+        const said = describe(error);
+        if (signal.aborted || !said.includes("git clone failed")) throw error;
+        if (isDiskFull(error)) throw error;
+        throw remoteFailure(said);
+      });
+    } else await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
       fetched ??

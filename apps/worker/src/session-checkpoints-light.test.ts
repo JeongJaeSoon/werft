@@ -596,8 +596,28 @@ describe("a light checkpoint whose base commit is gone", () => {
     // Both requests of the check are answered; the clone is the third.
     granted = 2;
 
-    await expect(next.restore()).rejects.toThrow("403");
+    const failed = await next.restore().catch((error) => error);
+
+    expect(releaseReason(failed)).toBe("remote_base_refused");
     expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
+  });
+
+  test("asks again when the fresh clone is not answered", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    let waits = 0;
+    const next = await replacement(from, {
+      sleep: async () => {
+        waits += 1;
+      },
+    });
+    failingAsk = 3;
+
+    const plan = await next.restore();
+
+    expect(waits).toBe(1);
+    expect(plan.replacedBase).toBeDefined();
+    expect(await read("edited.txt")).toBe("staged\n");
   });
 
   test("empties the workspace before the clone when the volume cannot hold both", async () => {
