@@ -21,6 +21,7 @@ import fc from "fast-check";
 import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
+  executionQueueSamples,
   executions,
   sessions,
   turns,
@@ -264,6 +265,8 @@ async function askedBy(over: Partial<SchedulerOptions> = {}) {
       };
     },
   });
+  // The line is sampled once a minute: here by every pass, whenever it runs.
+  await db.delete(executionQueueSamples);
   backend.calls.length = 0;
   statements = 0;
   const summary = await pass({ store: recorded, ...over });
@@ -320,7 +323,7 @@ describe("with no warm seats, a pass asks what it asked before there were any", 
           "recordPass",
         ],
         ofProvider: ["listManaged", "resolveImage", "ensureExecution"],
-        statements: 31,
+        statements: 33,
       });
     });
   }
@@ -355,6 +358,19 @@ describe("keeping workers up", () => {
     expect(full.warmStarted).toEqual([]);
     expect((await warmPass(1, { slotLimit: 1 })).warmStarted).toEqual([]);
     expect((await warmPass(1, { slotLimit: 2 })).warmStarted).toHaveLength(1);
+  });
+
+  test("starts none while a pass cut at its time left sessions in line", async () => {
+    await sessionInLine();
+    await sessionInLine();
+    const cut = await warmPass(1, { passIntervalMs: 0 });
+
+    expect(cut.moreToLaunch).toBe(true);
+    expect(cut.launched).toHaveLength(1);
+    expect(cut.warmStarted).toEqual([]);
+    const rest = await warmPass(1);
+    expect(rest.launched).toHaveLength(1);
+    expect(rest.warmStarted).toHaveLength(1);
   });
 
   test("a lowered setting takes down only what no session was given", async () => {
@@ -567,10 +583,12 @@ describe("when the nodes have no room", () => {
     expect(launching.warmGiven).toEqual([]);
     expect(launching.launched).toHaveLength(1);
 
-    const short = await warmPass(1);
-    expect(short.waitingForCapacity).toHaveLength(1);
-    expect(short.warmRetired).toHaveLength(1);
-    expect(short.warmStarted).toEqual([]);
+    const short = await askedBy({ warmSeats: async () => 1 });
+    expect(short.summary.waitingForCapacity).toHaveLength(1);
+    expect(short.summary.warmRetired).toHaveLength(1);
+    expect(short.summary.warmStarted).toEqual([]);
+    // It held no room to give, so an idle worker is asked for some.
+    expect(short.asked.ofStore).toContain("idleWorkers");
     expect(await standing()).toEqual([]);
   });
 
@@ -608,7 +626,8 @@ describe("when the nodes have no room", () => {
     backend.startsAs = NO_ROOM;
     await warmPass(1);
     await warmPass(1);
-    for (const pod of backend.warm()) pod.seen = {};
+    // On a node now, its image still on the way.
+    for (const pod of backend.warm()) pod.seen = { state: "pending" };
     await warmPass(1);
 
     await sessionInLine();
