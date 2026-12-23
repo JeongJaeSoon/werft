@@ -12,10 +12,10 @@ import {
 import { testCaller } from "@werft-ai/testkit/callers";
 import type { AgentRecord } from "../agents/ports/agent-store.ts";
 import type {
-  FollowUpConversation,
   FollowUpListed,
   FollowUpPageInput,
   FollowUpStore,
+  FollowUpsSeen,
 } from "../conversations/ports/follow-up-store.ts";
 import { createConversationFollowUpService } from "./conversation-follow-ups.ts";
 import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
@@ -49,7 +49,10 @@ const person = (id: string): Caller =>
     crypto.randomUUID(),
   );
 
-/** Allows exactly the listed "action id person" lines; any other is "role". */
+/**
+ * Allows exactly the listed "action id person" lines; a conversation it does
+ * not is "not_found", any other "role". A viewer is in every listed one.
+ */
 function policy(allowed: readonly string[]): AuthorizationPolicy {
   return {
     authorize: async (request: AuthorizationRequest) =>
@@ -59,24 +62,36 @@ function policy(allowed: readonly string[]): AuthorizationPolicy {
         ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
         : {
             outcome: "deny",
-            reason_code: "role",
+            reason_code:
+              request.action === "conversation.view" ? "not_found" : "role",
             effective_scopes: [],
           }) as unknown as AuthorizationDecision,
+    conversationViewerOf: async (subject, _ownerScope, agentIds) => {
+      const userId = subject.principal?.id ?? "";
+      return {
+        userId,
+        agentIds,
+        presentIn: [PUBLIC, PRIVATE, SEEN_PRIVATE, ELSEWHERE].filter((id) =>
+          allowed.includes(`conversation.view ${id} ${userId}`),
+        ),
+      };
+    },
   };
 }
 
-// The admin sees the agent and its turns, and is a member of SEEN_PRIVATE.
-// The member sees the agent and may view the public channel and SEEN_PRIVATE;
-// the asker sees the agent and views nothing; the outsider sees nothing.
+// The admin administers the agent and is a member of SEEN_PRIVATE. The member
+// sees the agent and is one too; the asker sees the agent and the public
+// channel; the outsider sees nothing.
 const RULES = [
   `agent.read ${AGENT} ${ADMIN}`,
-  `conversation_turn.read ${AGENT} ${ADMIN}`,
   `routine.manage ${AGENT} ${ADMIN}`,
+  `conversation.view ${PUBLIC} ${ADMIN}`,
   `conversation.view ${SEEN_PRIVATE} ${ADMIN}`,
   `agent.read ${AGENT} ${MEMBER}`,
   `conversation.view ${PUBLIC} ${MEMBER}`,
   `conversation.view ${SEEN_PRIVATE} ${MEMBER}`,
   `agent.read ${AGENT} ${ASKER}`,
+  `conversation.view ${PUBLIC} ${ASKER}`,
   `agent.read ${OTHER_AGENT} ${ADMIN}`,
   `routine.manage ${OTHER_AGENT} ${ADMIN}`,
 ];
@@ -103,7 +118,6 @@ function listed(
     createdAt: Date.UTC(2026, 11, 15),
     endedAt: null,
     heldAt: null,
-    closed: conversationId !== PUBLIC,
     sessionId: SESSION,
     thread: {
       teamId: "T0FOLLOW",
@@ -114,48 +128,43 @@ function listed(
   };
 }
 
-const CONVERSATIONS: FollowUpConversation[] = [
-  { conversationId: PUBLIC, closed: false, pending: 2 },
-  { conversationId: PRIVATE, closed: true, pending: 3 },
-  { conversationId: SEEN_PRIVATE, closed: true, pending: 1 },
-].map((of) => ({ ...of, agentId: AGENT, ended: 0 }));
-
 function service(
   rows: readonly FollowUpListed[] = [],
   more: readonly string[] = [],
 ) {
   const paged: FollowUpPageInput[] = [];
   const cancelled: Parameters<FollowUpStore["cancelAudited"]>[0][] = [];
+  const seen = ({ viewer, agentIds, askedBy }: FollowUpsSeen) =>
+    rows.filter(
+      (row) =>
+        agentIds.includes(row.agentId) &&
+        viewer.presentIn.includes(row.conversationId) &&
+        (askedBy === undefined || row.askedBy.id === askedBy),
+    );
   const store: Pick<
     FollowUpStore,
-    "find" | "page" | "conversations" | "cancelAudited"
+    "find" | "page" | "counts" | "agentIdsAskedBy" | "cancelAudited"
   > = {
     find: async (workspaceId, id) =>
       rows.find((row) => row.workspaceId === workspaceId && row.id === id) ??
       null,
-    conversations: async ({ workspaceId, agentId, askedBy }) =>
-      agentId === null
-        ? rows
-            .filter((row) => row.askedBy.id === askedBy)
-            .map(({ conversationId, agentId, closed }) => ({
-              conversationId,
-              agentId,
-              closed,
-              pending: 1,
-              ended: 2,
-            }))
-        : workspaceId === WORKSPACE && agentId === AGENT
-          ? CONVERSATIONS
-          : [],
+    agentIdsAskedBy: async (workspaceId, userId) =>
+      workspaceId === WORKSPACE
+        ? [
+            ...new Set(
+              rows
+                .filter((row) => row.askedBy.id === userId)
+                .map((row) => row.agentId),
+            ),
+          ]
+        : [],
+    counts: async (input) => {
+      const open = seen(input).filter((row) => row.state === "pending").length;
+      return { open, ended: seen(input).length - open };
+    },
     page: async (input) => {
       paged.push(input);
-      return rows
-        .filter(
-          (row) =>
-            (input.conversationIds === null ||
-              input.conversationIds.includes(row.conversationId)) &&
-            (input.askedBy === undefined || row.askedBy.id === input.askedBy),
-        )
+      return seen(input)
         .slice(0, input.limit)
         .map((row) => ({ at: "1", cursor: `after ${row.id}`, row }));
     },
@@ -206,39 +215,25 @@ describe("who reads an agent's follow-ups", () => {
   });
   const rows = [open, closed, seen, woken];
 
-  test("an admin reads every one: a closed channel's note withheld unless a member now", async () => {
-    const { followUps, paged } = service(rows);
-    const page = await followUps.list(person(ADMIN), AGENT, { limit: 50 });
-    expect(paged.map((input) => input.conversationIds)).toEqual([null]);
-    expect(
-      page.items.map((item) => [item.id, item.note, item.withheld]),
-    ).toEqual([
-      [open.id, "check whether the pull request merged", false],
-      [closed.id, null, true],
-      [seen.id, "check whether the pull request merged", false],
-      [woken.id, null, false],
-    ]);
-    expect(page.pending_count).toBe(6);
+  test("an admin and a member alike read, with its note, what is in the conversations they may view, and count only that", async () => {
+    for (const reader of [ADMIN, MEMBER]) {
+      const { followUps } = service(rows);
+      const page = await followUps.list(person(reader), AGENT, { limit: 50 });
+      expect(
+        page.items.map((item) => [item.id, item.note, item.withheld]),
+      ).toEqual([
+        [open.id, "check whether the pull request merged", false],
+        [seen.id, "check whether the pull request merged", false],
+      ]);
+      expect(page.pending_count).toBe(2);
+    }
   });
 
-  test("one who sees the agent but is no admin reads only the conversations they may view, and counts only those", async () => {
-    const { followUps, paged } = service(rows);
-    const page = await followUps.list(person(MEMBER), AGENT, { limit: 50 });
-    expect(paged.map((input) => input.conversationIds)).toEqual([
-      [PUBLIC, SEEN_PRIVATE],
-    ]);
-    expect(page.items.map((item) => [item.id, item.withheld])).toEqual([
-      [open.id, false],
-      [seen.id, false],
-    ]);
-    expect(page.pending_count).toBe(3);
-  });
-
-  test("one who may view none of them reads an empty list counting none", async () => {
-    const { followUps, paged } = service(rows);
-    const page = await followUps.list(person(ASKER), AGENT, { limit: 50 });
-    expect(paged.map((input) => input.conversationIds)).toEqual([[]]);
-    expect(page).toEqual({ items: [], next_cursor: null, pending_count: 0 });
+  test("an answer that leaves some out is the one there would be without them", async () => {
+    const answer = async (having: readonly FollowUpListed[]) =>
+      await service(having).followUps.list(person(ADMIN), AGENT, { limit: 50 });
+    expect(await answer(rows)).toEqual(await answer([open, seen]));
+    expect(await answer([closed, woken])).toEqual(await answer([]));
   });
 
   test("one who may not see the agent, or an agent the workspace does not hold, is 404 and reads nothing", async () => {
@@ -317,21 +312,26 @@ describe("who reads an agent's follow-ups", () => {
       };
     };
     const seenHere = asked(MEMBER, PUBLIC);
+    const over = { ...asked(MEMBER, PUBLIC), state: "woken" as const };
     const unseen = asked(MEMBER, PRIVATE);
     const elsewhere = asked(MEMBER, ELSEWHERE, OTHER_AGENT);
     const view = `conversation.view ${ELSEWHERE} ${MEMBER}`;
-    const rows = [open, seenHere, unseen, elsewhere];
+    const rows = [open, seenHere, over, unseen, elsewhere];
     expect(await read(MEMBER, rows, [view])).toEqual({
       open: 1,
-      ended: 2,
-      rows: [[seenHere.id, SESSION]],
+      ended: 1,
+      rows: [
+        [seenHere.id, SESSION],
+        [over.id, SESSION],
+      ],
     });
     const sees = `agent.read ${OTHER_AGENT} ${MEMBER}`;
     expect(await read(MEMBER, rows, [view, sees])).toEqual({
       open: 2,
-      ended: 4,
+      ended: 1,
       rows: [
         [seenHere.id, SESSION],
+        [over.id, SESSION],
         [elsewhere.id, SESSION],
       ],
     });
@@ -344,17 +344,14 @@ describe("who reads an agent's follow-ups", () => {
   });
 
   test("of an agent, its admin gets no row, count or page of a closed conversation they may not view", async () => {
-    const { followUps, paged } = service(rows);
+    const { followUps } = service(rows);
     const its = { agentId: AGENT };
     const read = await followUps.rows(person(ADMIN), its, PAGE);
     expect(read.rows.map(({ row }) => row.follow_up.id)).toEqual([
       open.id,
       seen.id,
     ]);
-    expect(read.open).toBe(3);
-    expect(paged.map((input) => input.conversationIds)).toEqual([
-      [PUBLIC, SEEN_PRIVATE],
-    ]);
+    expect([read.open, read.ended]).toEqual([2, 0]);
     expect(read.rows[0]?.row.follow_up).not.toHaveProperty("withheld");
   });
 
@@ -401,7 +398,7 @@ describe("who reads an agent's follow-ups", () => {
 
 describe("who cancels an agent's follow-up", () => {
   test("an admin cancels it, with its receipt; the person ending it is named", async () => {
-    const row = listed(PRIVATE);
+    const row = listed(SEEN_PRIVATE);
     const { followUps, cancelled } = service([row]);
     const result = await followUps.cancel(person(ADMIN), AGENT, row.id);
     expect(result.receipt_id).toBe(RECEIPT);
@@ -446,13 +443,14 @@ describe("who cancels an agent's follow-up", () => {
     expect(cancelled).toEqual([]);
   });
 
-  test("a closed channel's line the person may not view is 404 though they asked it, and one they may view is 403 unless they asked or administer", async () => {
+  test("a line the person may not view is 404 though they asked it or administer the agent, and one they may view is 403 unless they do", async () => {
     const hidden = listed(PRIVATE);
     const visible = listed(SEEN_PRIVATE);
     const { followUps, cancelled } = service([hidden, visible]);
     for (const [caller, row] of [
       [person(ASKER), hidden],
       [person(MEMBER), hidden],
+      [person(ADMIN), hidden],
     ] as const) {
       expect(
         codeOf(

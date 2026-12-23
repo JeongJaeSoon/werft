@@ -92,6 +92,7 @@ const hold = (reason: "same_failure" | "budget" = "same_failure") =>
 const viewer = () => ({
   userId: idOf(world.asker) as UserId,
   apiKeyId: null,
+  agentIds: [world.agentId],
   privateChannels: [],
 });
 

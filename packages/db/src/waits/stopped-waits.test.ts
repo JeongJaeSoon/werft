@@ -54,7 +54,12 @@ const listOf = (
   store().list({
     workspaceId: world.workspaceId,
     askedBy: idOf(who) as UserId,
-    viewer: { userId: idOf(who), apiKeyId: null, privateChannels: [] },
+    viewer: {
+      userId: idOf(who),
+      apiKeyId: null,
+      agentIds: [world.agentId],
+      privateChannels: [],
+    },
     limit: 100,
     ...overrides,
   });

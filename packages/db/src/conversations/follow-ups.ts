@@ -19,11 +19,11 @@ import type {
   FollowUpCancelInput,
   FollowUpListed,
   FollowUpRecord,
-  FollowUpScope,
   FollowUpStore,
+  FollowUpsSeen,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { conversationSeenBy, uuidIn } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -183,31 +183,28 @@ type ListedRow = FollowUpRow & {
   session_id: SessionId | null;
   at: string;
   cursor_at: string;
-  closed: boolean;
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
 };
 
-// A channel no binding calls public is held closed, as a DM is: as the
-// conversation turns' list reads it.
 const sessionOfThread = () =>
   threadWorkSession(sql`f.agent_id`, sql`f.topic_id`);
 
-/** The conditions on `f` that keep to the scope. */
-function inScope({
-  workspaceId,
-  agentId,
-  askedBy,
-  sessionId,
-}: FollowUpScope): SQL[] {
-  const where = [sql`f.workspace_id = ${workspaceId}::uuid`];
-  if (agentId !== null) where.push(sql`f.agent_id = ${agentId}::uuid`);
-  if (askedBy !== undefined) {
-    where.push(sql`f.asked_by_kind = 'user' AND f.asked_by_id = ${askedBy}`);
+/** The conditions on `f` and its conversation `c` of what the viewer may see. */
+function seenRows(input: FollowUpsSeen): SQL[] {
+  const where = [
+    sql`f.workspace_id = ${input.workspaceId}::uuid`,
+    uuidIn(sql`f.agent_id`, input.agentIds),
+    conversationSeenBy(input.viewer, sql`c`),
+  ];
+  if (input.askedBy !== undefined) {
+    where.push(
+      sql`f.asked_by_kind = 'user' AND f.asked_by_id = ${input.askedBy}`,
+    );
   }
-  if (sessionId !== undefined) {
-    where.push(sql`${sessionOfThread()} =${sessionId}::uuid`);
+  if (input.sessionId !== undefined) {
+    where.push(sql`${sessionOfThread()} = ${input.sessionId}::uuid`);
   }
   return where;
 }
@@ -215,8 +212,6 @@ function inScope({
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
   SELECT f.*, ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
     extract(epoch FROM f.created_at)::text AS at,
-    (c.kind <> 'channel'
-      OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel') AS closed,
     tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
     tp.slack_thread_ts AS thread_ts
   FROM conversation_follow_ups f
@@ -228,7 +223,6 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
 function listedOf(row: ListedRow): FollowUpListed {
   return {
     ...recordOf(row),
-    closed: row.closed,
     sessionId: row.session_id,
     thread:
       row.team_id === null || row.channel_id === null || row.thread_ts === null
@@ -443,48 +437,31 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         return { followUp, receiptId };
       }),
     find: (workspaceId, id) => findListed(db, workspaceId, id),
-    async conversations(scope) {
-      const rows = rowsOf<{
-        conversation_id: ConversationId;
-        agent_id: string;
-        closed: boolean;
-        pending: string | number;
-        ended: string | number;
-      }>(
+    async agentIdsAskedBy(workspaceId, userId) {
+      const rows = rowsOf<{ agent_id: string }>(
         await db.execute(sql`
-          SELECT f.conversation_id, f.agent_id,
-            (c.kind <> 'channel'
-              OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
-              AS closed,
-            count(*) FILTER (WHERE f.state IN ${OPEN}) AS pending,
+          SELECT DISTINCT f.agent_id FROM conversation_follow_ups f
+          WHERE f.workspace_id = ${workspaceId}::uuid
+            AND f.asked_by_kind = 'user' AND f.asked_by_id = ${userId}`),
+      );
+      return rows.map((row) => row.agent_id);
+    },
+    async counts(input) {
+      const [row] = rowsOf<{ open: string | number; ended: string | number }>(
+        await db.execute(sql`
+          SELECT count(*) FILTER (WHERE f.state IN ${OPEN}) AS open,
             count(*) FILTER (WHERE f.state NOT IN ${OPEN}) AS ended
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
-          WHERE ${sql.join(inScope(scope), sql` AND `)}
-          GROUP BY f.conversation_id, f.agent_id, c.id`),
+          WHERE ${sql.join(seenRows(input), sql` AND `)}`),
       );
-      return rows.map((row) => ({
-        conversationId: row.conversation_id,
-        agentId: row.agent_id,
-        closed: row.closed,
-        pending: Number(row.pending),
-        ended: Number(row.ended),
-      }));
+      return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };
     },
     async page(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
-      const where = inScope(input);
+      const where = seenRows(input);
       if (input.state === "pending") where.push(sql`f.state IN ${OPEN}`);
       if (input.state === "ended") where.push(sql`f.state NOT IN ${OPEN}`);
-      if (input.conversationIds !== null) {
-        if (input.conversationIds.length === 0) return [];
-        where.push(
-          sql`f.conversation_id IN (${sql.join(
-            input.conversationIds.map((id) => sql`${id}::uuid`),
-            sql`, `,
-          )})`,
-        );
-      }
       if (cursor !== null) {
         where.push(
           sql`(f.created_at, f.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`,

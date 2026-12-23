@@ -63,6 +63,7 @@ const scope = (overrides: Partial<WaitListScope> = {}): WaitListScope => ({
 const viewerOf = (who: Caller, privateChannels: string[] = []) => ({
   userId: idOf(who),
   apiKeyId: null,
+  agentIds: [world.agentId],
   privateChannels,
 });
 const page = (

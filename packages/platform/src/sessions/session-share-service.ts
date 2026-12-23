@@ -19,6 +19,7 @@ import type {
   SessionShare,
   SessionShareStore,
 } from "./ports/session-share-store.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 // Session share scopes. Reading a share is reading the session; changing it is
 // `session.share`, which the policy gives a person's session to its creator
@@ -178,19 +179,20 @@ export function createSessionShareService(deps: {
         id: query.user_id,
       });
       // The policy allows only a person.
-      const viewerUserId = caller.actor?.userId;
       const workspaceId = caller.actor?.workspaceId;
-      if (!viewerUserId || !workspaceId) {
+      if (!caller.actor?.userId || !workspaceId) {
         throw new SessionServiceError(
           "FORBIDDEN",
           "Only a person lists what an audit can read",
         );
       }
+      const { viewer } = await viewerFor(authorization, caller);
       return store.auditTargets({
         ownerId: caller.ownerId,
         workspaceId,
         userId: query.user_id,
-        viewerUserId,
+        // A private channel's session counts as out of reach, whoever is in it.
+        viewer: { ...viewer, privateChannels: [] },
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         limit: query.limit,
       });

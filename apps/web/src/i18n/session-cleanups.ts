@@ -21,7 +21,7 @@ export const sessionCleanupsKo = {
   "sessionCleanups.empty.deferred": "미룬 세션이 없습니다.",
   "sessionCleanups.emptyHint.deferred":
     "지운 세션에 결정할 일이 남아 있으면 완전히 지우지 않고 지우기 전 상태로 되돌려 여기에 보입니다.",
-  "sessionCleanups.untitled": "제목을 볼 수 없는 세션(비공개 채널이나 DM)",
+  "sessionCleanups.untitled": "제목을 볼 수 없는 세션",
   "sessionCleanups.lastUsed": "마지막 사용 {at}",
   "sessionCleanups.deleteAfter": "{at}에 지웁니다",
   "sessionCleanups.deleteAfterPending":
@@ -82,8 +82,7 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
     "sessionCleanups.empty.deferred": "No cleanup was put off.",
     "sessionCleanups.emptyHint.deferred":
       "A deleted session with a decision still open is not purged: it is put back as it was before and shows here.",
-    "sessionCleanups.untitled":
-      "Session whose title is not shown (a private channel or a DM)",
+    "sessionCleanups.untitled": "Session whose title you can't see",
     "sessionCleanups.lastUsed": "Last used {at}",
     "sessionCleanups.deleteAfter": "Deleted on {at}",
     "sessionCleanups.deleteAfterPending":
@@ -146,8 +145,7 @@ export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
     "sessionCleanups.empty.deferred": "整理を延期したセッションはありません。",
     "sessionCleanups.emptyHint.deferred":
       "削除したセッションに決めることが残っていると、完全には削除せず削除前の状態に戻し、ここに表示されます。",
-    "sessionCleanups.untitled":
-      "タイトルを表示できないセッション（プライベートチャンネルまたは DM）",
+    "sessionCleanups.untitled": "タイトルを見られないセッション",
     "sessionCleanups.lastUsed": "最終利用 {at}",
     "sessionCleanups.deleteAfter": "{at}に削除",
     "sessionCleanups.deleteAfterPending":

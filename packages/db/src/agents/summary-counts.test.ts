@@ -70,6 +70,7 @@ async function summaryOf(agentId = world.agentId) {
   const summaries = await agentSummaries(db, world.workspaceId, [agentId], {
     userId: viewer.actor?.userId ?? "",
     apiKeyId: null,
+    agentIds: [],
   });
   return summaries.get(agentId);
 }

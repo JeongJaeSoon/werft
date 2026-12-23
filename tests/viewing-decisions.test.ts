@@ -1,0 +1,158 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import spec from "../docs/openapi.json" with { type: "json" };
+
+// Every GET whose answer names a session or a conversation says here which
+// shared decision leaves out what the reader may not see, and where it is
+// called; or, in words, why it calls none. A new read fails until it does.
+// /v1/sessions/{id}/** is not listed: each asks for `session.read` first.
+
+const DB = "packages/db/src";
+const PLATFORM = "packages/platform/src";
+
+type Call = readonly [file: string, call: string];
+
+const READS: Record<string, readonly Call[] | string> = {
+  "/v1/timeline": [
+    [`${DB}/sessions/timeline-events.ts`, "sessionVisibleTo("],
+    [`${DB}/conversations/timeline-replies.ts`, "conversationSeenBy("],
+  ],
+  "/v1/console/stream": [
+    [`${DB}/sessions/console-changes.ts`, "sessionFilter("],
+    [`${DB}/sessions/session-fleet.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/pending-requests": [
+    [`${PLATFORM}/sessions/pending-service.ts`, "mayAnswer("],
+    [`${DB}/waits/stopped-waits.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/watches": [
+    [`${DB}/waits/wait-list.ts`, "sessionVisibleTo("],
+    [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
+  ],
+  "/v1/agents": [[`${DB}/agents/agent-summaries.ts`, "sessionVisibleTo("]],
+  "/v1/agents/{id}/departed-requester-sessions": [
+    [`${DB}/access-control/members.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/shadow-day-results": [
+    [`${DB}/surface/shadow-day-results.ts`, "conversationsSeenBy("],
+  ],
+  "/v1/agents/{id}/slack/judgments": [
+    [`${DB}/surface/judgment-review.ts`, "conversationsSeenBy("],
+  ],
+  "/v1/agents/{id}/conversation-turns": [
+    [`${DB}/conversations/conversation-turn-list.ts`, "conversationSeenBy("],
+  ],
+  "/v1/agents/{id}/conversation-turns/{turn_id}": [
+    [
+      `${PLATFORM}/access-control/conversation-turn-list.ts`,
+      '"conversation.view"',
+    ],
+  ],
+  "/v1/task-proposals": [
+    [`${DB}/conversations/task-proposals.ts`, "conversationSeenBy("],
+  ],
+  "/v1/agents/{id}/follow-ups": [
+    [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
+  ],
+  "/v1/agents/{id}/dm/topics": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/dm/topics/{topic_id}": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/routines/{id}": [
+    [`${DB}/routines/routine-store.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/github/activity": [
+    [`${DB}/github/agent-github.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/usage/achievements": [
+    [`${DB}/usage/usage-reader.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/usage/tools/{name}/calls": [
+    [`${DB}/sessions/tool-call-pages.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/receipts/{id}": [
+    [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
+  ],
+  "/v1/admin/session-cleanups": [
+    [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/admin/sessions":
+    "session.admin_list: who made each session and its state, no title",
+  "/v1/takeovers":
+    "member.manage: a frozen private session waits for an admin, no title",
+  "/v1/agents/{id}/memory/held": [
+    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/memory/held/{document_id}/{revision}": [
+    [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/routines":
+    "agent.read: where a routine posts is the agent's setting",
+};
+
+const NAMES = new Set([
+  "session_id",
+  "session_title",
+  "turn_id",
+  "slack_thread",
+  "thread_ts",
+  "channel_id",
+  "conversation_id",
+  "messages",
+]);
+
+const schemas = spec.components.schemas as Record<string, unknown>;
+
+/** Whether a schema has a property of NAMES, at any depth. */
+function names(schema: unknown, seen: ReadonlySet<string>): boolean {
+  if (Array.isArray(schema)) return schema.some((part) => names(part, seen));
+  if (typeof schema !== "object" || schema === null) return false;
+  return Object.entries(schema).some(([key, value]) => {
+    if (key === "$ref") {
+      const name = String(value).split("/").at(-1) ?? "";
+      return !seen.has(name) && names(schemas[name], new Set([...seen, name]));
+    }
+    return key === "properties"
+      ? Object.entries(value as object).some(
+          ([property, of]) => NAMES.has(property) || names(of, seen),
+        )
+      : names(value, seen);
+  });
+}
+
+test("every read that names a session or a conversation calls the shared decision, or says why not", () => {
+  const naming = Object.entries(
+    spec.paths as Record<string, { get?: { responses: unknown } }>,
+  )
+    .filter(
+      ([path, { get }]) =>
+        !path.startsWith("/v1/sessions/{id}") &&
+        get !== undefined &&
+        names(get.responses, new Set()),
+    )
+    .map(([path]) => path);
+  expect(naming.sort()).toEqual(Object.keys(READS).sort());
+});
+
+test.each(
+  Object.entries(READS).flatMap(([path, calls]) =>
+    typeof calls === "string"
+      ? []
+      : calls.map(([file, call]) => [path, file, call] as const),
+  ),
+)("%s is decided in %s by %s", (_path, file, call) => {
+  expect(readFileSync(join(import.meta.dir, "..", file), "utf8")).toContain(
+    call,
+  );
+});

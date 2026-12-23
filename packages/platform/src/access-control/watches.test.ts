@@ -74,8 +74,8 @@ const authorization: AuthorizationPolicy = {
   // The member is in one private channel, another's list is still being read.
   privateChannelsOf: async ({ principal }) =>
     principal?.id === MEMBER
-      ? { conversationIds: [CHANNEL], pending: true }
-      : { conversationIds: [], pending: false },
+      ? { conversationIds: [CHANNEL], agentIds: [AGENT], pending: true }
+      : { conversationIds: [], agentIds: [], pending: false },
 };
 
 function event(overrides: Partial<InboundEvent>): InboundEvent {
@@ -187,7 +187,7 @@ function service(
         timedPages.push({ ...scope, ...page });
         return { ...timed, rows: timed.rows.slice(0, page.limit) };
       },
-      isAdmin: async (caller) =>
+      isInside: async (caller) =>
         [ADMIN, READER].includes(caller.actor?.userId as UserId),
     },
     waits: store,
@@ -266,7 +266,7 @@ describe("what a person sees watched", () => {
     expect(items.map(idOfItem)).toEqual([high.id, low.id]);
   });
 
-  test("an agent's admin reads all its waits; anyone else those they asked for", async () => {
+  test("someone inside an agent reads all its waits; anyone else those they asked for", async () => {
     const { watches, asked } = service([]);
     await watches.list(person(ADMIN), QUERY);
     await watches.list(person(MEMBER), QUERY);
@@ -302,9 +302,9 @@ describe("what a person sees watched", () => {
     const { watches, asked } = service([]);
     const list = (id: string) => watches.list(person(id), QUERY);
     expect(await list(MEMBER)).toStrictEqual(await list(ADMIN));
-    expect(asked.map(({ viewer }) => viewer)).toEqual([
-      { userId: MEMBER, apiKeyId: null, privateChannels: [CHANNEL] },
-      { userId: ADMIN, apiKeyId: null, privateChannels: [] },
+    expect(asked.map(({ viewer }) => viewer)).toMatchObject([
+      { userId: MEMBER, agentIds: [AGENT], privateChannels: [CHANNEL] },
+      { userId: ADMIN, agentIds: [], privateChannels: [] },
     ]);
   });
 

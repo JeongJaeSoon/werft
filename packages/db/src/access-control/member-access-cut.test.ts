@@ -376,7 +376,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     ).listDepartedRequesterSessions({
       workspaceId: w.ws,
       agentId,
-      viewer: { userId: idOf(w.admin), apiKeyId: null },
+      viewer: { userId: idOf(w.admin), apiKeyId: null, agentIds: [] },
       limit: 10,
     });
     // Neither the frozen private session nor the admin's own.
@@ -577,7 +577,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       store.listDepartedRequesterSessions({
         workspaceId,
         agentId,
-        viewer: { userId: idOf(w.admin), apiKeyId: null },
+        viewer: { userId: idOf(w.admin), apiKeyId: null, agentIds: [] },
         limit: 10,
       });
     const firstAgent = await agentOf(first);

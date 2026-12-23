@@ -15,6 +15,7 @@ import {
 import {
   CarriedInboundChanged,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  type ConversationViewer,
   conversationCallGates,
   conversationCallReserve,
   createWorkerGateway,
@@ -48,6 +49,7 @@ const MODEL = "claude-haiku-4-5";
 const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
 
 beforeEach(async () => {
+  opened = [];
   client = await migratedPGlite();
   // Only the rows the list reads; foreign keys are not what is under test.
   await client.exec("SET session_replication_role = replica");
@@ -59,14 +61,25 @@ afterEach(async () => {
 });
 
 const store = () => createPostgresConversationTurnListStore(db);
+/** Every conversation of the world: whom a read leaves out is asked apart. */
+const EVERYONE = {
+  userId: USER,
+  agentIds: [AGENT],
+  get presentIn() {
+    return opened;
+  },
+};
+let opened: string[] = [];
 const read = async (
   rootKinds: readonly string[] | null = null,
   cursor?: string,
   limit = 10,
+  viewer: ConversationViewer = EVERYONE,
 ) => {
   const page = await store().page({
     workspaceId: WORKSPACE,
     agentId: AGENT,
+    viewer,
     rootKinds,
     cursor,
     limit,
@@ -90,6 +103,7 @@ async function conversation(agentId: string, channelId: string | null) {
       ? [id, WORKSPACE, agentId, USER]
       : [id, WORKSPACE, agentId, TEAM, channelId],
   );
+  opened.push(id);
   return id;
 }
 
@@ -800,7 +814,7 @@ describe("an agent's conversation turns, for its admins", () => {
     );
   });
 
-  test("every place's turns show, a private channel's and a DM's too, naming only a Werft user, marked closed but for a public channel, with no message or answer", async () => {
+  test("a DM's, a private and a public channel's turns show to whoever may see them, naming only a Werft user, with no message or answer; the rest leave no line and no page", async () => {
     await publicChannel(PUBLIC);
     const publicConversation = await conversation(AGENT, PUBLIC);
     const privateConversation = await conversation(AGENT, "G0PRIVATE");
@@ -881,19 +895,49 @@ describe("an agent's conversation turns, for its admins", () => {
       "dm",
       "dm",
     ]);
-    expect(page.rows.map((row) => row.closed)).toEqual([
-      false,
-      true,
-      true,
-      true,
-    ]);
+    const stranger = randomUUID();
+    const seenBy = async (viewer: ConversationViewer) => {
+      const seen = [];
+      let cursor: string | undefined;
+      do {
+        // A page of one: a line left out never makes an empty or a last page.
+        const one = await read(null, cursor, 1, viewer);
+        seen.push(...one.items.map((item): string => item.id));
+        cursor = one.nextCursor ?? undefined;
+        expect(one.items).toHaveLength(1);
+      } while (cursor !== undefined);
+      return seen;
+    };
+    expect(
+      await seenBy({ userId: stranger, agentIds: [AGENT], presentIn: [] }),
+    ).toEqual([inPublic]);
+    expect(
+      await seenBy({
+        userId: stranger,
+        agentIds: [AGENT],
+        presentIn: [privateConversation],
+      }),
+    ).toEqual([inPublic, inPrivate]);
+    expect(
+      await seenBy({ userId: USER, agentIds: [AGENT], presentIn: [] }),
+    ).toEqual([inPublic, inDm, onWeb]);
+    // One's own DM stays though the agent is no longer theirs to use.
+    expect(await seenBy({ userId: USER, agentIds: [], presentIn: [] })).toEqual(
+      [inDm, onWeb],
+    );
+    expect(
+      await read(null, undefined, 10, {
+        userId: null,
+        agentIds: [],
+        presentIn: [],
+      }),
+    ).toEqual({ items: [], rows: [], nextCursor: null });
     expect(page.rows.map((row) => row.conversationId)).toEqual([
       publicConversation,
       privateConversation,
       dm,
       dm,
     ]);
-    // The reason is handed on as written, for the service to withhold.
     expect(page.items.map((item) => item.decision_reason)).toEqual([
       null,
       "SECRET REASON",
@@ -1690,7 +1734,6 @@ describe("one conversation turn, with what it answered", () => {
     expect(row?.thread).toBeNull();
     expect(row?.message).toMatchObject({ source: "web", post: null });
     expect(row?.slackOnly).toBeNull();
-    expect(row?.closed).toBe(true);
     expect(JSON.stringify(row)).not.toContain("배포");
 
     const texts = await store().texts({

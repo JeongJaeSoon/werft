@@ -4,7 +4,6 @@ import {
   type SessionId,
   type StoppedWaitItem,
   slackMessageUrl,
-  type UserId,
   type WaitId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
@@ -17,7 +16,7 @@ import type {
   WatchItem,
 } from "@werft-ai/contracts/watches-api";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
+import { viewerFor } from "../sessions/session-viewer.ts";
 import type {
   StoppedWaitStore,
   WaitListed,
@@ -118,26 +117,6 @@ const byNewest = (
     ? Number(a.id < b.id) - Number(a.id > b.id)
     : Number(a.at < b.at) - Number(a.at > b.at);
 
-/**
- * The sessions the person sees: with the private channels confirmed now. One
- * still being confirmed is not told of, as it would say it has sessions.
- */
-async function viewerOf(
-  authorization: AuthorizationPolicy,
-  caller: Caller,
-  person: UserId,
-): Promise<SessionViewer> {
-  const channels = await authorization.privateChannelsOf?.(
-    caller.subject,
-    caller.ownerId,
-  );
-  return {
-    userId: person,
-    apiKeyId: null,
-    privateChannels: channels?.conversationIds ?? [],
-  };
-}
-
 /** The stopped waits a person's inbox lists, until they open each. */
 export function createStoppedWaitService({
   authorization,
@@ -152,7 +131,7 @@ export function createStoppedWaitService({
       const waits = await stopped.list({
         workspaceId: caller.ownerId as WorkspaceId,
         askedBy,
-        viewer: await viewerOf(authorization, caller, askedBy),
+        ...(await viewerFor(authorization, caller)),
         limit: ANSWERABLE_PENDING_REQUESTS_MAX,
       });
       return waits.map((wait) => ({
@@ -238,15 +217,15 @@ export function createWaitCancel({
 
 /**
  * What agents watch, in one list: the follow-ups set for a time, as their own
- * list shows them, and the waits set for something to happen. An agent's
- * admins read all its waits; anyone else those they asked for. A line of a DM
+ * list shows them, and the waits set for something to happen. Those inside an
+ * agent read all its waits; anyone else those they asked for. A line of a DM
  * is its person's alone, and one of a private channel its members': to anyone
  * else, admins included, no row, count or page tells of it. Turning one off is
  * for those with `routine.manage` on the agent and for the person who asked.
  */
 export function createWatchService(deps: {
   authorization: AuthorizationPolicy;
-  followUps: Pick<ConversationFollowUpService, "rows" | "isAdmin">;
+  followUps: Pick<ConversationFollowUpService, "rows" | "isInside">;
   waits: WaitListStore;
 }) {
   const { authorization, followUps, waits } = deps;
@@ -289,10 +268,10 @@ export function createWatchService(deps: {
         agentId,
         sessionId: sessionId ?? null,
         askedBy:
-          agentId !== null && (await followUps.isAdmin(caller, agentId))
+          agentId !== null && (await followUps.isInside(caller, agentId))
             ? null
             : person,
-        viewer: await viewerOf(authorization, caller, person),
+        ...(await viewerFor(authorization, caller)),
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

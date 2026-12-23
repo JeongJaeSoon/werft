@@ -26,6 +26,12 @@ const CONFIG_ERRORS = new Set([
   "ekm_access_denied",
 ]);
 
+/** Slack answered that it takes nothing from this token or app as it is. */
+export const isTokenRefused = (error: unknown): boolean =>
+  error instanceof SlackApiError &&
+  error.answered &&
+  CONFIG_ERRORS.has(error.code);
+
 const JOINED: SurfaceMembership = { state: "joined", error: null };
 
 function refused(

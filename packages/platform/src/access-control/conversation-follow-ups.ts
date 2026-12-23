@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type AgentId,
-  type ConversationId,
+  type SessionId,
   slackMessageUrl,
   type UserId,
 } from "@werft-ai/contracts";
@@ -13,15 +13,23 @@ import type {
 } from "@werft-ai/contracts/follow-ups-api";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
-  FollowUpConversation,
   FollowUpListed,
   FollowUpPageInput,
-  FollowUpScope,
   FollowUpStore,
 } from "../conversations/ports/follow-up-store.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  conversationViewerFor,
+} from "./policy.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
+
+/** One agent's follow-ups, or with null those the caller asked for. */
+type FollowUpScope = {
+  agentId: string | null;
+  sessionId?: SessionId | undefined;
+};
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
 const personOf = (caller: Caller): string | null =>
@@ -45,8 +53,7 @@ export function watchReaderOf(caller: Caller): UserId {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function itemOf(row: FollowUpListed, noteShown: boolean): FollowUpItem {
-  const withheld = row.note !== null && !noteShown;
+function itemOf(row: FollowUpListed): FollowUpItem {
   return {
     id: row.id,
     state: row.state,
@@ -68,25 +75,25 @@ function itemOf(row: FollowUpListed, noteShown: boolean): FollowUpItem {
       thread_ts: row.thread.ts,
       url: slackMessageUrl(row.thread.channelId, row.thread.ts),
     },
-    note: withheld ? null : row.note,
-    withheld,
+    note: row.note,
+    // Stays for a console older than this server.
+    withheld: false,
   };
 }
 
 /**
  * The follow-ups an agent's turns set, from the console. Whoever sees the
- * agent reads those in the conversations they may view, notes included; its
- * admins read every one, a closed channel's note only as conversation.view
- * allows, as the conversation turns' list shows them. Cancelling is for
- * those with `routine.manage` on the agent and for the person who asked; a
- * closed channel's or DM's line the list would not show them is 404 to them.
+ * agent, its admins alike, reads and counts those in the conversations
+ * conversation.view gives them. Cancelling is for those with
+ * `routine.manage` on the agent and for the person who asked; one the list
+ * would not show them is 404 to them.
  */
 export function createConversationFollowUpService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   store: Pick<
     FollowUpStore,
-    "find" | "page" | "conversations" | "cancelAudited"
+    "find" | "page" | "counts" | "agentIdsAskedBy" | "cancelAudited"
   >;
 }) {
   const { authorization, agents, store } = deps;
@@ -112,122 +119,73 @@ export function createConversationFollowUpService(deps: {
     }
   }
 
-  const isAdmin = (caller: Caller, agentId: string) =>
+  const isInside = (caller: Caller, agentId: string) =>
     wouldAllow(authorization, caller, "conversation_turn.read", {
       kind: "agent",
       id: agentId,
     });
 
-  /**
-   * Per conversation, once: whether its follow-ups are listed and whether a
-   * pending one's note is shown. A list offers a line, so no decision is kept.
-   */
-  async function sightOf(
-    caller: Caller,
-    admin: boolean,
-    conversations: readonly Pick<
-      FollowUpConversation,
-      "conversationId" | "closed"
-    >[],
-  ) {
-    const sight = new Map<
-      ConversationId,
-      { listed: boolean; noteShown: boolean }
-    >();
-    for (const conversation of conversations) {
-      const asAdmin = admin && !conversation.closed;
-      const view =
-        asAdmin ||
-        (await wouldAllow(authorization, caller, "conversation.view", {
-          kind: "conversation",
-          id: conversation.conversationId,
-        }));
-      sight.set(conversation.conversationId, {
-        listed: admin || view,
-        noteShown: view,
-      });
+  /** The agents the caller asked for a follow-up of and may read. */
+  async function askedAgents(caller: Caller): Promise<string[]> {
+    const read: string[] = [];
+    for (const id of await store.agentIdsAskedBy(
+      caller.ownerId,
+      watchReaderOf(caller),
+    )) {
+      const agent = { kind: "agent", id } as const;
+      if (await wouldAllow(authorization, caller, "agent.read", agent)) {
+        read.push(id);
+      }
     }
-    return sight;
+    return read;
   }
 
   type Page = Pick<FollowUpPageInput, "state" | "cursor" | "limit">;
 
   /**
    * An agent's follow-ups the caller may see, of one session when named; or
-   * with no agent, those the caller asked for of the agents they see, by each
-   * agent's own rule. Each comes with where it stands in the list. `masked`:
-   * an agent's admins also get the lines of closed conversations they may not
-   * view, without the note; else no row or count tells of those.
+   * with no agent, those the caller asked for of the agents they read. Each
+   * comes with where it stands in the list.
    */
   async function rowsFor(
     caller: Caller,
-    { agentId, sessionId }: Pick<FollowUpScope, "agentId" | "sessionId">,
+    { agentId, sessionId }: FollowUpScope,
     page: Page,
-    masked: boolean,
   ) {
     const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
     if (agentId !== null) await seenAgent(caller, agentId);
-    const scope = { workspaceId: caller.ownerId, agentId, askedBy, sessionId };
-    const conversations = await store.conversations(scope);
-    const sight: Awaited<ReturnType<typeof sightOf>> = new Map();
-    for (const id of new Set(conversations.map((of) => of.agentId))) {
-      const agent = { kind: "agent", id } as const;
-      if (await wouldAllow(authorization, caller, "agent.read", agent)) {
-        const seen = await sightOf(
-          caller,
-          await isAdmin(caller, id),
-          conversations.filter((of) => of.agentId === id),
-        );
-        for (const [conversationId, its] of seen) {
-          sight.set(conversationId, its);
-        }
-      }
-    }
-    const listed = conversations.filter(
-      ({ conversationId }) =>
-        sight.get(conversationId)?.[masked ? "listed" : "noteShown"],
-    );
-    const rows = await store.page({
-      ...page,
-      ...scope,
-      conversationIds:
-        masked && agentId !== null && (await isAdmin(caller, agentId))
-          ? null
-          : listed.map((conversation) => conversation.conversationId),
-    });
+    const agentIds = agentId === null ? await askedAgents(caller) : [agentId];
+    const seen = {
+      workspaceId: caller.ownerId,
+      agentIds,
+      viewer: await conversationViewerFor(authorization, caller, agentIds),
+      askedBy,
+      sessionId,
+    };
     return {
-      open: listed.reduce((sum, { pending }) => sum + pending, 0),
-      ended: listed.reduce((sum, { ended }) => sum + ended, 0),
-      rows: rows.map(({ row, ...at }) => {
-        // A conversation first set in after the sight was read shows no note.
-        const shown = sight.get(row.conversationId)?.noteShown ?? false;
-        return {
-          ...at,
-          row: {
-            agent_id: row.agentId as AgentId,
-            session_id: shown ? row.sessionId : null,
-            follow_up: itemOf(row, shown),
-          },
-        };
-      }),
+      rows: await store.page({ ...page, ...seen }),
+      ...(await store.counts(seen)),
     };
   }
 
   return {
-    isAdmin,
+    isInside,
 
-    /** Only the lines of conversations the caller may view, none masked. */
-    async rows(
-      caller: Caller,
-      scope: Pick<FollowUpScope, "agentId" | "sessionId">,
-      page: Page,
-    ) {
-      const { rows, ...counts } = await rowsFor(caller, scope, page, false);
+    /** The same lines, for a list that holds more than one kind. */
+    async rows(caller: Caller, scope: FollowUpScope, page: Page) {
+      const { rows, ...counts } = await rowsFor(caller, scope, page);
       return {
         ...counts,
         rows: rows.map(({ row, ...at }) => {
-          const { withheld: _, ...follow_up } = row.follow_up;
-          return { ...at, row: { ...row, follow_up } };
+          const { withheld: _, ...follow_up } = itemOf(row);
+          return {
+            ...at,
+            row: {
+              agent_id: row.agentId as AgentId,
+              session_id: row.sessionId,
+              follow_up,
+            },
+          };
         }),
       };
     },
@@ -241,11 +199,10 @@ export function createConversationFollowUpService(deps: {
         caller,
         { agentId: rawAgentId.toLowerCase() },
         { state: state ?? null, cursor, limit: limit + 1 },
-        true,
       );
       const page = rows.slice(0, limit);
       return {
-        items: page.map(({ row }) => row.follow_up),
+        items: page.map(({ row }) => itemOf(row)),
         next_cursor: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
         pending_count: open,
       };
@@ -262,13 +219,11 @@ export function createConversationFollowUpService(deps: {
       if (row === null || row.agentId.toLowerCase() !== agentId) {
         throw NOT_FOUND();
       }
-      if (row.closed) {
-        // A line the list would not show this person is not theirs to end.
-        const sight = await sightOf(caller, await isAdmin(caller, agentId), [
-          { conversationId: row.conversationId, closed: true },
-        ]);
-        if (!sight.get(row.conversationId)?.listed) throw NOT_FOUND();
-      }
+      // A line the list would not show this person is not theirs to end.
+      await requirePermitted(authorization, caller, "conversation.view", {
+        kind: "conversation",
+        id: row.conversationId,
+      });
       const person = personOf(caller);
       const asker =
         person !== null &&
@@ -289,9 +244,8 @@ export function createConversationFollowUpService(deps: {
         { principal: caller, receiptId: randomUUID() },
       );
       if (result === null) throw NOT_FOUND();
-      // An ended follow-up keeps no note, so there is none to withhold.
       return {
-        follow_up: itemOf(result.followUp, false),
+        follow_up: itemOf(result.followUp),
         receipt_id: result.receiptId,
       };
     },

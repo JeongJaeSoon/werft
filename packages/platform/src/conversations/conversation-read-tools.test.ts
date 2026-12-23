@@ -555,6 +555,7 @@ describe("createConversationReadTools", () => {
       {
         userId: s.turn.requester.id,
         apiKeyId: null,
+        agentIds: [s.turn.agentId],
         privateChannels: [s.turn.conversationId],
       },
     ]);
@@ -826,6 +827,7 @@ describe("read_task_progress", () => {
     const viewer = {
       userId,
       apiKeyId: null,
+      agentIds: [s.turn.agentId],
       privateChannels: [s.turn.conversationId],
     };
     expect(s.seen.taskAsks).toMatchObject([{ viewer }]);
@@ -1362,6 +1364,7 @@ describe("the decision tools as the control host answers them", () => {
     expect(shut.seen.viewers.at(-1)).toEqual({
       userId: shut.turn.requester.id,
       apiKeyId: null,
+      agentIds: [shut.turn.agentId],
       privateChannels: [shut.turn.conversationId],
     });
   });

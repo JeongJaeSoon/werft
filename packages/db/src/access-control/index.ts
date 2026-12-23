@@ -5,6 +5,7 @@ export {
   agentNamedInSession,
   agentReachable,
   agentsAdministeredBy,
+  agentsNamedInSessions,
   agentUsable,
   insideAgent,
   liveMember,
@@ -45,7 +46,14 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export {
+  channelKindOf,
+  conversationSeenBy,
+  conversationsSeenBy,
+  uuidIn,
+} from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
+export { heldRequesterKind } from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -76,11 +84,12 @@ export {
 export {
   approverCandidatePages,
   behindPrivateChannel,
-  channelKindOf,
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
   sessionAudienceCount,
+  sessionCostSeenBy,
+  sessionCostsSeen,
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,

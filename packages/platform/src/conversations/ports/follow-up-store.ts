@@ -18,6 +18,7 @@ import type {
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
 import type { Principal } from "../../access-control/index.ts";
+import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { HeardChannel } from "../../surface/index.ts";
 import type { ChannelMembership } from "../../surface/ports/channel-member-checkable.ts";
@@ -217,21 +218,9 @@ export type FollowUpWake =
 
 /** A follow-up as the console lists it, with where it is. */
 export type FollowUpListed = FollowUpRecord & {
-  /** A DM, or a channel no binding calls public: its note is not every admin's. */
-  closed: boolean;
   thread: { teamId: string; channelId: string; ts: string } | null;
   /** The newest session of its thread; null when it has none. */
   sessionId: SessionId | null;
-};
-
-/** One conversation, of one agent, that follow-ups are in. */
-export type FollowUpConversation = {
-  conversationId: ConversationId;
-  agentId: string;
-  closed: boolean;
-  /** Its open follow-ups: pending and held. */
-  pending: number;
-  ended: number;
 };
 
 /**
@@ -241,21 +230,20 @@ export type FollowUpConversation = {
  */
 export type PageRow<T> = { at: string; cursor: string; row: T };
 
-export type FollowUpScope = {
+/** Agents' follow-ups in the conversations the viewer may see. */
+export type FollowUpsSeen = {
   workspaceId: string;
-  /** Null for every agent's. */
-  agentId: string | null;
+  agentIds: readonly string[];
+  viewer: ConversationViewer;
   /** Only those this person asked for; anyone's when left out. */
   askedBy?: string | undefined;
   /** Only those whose thread's newest session this is; any when left out. */
   sessionId?: SessionId | undefined;
 };
 
-export type FollowUpPageInput = FollowUpScope & {
+export type FollowUpPageInput = FollowUpsSeen & {
   /** `pending`: the open ones, pending and held. */
   state: "pending" | "ended" | null;
-  /** Only these conversations' follow-ups; null for every one. */
-  conversationIds: readonly ConversationId[] | null;
   cursor: string | undefined;
   limit: number;
 };
@@ -328,8 +316,10 @@ export interface FollowUpStore {
   ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
   /** One follow-up of the workspace; null for any other. */
   find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
-  /** The conversations the scope's follow-ups are in, with how many. */
-  conversations(scope: FollowUpScope): Promise<FollowUpConversation[]>;
+  /** The agents with a follow-up this person asked for. */
+  agentIdsAskedBy(workspaceId: string, userId: string): Promise<string[]>;
+  /** How many of them are open, pending and held, and how many ended. */
+  counts(input: FollowUpsSeen): Promise<{ open: number; ended: number }>;
   /**
    * Newest first by when set, then id. A cursor the store did not mint
    * throws InvalidCursorError.

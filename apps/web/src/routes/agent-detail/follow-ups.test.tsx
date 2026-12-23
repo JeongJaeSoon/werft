@@ -646,6 +646,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
           followUp({ asked_by: theirs }),
           followUp({ asked_by: { kind: "slack_user" } }),
         ]),
+      [`GET /v1/agents/${AGENT_ID}/conversation-turns`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden"),
     });
     const rows = await bodyRows(await table(), 4);
     expect(
@@ -654,10 +656,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       ),
     ).toEqual([1, 1, 0, 0]);
     expect(rows[2]?.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
-    // The turns stay the managers' to read.
+    // Whether the turns are theirs to read is the server's to say.
     expect(
       await screen.findByText(
-        "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+        "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
       ),
     ).toBeDefined();
   });
