@@ -23,7 +23,7 @@ import {
   lockSessionForControl,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
+import { revokeUnlessVerifiedSince } from "./slack-install-states.ts";
 
 const BOOKINGS_PER_RUN = 20;
 
@@ -413,21 +413,22 @@ export function purgeSlackInstallAgain(
         FROM slack_installations WHERE id = ${record.installation_id}::uuid`),
     );
     if (!install) return true;
-    const revoked = await createPostgresSlackInstallStore(
+    const revoked = await revokeUnlessVerifiedSince(
       tx,
-    ).revokeInstallation(
       { appId: install.app_id, teamId: install.team_id },
-      new Date(record.at),
+      { sentAt: new Date(record.at), records: "disabled", restored: true },
     );
     if (revoked !== "revoked") return true;
     const records = await purgeConversationRecords(tx, install, record.at);
     const turns = await emptyJoinedTurns(tx, install, record.at);
     const sessions = rowsOf(await tx.execute(startedSessions(install)));
-    // Whatever a pass would still have to come back for keeps its booking.
+    // Whatever a pass would still have to come back for keeps its booking,
+    // and so does a removal made after the pass.
     if (!records.waiting && !turns.waiting && sessions.length === 0) {
       await tx.execute(sql`
         UPDATE slack_uninstall_purges SET finished_at = now()
         WHERE installation_id = ${install.installation_id}::uuid
+          AND revoked_at <= ${record.at}::timestamptz
           AND cancelled_at IS NULL AND finished_at IS NULL`);
     }
     return true;

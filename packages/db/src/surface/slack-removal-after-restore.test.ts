@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   addBusinessDays,
   type Deletion,
+  type DeletionRecord,
   type DeletionRecords,
   deletionRecord,
   SecretKey,
@@ -14,7 +15,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
-import { storePendingRecords } from "../deletion-records.ts";
+import {
+  holdDeletionRecord,
+  storePendingRecords,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
@@ -148,6 +152,13 @@ describe("a database restored from a backup made before a Slack app was removed"
     installation_id: INSTALL,
   });
 
+  const purge = (db: Database) =>
+    createPostgresSlackUninstallPurge(db, "disabled").run(
+      new Date(),
+      (error) => {
+        throw error;
+      },
+    );
   const byEvent = (db: Database, records: DeletionRecords) =>
     createPostgresSlackInstallStore(db, records).revokeInstallation(KEY);
   const inConsole = (db: Database, records: DeletionRecords) =>
@@ -259,14 +270,7 @@ describe("a database restored from a backup made before a Slack app was removed"
     await applyOver(older, bucket);
     expect(await older.bookings()).toEqual([booking as never]);
 
-    const purge = () =>
-      createPostgresSlackUninstallPurge(older.db, bucket.store).run(
-        new Date(),
-        (error) => {
-          throw error;
-        },
-      );
-    expect(await purge()).toMatchObject({ finished: 0, waiting: 0 });
+    expect(await purge(older.db)).toMatchObject({ finished: 0, waiting: 0 });
     await createPostgresSlackInstallStore(older.db).recordInstallation({
       ...KEY,
       botUserId: "U0BOT",
@@ -274,8 +278,93 @@ describe("a database restored from a backup made before a Slack app was removed"
     await older.client.exec(
       "UPDATE slack_uninstall_purges SET purge_after = now()",
     );
-    expect(await purge()).toMatchObject({ finished: 0, waiting: 0 });
+    expect(await purge(older.db)).toMatchObject({ finished: 0, waiting: 0 });
     expect(await older.texts()).toEqual(["summed text"]);
+  });
+
+  test.each([
+    ["removed, the earlier record first", removedAt, false],
+    ["removed, the last removal's record first", removedAt, true],
+    ["purged, the earlier record first", purgedAt, false],
+    ["purged, the last removal's record first", purgedAt, true],
+  ])(
+    "an app installed again and removed again is purged on the day the last removal was booked for: before that %s",
+    async (_name, earlier, reversed) => {
+      const last = new Date(Date.now() - DAY / 24);
+      const bucket = await bucketWith(earlier(daysAgo(6)), removedAt(last));
+      const keys = [...bucket.objects.keys()];
+      const older = await restored();
+      await start(older.db, bucket, reversed ? keys.reverse() : keys);
+      const open = async () =>
+        (await older.bookings())
+          .filter((row) => !row.cancelledAt && !row.finishedAt)
+          .map((row) => [row.revokedAt, row.purgeAfter, row.dueAt]);
+      const booked = [
+        [
+          last,
+          addBusinessDays(last, UNINSTALL_PURGE_BUSINESS_DAYS),
+          addBusinessDays(last, UNINSTALL_DUE_BUSINESS_DAYS),
+        ],
+      ];
+      expect(await open()).toEqual(booked);
+      await applyOver(older, bucket);
+      expect(await open()).toEqual(booked);
+    },
+  );
+
+  test("an app removed twice while the store is away is removed both times, with one record waiting", async () => {
+    const bucket = deletionBucket();
+    bucket.state.down = true;
+    const { db, values } = await restored();
+    expect(await byEvent(db, bucket.store)).toBe("revoked");
+    expect(await byEvent(db, bucket.store)).toBe("revoked");
+    expect(
+      await values("SELECT record_id AS value FROM pending_deletion_records"),
+    ).toHaveLength(1);
+  });
+
+  test("of two records that wait, the one the store does not take keeps waiting", async () => {
+    const bucket = deletionBucket();
+    const { db, values } = await restored();
+    for (const at of [daysAgo(2), daysAgo(1)]) {
+      await holdDeletionRecord(db, bucket.store, removedAt(at));
+    }
+    const takesOne = {
+      ...bucket.store,
+      write: async (record: DeletionRecord) =>
+        bucket.objects.size === 0 ? bucket.store.write(record) : "refused",
+    } satisfies DeletionRecords;
+    expect(await storePendingRecords(db, takesOne)).toMatchObject({
+      stored: 1,
+    });
+    const waiting = await values(
+      "SELECT body::jsonb AS value FROM pending_deletion_records",
+    );
+    expect(waiting).toHaveLength(1);
+    expect(waiting).not.toEqual(bucket.records());
+  });
+
+  test("a purged app leaves the booking of another app open", async () => {
+    const older = await restored();
+    const other = randomUUID();
+    await older.client.exec(`
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status, revoked_at)
+      VALUES ('${other}', '${WORKSPACE}', 'A0OTHER', '${KEY.teamId}', 'revoked', now() - interval '30 days');
+      INSERT INTO slack_uninstall_purges (id, workspace_id, installation_id, revoked_at, purge_after, due_at)
+      VALUES (gen_random_uuid(), '${WORKSPACE}', '${other}', now() - interval '30 days', now() + interval '1 day', now() + interval '9 days');`);
+    await start(older.db, await bucketWith(purgedAt(daysAgo(20))));
+    const finished = new Map(
+      (await older.bookings()).map((row) => [
+        row.installationId,
+        row.finishedAt !== null,
+      ]),
+    );
+    expect(finished).toEqual(
+      new Map([
+        [other, false],
+        [INSTALL, true],
+      ]),
+    );
   });
 
   test.each([
