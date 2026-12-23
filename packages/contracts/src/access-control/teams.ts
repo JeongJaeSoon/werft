@@ -10,6 +10,7 @@ import {
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { photoUrlSchema } from "./workspaces.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
 // agent's admin makes every member of it one. Every member of the workspace
@@ -64,6 +65,7 @@ export const teamMemberViewSchema = z
     user_id: userIdSchema,
     email: z.string(),
     display_name: z.string().nullable(),
+    photo_url: photoUrlSchema,
     role: teamMemberRoleSchema,
     added_by: userIdSchema.nullable(),
     added_at: timestampSchema,
@@ -85,6 +87,7 @@ export const teamMemberPublicViewSchema = z
   .object({
     user_id: userIdSchema,
     display_name: z.string().nullable(),
+    photo_url: photoUrlSchema,
     role: teamMemberRoleSchema,
   })
   .strict();

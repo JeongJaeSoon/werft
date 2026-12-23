@@ -1034,6 +1034,8 @@ describe("web console (WEB_DIST_DIR)", () => {
         expect(csp).toContain("script-src 'self'");
         expect(csp).toContain("frame-ancestors 'none'");
         expect(csp).not.toContain("unsafe-inline");
+        // A member's photo comes from this origin too, never from Google's.
+        expect(csp).toContain("img-src 'self' data:;");
         // The GitHub App manifest is a form POST to github.com, and only there.
         expect(csp).toContain("form-action 'self' https://github.com;");
       }

@@ -78,6 +78,8 @@ export type ConversationTurnRecord = {
   reason: string | null;
   /** The agent's answer, read again where its pointer points; null for none. */
   answer: string | null;
+  /** Slack took the answer: its thread shows it. */
+  posted: boolean;
   /** What the turn came from, direct and inherited. */
   sources: SourceKey[];
 };
@@ -240,6 +242,15 @@ export interface ConversationReadToolStore {
     viewer: SessionViewer | null;
     events: number;
   }): Promise<ConversationThreadTask | null>;
+  /**
+   * What the turn's own thread was told as the answers of these turns of its
+   * task: the text of each reply Slack took.
+   */
+  postedReplies(input: {
+    turn: ConversationToolTurn;
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
   /**
    * The topic's newest turn but `turnId`: the one its live session last
    * ran, whichever API process served that turn's tools.

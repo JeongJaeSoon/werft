@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { turns } from "../schema.ts";
+import { agentReleases, turns } from "../schema.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
@@ -45,6 +45,33 @@ async function wokenTurnNow(
   };
 }
 
+/**
+ * What goes ahead of every input while another organization shares, or is
+ * invited to, a Slack channel the session answers in. Said each turn: a
+ * restored engine may not hold the one it was said in before.
+ */
+const SHARED_CHANNEL_LINE =
+  "The Slack channel your answers go to is shared with another organization, or an invitation to one is pending. Do not put into your answers what you read elsewhere before it was shared.";
+
+async function answersOutside(
+  tx: Database,
+  sources: HandoffSources,
+  session: SessionRow,
+): Promise<boolean> {
+  if (session.agentReleaseId === null) return false;
+  const [release] = await tx
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, session.agentReleaseId));
+  if (release === undefined) return false;
+  const place = await sources.place(tx, {
+    sessionId: session.id,
+    agentId: release.agentId,
+    parentConversationId: session.parentConversationId,
+  });
+  return place === "external";
+}
+
 /** Recheck the first delivery under the session lock. A redelivery repeats
  * the same attempt's decision, including its original memory access.
  */
@@ -78,6 +105,9 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
+  if (await answersOutside(tx, sources, session)) {
+    delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;
+  }
   const memoryAccess = redelivery
     ? null
     : await memoryAccessAtHandOut(tx, { session, turn }, sources);

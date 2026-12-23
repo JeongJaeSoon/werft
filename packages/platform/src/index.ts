@@ -234,6 +234,7 @@ export * from "./access-control/ports/linked-account-store.ts";
 export * from "./access-control/ports/login-method-store.ts";
 export * from "./access-control/ports/login-provider-store.ts";
 export * from "./access-control/ports/login-settings-store.ts";
+export * from "./access-control/ports/profile-store.ts";
 export * from "./access-control/ports/auth-attempt-store.ts";
 export * from "./workers/ports/mcp-egress.ts";
 export * from "./access-control/ports/member-store.ts";

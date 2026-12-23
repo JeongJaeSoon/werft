@@ -111,4 +111,4 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select a.slug, a.ac
 - 초대 token은 URL 경로에 있다. 텍스트 증거에는 링크를 남기지 않는다. 초대 링크 스크린샷의 token은 수락이나 회수 뒤 무효다.
 - 같은 사람을 두 번 초대하지 않는다. `invite`는 그 사람의 `users/<who>`가 이미 있으면 새 비밀번호를 만들지 않고 그대로 쓴다.
 
-현재 구성원 화면은 구성원·팀 LinkTabs다. 표는 GridTable의 role=table/row/cell이고, 대기 중·만료된 초대도 상태 "초대 중"·"만료" 행으로 함께 있으며, 표 위 "역할로 보기"(전체·어드민·멤버)가 검색과 함께 거른다. 팀 주소는 `/members/teams`이고, 옛 `/members/invites`는 `/members`로 옮겨진다. 에이전트 목록은 전체/관리하는 에이전트 SegmentedControl과 개수, 카드/표 보기다. 소스: `apps/web/src/routes/members.tsx`, `agents.tsx`. 실행 순서는 [procedures.md](procedures.md)를 따른다.
+현재 구성원 화면은 구성원·팀 LinkTabs다. 표는 GridTable의 role=table/row/cell이고, 대기 중·만료된 초대도 상태 "초대 중"·"만료" 행으로 함께 있으며, 표 위 "역할로 보기"(전체·어드민·구성원)가 검색과 함께 거른다. 팀 주소는 `/members/teams`이고, 옛 `/members/invites`는 `/members`로 옮겨진다. 에이전트 목록은 전체/관리하는 에이전트 SegmentedControl과 개수, 카드/표 보기다. 소스: `apps/web/src/routes/members.tsx`, `agents.tsx`. 실행 순서는 [procedures.md](procedures.md)를 따른다.
