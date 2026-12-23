@@ -21,6 +21,11 @@ on:
         type: boolean
         required: false
         default: false
+      runc_kind_node:
+        description: 'k8s-smoke: start the cluster from the runc node image; its user-namespace step must then fail'
+        type: boolean
+        required: false
+        default: false
       allow_parallel:
         description: 'Allow independent parallel manual runs for deliberate flake testing (uses extra minutes)'
         type: boolean
@@ -1429,8 +1434,16 @@ jobs:
             deploy/helm/werft/examples/test-deps.yaml
 
   # Check installation, worker lifecycle, NetworkPolicy and backend contracts
-  # against kind using images from the CI mirror.
+  # against kind using images from the CI mirror. Two jobs, each with a cluster
+  # of its own and half of smoke.sh's steps (SMOKE_PART): `k8s-smoke` and
+  # `k8s-smoke-levels`. A release, a reused PR run and the time budget read both
+  # by name; `needs: k8s-smoke` waits for both.
   k8s-smoke:
+    name: ${{ matrix.part == 'core' && 'k8s-smoke' || 'k8s-smoke-levels' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, levels]
     needs: [changes]
     if: >-
       needs.changes.outputs.k8s == 'true'
@@ -1468,7 +1481,11 @@ jobs:
           CLUSTER_NAME: k8s-smoke
           IMAGE_CACHE_ARCH: amd64
           STATE_DIR: ${{ runner.temp }}/kind
-          KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          # crun as containerd's runtime: runc cannot make a user namespace
+          # Pod's sandbox inside this runner's kind node.
+          KIND_NODE_IMAGE: ${{ inputs.runc_kind_node && 'ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5' || 'ghcr.io/jeongjaesoon/werft-ci/kind-node-crun@sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3' }}
+          SMOKE_USER_NAMESPACE: "1"
+          SMOKE_PART: ${{ matrix.part }}
           REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
           BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e

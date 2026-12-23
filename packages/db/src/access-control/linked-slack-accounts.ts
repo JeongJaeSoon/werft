@@ -84,14 +84,16 @@ export function createPostgresLinkedSlackAccountStore(
 
 /**
  * What holds the person behind a console or API turn to the guest setting,
- * by what is stored: Slack is not asked in the middle of a write. Null for
- * one it does not hold and for a requester no person stands behind.
+ * by what is stored: Slack is not asked in the middle of a write. `external`
+ * for a person of another organization, whom no setting admits. Null for one
+ * it does not hold, for a requester no person stands behind, and for a person
+ * with no linked account.
  */
 export async function heldRequesterKind(
   db: Database,
   workspaceId: string,
   requester: { kind: string | null; id: string | null },
-): Promise<HeldKind | null> {
+): Promise<HeldKind | "external" | null> {
   let userId = requester.kind === "user" ? requester.id : null;
   // A turn from before a personal key's named its person names the key.
   if (requester.kind === "api_key" && UUID.test(requester.id ?? "")) {
@@ -104,12 +106,14 @@ export async function heldRequesterKind(
     userId = key?.userId ?? null;
   }
   if (userId === null || !UUID.test(userId)) return null;
-  const kind = storedKindOf(
-    await createPostgresLinkedSlackAccountStore(db).accountsOf(
-      workspaceId,
-      userId,
-    ),
+  const accounts = await createPostgresLinkedSlackAccountStore(db).accountsOf(
+    workspaceId,
+    userId,
   );
+  const kind = storedKindOf(accounts);
+  if (kind !== "guest" && accounts.some((one) => one.kind === "external")) {
+    return "external";
+  }
   return kind === "member"
     ? null
     : heldKindOf(kind, await findLiveRole(db, userId, workspaceId));

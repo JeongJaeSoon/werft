@@ -1,6 +1,19 @@
 export const inboxKo = {
   "inbox.desc":
-    "에이전트에게서 받은 승인 요청과 질문입니다. 답하면 여기서 사라집니다.",
+    "에이전트에게서 받은 승인 요청, 질문, 세션 제안입니다. 답하면 여기서 사라집니다.",
+  "inbox.tab.suggestion": "제안",
+  "inbox.received": "{time} 받음",
+  "inbox.proposal.routine": "루틴 {routine}",
+  "inbox.proposal.skip": "넘기기",
+  "inbox.proposal.why": "까닭 보기",
+  "inbox.proposal.reason": "까닭",
+  "inbox.proposal.seen": "본 곳",
+  "inbox.proposal.expires": "만료",
+  "inbox.proposal.runs": "이 루틴의 회차 기록",
+  "inbox.proposal.loadFailed": "세션 제안을 불러오지 못했습니다.",
+  "inbox.proposal.retry": "다시 시도",
+  "inbox.proposal.more":
+    "세션 제안은 {count}건까지 보입니다. 시작하거나 넘기면 나머지가 나옵니다.",
   "inbox.tabs": "요청 종류",
   "inbox.tab.all": "전체",
   "inbox.tab.approval": "승인",
@@ -49,7 +62,20 @@ export const inboxKo = {
 
 export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.desc":
-    "Approval requests and questions you received from agents. Answered items leave this list.",
+    "Approval requests, questions and session proposals you received from agents. Answered items leave this list.",
+  "inbox.tab.suggestion": "Suggestions",
+  "inbox.received": "Received {time}",
+  "inbox.proposal.routine": "Routine {routine}",
+  "inbox.proposal.skip": "Skip",
+  "inbox.proposal.why": "Show why",
+  "inbox.proposal.reason": "Why",
+  "inbox.proposal.seen": "Looked at",
+  "inbox.proposal.expires": "Expires",
+  "inbox.proposal.runs": "Run history of this routine",
+  "inbox.proposal.loadFailed": "Session proposals could not be loaded.",
+  "inbox.proposal.retry": "Try again",
+  "inbox.proposal.more":
+    "Only {count} session proposals are shown. Start or skip them to see the rest.",
   "inbox.tabs": "Request kind",
   "inbox.tab.all": "All",
   "inbox.tab.approval": "Approvals",
@@ -98,7 +124,20 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
 
 export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.desc":
-    "エージェントから届いた承認依頼・質問です。回答するとここから消えます。",
+    "エージェントから届いた承認依頼・質問・セッションの提案です。回答するとここから消えます。",
+  "inbox.tab.suggestion": "提案",
+  "inbox.received": "{time} 受信",
+  "inbox.proposal.routine": "ルーティン {routine}",
+  "inbox.proposal.skip": "スキップ",
+  "inbox.proposal.why": "理由を表示",
+  "inbox.proposal.reason": "理由",
+  "inbox.proposal.seen": "見た場所",
+  "inbox.proposal.expires": "期限",
+  "inbox.proposal.runs": "このルーティンの実行記録",
+  "inbox.proposal.loadFailed": "セッションの提案を読み込めませんでした。",
+  "inbox.proposal.retry": "再試行",
+  "inbox.proposal.more":
+    "セッションの提案は{count}件まで表示しています。開始するかスキップすると残りが表示されます。",
   "inbox.tabs": "依頼の種類",
   "inbox.tab.all": "すべて",
   "inbox.tab.approval": "承認",
