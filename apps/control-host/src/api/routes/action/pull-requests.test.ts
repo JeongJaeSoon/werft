@@ -578,17 +578,14 @@ describe("pull request routes", () => {
 
   test("closes a frozen session's pull requests for an admin, and no other session's", async () => {
     const close = (target: ReturnType<typeof app>, body: unknown) =>
-      target.api.request(
-        `/v1/admin/sessions/${SESSION}/pull-requests/close`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(body),
+      target.api.request(`/v1/admin/sessions/${SESSION}/pull-requests/close`, {
+        method: "POST",
+        headers: {
+          Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify(body),
+      });
     const body = { justification: "left the company" };
 
     const frozen = await close(app({ frozen: true }), body);

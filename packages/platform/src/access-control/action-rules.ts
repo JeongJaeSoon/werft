@@ -57,7 +57,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "workspace.emergency_stop": { roles: MANAGERS },
   "audit_retention.manage": { roles: MANAGERS, primaryOwner: true },
   "audit_log.read": { roles: MANAGERS },
-  "member.manage": { roles: MANAGERS, outOfShare: true },
+  "member.manage": { roles: MANAGERS },
   "team.manage": { roles: MANAGERS },
   "api_key.manage": { roles: MANAGERS, agentAdmin: true },
   "api_key.manage_own": { roles: EVERY_ROLE },

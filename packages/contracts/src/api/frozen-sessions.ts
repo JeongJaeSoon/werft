@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+import {
+  agentIdSchema,
+  sessionIdSchema,
+  timestampSchema,
+  userIdSchema,
+} from "../shared/index.ts";
+import { sessionStatusSchema } from "./session.ts";
+
+/** A pull request by number and link only: no title, which may quote the session. */
+export const frozenPullRequestSchema = z
+  .object({ number: z.number().int().positive(), url: z.url() })
+  .strict();
+
+/**
+ * A session frozen because its requester was disabled. It takes no further
+ * input. A workspace admin may end it and close its pull requests without
+ * reading it.
+ */
+export const frozenSessionSchema = z
+  .object({
+    session_id: sessionIdSchema,
+    agent_id: agentIdSchema.nullable().meta({
+      description:
+        "The agent the session was created for. Null for a session created without `agent_release_id`.",
+    }),
+    /** The disabled person who asked for the session. */
+    departed_user_id: userIdSchema,
+    status: sessionStatusSchema,
+    created_at: timestampSchema,
+    frozen_at: timestampSchema,
+    open_pull_requests: z.array(frozenPullRequestSchema),
+  })
+  .strict();
+
+export const FROZEN_SESSION_LIST_LIMIT = 200;
+
+export const listFrozenSessionsResponseSchema = z
+  .object({
+    items: z.array(frozenSessionSchema).max(FROZEN_SESSION_LIST_LIMIT),
+    total: z
+      .number()
+      .int()
+      .nonnegative()
+      .meta({
+        description: `Every frozen session; \`items\` holds the ${FROZEN_SESSION_LIST_LIMIT} frozen longest.`,
+      }),
+  })
+  .strict();
+
+export type FrozenSession = z.infer<typeof frozenSessionSchema>;
+export type ListFrozenSessionsResponse = z.infer<
+  typeof listFrozenSessionsResponseSchema
+>;

@@ -74,7 +74,6 @@ import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
-import { SessionTakeover } from "./session-takeover.tsx";
 import { SessionTaskClosing } from "./session-task.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
@@ -165,6 +164,12 @@ export interface SessionsSearch {
   readonly relation?: SessionRelationFilter;
   /** Absent on the first page. */
   readonly page?: number;
+  /**
+   * With `left`, only this agent's open sessions whose requester left, as the
+   * agent's page links to them.
+   */
+  readonly agent?: string;
+  readonly left?: 1;
 }
 
 /** Rows on one page of the sessions list. */
@@ -174,7 +179,10 @@ export const SESSIONS_PAGE_SIZE = 15;
  * The list's filters as the address holds them; a screen beside the list
  * applies one by navigating to /sessions with these.
  */
-export type SessionsFilterState = Pick<SessionsSearch, "status" | "relation">;
+export type SessionsFilterState = Pick<
+  SessionsSearch,
+  "status" | "relation" | "agent" | "left"
+>;
 
 /**
  * The address after a filter change: a field left out keeps its value, null
@@ -196,6 +204,9 @@ export function withSessionsFilter(
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
+    ...(current.agent && current.left
+      ? { agent: current.agent, left: current.left }
+      : {}),
   };
 }
 
@@ -205,12 +216,20 @@ export function sessionsSearch(
   const status = SESSION_FILTERS.find((name) => name === search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
   const page = pageParam(search.page);
+  const agent =
+    typeof search.agent === "string" && AGENT_ID.test(search.agent)
+      ? search.agent
+      : undefined;
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
     ...(page ? { page } : {}),
+    ...(agent && search.left === 1 ? { agent, left: 1 as const } : {}),
   };
 }
+
+const AGENT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface SessionSearch {
   /** The side panel's tab; absent for the outputs, which open first. */
@@ -316,7 +335,8 @@ export function SessionsScreen() {
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
   const search = useRef<HTMLInputElement>(null);
-  const counts = useSessionCounts(relation, q);
+  const departedOf = address.agent;
+  const counts = useSessionCounts(relation, q, departedOf);
   // A new filter leaves `page` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
@@ -325,19 +345,25 @@ export function SessionsScreen() {
       // the back button with filter entries.
       replace: true,
     });
-  const { status, relation: kept } = address;
+  const { status, relation: kept, left } = address;
   // Each page is its own entry, so the back button returns to the last one.
   const goToPage = useCallback<GoToPage>(
     (page, options) =>
       void navigate({
         search: {
-          ...(status ? { status } : {}),
-          ...(kept ? { relation: kept } : {}),
+          ...withSessionsFilter(
+            {
+              ...(status ? { status } : {}),
+              ...(kept ? { relation: kept } : {}),
+              ...(departedOf && left ? { agent: departedOf, left } : {}),
+            },
+            {},
+          ),
           ...(page > 1 ? { page } : {}),
         },
         replace: options?.replace ?? false,
       }),
-    [navigate, status, kept],
+    [navigate, status, kept, departedOf, left],
   );
   const pickRelation = (next: string) =>
     go(
@@ -391,6 +417,24 @@ export function SessionsScreen() {
               ]}
             />
           </div>
+          {departedOf ? (
+            <Alert>
+              <AlertDescription>{t("sessionList.departed")}</AlertDescription>
+              <AlertActions>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const { agent: _, left: __, ...rest } = address;
+                    go(withSessionsFilter(rest, {}));
+                    search.current?.focus();
+                  }}
+                >
+                  {t("sessionList.departed.clear")}
+                </Button>
+              </AlertActions>
+            </Alert>
+          ) : null}
           {/* The counts and the list leave out the same channels. */}
           <PrivateChannelsPending
             pending={privateChannelsPending(counts.data)}
@@ -400,6 +444,7 @@ export function SessionsScreen() {
               ...(tab === "all" ? {} : { status: tab }),
               ...(relation ? { relation } : {}),
               ...(q ? { q } : {}),
+              ...(departedOf ? { departedOf } : {}),
             }}
             total={
               // "1,000+" is no total: the pages run on by the list alone.
@@ -459,7 +504,14 @@ interface SessionsFilter {
   readonly status?: SessionFilter;
   readonly relation?: SessionRelationFilter;
   readonly q?: string;
+  /** Only this agent's open sessions whose requester left. */
+  readonly departedOf?: string;
 }
+
+const departedQuery = (departedOf: string | undefined) =>
+  departedOf
+    ? { agent_id: departedOf, requester_departed: "true" as const }
+    : {};
 
 /**
  * One query whatever the filters, so a new filter keeps the last answer on
@@ -479,6 +531,7 @@ function useListedSessions(filter: SessionsFilter) {
               ...(filter.status ? statusQuery(filter.status) : {}),
               ...(filter.relation ? { relation: filter.relation } : {}),
               ...(filter.q ? { q: filter.q } : {}),
+              ...departedQuery(filter.departedOf),
               ...(pageParam ? { cursor: pageParam } : {}),
               limit: SESSIONS_PAGE_SIZE,
             },
@@ -498,8 +551,13 @@ function sessionCountsQuery(
   client: ApiClient,
   relation: SessionRelationFilter | undefined,
   q: string | undefined,
+  departedOf?: string,
 ) {
-  const filter = { ...(relation ? { relation } : {}), ...(q ? { q } : {}) };
+  const filter = {
+    ...(relation ? { relation } : {}),
+    ...(q ? { q } : {}),
+    ...departedQuery(departedOf),
+  };
   return {
     queryKey: [...statusLists(client), "counts", filter],
     queryFn: () =>
@@ -514,13 +572,14 @@ function sessionCountsQuery(
 export function useSessionCounts(
   relation: SessionRelationFilter | undefined,
   q: string | undefined,
+  departedOf?: string,
 ) {
   const { client } = useWerft();
   // Here, read whatever the tab: the counts follow every list refresh, and
   // so does the filtered list under the same key.
   useFollowListRefresh();
   return useQuery({
-    ...sessionCountsQuery(client, relation, q),
+    ...sessionCountsQuery(client, relation, q, departedOf),
     // The tabs keep their numbers, and so their widths, until the new ones come.
     placeholderData: keepPreviousData,
   });
@@ -564,7 +623,7 @@ function SessionsView({
     return loadError(sessions.error, () => void sessions.refetch());
   }
   if (!read) {
-    if (filter.relation || filter.q) {
+    if (filter.relation || filter.q || filter.departedOf) {
       return (
         <EmptyState
           className="w-full"
@@ -633,7 +692,6 @@ export function SessionDetailScreen() {
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
-  const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
   // The admin side's session list is a workspace admin's screen to work in.
   const admin = useRole() === "admin";
@@ -675,12 +733,6 @@ export function SessionDetailScreen() {
             {budgetZero.notice}
             {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
-            <SessionTakeover
-              id={id}
-              session={session}
-              done={takenOver === id}
-              onDone={() => setTakenOver(id)}
-            />
           </>
         )}
         shareAction={(session, share) => (

@@ -1041,15 +1041,13 @@ export function createAuthorizationPolicy(
         // A private channel's policy leaves a manager its audit read alone.
         (places.length === 0 || action === "session.audit_read")
       ) {
-        // Audit reads and takeovers are management screens only, so asking
-        // for the reason there reveals nothing; a control without one is as
-        // blind as anyone's (an admin sees not_found on the ordinary screens
-        // too).
+        // Audit reads are a management screen only, so asking for the reason
+        // there reveals nothing; a control without one is as blind as
+        // anyone's (an admin sees not_found on the ordinary screens too).
         if (!justified && (action === "session.audit_read" || !visible)) {
-          if (action === "session.audit_read" || action === "member.manage") {
-            return ["justification_required", []];
-          }
-          return [hidden, []];
+          return action === "session.audit_read"
+            ? ["justification_required", []]
+            : [hidden, []];
         }
       } else if (!visible) {
         if (!approvalCard) return [hidden, []];

@@ -53,13 +53,14 @@ export const accessRefusal = refusals<SetAccessResult["outcome"]>({
   primary_owner: "primary_owner",
 });
 
-export type TakeoverRecord = {
+export type FrozenSessionRecord = {
   sessionId: string;
   agentId: string | null;
   departedUserId: string;
   status: SessionStatus;
   createdAt: Date;
-  takeoverRequiredAt: Date;
+  frozenAt: Date;
+  openPullRequests: { number: number; url: string }[];
 };
 
 export type DepartedRequesterSession = {
@@ -68,12 +69,6 @@ export type DepartedRequesterSession = {
   departedUserId: string;
   departedDisplayName: string;
 };
-
-export type TakeOverResult =
-  | { outcome: "taken_over"; receiptId: string }
-  | { outcome: "not_found" }
-  | { outcome: "not_awaiting" }
-  | { outcome: "actor_inactive" };
 
 export interface MemberStore {
   /**
@@ -95,12 +90,11 @@ export interface MemberStore {
     reason: string | null;
     receiptId: string;
   }): Promise<SetAccessResult>;
-  /** `total` counts every session the filter keeps, past `limit`. */
-  listAwaitingTakeover(
+  /** Longest frozen first; `total` counts them all, past `limit`. */
+  listFrozenSessions(
     workspaceId: string,
     limit: number,
-    filter?: { agentId?: string; sessionId?: string },
-  ): Promise<{ items: TakeoverRecord[]; total: number }>;
+  ): Promise<{ items: FrozenSessionRecord[]; total: number }>;
   /**
    * The agent's open sessions `viewer` may see whose requester is no longer a
    * live member, newest first; null when the workspace has no such agent.
@@ -112,12 +106,4 @@ export interface MemberStore {
     viewer: SessionViewer;
     limit: number;
   }): Promise<{ items: DepartedRequesterSession[]; total: number } | null>;
-  takeOver(input: {
-    principal: Principal;
-    workspaceId: string;
-    sessionId: string;
-    newRequesterId: string;
-    /** Kept on the receipt when the taker gave one. */
-    justification?: string | null;
-  }): Promise<TakeOverResult>;
 }

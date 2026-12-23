@@ -14,9 +14,9 @@ import { sessions } from "../schema.ts";
 import { shareScopeOf } from "./session-projections.ts";
 
 /**
- * Freezes the open private sessions `userId` asked for: nobody else can write
- * in them, and they wait for a manager to take them over. Sessions others can
- * reach go on. `workspaceId` null means every workspace the account is in.
+ * Freezes the open private sessions `userId` asked for: they take no input,
+ * and a manager may only end them. Sessions others can reach go on.
+ * `workspaceId` null means every workspace the account is in.
  */
 export function markAwaitingTakeover(
   tx: Database,
@@ -41,9 +41,9 @@ export function markAwaitingTakeover(
 }
 
 /**
- * Hands the sessions still waiting for a takeover back to `userId`, in the
- * workspaces `holds` keeps: the caller decides, from the session's workspace
- * column, where that person is live again.
+ * Unfreezes `userId`'s sessions, in the workspaces `holds` keeps: the caller
+ * decides, from the session's workspace column, where that person is live
+ * again.
  */
 export function releaseAwaitingTakeover(
   tx: Database,
@@ -65,42 +65,4 @@ export function releaseAwaitingTakeover(
       ),
     )
     .returning({ id: sessions.id });
-}
-
-/**
- * Makes `newRequesterId` the requester of a session waiting for a takeover,
- * under the session's row lock.
- */
-export async function takeOverSession(
-  tx: Database,
-  input: {
-    sessionId: string;
-    ownerId: string;
-    workspaceId: string;
-    newRequesterId: string;
-  },
-): Promise<"taken_over" | "not_found" | "not_awaiting"> {
-  const [session] = await tx
-    .select({ takeoverRequiredAt: sessions.takeoverRequiredAt })
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, input.sessionId),
-        eq(sessions.ownerId, input.ownerId),
-        eq(sessions.workspaceId, input.workspaceId),
-      ),
-    )
-    .limit(1)
-    .for("update");
-  if (!session) return "not_found";
-  if (session.takeoverRequiredAt === null) return "not_awaiting";
-  await tx
-    .update(sessions)
-    .set({
-      createdByUserId: input.newRequesterId,
-      takeoverRequiredAt: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(sessions.id, input.sessionId));
-  return "taken_over";
 }

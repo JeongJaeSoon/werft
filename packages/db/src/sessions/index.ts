@@ -243,7 +243,6 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
-  takeOverSession,
 } from "./takeover-marks.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {

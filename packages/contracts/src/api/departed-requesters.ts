@@ -5,7 +5,7 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { TAKEOVER_LIST_LIMIT } from "./takeovers.ts";
+import { FROZEN_SESSION_LIST_LIMIT } from "./frozen-sessions.ts";
 
 export const departedRequesterSessionSchema = z
   .object({
@@ -20,13 +20,15 @@ export const departedRequesterSessionSchema = z
 
 export const listDepartedRequesterSessionsResponseSchema = z
   .object({
-    items: z.array(departedRequesterSessionSchema).max(TAKEOVER_LIST_LIMIT),
+    items: z
+      .array(departedRequesterSessionSchema)
+      .max(FROZEN_SESSION_LIST_LIMIT),
     total: z
       .number()
       .int()
       .nonnegative()
       .meta({
-        description: `Every such session the caller may read; \`items\` holds the newest ${TAKEOVER_LIST_LIMIT}.`,
+        description: `Every such session the caller may read; \`items\` holds the newest ${FROZEN_SESSION_LIST_LIMIT}.`,
       }),
     private_channels_pending: privateChannelsPendingSchema,
   })
