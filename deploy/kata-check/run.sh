@@ -710,12 +710,14 @@ scene_n13() {
   # (the volume's limit leaves room for the whole image file).
   # The container stays while the disk is full, so df and the guest kernel's
   # log are read then: out of room, not a failing disk.
-  in_worker docker run -d --name kcheck-fill "$CLI_IMAGE" sh -c 'dd if=/dev/zero of=/fill bs=1M >/tmp/dd.txt 2>&1; touch /tmp/dd.done; sleep 3600' </dev/null
+  # Its account goes to the docker container's own root, off the full disk:
+  # with the disk full, even a docker exec fails (run 51317100809).
+  in_worker docker run -d --name kcheck-fill -v /tmp/kcheck-fill:/out "$CLI_IMAGE" sh -c 'dd if=/dev/zero of=/fill bs=1M >/out/dd.txt 2>&1; touch /out/done; sleep 3600' </dev/null
   for ((i = 0; i < 120; i++)); do
-    in_worker docker exec kcheck-fill test -e /tmp/dd.done </dev/null && break
+    slot_read test -e /tmp/kcheck-fill/done && break
     sleep 5
   done
-  out="$(in_worker docker exec kcheck-fill cat /tmp/dd.txt </dev/null 2>&1)"
+  out="$(slot_read cat /tmp/kcheck-fill/dd.txt 2>&1)"
   {
     echo "== dd"
     echo "$out"
