@@ -1437,7 +1437,7 @@ describe("what the next turn is told of its memory folder", () => {
     const twenty = (droppedInputLine(paths(20)) ?? "").split("\n");
     expect(twenty).toHaveLength(21);
     expect(twenty[0]).toBe(
-      "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:",
+      "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:",
     );
     expect(twenty.at(-1)).toBe("- f20.md");
     const more = (droppedInputLine(paths(21)) ?? "").split("\n");
@@ -1472,7 +1472,7 @@ describe("what the next turn is told of its memory folder", () => {
 
   test("a path with a line break, a carriage return, an escape, a tab, a bidi override, a zero-width space or a line separator is told on one line, the character written as its UTF-8 %XX", () => {
     expect((droppedInputLine(risky) ?? "").split("\n")).toEqual([
-      "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:",
+      "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn, with any file you deleted in it again. Make them again if they still matter:",
       ...shownRisky,
     ]);
     expect((keptInputLine(risky) ?? "").split("\n").slice(1)).toEqual(

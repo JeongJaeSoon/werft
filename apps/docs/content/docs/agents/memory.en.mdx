@@ -87,6 +87,7 @@ Revisions held apart for line alignment (`held_apart`) and revisions quarantined
 - **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
 - **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
 
+<a id="옛-판-내용-지우기" />
 ### Erase an earlier revision's text
 
 Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.

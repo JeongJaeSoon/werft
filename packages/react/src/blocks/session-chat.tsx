@@ -407,6 +407,10 @@ export function chatItems(
                 part.key === "session.event.agentReleaseChangedModel" ||
                 part.key === "session.event.drainHeld" ||
                 part.key === "session.event.commandsStopped" ||
+                part.key === "session.event.commandResult.command_failed" ||
+                part.key === "session.event.commandResult.refused" ||
+                part.key === "session.event.commandResult.refused.reason" ||
+                part.key === "session.event.commandResult.no_result" ||
                 part.key === "session.event.configPrevious" ||
                 part.key === "session.event.configDefault" ||
                 part.key === "session.event.configBlocked" ||

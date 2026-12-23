@@ -1,0 +1,1 @@
+ALTER TABLE "session_repository_commands" ADD COLUMN "reason" text;
