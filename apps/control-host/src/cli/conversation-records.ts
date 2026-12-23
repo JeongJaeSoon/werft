@@ -98,7 +98,7 @@ async function run(
   };
   let result: ConversationRecordsDeletion;
   try {
-    result = await withDeletionRecords(logger, io.env,(records) =>
+    result = await withDeletionRecords(logger, io.env, (records) =>
       deleteConversationRecords(
         db,
         {
