@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionDetail } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { Locale } from "../i18n/i18n.tsx";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, waitFor } = await appHarness();
+const { cleanup, renderAt, screen, waitFor } = await appHarness();
 const { adminNames, withAdminNames } = await import("./budget-zero.tsx");
 const { translate } = await import("../i18n/i18n.tsx");
 
@@ -60,7 +61,9 @@ function openSession({
   shown = () => session(),
   budgeted = () => false,
   routes = {},
+  tab = "",
 }: {
+  tab?: "" | "?tab=info";
   who?: ReturnType<typeof me>;
   admins?: string[];
   more?: number;
@@ -68,7 +71,7 @@ function openSession({
   budgeted?: () => boolean;
   routes?: Routes;
 } = {}) {
-  return renderAt(`/sessions/${SESSION_ID}`, {
+  return renderAt(`/sessions/${SESSION_ID}${tab}`, {
     ...agentServer({
       awaitingBudget: () => (budgeted() ? null : { admins, more_admins: more }),
     }).routes,
@@ -224,6 +227,29 @@ describe("a session whose agent has a budget of 0", () => {
     await banner();
     expect(field.disabled).toBe(true);
     expect(agentReads(opened)).toHaveLength(2);
+  });
+
+  test("a resume refused over a budget lowered since the page was read says so", async () => {
+    openSession({
+      tab: "?tab=info",
+      budgeted: () => true,
+      shown: () => session({ admission_state: "stopped" }),
+      routes: {
+        [`POST /v1/sessions/${SESSION_ID}/resume`]: () =>
+          apiError(409, "AGENT_NOT_RUNNABLE", "no budget", false, {
+            reason_code: "agent_budget_zero",
+          }),
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 시작" }));
+    expect(
+      (
+        await screen.findByText(
+          "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민이 예산을 정하면 쓸 수 있습니다.",
+        )
+      ).isConnected,
+    ).toBe(true);
   });
 
   test("a session with no agent reads none", async () => {

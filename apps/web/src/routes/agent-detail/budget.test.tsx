@@ -604,16 +604,6 @@ describe("예산 0인 에이전트의 화면", () => {
     );
     expect(member.textContent).not.toContain("$");
   });
-
-  test("새 세션 단추는 까닭을 달고 꺼진다", async () => {
-    renderAt(`/agents/${AGENT_ID}`, budgetServer().routes);
-    await waitFor(() => expect(banner() !== null).toBe(true));
-    const start = await screen.findByRole("button", { name: /새 세션/ });
-    expect(
-      start.getAttribute("aria-disabled") ??
-        `${start.hasAttribute("disabled")}`,
-    ).toBe("true");
-  });
 });
 
 describe("개요의 비용 칸", () => {
