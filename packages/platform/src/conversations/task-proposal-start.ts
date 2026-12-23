@@ -28,6 +28,7 @@ import {
   type AgentRepositoriesOf,
   type ConversationTaskStore,
   callerOf,
+  draftBlock,
   draftRepositoryId,
   fitsSessionMessage,
   openThreadTask,
@@ -106,6 +107,10 @@ function placeLine(place: RepositoryReadLocation): string {
   }
 }
 
+/** What the task's first turn says before the proposal's draft. */
+export const PROPOSED_TASK_LINE =
+  "Your task, as a conversation proposed it and a person started it:";
+
 /**
  * The proposal's goal and when it is done, then its starter's words. When it
  * is done is left out when it would take the message past a session message's
@@ -114,11 +119,14 @@ function placeLine(place: RepositoryReadLocation): string {
 function draftMessage(
   { goal, doneWhen }: StartableTaskProposal["draft"],
   words: ProposalStarterWords | undefined,
+  leftOut: () => void,
 ): string {
   const said =
     words === undefined ? "" : `\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
-  const message = `${goal}\n\nDone when: ${doneWhen}${said}`;
-  return fitsSessionMessage(message) ? message : `${goal}${said}`;
+  const message = `${PROPOSED_TASK_LINE}\n${draftBlock({ goal, doneWhen })}${said}`;
+  if (fitsSessionMessage(message)) return message;
+  leftOut();
+  return `${PROPOSED_TASK_LINE}\n${draftBlock({ goal })}${said}`;
 }
 
 /**
@@ -413,7 +421,9 @@ export async function startTaskProposal(
   const sources = withWords(proposal, carried);
   if (sources === "overflow") return not("unavailable", "not_startable");
   const message = withReadPlaces(
-    draftMessage(proposal.draft, carried),
+    draftMessage(proposal.draft, carried, () =>
+      deps.logger.info("Task proposal's done-when left out: too long", ids),
+    ),
     proposal.repositoryReads,
     (count) =>
       deps.logger.info("Task proposal's read places left out: too long", {
@@ -580,6 +590,7 @@ export async function startTaskProposal(
   if (sessionId === null) {
     const opening: ThreadOpening = {
       message,
+      titleFrom: proposal.draft.goal,
       ...(proposal.draft.repository === null
         ? {}
         : {

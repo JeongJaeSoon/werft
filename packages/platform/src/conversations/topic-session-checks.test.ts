@@ -20,6 +20,7 @@ import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 import {
   createTopicSessionChecks,
   INSTRUCTIONS_LEFT_OUT_EVENT,
+  INSTRUCTIONS_UNSURE_EVENT,
 } from "./topic-session-checks.ts";
 
 const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
@@ -323,6 +324,43 @@ describe("a topic session and its agent's instructions", () => {
     expect(await next(s)).toEqual(["keep", undefined]);
   });
 
+  // The session goes on holding them, unless its runtime started one anew for
+  // its size: from then on it is not known which.
+  test("after a turn whose input left no room for them, a session that goes on is told what they are now: again, changed or removed", async () => {
+    const REMOVED =
+      "Your instructions as this agent were removed. Disregard the ones you were given before.";
+    for (const [now, notice] of [
+      ["Answer in Korean.", conversationInstructions("Answer in Korean.")],
+      ["Answer in Japanese.", `${CHANGED}Answer in Japanese.`],
+      ["", REMOVED],
+    ] as const) {
+      const s = setup();
+      s.agent.instructions = "Answer in Korean.";
+      expect(await next(s)).toEqual(["drop", undefined]);
+      s.state.leftOut = true;
+      expect(await next(s)).toEqual(["keep", undefined]);
+      expect(s.warned.map(({ message, reason }) => [message, reason])).toEqual([
+        [INSTRUCTIONS_UNSURE_EVENT, "no_room"],
+      ]);
+      s.state.leftOut = false;
+      s.agent.instructions = now;
+      expect(await next(s)).toEqual(["keep", notice]);
+      expect(await next(s)).toEqual(["keep", undefined]);
+    }
+  });
+
+  test("a session that would go on but holds too many sources starts anew, and is logged when that leaves them out", async () => {
+    const s = setup();
+    s.agent.instructions = "Answer in Korean.";
+    await s.serve();
+    s.state.leftOut = true;
+    s.state.overflow = true;
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(s.warned.map(({ message, reason }) => [message, reason])).toEqual([
+      [INSTRUCTIONS_LEFT_OUT_EVENT, "no_room"],
+    ]);
+  });
+
   test("ones too long for any turn are left out and logged, and its session still goes on", async () => {
     const s = setup();
     s.agent.instructions = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX);
@@ -330,6 +368,15 @@ describe("a topic session and its agent's instructions", () => {
     expect(await next(s)).toEqual(["drop", undefined]);
     expect(await next(s)).toEqual(["keep", undefined]);
     expect(s.warned.map(({ reason }) => reason)).toEqual(["too_long"]);
+
+    // One as long as a turn carries is left out for its input's room alone.
+    const fits = setup();
+    fits.agent.instructions = "a".repeat(
+      CONVERSATION_TURN_FRESH_TEXT_MAX - conversationInstructions("").length,
+    );
+    fits.state.leftOut = true;
+    expect(await next(fits)).toEqual(["drop", undefined]);
+    expect(fits.warned.map(({ reason }) => reason)).toEqual(["no_room"]);
   });
 
   test("ones that cannot be read start the turn anew without them, and the next turn is told them", async () => {

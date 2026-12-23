@@ -32,25 +32,43 @@ type Seen = {
    * could not be told.
    */
   repositoryReads: string | null;
-  /** The digest of the instructions the topic's session holds; "" for none. */
-  instructions: string;
+  /**
+   * The digest of the instructions the topic's session holds; "" for none.
+   * Unsure when the session may be one its runtime started anew without them.
+   */
+  instructions: { digest: string; sure: boolean };
 };
 
 /** Logged when a new session could not be given its agent's instructions. */
 export const INSTRUCTIONS_LEFT_OUT_EVENT =
   "Conversation turn started without its agent's instructions";
 
+/**
+ * Logged when a session goes on, but one its runtime started anew instead,
+ * for its size, would be without its agent's instructions.
+ */
+export const INSTRUCTIONS_UNSURE_EVENT =
+  "Conversation turn has no room for its agent's instructions if its session starts anew";
+
 const digestOf = (instructions: string) =>
   instructions === ""
     ? ""
     : createHash("sha256").update(instructions).digest("hex");
 
-/** What a session given `told` is told of the instructions now. */
-function instructionsNotice(told: string, instructions: string): string {
+/**
+ * What a session that was `told` instructions is told of the ones now;
+ * undefined for nothing. One that may not hold them is told them again.
+ */
+function instructionsNotice(
+  told: Seen["instructions"],
+  instructions: string,
+): string | undefined {
+  const same = told.digest === digestOf(instructions);
+  if (same && told.sure) return undefined;
   if (instructions === "") {
     return "Your instructions as this agent were removed. Disregard the ones you were given before.";
   }
-  return told === ""
+  return same || told.digest === ""
     ? conversationInstructions(instructions)
     : `Your instructions as this agent changed. These replace the ones you were given before:\n\n${instructions}`;
 }
@@ -187,9 +205,7 @@ export function createTopicSessionChecks(deps: {
       );
       const instructions = await deps.instructions(turn).catch(() => null);
       const notice =
-        instructions === null ||
-        entry === undefined ||
-        entry.instructions === digestOf(instructions)
+        instructions === null || entry === undefined
           ? undefined
           : instructionsNotice(entry.instructions, instructions);
       const keep =
@@ -212,6 +228,14 @@ export function createTopicSessionChecks(deps: {
           },
         })
         .catch(() => null);
+      const merged =
+        assembled?.outcome === "assembled"
+          ? mergeSources([keep ? held : [], assembled.sources.keys])
+          : null;
+      const overflow =
+        merged?.overflow === true ||
+        (assembled?.outcome === "assembled" && assembled.sources.overflow);
+      const goesOn = keep && merged !== null && !overflow;
       const without =
         instructions === null
           ? "unread"
@@ -226,15 +250,19 @@ export function createTopicSessionChecks(deps: {
                 : assembled.instructionsLeftOut
                   ? "no_room"
                   : null;
-      if (without !== null && !keep) {
-        deps.logger?.warn(INSTRUCTIONS_LEFT_OUT_EVENT, {
-          workspace_id: topic.workspaceId,
-          agent_id: topic.agentId,
-          turn_id: turn.turn_id,
-          reason: without,
-        });
+      // Ones too long for any turn were logged as the session started.
+      if (without !== null && !(goesOn && without === "too_long")) {
+        deps.logger?.warn(
+          goesOn ? INSTRUCTIONS_UNSURE_EVENT : INSTRUCTIONS_LEFT_OUT_EVENT,
+          {
+            workspace_id: topic.workspaceId,
+            agent_id: topic.agentId,
+            turn_id: turn.turn_id,
+            reason: without,
+          },
+        );
       }
-      if (assembled === null || assembled.outcome !== "assembled") {
+      if (merged === null || assembled?.outcome !== "assembled") {
         // Nothing read now is safe to start from but the turn's own input.
         seen.set(topicId, {
           topic,
@@ -246,7 +274,7 @@ export function createTopicSessionChecks(deps: {
           overflow: false,
           endedAt: null,
           repositoryReads,
-          instructions: "",
+          instructions: { digest: "", sure: true },
         });
         return {
           ...turn,
@@ -254,9 +282,6 @@ export function createTopicSessionChecks(deps: {
           topic_session: "drop",
         };
       }
-      const merged = mergeSources([keep ? held : [], assembled.sources.keys]);
-      const overflow = merged.overflow || assembled.sources.overflow;
-      const goesOn = keep && !overflow;
       seen.set(topicId, {
         topic,
         turnId: turn.turn_id,
@@ -268,11 +293,12 @@ export function createTopicSessionChecks(deps: {
         endedAt: null,
         repositoryReads,
         // Left out for this turn's input alone, they are told in the next
-        // turn; too long for any turn, they never are.
+        // turn; too long for any turn, they never are. A session that goes on
+        // holds them, unless its runtime starts one anew for its size.
         instructions:
-          instructions === null || without === "no_room"
-            ? ""
-            : digestOf(instructions),
+          instructions === null || (without === "no_room" && !goesOn)
+            ? { digest: "", sure: true }
+            : { digest: digestOf(instructions), sure: without !== "no_room" },
       });
       return {
         ...turn,

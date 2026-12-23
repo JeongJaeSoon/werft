@@ -97,9 +97,12 @@ const MOMENT_INTRO: Record<WerftConfigMoment, string> = {
 };
 
 function commandList(commands: readonly WerftConfigCommand[]): string {
-  return commands
-    .map(({ run }) => `- ${run.replaceAll("\n", "\n  ")}`)
-    .join("\n");
+  return (
+    commands
+      // The line breaks a command may hold; the file's reading refuses others.
+      .map(({ run }) => `- ${run.replaceAll(/[\n\u2028\u2029]/g, "$&  ")}`)
+      .join("\n")
+  );
 }
 
 function repositoryPart(repository: RepositoryCommands): string | null {
