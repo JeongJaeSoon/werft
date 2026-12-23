@@ -595,7 +595,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = installationConfigStoreOf(db, objectStoreUrl);
+const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),

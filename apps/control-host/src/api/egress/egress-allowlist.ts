@@ -5,7 +5,6 @@ import {
   savedRedirectHosts,
 } from "@werft-ai/db";
 import { egressAddressRefusal } from "@werft-ai/platform";
-import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 
 /**
  * One entry of an egress allowlist value (`host:port,[v6]:port`), read the
@@ -67,22 +66,17 @@ export const entryHostPort = (entry: EgressAllowlistEntry): string =>
   `${entry.host}:${entry.port}`;
 
 type ConsoleRules = {
-  objectStoreUrl: string | null;
   resolve: (host: string) => Promise<string[]>;
   collectorHost: string | null;
 };
 
 /**
- * The console's judgment of an address: each workspace's credential routes,
- * the package download hosts as saved, and what the name resolves to.
+ * The console's judgment of an address: the package download hosts as saved,
+ * and what the name resolves to.
  */
 function consoleJudge(db: Database, rules: ConsoleRules) {
-  const credential = egressCredentialRoutesOf(db, rules.objectStoreUrl);
   let redirect: Promise<string[]> | undefined;
   const judged = {
-    credentialRoute: credential.route,
-    credentialHosts: credential.hosts,
-    routedHost: credential.routed,
     redirectHosts: () => {
       redirect ??= savedRedirectHosts(db);
       return redirect;
@@ -90,8 +84,8 @@ function consoleJudge(db: Database, rules: ConsoleRules) {
     resolve: rules.resolve,
     collectorHost: rules.collectorHost,
   };
-  return async (workspaceId: string, host: string, port: number) => {
-    const rule = await egressAddressRefusal(judged, workspaceId, host, port);
+  return async (host: string, port: number) => {
+    const rule = await egressAddressRefusal(judged, host, port);
     return "refused" in rule ? rule.refused : null;
   };
 }
@@ -103,7 +97,6 @@ export type SavedAddressRefusal = {
 };
 
 const SAVED_REFUSALS = [
-  "credential_route_host",
   "packages_redirect_host",
   "resolves_to_private",
 ] as const;
@@ -115,10 +108,10 @@ const savedRefusal = (
 
 /**
  * The saved allowed addresses, public and private, of every workspace that
- * the console would refuse there now as a credential route's host, a
- * package download host or a name that resolves to a private address: kept
- * from before, by a carry of an old list or an add before the address
- * became one. Each `host:port` once; the rows stay for an admin to remove.
+ * the console would refuse there now as a package download host or a name
+ * that resolves to a private address: kept from before, by a carry of an old
+ * list or an add before the address became one. Each `host:port` once; the
+ * rows stay for an admin to remove.
  * Every row is judged at once, and each name is resolved once.
  */
 export async function savedAddressRefusals(
@@ -140,8 +133,8 @@ export async function savedAddressRefusals(
   const rows = await allowedEgressAddressesByWorkspace(db);
   const found = new Map<string, SavedAddressRefusal>();
   await Promise.all(
-    rows.map(async ({ workspaceId, host, port }) => {
-      const reason = await judge(workspaceId, host, port);
+    rows.map(async ({ host, port }) => {
+      const reason = await judge(host, port);
       if (savedRefusal(reason)) {
         const at = `${host.includes(":") ? `[${host}]` : host}:${port}`;
         found.set(`${at} ${reason}`, { host: at, reason });
