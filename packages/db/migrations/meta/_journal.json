@@ -3683,6 +3683,13 @@
       "when": 1798035905892,
       "tag": "0700_restored_deletions",
       "breakpoints": true
+    },
+    {
+      "idx": 701,
+      "version": "7",
+      "when": 1798052447101,
+      "tag": "0701_slack_app_approvals",
+      "breakpoints": true
     }
   ]
 }
