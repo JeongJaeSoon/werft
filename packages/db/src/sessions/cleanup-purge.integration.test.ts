@@ -110,7 +110,7 @@ describe("the purge of a session on a database of many connections", () => {
     const { sessionId } = await deletedSession();
     const runs = await Promise.all(
       [1, 2].map(async () => {
-        const purge = createPostgresSessionPurge(db);
+        const purge = createPostgresSessionPurge(db, "disabled");
         const { claimed } = await purge.claim();
         const ended: boolean[] = [];
         for (const claim of claimed.filter((c) => c.sessionId === sessionId)) {
@@ -216,7 +216,7 @@ describe("the purge of a session on a database of many connections", () => {
       .join("\n");
     console.info(`purge events pick plan:\n${plan}`);
 
-    const purge = createPostgresSessionPurge(db);
+    const purge = createPostgresSessionPurge(db, "disabled");
     const claim = (await purge.claim()).claimed.find(
       (c) => c.sessionId === sessionId,
     );

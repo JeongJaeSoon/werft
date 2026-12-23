@@ -5484,6 +5484,14 @@ describe("compose layers", () => {
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );
+
+  // A restored database's unsent messages are deleted again by then.
+  test("the slack role starts after the API is ready, and still renders alone in its profile", () => {
+    // Compose refuses a required dependency on a service of another profile.
+    expect(core.slack).toMatchObject({
+      depends_on: { api: { condition: "service_healthy", required: false } },
+    });
+  });
 });
 
 describe("worker compatibility runs before a release, not on every pull request", () => {

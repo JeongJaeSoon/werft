@@ -190,16 +190,23 @@ export async function verifySlackInstallation(
   });
 }
 
-/** Revokes the install; revoking it again keeps the first revoked_at. */
+/**
+ * Revokes the install; revoking it again keeps the first revoked_at. `at` is
+ * a removal's recorded time: of several, the last is what the days count
+ * from, as the install was made again between them.
+ */
 export async function revokeSlackInstallation(
   db: Database,
   key: SlackInstallationKey,
+  at?: Date,
 ): Promise<RevokeSlackInstallationResult> {
   const [revoked] = await db
     .update(slackInstallations)
     .set({
       status: "revoked",
-      revokedAt: sql`coalesce(${slackInstallations.revokedAt}, ${DB_NOW})`,
+      revokedAt: at
+        ? sql`greatest(${slackInstallations.revokedAt}, ${at.toISOString()}::timestamptz)`
+        : sql`coalesce(${slackInstallations.revokedAt}, ${DB_NOW})`,
     })
     .where(byKey(key))
     .returning(columns);
