@@ -81,6 +81,7 @@ domains:
       - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
+      - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of four full CI runs, so each shard's tests take about eight

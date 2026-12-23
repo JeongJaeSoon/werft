@@ -932,6 +932,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
                 ],
                 turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
                 answer: earlier,
+                posted: true,
                 endedAt: new Date(),
               },
             ],

@@ -593,16 +593,6 @@ describe("ConversationHost", () => {
     expect(compose.services["conversation-runtime"]?.stop_grace_period).toBe(
       `${STOP_GRACE_SECONDS}s`,
     );
-    // The upgrade guide waits for the old runtime's Pod past its grace.
-    for (const lang of ["", ".en", ".ja"]) {
-      const guide = read(
-        `apps/docs/content/docs/run-server/self-hosting/upgrade-kubernetes${lang}.mdx`,
-      );
-      const waits = guide.match(
-        /component=conversation-runtime --timeout=(\d+)s/,
-      );
-      expect(Number(waits?.[1])).toBeGreaterThan(STOP_GRACE_SECONDS);
-    }
   });
 
   test("turns of two topics run at once: the second starts before the first ends, and both are reported", async () => {

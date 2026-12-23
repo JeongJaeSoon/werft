@@ -2523,10 +2523,13 @@ describe("웹 DM 입력창", () => {
       name: FIELD,
     })) as HTMLTextAreaElement;
     expect(field.disabled).toBe(true);
-    expect(
-      document.querySelector("[data-status=budget-zero]")?.textContent,
-    ).toBe(
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+    // Said once it is read whether the reader is the agent's admin.
+    await waitFor(() =>
+      expect(
+        document.querySelector("[data-status=budget-zero]")?.textContent,
+      ).toBe(
+        "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+      ),
     );
     expect(messages.querySelector("[data-dm=budget-zero]")?.textContent).toBe(
       "예산이 정해지면 글을 보낼 수 있습니다.",

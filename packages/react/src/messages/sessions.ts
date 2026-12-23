@@ -468,7 +468,7 @@ export const sessionsKo = {
   "session.event.backgroundTasksStopped":
     "쉬는 동안 배경 작업을 멈췄습니다: {commands}. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.backgroundTasksStopped.seatHandover":
-    "작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
+    "작업 자리가 모두 차서, 기다리는 다른 작업에 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.lookAroundInterjected":
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
@@ -966,7 +966,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.backgroundTasksStopped":
     "Background work was stopped while the session was idle: {commands}. Ask the agent to start it again if you still need it.",
   "session.event.backgroundTasksStopped.seatHandover":
-    "Every work slot was in use, so background work was stopped to give this slot to someone waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
+    "Every work slot was in use, so background work was stopped to give this slot to other work that was waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
   "session.event.lookAroundInterjected":
@@ -1454,7 +1454,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.backgroundTasksStopped":
     "アイドル中にバックグラウンド作業を停止しました: {commands}。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.backgroundTasksStopped.seatHandover":
-    "作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
+    "作業枠がすべて使用中のため、待っている別の作業に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.lookAroundInterjected":

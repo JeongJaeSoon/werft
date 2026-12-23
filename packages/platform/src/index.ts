@@ -228,6 +228,7 @@ export * from "./access-control/ports/linked-account-store.ts";
 export * from "./access-control/ports/login-method-store.ts";
 export * from "./access-control/ports/login-provider-store.ts";
 export * from "./access-control/ports/login-settings-store.ts";
+export * from "./access-control/ports/profile-store.ts";
 export * from "./access-control/ports/auth-attempt-store.ts";
 export * from "./workers/ports/mcp-egress.ts";
 export * from "./access-control/ports/member-store.ts";
@@ -381,6 +382,7 @@ export * from "./titles/session-titler.ts";
 export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
+export { uuidV5 } from "./workers/mcp-egress/mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
 export {
   EXCHANGE_REFUSED_BY,

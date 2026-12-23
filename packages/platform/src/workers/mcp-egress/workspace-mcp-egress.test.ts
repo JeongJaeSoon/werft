@@ -557,6 +557,45 @@ describe("createWorkspaceMcpEgress", () => {
     }
   });
 
+  test("who the record of a refused call names", async () => {
+    const person = crypto.randomUUID();
+    const actor = {
+      principal: { kind: "user" as const, id: person },
+      actor_user_id: person,
+      agent_id: state.agentId,
+    };
+    const routine = {
+      routine_id: crypto.randomUUID(),
+      routine_run_id: crypto.randomUUID(),
+    };
+    for (const [current, reason, named, forRequester] of [
+      [
+        { attemptRequesters: "outside" },
+        "attempt_outside_requester",
+        false,
+        true,
+      ],
+      [
+        { attemptRequesters: "outside", requesterSlackKind: "guest" },
+        "mcp_place_external",
+        true,
+        true,
+      ],
+      [{ place: "external" }, "mcp_place_external", true, false],
+      [{ available: false }, "workspace_server_unavailable", true, false],
+    ] as const) {
+      const { decide, recorded } = egress({ ...current, actor, routine });
+      await decide(fenced, call("search"));
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({
+        turnId: state.turnId,
+        actor: named ? actor : null,
+        result: { agent_id: state.agentId, reason, ...routine },
+      });
+      expect("for_requester" in (recorded[0]?.result ?? {})).toBe(forRequester);
+    }
+  });
+
   test("before the first turn the engine connects and lists the tools; a tool call and any method not on the list are refused", async () => {
     const before = { attemptRequesters: "none" as const, turnId: null };
     // Written out: a method added to the route has to be judged here too.
