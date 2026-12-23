@@ -12,7 +12,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAgentAdmin } from "./agent-access.tsx";
 
@@ -48,7 +48,10 @@ export const budgetZeroRefusal = (t: Translate) =>
 /**
  * Why an agent with a monthly budget of 0 does not run, in the words of who
  * is reading: a workspace admin sets it, the agent's own admin and anyone
- * else ask one. Null while it has a budget.
+ * else ask one. Null while it has a budget, and until it is read which of
+ * those two is reading: a caller that blocks on the budget looks at
+ * `awaiting_budget`, not at this. When that cannot be read, the words are
+ * anyone else's, which hold for the agent's admin too.
  */
 export function useBudgetZeroReason(
   agent: Agent | null | undefined,
@@ -56,12 +59,14 @@ export function useBudgetZeroReason(
   const { t, locale } = useI18n();
   const sets = useHasPermission("agent.budget.manage");
   const awaiting = agent?.awaiting_budget ?? null;
-  const administers =
-    useAgentAdmin(agent ?? NO_AGENT, awaiting !== null && !sets) === "admin";
+  const own = useAgentAdmin(agent ?? NO_AGENT, awaiting !== null && !sets);
+  // An API key signed in is no one's admin, so nothing is waited for.
+  const person = Boolean(useMe()?.user);
   if (awaiting === null) return null;
   if (sets) return t("budgetZero.admin");
+  if (own === "pending" && person) return null;
   return withAdminNames(
-    t(administers ? "budgetZero.agentAdmin" : "budgetZero.member"),
+    t(own === "admin" ? "budgetZero.agentAdmin" : "budgetZero.member"),
     adminNames(t, locale, awaiting),
   );
 }
@@ -77,6 +82,8 @@ export function useBudgetZeroOnSession(id: string): {
   readonly unavailable: SessionActionProps["unavailable"];
   readonly link: ReactNode;
   readonly sets: boolean;
+  /** The banner and the composer's line say it, so the session does not. */
+  readonly said: boolean;
 } {
   const { t } = useI18n();
   const sets = useHasPermission("agent.budget.manage");
@@ -99,13 +106,14 @@ export function useBudgetZeroOnSession(id: string): {
   const link =
     agentId === undefined ? null : <AgentBudgetLink agentId={agentId} />;
   if (!session || !agent?.awaiting_budget || ENDED.has(session.admission_state))
-    return { notice: null, unavailable: {}, link, sets };
+    return { notice: null, unavailable: {}, link, sets, said: false };
   const why = t("budgetZero.session");
   return {
     notice: <BudgetZeroBanner agent={agent} />,
     unavailable: { send: why, resume: why },
     link,
     sets,
+    said: true,
   };
 }
 
