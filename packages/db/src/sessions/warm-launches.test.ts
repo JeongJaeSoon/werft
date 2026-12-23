@@ -10,7 +10,7 @@ import {
   createPostgresUsageReader,
 } from "../index.ts";
 import { migrate } from "../migrate.ts";
-import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
+import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import * as schema from "../schema.ts";
 import {
   executionQueueSamples,
@@ -275,7 +275,11 @@ describe("the CHECKs on session and generation", () => {
 });
 
 describe("the warm launch migration over the rows an older release wrote", () => {
-  const MIGRATION = "0695_warm_launches";
+  // By name: db:restack renumbers the migration and not this file.
+  const MIGRATION =
+    readJournal(MIGRATIONS_FOLDER).find((entry) =>
+      entry.tag.endsWith("_warm_launches"),
+    )?.tag ?? "warm_launches";
 
   test("keeps every row as it was, none of them warm, and validates both CHECKs", async () => {
     const old = new PGlite();
