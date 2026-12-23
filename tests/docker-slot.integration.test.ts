@@ -73,6 +73,8 @@ describe.if(enabled)("docker slot start script in the pinned image", () => {
       "docker",
       "run",
       "--rm",
+      // The pull's progress would fill stderr, which must stay the script's.
+      "--quiet",
       "--network",
       "none",
       "--volume",
