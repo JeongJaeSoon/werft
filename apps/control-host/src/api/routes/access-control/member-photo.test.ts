@@ -62,8 +62,12 @@ function harness(readPhoto?: ProfileStore["readPhoto"]) {
             workspace === workspaceId && user === owner ? PHOTO : null),
       }),
   });
-  const read = (user = owner, headers: Record<string, string> = {}) =>
-    app.request(`/v1/members/${user}/photo?v=old`, {
+  const read = (
+    user = owner,
+    headers: Record<string, string> = {},
+    query = "v=old",
+  ) =>
+    app.request(`/v1/members/${user}/photo?${query}`, {
       headers: {
         Cookie: `${WEB_SESSION_COOKIE_NAME}=${randomUUID()}`,
         ...headers,
@@ -131,8 +135,10 @@ test("knowing the address is not enough: no session is 401 and an API key 403", 
   ).toBe(403);
 });
 
-test("an id that is none is 400, and a database that cannot be reached 503", async () => {
-  expect((await harness().read("me")).status).toBe(400);
+test("a malformed id is nobody's, an unknown parameter 400, and a database that cannot be reached 503", async () => {
+  const h = harness();
+  expect((await h.read("me")).status).toBe(404);
+  expect((await h.read(h.owner, {}, "size=9")).status).toBe(400);
   const out = harness(async () => {
     throw Object.assign(new Error("connection refused"), {
       code: "ECONNREFUSED",
