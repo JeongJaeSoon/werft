@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import { administeredAgentsQuery, queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
+import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Badge,
   Code,
@@ -167,6 +168,7 @@ export function SessionAchievements({
             judgment={data.judgment}
             count={data.judgment_count}
             costUsd={data.judge_cost_usd}
+            estimatedCalls={data.judge_estimated_call_count}
           />
         ) : null}
         {data.items.length === 0 ? null : (
@@ -369,15 +371,40 @@ function RejudgeButton({
   );
 }
 
+/**
+ * A line under a judging cost for its calls counted from an estimate, in the
+ * session usage's own sentence; nothing with none, or from an older server.
+ */
+export function EstimatedCalls({
+  count = 0,
+}: {
+  readonly count: number | undefined;
+}) {
+  const { t, locale } = useI18n();
+  if (count === 0) return null;
+  return (
+    <span data-slot="judge-estimated-calls" className="block">
+      {t(
+        count === 1
+          ? "session.usage.estimatedCalls.one"
+          : "session.usage.estimatedCalls",
+        { count: OPERATIONS_MESSAGES[locale].format.count(count) },
+      )}
+    </span>
+  );
+}
+
 /** When the session was last judged, why, how often, and what it cost. */
 function JudgmentMeta({
   judgment,
   count,
   costUsd,
+  estimatedCalls,
 }: {
   readonly judgment: AchievementJudgment;
   readonly count: number;
   readonly costUsd: number;
+  readonly estimatedCalls: number | undefined;
 }) {
   const { t, locale } = useI18n();
   const { status } = judgment;
@@ -406,6 +433,7 @@ function JudgmentMeta({
         {t("session.achievements.count", { count })}
         {" · "}
         {t("session.achievements.cost", { cost: JUDGE_USD.format(costUsd) })}
+        <EstimatedCalls count={estimatedCalls} />
       </Text>
       {stopped ? (
         <Text as="span" variant="meta">

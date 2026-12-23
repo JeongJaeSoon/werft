@@ -83,6 +83,7 @@ import {
   useAchievementJudge,
   useDecisionModelSetup,
 } from "./decision-model.tsx";
+import { EstimatedCalls } from "./session-achievements.tsx";
 
 // The server's ceilings; the web takes contracts as types only, so a test
 // keeps these equal to the contract's values.
@@ -568,6 +569,7 @@ function JudgeCard({
                 }
                 mark={usd(today)}
               />
+              <EstimatedCalls count={month.data?.judge_estimated_call_count} />
             </Text>
           ) : null}
           <ReasonButton
