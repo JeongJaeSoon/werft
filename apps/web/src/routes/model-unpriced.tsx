@@ -18,14 +18,16 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   Link,
   SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
@@ -33,6 +35,7 @@ import { agentsQuery } from "../api/queries.ts";
 import type { Outcome } from "../components/outcome.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import {
   RATE_PARTS,
   type RateErrors,
@@ -43,8 +46,8 @@ import {
 } from "./model-billing.tsx";
 import { FormDialog, useSettingsWrite } from "./settings-entries.tsx";
 
-// The section's id: an agent's budget links to it.
-const ANCHOR = "unpriced-models";
+/** The section's id: an agent's budget links to it. */
+export const UNPRICED_SECTION = "unpriced-models";
 
 /** How many agents a row names before it counts the rest. */
 const NAMED_AGENTS = 2;
@@ -84,15 +87,14 @@ export function unpricedModels(
  * them and the way to enter a price. Left out while every model has one.
  */
 export function UnpricedModels({
-  connections,
+  rows,
   onOutcome,
 }: {
-  readonly connections: readonly SettingsConnection[];
+  readonly rows: readonly Unpriced[];
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const rows = unpricedModels(connections);
   const agents = useQuery(agentsQuery(client));
   const [entering, setEntering] = useState<Unpriced | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
@@ -100,75 +102,83 @@ export function UnpricedModels({
   const title = t("settings.unpriced.title");
   return (
     <SettingsSection
-      id={ANCHOR}
+      {...sectionTarget(UNPRICED_SECTION)}
       title={title}
       description={t("settings.unpriced.description")}
     >
       {/* Drawn only once the connections are read, after the browser's own scroll. */}
       <LandOnHash />
-      <GridTable
-        aria-label={title}
-        columns="minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.4fr) max-content"
-        align={["start", "start", "start", "action"]}
-        narrowAt={640}
-        narrowColumns="minmax(0,1fr) max-content"
-        framed
-      >
-        <GridTableHeader>
-          <GridTableColumnHeader>
-            {t("settings.prices.model")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {t("settings.models.connection")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow>
-            {t("settings.unpriced.agents")}
-          </GridTableColumnHeader>
-          <GridTableColumnHeader>
-            {t("settings.column.actions")}
-          </GridTableColumnHeader>
-        </GridTableHeader>
-        {rows.map((row) => (
-          <GridTableRow key={`${row.connectionId}:${row.entry.model}`}>
-            <GridTableCell>
-              <Code className="min-w-0 [overflow-wrap:anywhere]">
-                {row.entry.model}
-              </Code>
-            </GridTableCell>
-            <GridTableCell hideNarrow>
-              <Text as="span" variant="meta" truncate>
-                {row.connectionId}
-              </Text>
-            </GridTableCell>
-            <GridTableCell hideNarrow>
-              <UsedBy
-                agents={agents.data?.items.filter(
-                  ({ summary }) =>
-                    summary?.release_model === row.entry.model &&
-                    summary.connection_id === row.connectionId,
-                )}
-              />
-            </GridTableCell>
-            <GridTableCell>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label={t("settings.unpriced.setFor", {
-                  model: row.entry.model,
-                })}
-                onClick={(event) => {
-                  onOutcome(null);
-                  setOpener(event.currentTarget);
-                  setEntering(row);
-                }}
-              >
-                {t("budgetSpend.setRates")}
-              </Button>
-            </GridTableCell>
-          </GridTableRow>
-        ))}
-      </GridTable>
+      <TableContainer label={title} framed>
+        <Table aria-label={title} stackOnPhone>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" ratio={2}>
+                {t("settings.prices.model")}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {t("settings.models.connection")}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {t("settings.unpriced.agents")}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="actions">
+                <span className="sr-only">{t("settings.column.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const usedBy = (
+                <UsedBy
+                  agents={agents.data?.items.filter(
+                    ({ summary }) =>
+                      summary?.release_model === row.entry.model &&
+                      summary.connection_id === row.connectionId,
+                  )}
+                />
+              );
+              return (
+                <TableRow key={`${row.connectionId}:${row.entry.model}`}>
+                  <TableCell
+                    className="whitespace-normal"
+                    summary={
+                      <span className="flex flex-wrap gap-x-2 whitespace-normal">
+                        <span>{row.connectionId}</span>
+                        {usedBy}
+                      </span>
+                    }
+                  >
+                    <Code className="wrap-anywhere">{row.entry.model}</Code>
+                  </TableCell>
+                  <TableCell>
+                    <Text as="span" variant="meta" truncate>
+                      {row.connectionId}
+                    </Text>
+                  </TableCell>
+                  <TableCell className="whitespace-normal">{usedBy}</TableCell>
+                  <TableCell variant="actions" keepOnPhone>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={t("settings.unpriced.setFor", {
+                        model: row.entry.model,
+                      })}
+                      onClick={(event) => {
+                        onOutcome(null);
+                        setOpener(event.currentTarget);
+                        setEntering(row);
+                      }}
+                    >
+                      {t("budgetSpend.setRates")}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
       <RatesDialog
         // Keyed so each opening starts empty.
         key={entering ? `${entering.connectionId}:${entering.entry.model}` : ""}

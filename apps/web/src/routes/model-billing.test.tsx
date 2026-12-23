@@ -67,18 +67,18 @@ const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
 
 async function openCharges() {
   const user = await setupUser();
-  const table = await screen.findByRole("table", { name: "AI 모델" });
-  await user.click(
-    within(table).getByRole("button", { name: "lite-internal 메뉴" }),
-  );
-  const menu = await screen.findByRole("menu", { name: "lite-internal 메뉴" });
-  await user.click(
-    within(menu).getByRole("menuitem", {
-      name: "lite-internal의 모델별 비용",
-    }),
-  );
+  await screen.findByRole("table", { name: "연결" });
+  await user.click(screen.getByRole("button", { name: "lite-internal 관리" }));
+  const sheet = await screen.findByRole("complementary", {
+    name: "lite-internal",
+  });
+  const costs = within(within(sheet).getByRole("table", { name: "모델" }))
+    .getAllByRole("cell")
+    .map((cell) => cell.textContent);
+  await user.click(within(sheet).getByRole("button", { name: "모델별 비용" }));
   const dialog = await screen.findByRole("dialog", { name: "모델별 비용" });
-  return { user, table, dialog };
+  /** The sheet's models, each followed by how it is counted. */
+  return { user, costs, dialog };
 }
 
 const select = (dialog: HTMLElement, model: string) =>
@@ -131,8 +131,13 @@ describe("모델별 비용", () => {
         });
       },
     });
-    const { user, table, dialog } = await openCharges();
-    expect(rowText(table)).not.toContain("관리자가 0원으로 바꿈");
+    const { user, costs, dialog } = await openCharges();
+    expect(costs).toEqual([
+      "claude-sonnet-5",
+      "정가",
+      "qwen3-coder",
+      "단가 없음",
+    ]);
     expect(within(dialog).queryByRole("status")).toBeNull();
 
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
@@ -149,11 +154,15 @@ describe("모델별 비용", () => {
     expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
       [BILLING, { model: "claude-sonnet-5", billing: "none" }],
     ]);
+    // Nothing on the connection is billed any more.
     await waitFor(() =>
-      expect(rowText(table)).toContain("litellm · 관리자가 0원으로 바꿈 1개"),
+      expect(
+        rowText(screen.getByRole("table", { name: "연결", hidden: true })),
+      ).toContain("청구 없음"),
     );
 
-    const reopened = (await openCharges()).dialog;
+    const { costs: after, dialog: reopened } = await openCharges();
+    expect(after.slice(0, 2)).toEqual(["claude-sonnet-5", "정가 대신 $0"]);
     const field = select(reopened, "claude-sonnet-5").closest(
       '[data-slot="field"]',
     );
@@ -178,8 +187,8 @@ describe("모델별 비용", () => {
           ]),
         ),
     });
-    const { table, dialog } = await openCharges();
-    expect(rowText(table)).toContain("litellm · 관리자가 0원으로 바꿈 2개");
+    const { costs, dialog } = await openCharges();
+    expect(costs.filter((text) => text === "정가 대신 $0")).toHaveLength(2);
     expect(
       select(dialog, "claude-sonnet-5").closest('[data-slot="field"]')
         ?.textContent,
@@ -197,8 +206,8 @@ describe("모델별 비용", () => {
           ]),
         ),
     });
-    const { table, dialog } = await openCharges();
-    expect(rowText(table)).not.toContain("관리자가 0원으로 바꿈");
+    const { costs, dialog } = await openCharges();
+    expect(costs).not.toContain("정가 대신 $0");
     expect(dialog.textContent?.includes("관리자가 0원으로 바꿈")).toBe(false);
   });
 
@@ -249,19 +258,18 @@ describe("모델별 비용", () => {
         });
       },
     });
-    const { user, table, dialog } = await openCharges();
+    const { user, dialog } = await openCharges();
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     await user.selectOptions(select(dialog, "claude-opus-5"), "none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
 
     await waitFor(() =>
-      expect(rowText(table)).toContain("litellm · 관리자가 0원으로 바꿈 1개"),
+      expect(
+        select(dialog, "claude-sonnet-5").closest('[data-slot="field"]')
+          ?.textContent,
+      ).toContain("관리자가 0원으로 바꿈"),
     );
     expect(dialog.isConnected).toBe(true);
-    expect(
-      select(dialog, "claude-sonnet-5").closest('[data-slot="field"]')
-        ?.textContent,
-    ).toContain("관리자가 0원으로 바꿈");
     expect(
       select(dialog, "claude-opus-5")
         .closest('[data-slot="field"]')
@@ -364,35 +372,34 @@ describe("모델별 비용", () => {
       "ko",
       "warn",
     );
-    const table = await screen.findByRole("table", { name: "AI 모델" });
-    expect(rowText(table)).toContain(
-      "litellm · 이 콘솔이 모르는 비용 집계 방식",
-    );
+    const table = await screen.findByRole("table", { name: "연결" });
+    expect(rowText(table)).toContain("이 콘솔이 모르는 비용 집계 방식");
     expect(rowText(table).includes("future_billing")).toBe(false);
     expect(
       screen.queryByText("처리하지 못했습니다 — 잠시 뒤 다시 시도하세요."),
     ).toBeNull();
   });
 
-  test("모델별 과금을 모르는 옛 API에서는 메뉴가 없고 연결의 비용 집계를 그대로 보인다", async () => {
+  test("모델별 과금을 모르는 옛 API에서는 모델 이름만 보이고 비용을 바꾸는 단추가 없다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${CONNECTIONS}`]: () => listed(internal(undefined)),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "AI 모델" });
-    expect(rowText(table)).toContain("litellm · ");
     await user.click(
-      within(table).getByRole("button", { name: "lite-internal 메뉴" }),
+      await screen.findByRole("button", { name: "lite-internal 관리" }),
     );
-    const menu = await screen.findByRole("menu", {
-      name: "lite-internal 메뉴",
+    const sheet = await screen.findByRole("complementary", {
+      name: "lite-internal",
     });
     expect(
-      within(menu).queryByRole("menuitem", {
-        name: "lite-internal의 모델별 비용",
-      }),
-    ).toBeNull();
+      within(within(sheet).getByRole("table", { name: "모델" }))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["claude-sonnet-5", "qwen3-coder"]);
+    expect(
+      within(sheet).queryByRole("button", { name: "모델별 비용" }) === null,
+    ).toBe(true);
   });
 
   test("member에게는 화면도 바꾸기도 없고, 요청을 보내지 않는다", async () => {
@@ -402,7 +409,7 @@ describe("모델별 비용", () => {
     });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
     expect(screen.queryByText("모델별 비용")).toBeNull();
-    expect(screen.queryByRole("table", { name: "AI 모델" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "연결" }) === null).toBe(true);
     expect(api.calls.some((call) => call.path.startsWith(CONNECTIONS))).toBe(
       false,
     );

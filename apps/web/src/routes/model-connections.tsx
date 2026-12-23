@@ -4,6 +4,7 @@ import type {
   CreateSettingsConnectionRequest,
   DiscoverConnectionModelsResponse,
   SettingsConnection,
+  SettingsModelBilling,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -24,12 +25,14 @@ import {
   FieldLegend,
   FieldSet,
   Input,
+  KeyValueList,
   NativeSelect,
   NativeSelectOption,
   Page,
   RelativeTime,
-  RowMenu,
-  RowMenuItem,
+  SettingsSection,
+  Sheet,
+  SheetContent,
   Skeleton,
   Table,
   TableBody,
@@ -41,7 +44,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Plus, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
@@ -50,14 +53,23 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { ModelBillingDialog, zeroedByAdmin } from "./model-billing.tsx";
+import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
+import {
+  ModelBillingDialog,
+  unlisted,
+  zeroedByAdmin,
+} from "./model-billing.tsx";
 import { ModelPrices } from "./model-prices.tsx";
-import { UnpricedModels } from "./model-unpriced.tsx";
+import {
+  UNPRICED_SECTION,
+  UnpricedModels,
+  unpricedModels,
+} from "./model-unpriced.tsx";
 import {
   credentialText,
   entryActions,
   FormDialog,
-  NarrowState,
   SecretInput,
   StateText,
   settingsConnectionsQuery,
@@ -73,10 +85,38 @@ const CONNECTION_BILLING_TEXT: Record<
   none: "settings.connections.billing.none",
 };
 
-/**
- * The model settings' connections: the operator file's and the database's in
- * one table, each marked by where it comes from. Only an admin reads them.
- */
+const PROVIDER_NAME: Record<SettingsConnection["kind"], string> = {
+  anthropic: "Anthropic",
+  litellm: "LiteLLM",
+  openai_decisions: "OpenAI",
+};
+
+/** A newer API's kind reaches here too, and is shown as it is. */
+const providerName = (kind: SettingsConnection["kind"]) =>
+  PROVIDER_NAME[kind] ?? kind;
+
+/** Whether calls on the connection are billed: any one of its models is enough. */
+function costText({ billing, model_billing }: SettingsConnection): MessageKey {
+  if (model_billing?.length)
+    return model_billing.some((entry) => entry.billing === "per_token")
+      ? "settings.connections.billed"
+      : "settings.connections.notBilled";
+  return Object.hasOwn(CONNECTION_BILLING_TEXT, billing)
+    ? CONNECTION_BILLING_TEXT[billing]
+    : "settings.connections.billing.unknown";
+}
+
+/** By which price one model's use is counted. */
+function modelCostText(entry: SettingsModelBilling): MessageKey {
+  if (entry.rates !== undefined) return "settings.prices.operator";
+  if (unlisted(entry)) return "settings.connections.cost.unpriced";
+  if (zeroedByAdmin(entry)) return "settings.connections.cost.zeroed";
+  return entry.billing === "none"
+    ? "settings.connections.cost.converted"
+    : "settings.connections.cost.list";
+}
+
+/** The connections agents reach a model through, the models without a price and the price table. */
 export function ModelConnections() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -86,6 +126,7 @@ export function ModelConnections() {
   const [listing, setListing] = useState<string | null>(null);
   const [charging, setCharging] = useState<string | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const [managing, setManaging] = useState<string | null>(null);
   const rows = useRowActions("connection", setOutcome);
   const retry = useSettingsWrite(
     "connection",
@@ -108,107 +149,154 @@ export function ModelConnections() {
   const items = connections.data?.items.filter(
     (item) => item.kind !== DECISION_KIND,
   );
+  const managed = items?.find((item) => item.id === managing);
+  const unpriced = unpricedModels(items ?? []);
 
   return (
     <Page
       title={t("settings.connections.title")}
       description={t("settings.connections.description")}
-      actions={
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            setOutcome(null);
-            setAdding(true);
-          }}
-        >
-          <Plus aria-hidden="true" />
-          {t("settings.connections.add")}
-        </Button>
-      }
     >
-      <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <OutcomeLine outcome={outcome} live />
-        {/* The judge's connections too: no other screen says it of them. */}
-        {connections.data?.items.map((item) => (
-          <ConnectionRefusals
-            key={item.id}
-            item={item}
-            busy={retry.isPending}
-            onRetry={() => {
-              setOutcome(null);
-              retry.mutate(item.id);
-            }}
-          />
-        ))}
-        {connections.isPending ? (
-          <Skeleton width="60%" label={t("status.loading.title")} />
-        ) : connections.isError ? (
-          <LoadFailure
-            error={connections.error}
-            onRetry={() => void connections.refetch()}
-          />
-        ) : items === undefined || items.length === 0 ? (
-          <EmptyState framed title={t("settings.connections.empty")} />
-        ) : (
-          <TableContainer label={t("settings.connections.title")} framed>
-            <Table aria-label={t("settings.connections.title")}>
-              <TableHeader>
-                <TableRow>
-                  {/* The id and address are never cut; the model list gives way first. */}
-                  <TableHead scope="col" ratio={0}>
-                    {t("settings.column.id")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0} className="max-md:hidden">
-                    {t("settings.connections.endpoint")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={1} className="max-md:hidden">
-                    {t("settings.connections.kind")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={1} className="max-md:hidden">
-                    {t("settings.column.credential")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={2} className="max-md:hidden">
-                    {t("settings.connections.models")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0} className="max-md:hidden">
-                    {t("settings.column.state")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0} variant="actions">
-                    <span className="sr-only">
-                      {t("settings.column.actions")}
-                    </span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((item) => (
-                  <ConnectionRow
-                    key={item.id}
-                    item={item}
-                    busy={rows.busy}
-                    onValue={(opener) => rows.openValue(item.id, opener)}
-                    onModels={(opener) => {
-                      setOutcome(null);
-                      setOpener(opener);
-                      setListing(item.id);
-                    }}
-                    onBilling={(opener) => {
-                      setOutcome(null);
-                      setOpener(opener);
-                      setCharging(item.id);
-                    }}
-                    onDisable={() => rows.openDisable(item.id)}
-                    onEnable={() => rows.openEnable(item.id)}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-        <UnpricedModels connections={items ?? []} onOutcome={setOutcome} />
+      <SectionNavLayout
+        label={t("settings.connections.sections")}
+        groups={[
+          {
+            items: [
+              { id: "connections", label: t("settings.connections.section") },
+              ...(unpriced.length === 0
+                ? []
+                : [
+                    {
+                      id: UNPRICED_SECTION,
+                      label: t("settings.unpriced.title"),
+                    },
+                  ]),
+              { id: "prices", label: t("settings.prices.title") },
+            ],
+          },
+        ]}
+      >
+        <SettingsSection
+          {...sectionTarget("connections")}
+          title={t("settings.connections.section")}
+          actions={
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setOutcome(null);
+                setAdding(true);
+              }}
+            >
+              <Plus aria-hidden="true" />
+              {t("settings.connections.add")}
+            </Button>
+          }
+        >
+          <OutcomeLine outcome={outcome} live />
+          {/* The judge's connections too: no other screen says it of them. */}
+          {connections.data?.items.map((item) => (
+            <ConnectionRefusals
+              key={item.id}
+              item={item}
+              busy={retry.isPending}
+              onRetry={() => {
+                setOutcome(null);
+                retry.mutate(item.id);
+              }}
+            />
+          ))}
+          {connections.isPending ? (
+            <Skeleton width="60%" label={t("status.loading.title")} />
+          ) : connections.isError ? (
+            <LoadFailure
+              error={connections.error}
+              onRetry={() => void connections.refetch()}
+            />
+          ) : items === undefined || items.length === 0 ? (
+            <EmptyState framed title={t("settings.connections.empty")} />
+          ) : (
+            <TableContainer label={t("settings.connections.section")} framed>
+              <Table
+                aria-label={t("settings.connections.section")}
+                stackOnPhone
+              >
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col" ratio={0}>
+                      {t("settings.column.id")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0}>
+                      {t("settings.connections.provider")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={1}>
+                      {t("settings.connections.address")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0}>
+                      {t("settings.connections.keyColumn")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0}>
+                      {t("settings.connections.modelCount")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0}>
+                      {t("settings.connections.cost")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0}>
+                      {t("settings.column.state")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={0} variant="actions">
+                      <span className="sr-only">
+                        {t("settings.column.actions")}
+                      </span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((item) => (
+                    <ConnectionRow
+                      key={item.id}
+                      item={item}
+                      onManage={(button) => {
+                        setOutcome(null);
+                        setOpener(button);
+                        setManaging(item.id);
+                      }}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+          {items?.some((item) =>
+            item.model_billing?.some((entry) => entry.billing === "none"),
+          ) ? (
+            <Text variant="meta">{t("budgetSpend.convertedNote")}</Text>
+          ) : null}
+        </SettingsSection>
+        <UnpricedModels rows={unpriced} onOutcome={setOutcome} />
         <ModelPrices />
-      </div>
+      </SectionNavLayout>
+      <Sheet
+        modal={false}
+        open={managed !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setManaging(null);
+        }}
+      >
+        {managed === undefined ? null : (
+          <ConnectionSheet
+            item={managed}
+            busy={rows.busy}
+            opener={opener}
+            onClose={() => setManaging(null)}
+            onValue={() => rows.openValue(managed.id, opener)}
+            onModels={() => setListing(managed.id)}
+            onBilling={() => setCharging(managed.id)}
+            onDisable={() => rows.openDisable(managed.id)}
+            onEnable={() => rows.openEnable(managed.id)}
+          />
+        )}
+      </Sheet>
       <AddConnection
         open={adding}
         onOpenChange={setAdding}
@@ -297,9 +385,12 @@ function ConnectionRefusals({
   );
 }
 
-function ConnectionRow({
+/** Everything about one connection a row has no room for, and what can be done to it. */
+function ConnectionSheet({
   item,
   busy,
+  opener,
+  onClose,
   onValue,
   onModels,
   onBilling,
@@ -308,10 +399,12 @@ function ConnectionRow({
 }: {
   readonly item: SettingsConnection;
   readonly busy: boolean;
-  /** Each gets the menu's button, which takes the focus back on close. */
-  readonly onValue: (opener: HTMLElement | null) => void;
-  readonly onModels: (opener: HTMLElement | null) => void;
-  readonly onBilling: (opener: HTMLElement | null) => void;
+  /** The row's button, which gets the keyboard back. */
+  readonly opener: HTMLElement | null;
+  readonly onClose: () => void;
+  readonly onValue: () => void;
+  readonly onModels: () => void;
+  readonly onBilling: () => void;
   readonly onDisable: () => void;
   readonly onEnable: () => void;
 }) {
@@ -319,128 +412,192 @@ function ConnectionRow({
   const actions = entryActions(item);
   const disabled = item.state === "disabled";
   const credentialKind = t(`settings.connections.authKind.${item.auth_kind}`);
-  // Per model where the API says; an older one has the connection's billing.
-  const zeroed = item.model_billing?.filter(zeroedByAdmin).length ?? 0;
-  const detail =
-    item.model_billing === undefined
-      ? `${item.kind} · ${t(
-          // A newer API's value reaches here; production only warns.
-          Object.hasOwn(CONNECTION_BILLING_TEXT, item.billing)
-            ? CONNECTION_BILLING_TEXT[item.billing]
-            : "settings.connections.billing.unknown",
-        )}`
-      : zeroed === 0
-        ? item.kind
-        : `${item.kind} · ${t("settings.connections.adminZeroed", { count: zeroed })}`;
   const credential = `${credentialKind} · ${credentialText(t, item.credential)}`;
-  const models =
-    item.models.length === 0
-      ? t("settings.connections.noModels")
-      : item.models.join(", ");
   // A disabled connection with no value takes its first, so it can be
   // enabled again.
   const firstValue =
     disabled &&
     item.credential.source === "stored" &&
     item.credential.last4 === null;
-  const menu = [
-    (actions.setValue || firstValue) && {
-      label: t("settings.connections.changeCredentialFor", {
-        id: item.id,
-        kind: credentialKind,
-      }),
-      text: t("settings.connections.changeCredential", {
-        kind: credentialKind,
-      }),
-      open: onValue,
-    },
-    !disabled && {
-      label: t("settings.models.setFor", { id: item.id }),
-      text: t("settings.models.set"),
-      open: onModels,
-    },
-    !disabled &&
-      item.model_billing !== undefined &&
-      item.model_billing.length > 0 && {
-        label: t("settings.billing.setFor", { id: item.id }),
-        text: t("settings.billing.set"),
-        open: onBilling,
-      },
-  ].filter((entry) => entry !== false);
+  // The action's dialog opens once the sheet is gone and the keyboard is back
+  // on the row's button, which the dialog then gives it back to.
+  const chosen = useRef<(() => void) | null>(null);
+  const action = (label: string, run: () => void, danger = false) => (
+    <Button
+      type="button"
+      size="sm"
+      variant={danger ? "destructive" : "outline"}
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (busy) return;
+        chosen.current = run;
+        onClose();
+      }}
+    >
+      {label}
+    </Button>
+  );
   return (
-    <TableRow className={disabled ? INACTIVE_ROW_CLASS : undefined}>
-      <TableCell>
+    <SheetContent
+      side="right"
+      title={item.id}
+      closeLabel={t("settings.connections.closeManage")}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        opener?.focus({ preventScroll: true });
+        chosen.current?.();
+      }}
+    >
+      <div className="flex flex-col gap-4 pt-2">
+        <div className="flex flex-col gap-1">
+          <StateText state={item.state} />
+          {disabled ? (
+            <Text variant="sub">{t("settings.connections.disabledNote")}</Text>
+          ) : null}
+        </div>
+        <KeyValueList
+          items={[
+            {
+              label: t("settings.connections.provider"),
+              value: providerName(item.kind),
+            },
+            {
+              label: t("settings.connections.address"),
+              value: <Code className="wrap-anywhere">{item.endpoint}</Code>,
+            },
+            { label: t("settings.connections.keyColumn"), value: credential },
+            { label: t("settings.connections.cost"), value: t(costText(item)) },
+          ]}
+        />
+        <ModelCosts item={item} />
+        <div className="flex flex-wrap gap-2">
+          {actions.setValue || firstValue
+            ? action(
+                t("settings.connections.changeCredential", {
+                  kind: credentialKind,
+                }),
+                onValue,
+              )
+            : null}
+          {disabled ? null : action(t("settings.models.title"), onModels)}
+          {!disabled && item.model_billing?.length
+            ? action(t("settings.billing.set"), onBilling)
+            : null}
+          {actions.enable ? action(t("settings.enable"), onEnable) : null}
+          {actions.disable
+            ? action(t("settings.disable"), onDisable, true)
+            : null}
+        </div>
+      </div>
+    </SheetContent>
+  );
+}
+
+/** Each model on the connection, with how its use is charged where the API says. */
+function ModelCosts({ item }: { readonly item: SettingsConnection }) {
+  const { t } = useI18n();
+  const title = t("settings.connections.models");
+  if (item.models.length === 0)
+    return <Text variant="sub">{t("settings.connections.noModels")}</Text>;
+  return (
+    <TableContainer label={title} framed>
+      <Table aria-label={title}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={1}>
+              {title}
+            </TableHead>
+            {item.model_billing === undefined ? null : (
+              <TableHead scope="col" ratio={0}>
+                {t("settings.connections.costRule")}
+              </TableHead>
+            )}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {item.model_billing === undefined
+            ? item.models.map((model) => (
+                <TableRow key={model}>
+                  <TableCell className="whitespace-normal">
+                    <Code className="wrap-anywhere">{model}</Code>
+                  </TableCell>
+                </TableRow>
+              ))
+            : item.model_billing.map((entry) => (
+                <TableRow key={entry.model}>
+                  <TableCell className="whitespace-normal">
+                    <Code className="wrap-anywhere">{entry.model}</Code>
+                  </TableCell>
+                  <TableCell>
+                    <Text as="span" variant="meta">
+                      {t(modelCostText(entry))}
+                    </Text>
+                  </TableCell>
+                </TableRow>
+              ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+function ConnectionRow({
+  item,
+  onManage,
+}: {
+  readonly item: SettingsConnection;
+  readonly onManage: (opener: HTMLElement) => void;
+}) {
+  const { t } = useI18n();
+  // Only a plain-text address is worth its scheme here; the sheet has it whole.
+  const address = item.endpoint.replace(/^https:\/\//, "").replace(/\/$/, "");
+  const provider = providerName(item.kind);
+  return (
+    <TableRow
+      className={item.state === "disabled" ? INACTIVE_ROW_CLASS : undefined}
+    >
+      <TableCell
+        summary={
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate">{`${provider} · ${address}`}</span>
+            <span className="shrink-0">
+              <StateText state={item.state} />
+            </span>
+          </span>
+        }
+      >
         <Code className="truncate" title={item.id}>
           {item.id}
         </Code>
-        <NarrowState state={item.state} dot />
       </TableCell>
-      <TableCell className="max-md:hidden">
-        <Code className="truncate" title={item.endpoint}>
-          {item.endpoint}
-        </Code>
-      </TableCell>
-      <TableCell className="max-md:hidden">
-        <Text as="span" variant="meta" truncate title={detail}>
-          {detail}
+      <TableCell>{provider}</TableCell>
+      <TableCell>
+        <Text as="span" variant="meta" truncate title={item.endpoint}>
+          {address}
         </Text>
       </TableCell>
-      <TableCell className="max-md:hidden">
-        <Text as="span" variant="meta" truncate title={credential}>
-          {credential}
+      <TableCell>
+        <Text as="span" variant="meta">
+          {item.credential.source === "stored" && item.credential.last4 !== null
+            ? `••••${item.credential.last4}`
+            : credentialText(t, item.credential)}
         </Text>
       </TableCell>
-      <TableCell className="max-md:hidden">
-        <Text as="span" variant="meta" truncate title={models}>
-          {models}
-        </Text>
-      </TableCell>
-      <TableCell className="max-md:hidden">
+      <TableCell>{item.models.length}</TableCell>
+      <TableCell>{t(costText(item))}</TableCell>
+      <TableCell>
         <StateText state={item.state} />
       </TableCell>
-      <TableCell variant="actions">
-        {/* As the members table: the ⋯ menu alone, disable last and red. */}
-        <RowMenu
-          label={t("settings.connections.menuFor", { id: item.id })}
-          disabled={busy}
+      <TableCell variant="actions" keepOnPhone>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-label={t("settings.connections.manageFor", { id: item.id })}
+          onClick={(event) => onManage(event.currentTarget)}
         >
-          {(close) => (
-            <>
-              {menu.map((entry) => (
-                <RowMenuItem
-                  key={entry.label}
-                  label={entry.label}
-                  onSelect={() => entry.open(close())}
-                >
-                  {entry.text}
-                </RowMenuItem>
-              ))}
-              {actions.enable ? (
-                <RowMenuItem
-                  label={t("settings.enableFor", { id: item.id })}
-                  onSelect={() => {
-                    close();
-                    onEnable();
-                  }}
-                >
-                  {t("settings.enable")}
-                </RowMenuItem>
-              ) : null}
-              {actions.disable ? (
-                <RowMenuItem
-                  tone="danger"
-                  label={t("settings.disableFor", { id: item.id })}
-                  onSelect={() => {
-                    close();
-                    onDisable();
-                  }}
-                >
-                  {t("settings.disable")}
-                </RowMenuItem>
-              ) : null}
-            </>
-          )}
-        </RowMenu>
+          {t("settings.connections.manage")}
+        </Button>
       </TableCell>
     </TableRow>
   );
