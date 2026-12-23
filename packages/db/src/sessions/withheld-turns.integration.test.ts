@@ -40,7 +40,7 @@ const CHANNEL = "C0WITHHELD";
 const MENTION = "1792800000.000100";
 const place = { team_id: TEAM, channel_id: CHANNEL, ts: MENTION };
 const DELETED_AT = new Date("2026-11-23T02:00:00.000Z");
-const VIEWER = { userId: null, apiKeyId: null };
+const VIEWER = { userId: null, apiKeyId: null, agentIds: [] };
 
 integration("turns withheld for a deleted Slack source on PostgreSQL", () => {
   let database: TempDatabase;

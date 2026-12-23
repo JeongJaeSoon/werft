@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { StoredTaskProposal } from "@werft-ai/platform";
+import type {
+  ConversationViewer,
+  StoredTaskProposal,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -15,11 +18,47 @@ const WORKSPACE = "00000000-0000-4000-8000-0000000000c3";
 const AGENT = "00000000-0000-4000-8000-0000000001c3";
 const OTHER_AGENT = "00000000-0000-4000-8000-0000000002c3";
 const TEAM = "T0REVIEW";
+const INSTALL = randomUUID();
+const READER = randomUUID();
+
+/** The conversation of each `agent:channel` a test names. */
+const conversations = new Map<string, string>();
+async function conversation(channel: string, agent = AGENT) {
+  const key = `${agent}:${channel}`;
+  const known = conversations.get(key);
+  if (known !== undefined) return known;
+  const id = randomUUID();
+  conversations.set(key, id);
+  await client.query(
+    `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+     VALUES ($1, $2, $3, 'channel', $4, $5)`,
+    [id, WORKSPACE, agent, TEAM, channel],
+  );
+  return id;
+}
+
+/** AGENT's judgments, to a person who sees all but the channels in `hidden`. */
+const seen = (...hidden: string[]) => ({
+  workspaceId: WORKSPACE,
+  agentId: AGENT,
+  viewer: {
+    userId: READER,
+    agentIds: [AGENT, OTHER_AGENT],
+    presentIn: [...conversations]
+      .filter(([key]) => !hidden.some((channel) => key.endsWith(channel)))
+      .map(([, id]) => id),
+  },
+});
 
 beforeEach(async () => {
+  conversations.clear();
   client = await migratedPGlite();
   // Only the rows the review reads; foreign keys are not what is under test.
   await client.exec("SET session_replication_role = replica");
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0REVIEW', $3)",
+    [INSTALL, WORKSPACE, TEAM],
+  );
   db = drizzle(client, { schema }) as unknown as Database;
 });
 
@@ -55,7 +94,7 @@ async function judgment(row: {
       randomUUID(),
       WORKSPACE,
       row.agent ?? AGENT,
-      randomUUID(),
+      await conversation(row.channel, row.agent),
       TEAM,
       row.channel,
       row.refs ?? ["100.000001"],
@@ -161,7 +200,7 @@ async function binding(channel: string, kind: string, cap?: number) {
       ceiling_actions, ceiling_disclosure, status, m1_judgments_per_hour)
      VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', 'free', '{}', 'full',
       'ready', $7)`,
-    [randomUUID(), WORKSPACE, AGENT, randomUUID(), channel, kind, cap ?? 12],
+    [randomUUID(), WORKSPACE, AGENT, INSTALL, channel, kind, cap ?? 12],
   );
 }
 
@@ -208,8 +247,7 @@ test("the tallies are the judged rows of the window, per channel, reason and dec
   });
   const store = createPostgresJudgmentReviewStore(db);
   const rows = await store.tallies({
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
+    ...seen(),
     since: since(),
   });
   const sorted = [...rows].sort((a, b) =>
@@ -272,7 +310,7 @@ test("the tallies are the judged rows of the window, per channel, reason and dec
   );
 });
 
-test("the recent list is of the channels named only, newest first, the last message's ts", async () => {
+test("the recent list is newest first, each with the last message's ts", async () => {
   await judgment({
     channel: "C0PUBLIC",
     outcome: "judged",
@@ -286,17 +324,10 @@ test("the recent list is of the channels named only, newest first, the last mess
     refs: ["100.000010"],
     judgedAgo: "1 hour",
   });
-  await judgment({
-    channel: "G0HIDDEN",
-    outcome: "judged",
-    refs: ["100.000020"],
-  });
   const store = createPostgresJudgmentReviewStore(db);
   const items = await store.recent({
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
+    ...seen(),
     since: since(),
-    channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
     limit: 50,
   });
   expect(items.map((item) => [item.ts, item.outcome, item.reason])).toEqual([
@@ -317,15 +348,52 @@ test("the recent list is of the channels named only, newest first, the last mess
     "ts",
   ]);
   expect(items.map((item) => item.proposal)).toEqual([null, null]);
+});
+
+test("no row and no count of any read tells of a channel the viewer may not see", async () => {
+  await binding("C0PUBLIC", "public_channel");
+  await binding("G0PRIVATE", "private_channel");
+  const settled = new Date(Date.now() - 2 * DAY_MS);
+  for (const channel of ["C0PUBLIC", "G0PRIVATE", "C0UNKNOWN"]) {
+    await judgment({
+      channel,
+      outcome: "judged",
+      decision: "speak",
+      reason: "needs_agent",
+      answer: "no_reply",
+      turnId: await proposingTurn("proposed", { state: "expired" }),
+    });
+    await shadowSpeak("600.000001", settled, channel);
+    await droppedTally(channel, 1, 1);
+  }
+  const store = createPostgresJudgmentReviewStore(db);
+  const read = async (viewer: ConversationViewer) => {
+    const input = { ...speechWindow(), viewer };
+    const channels = (rows: { channelId: string }[]) =>
+      [...new Set(rows.map((row) => row.channelId))].sort();
+    return {
+      tallies: channels(await store.tallies(input)),
+      dropped: channels(await store.droppedTallies(input)),
+      recent: channels(await store.recent({ ...input, limit: 50 })),
+      proposals: (await store.proposalTallies(input))[0]?.count ?? 0,
+      speak: (await store.shadowSpeech(input)).speak,
+    };
+  };
+  const only = (...channels: string[]) => ({
+    tallies: channels,
+    dropped: channels,
+    recent: channels,
+    proposals: channels.length,
+    speak: channels.length,
+  });
+  const { viewer } = seen();
+  expect(await read({ ...viewer, presentIn: [] })).toEqual(only("C0PUBLIC"));
   expect(
-    await store.recent({
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      since: since(),
-      channels: [],
-      limit: 50,
-    }),
-  ).toEqual([]);
+    await read({ ...viewer, presentIn: [await conversation("G0PRIVATE")] }),
+  ).toEqual(only("C0PUBLIC", "G0PRIVATE"));
+  expect(await read({ ...viewer, agentIds: [], presentIn: [] })).toEqual(
+    only(),
+  );
 });
 
 test("a judgment whose turn proposed carries the proposal, its state and the started task's close; the window's proposals are tallied by both", async () => {
@@ -391,12 +459,8 @@ test("a judgment whose turn proposed carries the proposal, its state and the sta
     refs: ["100.000008"],
   });
   const store = createPostgresJudgmentReviewStore(db);
-  const input = { workspaceId: WORKSPACE, agentId: AGENT, since: since() };
-  const items = await store.recent({
-    ...input,
-    channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
-    limit: 50,
-  });
+  const input = { ...seen(), since: since() };
+  const items = await store.recent({ ...input, limit: 50 });
   const proposed = (
     state: StoredTaskProposal["state"],
     taskClosedReason: StoredTaskProposal["taskClosedReason"],
@@ -475,8 +539,7 @@ test("a started proposal whose task is closing reads that task's close like a cl
   await at("100.000003", "completed", true);
   const store = createPostgresJudgmentReviewStore(db);
   const tallies = await store.proposalTallies({
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
+    ...seen(),
     since: since(),
   });
   expect(
@@ -501,7 +564,6 @@ test("a started proposal whose task is closing reads that task's close like a cl
 
 test("the window is open at its start: a record judged exactly at `since` is outside, one a millisecond later inside", async () => {
   const edge = new Date("2026-12-01T00:00:00.000Z");
-  const input = { workspaceId: WORKSPACE, agentId: AGENT, since: edge };
   for (const [ts, judgedAt] of [
     ["100.000001", edge],
     ["100.000002", new Date(edge.getTime() + 1)],
@@ -518,15 +580,10 @@ test("the window is open at its start: a record judged exactly at `since` is out
     });
   }
   const store = createPostgresJudgmentReviewStore(db);
+  const input = { ...seen(), since: edge };
   expect((await store.tallies(input)).map((row) => row.count)).toEqual([1]);
   expect(
-    (
-      await store.recent({
-        ...input,
-        channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
-        limit: 50,
-      })
-    ).map((item) => item.ts),
+    (await store.recent({ ...input, limit: 50 })).map((item) => item.ts),
   ).toEqual(["100.000002"]);
   expect(await store.proposalTallies(input)).toEqual([
     { state: "expired", taskClosedReason: null, unanswered: false, count: 1 },
@@ -541,10 +598,10 @@ test("a voided record is neither counted nor listed: it has no result", async ()
       prompt_version, outcome, reason, judged_at)
      VALUES ($1, $2, $3, $4, 'buffer_m1', $5, 'C0VOID', '{}', 1, 'voided',
       'voided_by_delete', now())`,
-    [randomUUID(), WORKSPACE, AGENT, randomUUID(), TEAM],
+    [randomUUID(), WORKSPACE, AGENT, await conversation("C0VOID"), TEAM],
   );
   const store = createPostgresJudgmentReviewStore(db);
-  const input = { workspaceId: WORKSPACE, agentId: AGENT, since: since() };
+  const input = { ...seen(), since: since() };
   expect(
     (await store.tallies(input)).map((row) => [row.reason, row.count]),
   ).toEqual([["human_conversation", 1]]);
@@ -552,7 +609,6 @@ test("a voided record is neither counted nor listed: it has no result", async ()
     (
       await store.recent({
         ...input,
-        channels: [{ teamId: TEAM, channelId: "C0VOID" }],
         // The newer voided row takes no place in the list's limit.
         limit: 1,
       })
@@ -575,14 +631,12 @@ test("recent with a reason is that reason's records only, newest first, inside t
       judgedAgo: ago,
     });
   }
-  // Another channel not named, and a record of a reason nobody asked for.
+  // A channel the reader may not see.
   await judgment({ channel: "C0OTHER", outcome: "judged" });
   const store = createPostgresJudgmentReviewStore(db);
   const input = {
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
+    ...seen("C0OTHER"),
     since: since(),
-    channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
   };
   const ago = (items: { judgedAt: Date }[]) =>
     items.map((item) =>
@@ -646,10 +700,8 @@ test("recent with an answer is that answer's records only, alone or with a reaso
   });
   const store = createPostgresJudgmentReviewStore(db);
   const input = {
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
+    ...seen("C0OTHER"),
     since: since(),
-    channels: [{ teamId: TEAM, channelId: "C0PUBLIC" }],
   };
   const hours = (items: { judgedAt: Date }[]) =>
     items.map((item) =>
@@ -695,32 +747,32 @@ test("recent with an answer is that answer's records only, alone or with a reaso
   expect(every.filter((item) => item.answer === null).length).toBe(2);
 });
 
-test("the dropped tallies are the agent's channels with any of either kind, with their live binding's kind, whatever their age", async () => {
+async function droppedTally(
+  channel: string,
+  unlistened: number,
+  unjudged: number,
+  agent = AGENT,
+) {
+  await conversation(channel, agent);
+  await client.query(
+    `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
+       slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
+       updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now() - interval '30 days')`,
+    [WORKSPACE, agent, TEAM, channel, unlistened, unjudged],
+  );
+}
+
+test("the dropped tallies are the agent's channels with any of either kind, with their channel's kind, whatever their age", async () => {
   await binding("C0PUBLIC", "public_channel", 5);
-  const tallyRow = async (
-    channel: string,
-    unlistened: number,
-    unjudged: number,
-    agent = AGENT,
-  ) =>
-    client.query(
-      `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
-         slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
-         updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, now() - interval '30 days')`,
-      [WORKSPACE, agent, TEAM, channel, unlistened, unjudged],
-    );
-  await tallyRow("C0PUBLIC", 4, 2);
-  await tallyRow("C0GONE", 1, 0);
-  await tallyRow("C0DISK", 0, 8);
+  await droppedTally("C0PUBLIC", 4, 2);
+  await droppedTally("C0GONE", 1, 0);
+  await droppedTally("C0DISK", 0, 8);
   // Not read: none dropped either way (only other tallies), another agent's.
-  await tallyRow("C0NONE", 0, 0);
-  await tallyRow("C0PUBLIC", 9, 9, OTHER_AGENT);
+  await droppedTally("C0NONE", 0, 0);
+  await droppedTally("C0PUBLIC", 9, 9, OTHER_AGENT);
   const store = createPostgresJudgmentReviewStore(db);
-  const rows = await store.droppedTallies({
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
-  });
+  const rows = await store.droppedTallies(seen());
   expect(
     [...rows].sort((a, b) => a.channelId.localeCompare(b.channelId)),
   ).toEqual([
@@ -826,8 +878,7 @@ async function mention(m: {
 }
 
 const speechWindow = () => ({
-  workspaceId: WORKSPACE,
-  agentId: AGENT,
+  ...seen(),
   since: since(),
   settledBefore: new Date(Date.now() - DAY_MS),
   calledWithinMs: DAY_MS,

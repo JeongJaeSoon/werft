@@ -20,8 +20,10 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  conversationViewerFor,
   requirePermitted,
 } from "../access-control/index.ts";
+import type { ConversationViewer } from "../access-control/ports/conversation-access.ts";
 import {
   type StoredTaskProposal,
   taskProposalResult,
@@ -32,7 +34,7 @@ import {
 export type JudgmentTallyRow = {
   teamId: string;
   channelId: string;
-  /** The live binding's; null when the channel has none. */
+  /** Null when no binding of the channel knows it. */
   channelKind: "public_channel" | "private_channel" | "dm" | null;
   m1JudgmentsPerHour: number | null;
   reason: JudgmentReason;
@@ -83,49 +85,46 @@ export type ShadowSpeechTally = {
   quietCalled: number;
 };
 
+/** Whose judgments, and of them the ones in conversations `viewer` may see. */
+export type JudgmentsSeen = {
+  workspaceId: string;
+  agentId: string;
+  viewer: ConversationViewer;
+};
+
 /** M1's judgment records as an agent's admins read them; codes only. */
 export interface JudgmentReviewStore {
   /** The database's clock. */
   now(): Promise<Date>;
   /** The agent's channels with any, since counting began; no window. */
-  droppedTallies(input: {
-    workspaceId: string;
-    agentId: string;
-  }): Promise<DroppedTallyRow[]>;
-  tallies(input: {
-    workspaceId: string;
-    agentId: string;
-    since: Date;
-  }): Promise<JudgmentTallyRow[]>;
-  /** Newest first, of the channels named only. */
-  recent(input: {
-    workspaceId: string;
-    agentId: string;
-    since: Date;
-    channels: readonly { teamId: string; channelId: string }[];
-    /** Only the records with this reason. */
-    reason?: JudgmentReason;
-    /** Only the records with this answer. */
-    answer?: JudgmentAnswer;
-    limit: number;
-  }): Promise<JudgmentReviewItem[]>;
+  droppedTallies(input: JudgmentsSeen): Promise<DroppedTallyRow[]>;
+  tallies(input: JudgmentsSeen & { since: Date }): Promise<JudgmentTallyRow[]>;
+  /** Newest first. */
+  recent(
+    input: JudgmentsSeen & {
+      since: Date;
+      /** Only the records with this reason. */
+      reason?: JudgmentReason;
+      /** Only the records with this answer. */
+      answer?: JudgmentAnswer;
+      limit: number;
+    },
+  ): Promise<JudgmentReviewItem[]>;
   /** The proposals made of the window's judged records. */
-  proposalTallies(input: {
-    workspaceId: string;
-    agentId: string;
-    since: Date;
-  }): Promise<TaskProposalTallyRow[]>;
+  proposalTallies(
+    input: JudgmentsSeen & { since: Date },
+  ): Promise<TaskProposalTallyRow[]>;
   /**
    * The judgments of `since` to `settledBefore`, each against a mention up to
    * `calledWithinMs` after it.
    */
-  shadowSpeech(input: {
-    workspaceId: string;
-    agentId: string;
-    since: Date;
-    settledBefore: Date;
-    calledWithinMs: number;
-  }): Promise<ShadowSpeechTally>;
+  shadowSpeech(
+    input: JudgmentsSeen & {
+      since: Date;
+      settledBefore: Date;
+      calledWithinMs: number;
+    },
+  ): Promise<ShadowSpeechTally>;
 }
 
 type TaskProposalResult = NonNullable<TaskProposalView["result"]>;
@@ -155,9 +154,9 @@ const channelKey = (teamId: string, channelId: string) =>
   `${teamId}:${channelId}`;
 
 /**
- * Who sees M1's shadow records: owners, admins and the agent's admins, every
- * channel's, a private channel's included. Codes and links only; no message
- * text is stored here to show.
+ * Who sees M1's shadow records: owners, admins and the agent's admins, those
+ * of the conversations they may view. The rest are in no row and no count.
+ * Codes and links only; no message text is stored here to show.
  */
 export function createJudgmentReviewService(deps: {
   authorization: AuthorizationPolicy;
@@ -174,22 +173,32 @@ export function createJudgmentReviewService(deps: {
         kind: "agent",
         id: agentId,
       });
-      const workspaceId = caller.ownerId;
+      const seen = {
+        workspaceId: caller.ownerId,
+        agentId,
+        viewer: await conversationViewerFor(authorization, caller, [agentId]),
+      };
       const now = (await store.now()).getTime();
       const since = new Date(now - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS);
       // A person has one fixed day, the contracts' constant, to call the
       // agent; an install's own proposal setting does not move it.
       const settledBefore = new Date(now - TASK_PROPOSAL_OPEN_FOR_MS);
-      const [rows, proposalRows, dropped, speech] = await Promise.all([
-        store.tallies({ workspaceId, agentId, since }),
-        store.proposalTallies({ workspaceId, agentId, since }),
-        store.droppedTallies({ workspaceId, agentId }),
+      const [rows, proposalRows, dropped, speech, recent] = await Promise.all([
+        store.tallies({ ...seen, since }),
+        store.proposalTallies({ ...seen, since }),
+        store.droppedTallies(seen),
         store.shadowSpeech({
-          workspaceId,
-          agentId,
+          ...seen,
           since,
           settledBefore,
           calledWithinMs: TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
+        store.recent({
+          ...seen,
+          since,
+          ...(query.reason === undefined ? {} : { reason: query.reason }),
+          ...(query.answer === undefined ? {} : { answer: query.answer }),
+          limit: SLACK_JUDGMENT_RECENT_LIMIT,
         }),
       ]);
       const byChannel = new Map<string, SlackJudgmentChannel>();
@@ -242,21 +251,6 @@ export function createJudgmentReviewService(deps: {
         (a, b) =>
           b.judgments - a.judgments || a.channel_id.localeCompare(b.channel_id),
       );
-      const recent =
-        visible.length === 0
-          ? []
-          : await store.recent({
-              workspaceId,
-              agentId,
-              since,
-              channels: visible.map((channel) => ({
-                teamId: channel.slack_team_id,
-                channelId: channel.channel_id,
-              })),
-              ...(query.reason === undefined ? {} : { reason: query.reason }),
-              ...(query.answer === undefined ? {} : { answer: query.answer }),
-              limit: SLACK_JUDGMENT_RECENT_LIMIT,
-            });
       return {
         window_days: SLACK_JUDGMENT_WINDOW_DAYS,
         since: since.toISOString(),

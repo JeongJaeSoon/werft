@@ -6,7 +6,7 @@ import type {
   ListSessionsResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
-import { refetchWhilePending, waitingSessionsQuery } from "@werft-ai/core";
+import { readOnceMore, waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   CostLine,
@@ -50,7 +50,7 @@ export function HomeNow({ now }: { readonly now: number }) {
       unwrap(
         client.GET("/v1/sessions/counts"),
       ) as Promise<CountSessionsResponse>,
-    refetchInterval: refetchWhilePending(30_000),
+    refetchInterval: readOnceMore(30_000),
     retry: false,
   });
   const running = useQuery({
@@ -61,7 +61,7 @@ export function HomeNow({ now }: { readonly now: number }) {
           params: { query: { status: "running" } },
         }),
       ) as Promise<ListSessionsResponse>,
-    refetchInterval: refetchWhilePending(30_000),
+    refetchInterval: readOnceMore(30_000),
     retry: false,
   });
   const waits = useWaits(now);

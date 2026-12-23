@@ -20,6 +20,8 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
+import { viewerFor } from "../sessions/index.ts";
+import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 
 /** What erasing an earlier revision's text came to. */
 export type MemoryRevisionErasure =
@@ -31,6 +33,13 @@ export type MemoryRevisionErasure =
     }
   | { outcome: "not_found" }
   | { outcome: "current" };
+
+/** Whose held revisions, and who reads them. */
+export type MemoryHeldReader = {
+  workspaceId: string;
+  agentId: string;
+  viewer: SessionViewer;
+};
 
 /**
  * An agent's harvest refusals and held revisions, for its admins: a refusal
@@ -50,23 +59,20 @@ export interface MemoryRefusalListStore {
     items: ListMemoryHarvestRefusalsResponse["items"];
     nextCursor: string | null;
   }>;
-  /** Newest first, as `page` pages. */
-  heldPage(input: {
-    workspaceId: string;
-    agentId: string;
-    cursor: string | undefined;
-    limit: number;
-  }): Promise<{
+  /**
+   * Newest first, as `page` pages. A session the viewer may not see is not
+   * named, nor its turn.
+   */
+  heldPage(
+    input: MemoryHeldReader & { cursor: string | undefined; limit: number },
+  ): Promise<{
     items: ListMemoryHeldRevisionsResponse["items"];
     nextCursor: string | null;
   }>;
   /** Null when the agent's folder holds no such revision apart. */
-  held(input: {
-    workspaceId: string;
-    agentId: string;
-    documentId: string;
-    revision: number;
-  }): Promise<MemoryHeldRevisionResponse | null>;
+  held(
+    input: MemoryHeldReader & { documentId: string; revision: number },
+  ): Promise<MemoryHeldRevisionResponse | null>;
   /** The folder's index file as it stands; null when there is none. */
   index(input: {
     workspaceId: string;
@@ -134,6 +140,7 @@ export function createMemoryRefusalListService(deps: {
       const page = await store.heldPage({
         workspaceId: caller.ownerId,
         agentId,
+        ...(await viewerFor(authorization, caller)),
         cursor: query.cursor,
         limit: query.limit,
       });
@@ -150,6 +157,7 @@ export function createMemoryRefusalListService(deps: {
       const held = await store.held({
         workspaceId: caller.ownerId,
         agentId,
+        ...(await viewerFor(authorization, caller)),
         documentId,
         revision,
       });

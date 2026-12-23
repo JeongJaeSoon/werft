@@ -12,7 +12,7 @@ import type {
   Initiator,
   ListConversationTurnsResponse,
 } from "@werft-ai/contracts";
-import { memberSummariesQuery } from "@werft-ai/core";
+import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -36,6 +36,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useMe } from "../../auth/guard.tsx";
 import {
@@ -129,21 +130,24 @@ function turnPagesQuery(
   const initiator = show === "all" ? undefined : show;
   return infiniteQueryOptions({
     queryKey: scopedKey(client, "agent-conversation-turns", agentId, show),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/agents/{id}/conversation-turns", {
-          params: {
-            path: { id: agentId },
-            query: {
-              limit: TURN_PAGE_SIZE,
-              ...(initiator ? { initiator } : {}),
-              ...(pageParam ? { cursor: pageParam } : {}),
+    queryFn: async ({ pageParam }) =>
+      shownOnly(
+        (await unwrap(
+          client.GET("/v1/agents/{id}/conversation-turns", {
+            params: {
+              path: { id: agentId },
+              query: {
+                limit: TURN_PAGE_SIZE,
+                ...(initiator ? { initiator } : {}),
+                ...(pageParam ? { cursor: pageParam } : {}),
+              },
             },
-          },
-        }),
-      ) as Promise<ListConversationTurnsResponse>,
+          }),
+        )) as ListConversationTurnsResponse,
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: readOnceMore(),
     enabled,
     retry: false,
   });
@@ -152,7 +156,7 @@ function turnPagesQuery(
 /**
  * The agent's one-to-one conversation setting, then its conversation turns,
  * newest first: when, for whom, how each ended, what it cost and why; a row
- * opens what was said, where the reader may see it.
+ * opens what was said. The server lists only what the reader may see.
  */
 export function ConversationsTab({
   agent,
@@ -160,7 +164,6 @@ export function ConversationsTab({
   mounted,
 }: {
   readonly agent: Agent;
-  /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
   /** Read once the tab has been opened. */
   readonly mounted: boolean;
@@ -171,7 +174,7 @@ export function ConversationsTab({
   const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(1);
   const pages = useInfiniteQuery(
-    turnPagesQuery(client, agentId, show, manages && mounted),
+    turnPagesQuery(client, agentId, show, mounted),
   );
   const listed = useCursorPage({
     list: pages,
@@ -179,7 +182,7 @@ export function ConversationsTab({
     pageSize: TURN_PAGE_SIZE,
     onPageChange: setPage,
   });
-  const forbidden = !manages || isApiError(pages.error, "FORBIDDEN");
+  const forbidden = isApiError(pages.error, "FORBIDDEN");
   // The agent went away after the page read it: no rows of it stay.
   const gone = isApiError(pages.error, "NOT_FOUND");
   return (
@@ -189,7 +192,7 @@ export function ConversationsTab({
       <Section
         className="min-w-0"
         title={t("agent.conversations.title")}
-        description={t("agent.conversations.hint")}
+        description={`${t("agent.conversations.hint")} ${t("agent.conversations.privateChannels")}`}
       >
         {forbidden ? (
           <Text variant="sub">{t("agent.conversations.forbidden")}</Text>
@@ -413,11 +416,7 @@ function TurnTable({
                     row.state !== "decided" ? (
                       <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
                     ) : null}
-                    {row.withheld ? (
-                      <Text variant="meta" className="whitespace-normal">
-                        {t("agent.conversations.withheld")}
-                      </Text>
-                    ) : row.decision_reason ? (
+                    {row.decision_reason ? (
                       <Text
                         variant="meta"
                         className="line-clamp-2 whitespace-normal wrap-anywhere"

@@ -649,6 +649,7 @@ describe("the agent's summary for the admin home", () => {
         await agentSummaries(db, w.workspaceId, [w.agentId], {
           userId: w.admin,
           apiKeyId: null,
+          agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
     await db
@@ -679,6 +680,7 @@ describe("the agent's summary for the admin home", () => {
         await agentSummaries(db, w.workspaceId, [w.agentId], {
           userId: w.admin,
           apiKeyId: null,
+          agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
     expect(await count()).toBe(1);
@@ -707,6 +709,7 @@ describe("who sees the admin home's parked count", () => {
         await agentSummaries(db, w.workspaceId, [w.agentId], {
           userId,
           apiKeyId: null,
+          agentIds: [],
         })
       ).get(w.agentId)?.parked_wait_count;
     // w.admin is a member and the agent's admin; w.owner a workspace admin
@@ -754,6 +757,7 @@ describe("who sees the admin home's parked count", () => {
           await agentSummaries(db, w.workspaceId, [w.agentId], {
             userId,
             apiKeyId: null,
+            agentIds: [],
             // Each viewer passes the channel's door, as one of its members.
             privateChannels:
               w.conversationId === null ? [] : [w.conversationId],

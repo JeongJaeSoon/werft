@@ -13,6 +13,7 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -197,10 +198,9 @@ integration("routine claims racing on PostgreSQL", () => {
     const open = await claimed();
     await tokens(7_000_000_000);
     const read = async (routineId: string) =>
-      (await store.runPage(routineId, { size: 5 })).runs.map((run) => [
-        run.sessionTokensAtEnd,
-        run.sessionTokensNow,
-      ]);
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 5 })
+      ).runs.map((run) => [run.sessionTokensAtEnd, run.sessionTokensNow]);
     expect([await read(ending.routineId), await read(open.routineId)]).toEqual([
       [[6_000_000_000, null]],
       [[null, 7_000_000_000]],
