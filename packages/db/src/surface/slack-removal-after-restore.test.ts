@@ -312,6 +312,18 @@ describe("a database restored from a backup made before a Slack app was removed"
     },
   );
 
+  test("a removal Slack reports late counts its days from when Werft takes the report", async () => {
+    const { db, bookings } = await restored();
+    const before = Date.now();
+    await createPostgresSlackInstallStore(db).revokeInstallation(
+      KEY,
+      daysAgo(3),
+    );
+    const [booking] = await bookings();
+    // The database's clock and this one's are the same.
+    expect(booking?.revokedAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  });
+
   test("an app removed twice while the store is away is removed both times, with one record waiting", async () => {
     const bucket = deletionBucket();
     bucket.state.down = true;
@@ -429,13 +441,14 @@ describe("a database restored from a backup made before a Slack app was removed"
         }
         ${leftover(sessionId)}`);
       const bucket = await bucketWith(
-        removedAt(daysAgo(30)),
         purgedAt(daysAgo(20)),
+        removedAt(daysAgo(30)),
       );
-      await start(older.db, bucket);
-      expect(await older.bookings()).toMatchObject([
-        { finishedAt: null, cancelledAt: null },
-      ]);
+      await start(older.db, bucket, [...bucket.objects.keys()]);
+      const bookings = await older.bookings();
+      expect(bookings).toMatchObject([{ finishedAt: null, cancelledAt: null }]);
+      // Its day has passed, so it counts from the restore.
+      expect(bookings[0]?.purgeAfter.getTime()).toBeGreaterThan(Date.now());
     },
   );
 
