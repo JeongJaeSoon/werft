@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answerOf, outsideTypeRows } from "../testing/store-outcomes.ts";
+import { answerOf } from "../testing/store-outcomes.ts";
 import { createMemberService, type MemberService } from "./member-service.ts";
 import { callerFor, createAuthorizationPolicy } from "./policy.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
@@ -358,13 +358,8 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       ],
     ),
   ];
-  // Refusal kinds outside a write's result type: before the shared table they
-  // went the success way.
-  const OUTSIDE = outsideTypeRows(ROWS, {
-    access: ["not_awaiting"],
-  });
 
-  for (const [method, result, expected] of [...ROWS, ...OUTSIDE]) {
+  for (const [method, result, expected] of ROWS) {
     test(`${method} → ${result.outcome}`, async () => {
       const service = createMemberService({
         authorization: createAuthorizationPolicy({

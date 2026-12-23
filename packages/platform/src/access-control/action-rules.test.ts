@@ -93,7 +93,6 @@ describe("the tables read off the action rules", () => {
 
   test("OUT_OF_SHARE_ACTIONS", () => {
     expect(sorted(OUT_OF_SHARE_ACTIONS)).toEqual([
-      "member.manage",
       "session.admin_close_pull_requests",
       "session.audit_read",
       "session.control",
