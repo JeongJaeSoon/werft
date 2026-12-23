@@ -13,8 +13,8 @@ export const GITHUB_TOOLS_NOT_GH =
 
 /**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the word on `gh`, then the agent's instructions and the repository's, each
- * under a heading that says where it came from.
+ * addition first, then the word on `gh`, then the agent's instructions and
+ * the repository's, each under a heading that says where it came from.
  */
 export function systemPromptAppend(
   config: Pick<

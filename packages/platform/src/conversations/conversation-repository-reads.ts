@@ -12,7 +12,7 @@ import {
   repositoryReadLocationSchema,
 } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
-import { readablePullRequestText } from "../action/change-request/pull-request-read.ts";
+import { readablePullRequestText } from "../action/index.ts";
 import {
   GITHUB_PAGE_ITEMS,
   type GitHubApi,

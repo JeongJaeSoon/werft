@@ -11,7 +11,7 @@ import type {
   ConversationRepositoryReadRefusal,
   RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
-import { readablePullRequestText } from "../action/change-request/pull-request-read.ts";
+import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
 import type {
   GitHubApi,
