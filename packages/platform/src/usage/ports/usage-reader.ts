@@ -4,7 +4,10 @@ import type {
   UsageSeriesUnit,
 } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
-import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type {
+  SessionViewer,
+  SessionViewerIdentity,
+} from "../../sessions/ports/session-share-store.ts";
 
 /**
  * One session's spend and the turns behind it, read in one statement so the
@@ -410,9 +413,9 @@ export type UsageToolsFilter = {
   agentId?: string;
 };
 
-/** One call of a tool. Session id and title are null when hidden. */
+/** One call of a tool, in a session the viewer may read. */
 export type UsageToolCallRecord = {
-  sessionId: string | null;
+  sessionId: string;
   title: string | null;
   agent: string | null;
   occurredAt: Date;
@@ -451,7 +454,10 @@ export interface UsageReader extends LimitsReader {
     sessionId: string,
   ): Promise<SessionUsageRecord | null>;
   /** Whether `viewer`, who may see the session, is told what it cost. */
-  sessionCostSeen(sessionId: string, viewer: SessionViewer): Promise<boolean>;
+  sessionCostSeen(
+    sessionId: string,
+    viewer: SessionViewerIdentity,
+  ): Promise<boolean>;
   usageSummary(
     filter: UsageTotalsFilter,
     period: { since: Date; until?: Date },

@@ -641,10 +641,9 @@ export const usageToolCallsQuerySchema = usagePeriodQuerySchema
   });
 
 /**
- * `session_id` and `title` are null for a session the caller may not read;
- * the call's time, duration, outcome and agent still show. `agent` is null
- * for a session made without one. `per_day` has every UTC date the period
- * touches, zeros included.
+ * `calls` are those of the sessions the caller may read; `per_day` counts
+ * every session's, on every UTC date the period touches, zeros included.
+ * `title` is null for an untitled session, `agent` for one made without one.
  */
 export const usageToolCallsResponseSchema = z
   .object({
@@ -652,7 +651,7 @@ export const usageToolCallsResponseSchema = z
       .array(
         z
           .object({
-            session_id: sessionIdSchema.nullable(),
+            session_id: sessionIdSchema,
             title: z.string().nullable(),
             agent: z.string().nullable(),
             occurred_at: timestampSchema,

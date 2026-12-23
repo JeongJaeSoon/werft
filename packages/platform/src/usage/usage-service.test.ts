@@ -408,7 +408,7 @@ function service(
         return {
           calls: [
             {
-              sessionId: null,
+              sessionId: record.sessionId,
               title: null,
               agent: null,
               occurredAt: readAt,
@@ -889,7 +889,7 @@ describe("usage service", () => {
     expect(usageToolCallsResponseSchema.parse(body)).toEqual({
       calls: [
         {
-          session_id: null,
+          session_id: record.sessionId,
           title: null,
           agent: null,
           occurred_at: readAt.toISOString(),

@@ -426,8 +426,8 @@ function usageToolCallsQuery(
       agentId ?? null,
       sort,
     ),
-    queryFn: () =>
-      unwrap(
+    queryFn: async () => {
+      const page = (await unwrap(
         client.GET("/v1/usage/tools/{name}/calls", {
           params: {
             path: { name },
@@ -441,7 +441,13 @@ function usageToolCallsQuery(
             },
           },
         }),
-      ) as Promise<UsageToolCallsResponse>,
+      )) as UsageToolCallsResponse;
+      // An older server lists nameless rows for the sessions it hides.
+      return {
+        ...page,
+        calls: page.calls.filter((call) => call.session_id !== null),
+      };
+    },
     refetchInterval: readOnceMore(),
     retry: false,
   });
