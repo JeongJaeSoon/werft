@@ -54,6 +54,9 @@ const [subOld, subNew] = [randomBytes(20), randomBytes(20)].map((bytes) =>
   bytes.toString("hex"),
 );
 
+// A snapshot of one table with a CHECK of these values.
+const check = (values: string, id = values) =>
+  `${JSON.stringify({ id, tables: { one: { check: values } } })}\n`;
 const auth = "function f() {\n  a();\n  b();\n  c();\n  d();\n}\n";
 // Three functions with the same body, so a line moved between them keeps
 // the same three lines of context above and below.
@@ -91,7 +94,7 @@ const base = withApi(
     "src/plus.txt": "x\n",
     [sql("0001_one")]: "CREATE TABLE one ();\n",
     [journalPath]: journal([1, "0001_one", 1000]),
-    [snapshot("0001")]: '{"id":"base"}\n',
+    [snapshot("0001")]: check("a", "base"),
     "tests/architecture.baseline.ts": "export const lineCap = 1500;\n",
     "packages/core/src/bundle-budget.test.ts": "const BUDGET_BYTES = 107776;\n",
   },
@@ -106,7 +109,7 @@ const old: State = {
   "src/plus.txt": "x\n++ y\n",
   [sql("0002_pr")]: prSql,
   [journalPath]: journal([1, "0001_one", 1000], [2, "0002_pr", 2000]),
-  [snapshot("0002")]: '{"id":"old"}\n',
+  [snapshot("0002")]: check("a", "old"),
 };
 // main changes the API source too, so the generated file must follow.
 const mainApi = withApi(base, "z\nb\nc\nd\n");
@@ -114,7 +117,7 @@ const mainMigration: State = {
   ...without(mainApi, snapshot("0001")),
   [sql("0002_main")]: "CREATE TABLE two ();\n",
   [journalPath]: journal([1, "0001_one", 1000], [2, "0002_main", 1500]),
-  [snapshot("0002")]: '{"id":"main"}\n',
+  [snapshot("0002")]: check("a", "main"),
 };
 const regenerated: State = withApi(old, "z\nb\nc\nd\ne\n");
 const restacked: State = {
@@ -126,7 +129,35 @@ const restacked: State = {
     [2, "0002_main", 1500],
     [3, "0003_pr", 3000],
   ),
-  [snapshot("0003")]: '{"id":"new"}\n',
+  [snapshot("0003")]: check("a", "new"),
+};
+
+// A branch with a second migration, and main's 0002 landed before both.
+const twoOnMain = (first: string, second: string): State => ({
+  ...without(restacked, sql("0003_pr"), snapshot("0003")),
+  [sql(first)]: first.endsWith("pr") ? prSql : "SELECT 1;\n",
+  [sql(second)]: second.endsWith("pr") ? prSql : "SELECT 1;\n",
+  [journalPath]: journal(
+    [1, "0001_one", 1000],
+    [2, "0002_main", 1500],
+    [3, first, 3000],
+    [4, second, 4000],
+  ),
+  [snapshot("0004")]: check("a", "new"),
+});
+const two = {
+  old: {
+    ...without(old, snapshot("0002")),
+    [sql("0003_fill")]: "SELECT 1;\n",
+    [journalPath]: journal(
+      [1, "0001_one", 1000],
+      [2, "0002_pr", 2000],
+      [3, "0003_fill", 2500],
+    ),
+    [snapshot("0003")]: check("a", "old"),
+  },
+  kept: twoOnMain("0003_pr", "0004_fill"),
+  swapped: twoOnMain("0003_fill", "0004_pr"),
 };
 
 interface Case {
@@ -265,7 +296,7 @@ const cases: [string, Case][] = [
           [3, "0003_pr", 3000],
           [4, "0004_more", 4000],
         ),
-        [snapshot("0004")]: '{"id":"new"}\n',
+        [snapshot("0004")]: check("a", "new"),
       },
       pass: false,
       reasons: [/^migration more: only on the new head$/],
@@ -278,7 +309,7 @@ const cases: [string, Case][] = [
       next: {
         ...without(regenerated, sql("0002_pr"), snapshot("0002")),
         [journalPath]: journal([1, "0001_one", 1000]),
-        [snapshot("0001")]: '{"id":"base"}\n',
+        [snapshot("0001")]: check("a", "base"),
       },
       pass: false,
       reasons: [/^migration pr: only on the old head$/],
@@ -433,6 +464,7 @@ const cases: [string, Case][] = [
           [2, "0002_pr", 2000],
           [3, "0003_pr", 2000, false],
         ),
+        [snapshot("0003")]: check("a", "old"),
       },
       main: mainMigration,
       next: {
@@ -445,6 +477,38 @@ const cases: [string, Case][] = [
       },
       pass: false,
       reasons: [/_journal\.json: two entries named pr on the old head$/],
+    },
+  ],
+  [
+    "브랜치의 migration 둘이 순서를 지켜 옮겨짐 PASS",
+    {
+      old: two.old,
+      main: mainMigration,
+      next: two.kept,
+      pass: true,
+      reasons: [],
+    },
+  ],
+  [
+    "브랜치의 migration 둘의 순서가 바뀜 FAIL",
+    {
+      old: two.old,
+      main: mainMigration,
+      next: two.swapped,
+      pass: false,
+      reasons: [/^the branch's migrations are in another order$/],
+    },
+  ],
+  [
+    "main과 브랜치가 같은 CHECK의 목록을 늘려, 그대로 옮긴 SQL이 main의 값을 지움 FAIL",
+    {
+      old: { ...old, [snapshot("0002")]: check("a, pr") },
+      main: { ...mainMigration, [snapshot("0002")]: check("a, main") },
+      next: { ...restacked, [snapshot("0003")]: check("a, main, pr") },
+      pass: false,
+      reasons: [
+        /^the branch changes the schema otherwise now: tables\/one\/check: was "a, pr", now "a, main, pr"$/,
+      ],
     },
   ],
   [

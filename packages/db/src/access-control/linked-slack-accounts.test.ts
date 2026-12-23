@@ -408,6 +408,26 @@ test("a Slack person nobody linked is held by the latest word of the workspace's
   }
 });
 
+test("a person of another organization is told apart from a guest, and an admin is held as a guest alone", async () => {
+  const { id } = await install(1);
+  const held = () => heldRequesterKind(db, ws, { kind: "user", id: userId });
+  await told(id, "external");
+  expect(await held()).toBe("external");
+  const elsewhere = { teamId: "T0OTHER" };
+  await link(userId, "U0B", elsewhere);
+  const other = await install(1, elsewhere);
+  // Nothing is known of the second account yet.
+  expect(await held()).toBe("external");
+  await told(other.id, "guest", 0, "U0B");
+  expect(await held()).toBe("guest");
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId: ws, userId, role: "admin" });
+  expect(await held()).toBe("guest");
+  await db.update(slackPeopleKinds).set({ kind: "external" });
+  expect(await held()).toBeNull();
+});
+
 test("whoever linked a guest's or another organization's account outlives the app that said so; a member and one nobody linked do not", async () => {
   const { id, key } = await install(1);
   const member = randomUUID();

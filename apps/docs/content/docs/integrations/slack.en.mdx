@@ -62,6 +62,8 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 - Someone confirmed as a guest, or as belonging to another company, stays so after disconnecting Slack. Linking again and being confirmed as a member clears it.
 - A console user who has never linked a Slack account is treated as a member.
 
+In work a guest asked for, the agent can fetch an allowed repository, read its code and try changes in its own copy. It does not use the GitHub tools (reading pull requests and CI results, push requests, opening or merging pull requests, reviews, workflow runs) or workspace MCP servers. When the work needs those, a workspace member asks for it.
+
 ## Channel settings and permission boundaries
 
 Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.

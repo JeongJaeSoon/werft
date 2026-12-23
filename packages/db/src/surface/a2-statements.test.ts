@@ -8,7 +8,8 @@ import { a2Statements, recordingDatabase } from "../testing/a2-statements.ts";
 // before those paths moved behind Kiel's commands and projections: in the
 // order sent, each condition in the statement it is part of. Values and
 // BEGIN/COMMIT are not kept (see a2-statements.ts). A change that only
-// moves a path leaves the file as it is.
+// moves a path leaves the file as it is. `bun run --cwd packages/db
+// a2:generate` writes it for an intended change; read its diff.
 const GOLDEN = join(
   import.meta.dir,
   "../../../../tests/fixtures/golden/db/a2-statements.json",
