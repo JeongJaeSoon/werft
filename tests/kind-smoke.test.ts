@@ -230,6 +230,14 @@ echo answered`;
   expect(refused.err).toContain("violates PodSecurity");
   expect(refused.code).toBe(1);
   expect(readFileSync(join(dir, "refused"), "utf8")).toBe("call\n");
+
+  // A webhook that never answers: each sleep passes the deadline, and the
+  // fifth ends a loop that did not stop at it.
+  const never = lib(
+    "echo 'failed calling webhook' >&2; exit 1",
+    "n=0; sleep() { SECONDS=$((SECONDS + 121)); n=$((n + 1)); [ $n -lt 5 ] || exit 9; }; webhook_retry kubectl run",
+  );
+  expect(never.code).toBe(1);
 });
 
 test("netpol.sh finds the proxy beside the headless Service of the same label", () => {
