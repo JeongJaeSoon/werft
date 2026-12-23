@@ -170,15 +170,15 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
     within(dialog).getByRole("combobox", { name: "종류" }),
     "security_incident",
   );
-  await user.type(
-    within(dialog).getByRole("textbox", { name: "사유" }),
-    "유출",
-  );
+  const text = within(dialog).getByRole("textbox", { name: "사유" });
+  const reference = within(dialog).getByRole("textbox", { name: "근거 번호" });
+  await user.type(text, "유출");
   expect(confirm.hasAttribute("disabled")).toBe(true);
-  await user.type(
-    within(dialog).getByRole("textbox", { name: "근거 번호" }),
-    "SEC-1",
-  );
+  // Zero-width characters are no reference.
+  await user.type(reference, "\u200b\u2060");
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  await user.clear(reference);
+  await user.type(reference, "SEC-1");
   await user.click(confirm);
 }
 
@@ -388,4 +388,42 @@ test("a switch that could not be saved keeps its value and says why", async () =
   );
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(toggle.getAttribute("aria-checked")).toBe("true");
+});
+
+test("a hidden instruction and title say they are hidden", async () => {
+  const hidden = () =>
+    json(200, {
+      session: { id: SESSION, title: null },
+      turns: {
+        items: [
+          {
+            turn_id: "1",
+            session_id: SESSION,
+            created_at: AT,
+            message: "",
+            message_hidden: true,
+            source_deleted_at: null,
+            slack_permalink: null,
+            answer: null,
+            tools: [],
+          },
+        ],
+        next_cursor: null,
+      },
+      title_hidden: true,
+    });
+  renderAt(
+    "/audit-log/view",
+    { ...routes(), [SESSION_READ]: hidden },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
+  await giveReason(user);
+  expect(await screen.findAllByText("설정으로 가려짐")).toHaveLength(2);
+  expect(screen.queryByText("제목 없음")).toBeNull();
 });

@@ -403,14 +403,14 @@ export interface SessionReader {
     ownerId: string,
     sessionIds: readonly string[],
   ): Promise<ReadonlySet<string> | null>;
-  // The stored instruction, end reason and answer of the turns named, by turn
-  // id, also for a turn every other read shows without them.
   // Tool names and call counts of the turns named, by turn id.
   auditToolCalls(
     ownerId: string,
     sessionId: string,
     turnIds: readonly string[],
   ): Promise<ReadonlyMap<string, { name: string; count: number }[]>>;
+  // The stored instruction, end reason and answer of the turns named, by turn
+  // id, also for a turn every other read shows without them.
   auditStoredTexts(
     ownerId: string,
     sessionId: string,

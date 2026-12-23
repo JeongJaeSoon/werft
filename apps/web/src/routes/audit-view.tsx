@@ -217,11 +217,14 @@ function FindPerson({ onPick }: { readonly onPick: (person: Person) => void }) {
       description={t("auditView.findHint")}
     >
       <div className="flex flex-col gap-4">
-        <SearchInput
-          value={q}
-          aria-label={t("auditView.find")}
-          onChange={(event) => setQ(event.target.value)}
-        />
+        {/* SearchInput sizes itself for a row; in a column it would be tall. */}
+        <div className="flex">
+          <SearchInput
+            value={q}
+            aria-label={t("auditView.find")}
+            onChange={(event) => setQ(event.target.value)}
+          />
+        </div>
         {members.isPending ? (
           <StatusScreen kind="loading" />
         ) : members.error ? (
@@ -419,6 +422,10 @@ function Targets({
   );
 }
 
+/** As the server judges it: invisible characters alone give no reason. */
+const says = (value: string) =>
+  /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(value);
+
 function ReasonDialog({
   target,
   onClose,
@@ -432,8 +439,7 @@ function ReasonDialog({
   const [category, setCategory] = useState<Category | "">("");
   const [text, setText] = useState("");
   const [reference, setReference] = useState("");
-  const complete =
-    category !== "" && text.trim() !== "" && reference.trim() !== "";
+  const complete = category !== "" && says(text) && says(reference);
   return (
     <ConfirmDialog
       open
