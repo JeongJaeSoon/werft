@@ -9,6 +9,7 @@ import {
   type UserId,
 } from "@werft-ai/contracts";
 import {
+  type ConversationViewer,
   type FollowUpArmInput,
   type FollowUpPageInput,
   InvalidCursorError,
@@ -403,6 +404,16 @@ describe("follow-ups", () => {
     principal: { ownerId: world.workspaceId },
     receiptId: randomUUID(),
   });
+  /** Someone in just these channels, of an agent they may use. */
+  const inside = (...presentIn: string[]): ConversationViewer => ({
+    userId: randomUUID(),
+    agentIds: [world.agentId],
+    presentIn,
+  });
+  const openCount = (
+    viewer: ConversationViewer,
+    { workspaceId, agentId } = world,
+  ) => store().openCount({ workspaceId, agentId, viewer });
   const cancelReceipts = async () =>
     (
       await client.query<{
@@ -420,8 +431,8 @@ describe("follow-ups", () => {
       store().page({
         workspaceId: world.workspaceId,
         agentId: world.agentId,
+        viewer: inside(world.conversationId),
         state: null,
-        conversationIds: null,
         cursor: undefined,
         limit: 50,
         ...overrides,
@@ -484,13 +495,6 @@ describe("follow-ups", () => {
         newer.followUp.id,
       ]);
       expect(ids(await page({ state: "ended" }))).toEqual([older.followUp.id]);
-      expect(
-        ids(await page({ conversationIds: [world.conversationId] })),
-      ).toEqual([newer.followUp.id, older.followUp.id]);
-      expect(await page({ conversationIds: [] })).toEqual({
-        items: [],
-        nextCursor: null,
-      });
 
       const first = await page({ limit: 1 });
       expect(ids(first)).toEqual([newer.followUp.id]);
@@ -502,19 +506,12 @@ describe("follow-ups", () => {
         InvalidCursorError,
       );
 
-      expect(
-        await store().conversations(world.workspaceId, world.agentId),
-      ).toEqual([
-        { conversationId: world.conversationId, closed: true, pending: 1 },
-      ]);
-      expect(
-        await store().conversations(world.workspaceId, elsewhere.agentId),
-      ).toEqual([
-        { conversationId: elsewhere.conversationId, closed: true, pending: 1 },
-      ]);
+      const both = inside(world.conversationId, elsewhere.conversationId);
+      expect(await openCount(both)).toBe(1);
+      expect(await openCount(both, elsewhere)).toBe(1);
     });
 
-    test("a list narrowed to a conversation shows only that one's follow-ups, and pending counts only it", async () => {
+    test("a list holds and counts the follow-ups of the conversations the viewer may see alone, its page none the shorter", async () => {
       const mine = await armed(await followUpTurn(db, world, topicId));
       const secondChannel = "C0SECOND";
       const conversations = createPostgresConversationStore(db);
@@ -542,30 +539,21 @@ describe("follow-ups", () => {
       );
 
       // PGlite's clock is ms-grained: two rows may tie, so compare unordered.
-      expect(ids(await page({ conversationIds: null })).sort()).toEqual(
+      const both = inside(world.conversationId, second.id);
+      expect(ids(await page({ viewer: both })).sort()).toEqual(
         [mine.followUp.id, theirs.followUp.id].sort(),
       );
-      expect(
-        ids(await page({ conversationIds: [world.conversationId] })),
-      ).toEqual([mine.followUp.id]);
-      expect(ids(await page({ conversationIds: [second.id] }))).toEqual([
-        theirs.followUp.id,
-      ]);
-      const counts = await store().conversations(
-        world.workspaceId,
-        world.agentId,
-      );
-      expect(counts).toHaveLength(2);
-      expect(counts).toContainEqual({
-        conversationId: world.conversationId,
-        closed: true,
-        pending: 1,
-      });
-      expect(counts).toContainEqual({
-        conversationId: second.id,
-        closed: true,
-        pending: 1,
-      });
+      expect(await openCount(both)).toBe(2);
+      for (const [id, shown] of [
+        [world.conversationId, [mine.followUp.id]],
+        [second.id, [theirs.followUp.id]],
+        [randomUUID(), []],
+      ] as const) {
+        const viewer = inside(id);
+        const one = await page({ viewer, limit: 1 });
+        expect([ids(one), one.nextCursor]).toEqual([[...shown], null]);
+        expect(await openCount(viewer)).toBe(shown.length);
+      }
     });
 
     test("another workspace's call neither finds, lists nor cancels the follow-up", async () => {
@@ -573,7 +561,12 @@ describe("follow-ups", () => {
       const elsewhere = randomUUID();
       expect(await store().find(elsewhere, followUp.id)).toBeNull();
       expect(ids(await page({ workspaceId: elsewhere }))).toEqual([]);
-      expect(await store().conversations(elsewhere, world.agentId)).toEqual([]);
+      expect(
+        await openCount(inside(world.conversationId), {
+          ...world,
+          workspaceId: elsewhere,
+        }),
+      ).toBe(0);
       expect(
         await store().cancelAudited(
           { workspaceId: elsewhere, id: followUp.id, userId: null },
@@ -669,11 +662,11 @@ describe("follow-ups", () => {
       expect(await cancelReceipts()).toEqual([]);
     });
 
-    test("a follow-up reads closed until a binding calls its channel public, with its thread", async () => {
+    test("a follow-up is its channel's people's until a binding calls the channel public, and names its thread", async () => {
       const { followUp } = await armed(await followUpTurn(db, world, topicId));
-      expect((await store().find(world.workspaceId, followUp.id))?.closed).toBe(
-        true,
-      );
+      const viewer = inside();
+      expect(ids(await page({ viewer }))).toEqual([]);
+      expect(await openCount(viewer)).toBe(0);
       const installationId = randomUUID();
       await client.query(
         "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0FOLLOW', $3)",
@@ -694,18 +687,15 @@ describe("follow-ups", () => {
         ],
       );
       expect(await store().find(world.workspaceId, followUp.id)).toMatchObject({
-        closed: false,
         thread: {
           teamId: FOLLOW_UP_TEAM,
           channelId: FOLLOW_UP_CHANNEL,
           ts: "1700000000.000100",
         },
       });
-      expect(
-        await store().conversations(world.workspaceId, world.agentId),
-      ).toEqual([
-        { conversationId: world.conversationId, closed: false, pending: 1 },
-      ]);
+      expect(ids(await page({ viewer }))).toEqual([followUp.id]);
+      expect(await openCount(viewer)).toBe(1);
+      expect(await openCount({ ...viewer, agentIds: [] })).toBe(0);
     });
 
     test("a cancelled follow-up leaves its thread free: the next set there replaces nothing", async () => {
@@ -1370,8 +1360,8 @@ describe("follow-ups", () => {
         store().page({
           workspaceId: world.workspaceId,
           agentId: world.agentId,
+          viewer: inside(world.conversationId),
           state,
-          conversationIds: null,
           cursor: undefined,
           limit: 50,
         });
@@ -1379,9 +1369,7 @@ describe("follow-ups", () => {
         record.id,
       ]);
       expect((await list("ended")).items).toEqual([]);
-      expect(
-        await store().conversations(world.workspaceId, world.agentId),
-      ).toMatchObject([{ conversationId: world.conversationId, pending: 1 }]);
+      expect(await openCount(inside(world.conversationId))).toBe(1);
     });
 
     test("a deleted post it rests on and its agent's closed app drop it, its note gone", async () => {

@@ -226,7 +226,7 @@ test("list and detail withhold a starting routine from another workspace", async
     .where(eq(sessions.id, world.sessionId));
 
   const reader = createPostgresSessionReader(db);
-  const viewer = { userId, apiKeyId: null };
+  const viewer = { userId, apiKeyId: null, agentIds: [] };
   expect(
     await reader.getSession(world.workspaceId, world.sessionId, viewer),
   ).toMatchObject({ id: world.sessionId, startingRoutine: null });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { MemberView } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
@@ -10,6 +11,7 @@ import {
   memberPage,
   USER_ID,
 } from "../../test-support/fake-api.ts";
+import { pacesOf } from "../../test-support/paces.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -163,6 +165,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       ...agentServer().routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => page([mine, theirs, slack]),
+      [`GET /v1/agents/${AGENT_ID}/conversation-turns`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden"),
     });
     const rows = await bodyRows(await table(), 3);
     const turnOffs = rows.map(
@@ -171,10 +175,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(turnOffs).toEqual([1, 0, 0]);
     expect(rows[0]?.textContent).toContain("Owner");
     expect(rows[1]?.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
-    // The turns stay the managers' to read.
+    // Whether the turns are theirs to read is the server's to say.
     expect(
       await screen.findByText(
-        "대화 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+        "대화 기록은 워크스페이스 어드민, 이 에이전트의 관리자와 담당 팀 구성원만 봅니다.",
       ),
     ).toBeDefined();
   });
@@ -206,18 +210,23 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ).toBe(1);
   });
 
-  test("a private channel's note the reader may not see says so instead", async () => {
-    renderAt(TAB, {
+  test("a line an older server withholds is not listed, and the list is read once more soon", async () => {
+    const { services } = renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner], next_cursor: null })),
-      [`GET ${LIST}`]: () => page([followUp({ note: null, withheld: true })]),
+      [`GET ${LIST}`]: () =>
+        page([
+          followUp(),
+          followUp({ id: crypto.randomUUID(), note: null, withheld: true }),
+        ]),
     });
     const [row] = await bodyRows(await table(), 1);
-    expect(row?.textContent).toContain(
-      "비공개 채널의 메모라 그 채널에 있는 사람만 봅니다.",
-    );
+    expect(row?.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(pacesOf(services.queryClient, "agent-follow-ups")).toEqual([
+      READ_ONCE_MORE_MS,
+    ]);
   });
 
   test("a state a later server adds still lists, as unknown", async () => {

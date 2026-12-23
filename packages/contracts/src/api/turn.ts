@@ -200,11 +200,11 @@ export const turnSummarySchema = z.object({
       "Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.",
   }),
   workspace_tools_skipped: z
-    .enum(["shared_channel", "requester", "unconfirmed"])
+    .enum(["shared_channel", "requester", "unconfirmed", "earlier_requester"])
     .optional()
     .meta({
       description:
-        "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+        "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work. Absent when none was held back so, and from a server before the field.",
     }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({

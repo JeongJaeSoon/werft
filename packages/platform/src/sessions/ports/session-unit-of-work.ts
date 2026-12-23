@@ -36,7 +36,10 @@ import type {
 import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
 import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionTitleSource } from "../../titles/ports/session-title-store.ts";
-import type { SessionViewer } from "./session-share-store.ts";
+import type {
+  SessionViewer,
+  SessionViewerIdentity,
+} from "./session-share-store.ts";
 import type { StartPlace } from "./session-start-channels.ts";
 
 // Checked inside the acceptance transaction, after an idempotent replay has
@@ -447,7 +450,7 @@ export interface SessionReader {
    */
   hiddenAgentRefs(
     ownerId: string,
-    viewer: SessionViewer,
+    viewer: SessionViewerIdentity,
     refs: {
       agentIds: readonly string[];
       releaseIds: readonly string[];

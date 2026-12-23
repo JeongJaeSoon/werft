@@ -65,7 +65,7 @@ import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
-import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
+import { viewerFor, viewerOf } from "./session-viewer.ts";
 
 /**
  * What the caller may know of the routine that opened a session or a turn;
@@ -235,7 +235,7 @@ export function sessionDetails(
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const { viewer, pending } = await viewerFor(authorization, actor);
+    const { viewer } = await viewerFor(authorization, actor);
     const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
@@ -293,7 +293,6 @@ export function sessionDetails(
           },
         }),
       slack_channel: await startChannelOf(actor, slackPlace),
-      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await launchRecordsAccess(authorization, actor, detail)),
@@ -380,7 +379,7 @@ export function sessionReads(
         kind: "session",
         id: null,
       });
-      const { viewer, pending } = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const page = await reader.listSessions(actor.ownerId, query, viewer);
       const channels = await startChannelsOf(
         actor,
@@ -388,7 +387,6 @@ export function sessionReads(
       );
       const canReadAgent = routineAgentReader(authorization, actor);
       return {
-        ...pendingField(pending),
         items: await Promise.all(
           page.items.map(
             async ({ spec, slackPlace, startingRoutine, ...item }, index) => {
@@ -420,7 +418,7 @@ export function sessionReads(
         kind: "session",
         id: null,
       });
-      const { viewer, pending } = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       // Not with `q`: a count of unreadable sessions matching it would tell
       // whether their titles hold it.
       const outOfView =
@@ -437,7 +435,6 @@ export function sessionReads(
         ...(outOfView && { out_of_view: outOfView }),
         ...(deps.fleet &&
           (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
-        ...pendingField(pending),
       };
     },
 

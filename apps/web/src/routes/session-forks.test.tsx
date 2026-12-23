@@ -239,7 +239,6 @@ describe("세션 화면: 갈라진 세션", () => {
         fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4),
         fork(OTHER_FORK_ID, "재시도 간격 실험", "idle", 2),
       ],
-      private_channels_pending: true,
     });
     await heading();
     expect(headLine()?.textContent).toBe(
@@ -280,7 +279,6 @@ describe("세션 화면: 갈라진 세션", () => {
       ),
       expect.stringMatching(/^재시도 간격 실험.+ · 저장 지점 #2에서.*쉬는 중$/),
     ]);
-    expect(within(forks).getByText(/비공개 채널 확인이 아직/)).toBeTruthy();
   });
 
   test("갈래가 있으면 상세 탭 주소가 상세 탭을 열고 맨 위에 갈라짐 묶음을 둔다", async () => {

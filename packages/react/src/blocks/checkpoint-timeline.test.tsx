@@ -162,11 +162,11 @@ describe("저장 지점 타임라인의 쪽 읽기", () => {
     expect(moreButton()).toBeUndefined();
   });
 
-  test("저장 지점가 없으면 빈 글을 보인다", async () => {
+  test("저장 지점이 없으면 빈 글을 보인다", async () => {
     const { view } = renderTimeline({ "": page([]) });
     await waitFor(() =>
       expect(view.container.textContent).toContain(
-        "아직 저장 지점가 없습니다.",
+        "아직 저장 지점이 없습니다.",
       ),
     );
   });
@@ -899,7 +899,7 @@ describe("줄 수와 공백", () => {
     expect(openCards()[0]?.textContent).toContain("파일 3개 +9 −1");
   });
 
-  test("줄이기만 한 저장 지점는 줄 둘째 줄과 카드 meta에 '파일 2개 −4'를 적고 '+0'은 적지 않는다", async () => {
+  test("줄이기만 한 저장 지점은 줄 둘째 줄과 카드 meta에 '파일 2개 −4'를 적고 '+0'은 적지 않는다", async () => {
     const { rows } = renderTimeline({
       "": page([
         checkpoint(1, {
@@ -957,11 +957,11 @@ describe("저장소 없는 세션의 안내 칸이 서는 때", () => {
     );
   });
 
-  test("저장소가 없어도 저장 지점가 없으면 안내 칸 대신 빈 글만 있다", async () => {
+  test("저장소가 없어도 저장 지점이 없으면 안내 칸 대신 빈 글만 있다", async () => {
     const { view } = renderTimeline({ "": page([]) }, { repository: false });
     await waitFor(() =>
       expect(view.container.textContent).toContain(
-        "아직 저장 지점가 없습니다.",
+        "아직 저장 지점이 없습니다.",
       ),
     );
     expect(view.container.textContent).not.toContain(
@@ -977,7 +977,7 @@ describe("저장소 없는 세션의 안내 칸이 서는 때", () => {
     await waitFor(() => expect(rows().length).toBe(1));
     const paragraphs = [...view.container.querySelectorAll("p")];
     const hint = paragraphs.find((p) =>
-      p.textContent?.includes("에이전트가 작업 공간을 저장한 곳"),
+      p.textContent?.includes("에이전트가 작업 공간을 저장한 지점"),
     );
     const notice = paragraphs.find((p) =>
       p.textContent?.includes("저장소 없는 세션은"),
@@ -1169,7 +1169,7 @@ describe("읽기 실패와 더 보기", () => {
     );
     expect(failed.rows().length).toBe(0);
     expect(failed.view.container.textContent).not.toContain(
-      "아직 저장 지점가 없습니다.",
+      "아직 저장 지점이 없습니다.",
     );
     failed.view.unmount();
 

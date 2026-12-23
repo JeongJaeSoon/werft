@@ -88,14 +88,15 @@ const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
 // only when the DM's person sees it and the cleanup of unused sessions did
 // not hide it, whoever reads the DM. The subquery names
 // its own `tp`, so the topic comes in as `own`; sessionVisibleTo reads the
-// table by its own name.
+// table by its own name. No agent is named to it: the session is the DM's,
+// and a DM's door is its person alone.
 const taskSession = (db: Database, person: string | null) => {
   if (person === null) return sql`NULL::uuid`;
   const s = sessionAlias("sessions");
   return sql`CASE WHEN ${SLACK_ROOT_ONLY} THEN (SELECT ${s}.id
   ${fromSessions("sessions")}
   WHERE ${s}.id = ${threadWorkSession(sql`own.agent_id`, sql`own.topic_id`)}
-    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}
+    AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null, agentIds: [] })}
     AND NOT ${sessionCleanedUp(sql`${s}.id`)}) END`;
 };
 
@@ -522,7 +523,7 @@ async function openedSessions(
       ${fromSessions("sessions")}
       JOIN conversation_turn_sessions o ON o.session_id = ${s}.id
       WHERE o.turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[])
-        AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null })}
+        AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null, agentIds: [] })}
         AND NOT ${sessionCleanedUp(sql`${s}.id`)}
       ORDER BY o.created_at, o.session_id`),
   );

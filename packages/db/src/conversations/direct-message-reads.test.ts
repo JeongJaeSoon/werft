@@ -1232,7 +1232,7 @@ describe("a topic started in Slack that no conversation turn took", () => {
         await db.execute(sql`
           SELECT sessions.id FROM sessions
           WHERE sessions.id = ${session}::uuid
-            AND ${sessionVisibleTo(db, { userId, apiKeyId: null, privateChannels: [] })}`),
+            AND ${sessionVisibleTo(db, { userId, apiKeyId: null, agentIds: [], privateChannels: [] })}`),
       ).length === 1;
     expect([await sees(ME), await sees(randomUUID())]).toEqual([true, false]);
   });

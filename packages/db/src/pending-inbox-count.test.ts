@@ -547,6 +547,7 @@ async function viewerOf(
     userId: w.people[person],
     apiKeyId: null,
     keyAgentId: null,
+    agentIds: found?.agentIds ?? [],
     privateChannels: found?.conversationIds ?? [],
   };
 }

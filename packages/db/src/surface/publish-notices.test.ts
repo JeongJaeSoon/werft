@@ -193,6 +193,7 @@ async function world(options: Options = {}) {
     const summaries = await agentSummaries(db, workspaceId, [agentId], {
       userId: viewer.actor?.userId ?? "",
       apiKeyId: null,
+      agentIds: [],
     });
     return summaries.get(agentId)?.slack_action;
   };

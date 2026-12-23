@@ -174,7 +174,7 @@ describe("the session reader over a pool of two", () => {
     const page = await reader.listSessions(
       session.ownerId,
       { limit: 50 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
 
     expect(page.items.map((item) => item.id)).toEqual([session.sessionId]);

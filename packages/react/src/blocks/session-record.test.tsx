@@ -261,6 +261,33 @@ describe("the activity tab's record", () => {
     },
   );
 
+  test("a turn that left them unused for another turn's requester says so", () => {
+    for (const [locale, said] of [
+      [
+        "ko",
+        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+      ],
+      [
+        "en",
+        "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
+      ],
+      [
+        "ja",
+        "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
+      ],
+    ] as const) {
+      const { rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            workspace_tools_skipped: "earlier_requester",
+          }),
+        ],
+      });
+      expect(rows.map((row) => row.what)).toContain(said);
+    }
+  });
+
   const DUE = "2026-12-19T04:00:00.000Z";
   const wakeup = (
     id: string,
@@ -542,7 +569,7 @@ describe("the activity tab's record", () => {
     const later = [null, "메시지", null];
     expect(by("routine", { id: "r", name: "주간 요약" })[1]).toEqual([
       "루틴",
-      "주간 요약",
+      "“주간 요약”",
       "시작함",
     ]);
     expect(by("routine", { deleted: true })).toEqual([

@@ -242,6 +242,12 @@ function world(
         ? null
         : { agentId: dm.agentId, kind: "dm", personUserId: dm.person };
     },
+    async privatePlaces() {
+      return [];
+    },
+    async publicPlaces() {
+      return [];
+    },
     async slackLinked() {
       return false;
     },

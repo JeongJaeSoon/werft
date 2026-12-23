@@ -691,7 +691,8 @@ describe("SessionOverviewRow", () => {
       ["admission:paused", false],
     ]);
     expect(badges("active")).toEqual([["status:stopped", false]]);
-    expect(badges("closed")).toEqual([["status:stopped", false]]);
+    // Closed after its work: done, with no second badge.
+    expect(badges("closed")).toEqual([["status:finished", false]]);
   });
 
   test("상태 뒤 설명은 노드를 받아 툴팁과 포커스를 행 링크 위에 둔다", () => {

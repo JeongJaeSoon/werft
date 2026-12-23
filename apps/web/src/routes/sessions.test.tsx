@@ -7,6 +7,7 @@ import {
   type SessionSummary,
   type SessionUsageResponse,
 } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -22,6 +23,7 @@ import {
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { pacesOf } from "../test-support/paces.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { pageCost } from "./session-overview.tsx";
 import type { SessionsSearch } from "./sessions.tsx";
@@ -602,31 +604,78 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toEqual(["?limit=12"]);
   });
 
-  // The server leaves out private channels it is still confirming and says
-  // so; the screen says it is checking, with no count.
-  test("a list that left out private channels still being confirmed says it is checking", async () => {
-    renderAt("/sessions", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(3),
-      "GET /v1/sessions/counts": () =>
-        json(200, { ...sessionCounts(3), private_channels_pending: true }),
-    });
-    await screen.findByRole("link", { name: opener("세션 3") });
-    expect((await screen.findByText("비공개 채널 확인 중…")).tagName).toBe(
-      "OUTPUT",
-    );
-  });
+  test.each([
+    [
+      "ko",
+      "볼 수 없는 세션 5개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
+      "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
+    ],
+    [
+      "en",
+      "5 sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
+      "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
+    ],
+    [
+      "ja",
+      "見られないセッション 5件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
+      "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
+    ],
+  ] as const)(
+    "%s: an admin's tabs count the whole workspace, the pages the sessions listed, and a line under them the rest",
+    async (locale, many, one) => {
+      const hidden = { ...sessionCounts(1).counts, idle: 4, cut_off: 2 };
+      const user = await setupUser();
+      renderAt(
+        "/sessions",
+        {
+          "GET /v1/auth/me": () => json(200, me()),
+          "GET /v1/sessions": sessionPages(20),
+          "GET /v1/sessions/counts": () =>
+            json(200, { ...sessionCounts(20), out_of_view: hidden }),
+        },
+        locale,
+      );
+      expect(await screen.findByText(many)).toBeTruthy();
+      const numbers = () =>
+        screen
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent?.match(/\d+$/)?.[0]);
+      // All, needs input, running, idle with the cut-off among them, failed.
+      expect(numbers().slice(0, 5)).toEqual(["25", "0", "21", "4", "0"]);
+      expect(screen.getByText("1–12 / 20")).toBeTruthy();
+      await user.click(screen.getAllByRole("tab")[2] as HTMLElement);
+      expect(await screen.findByText(one)).toBeTruthy();
+      // None of this status is out of view: no line at all.
+      await user.click(screen.getAllByRole("tab")[4] as HTMLElement);
+      await waitFor(() => expect(screen.queryByText(one)).toBeNull());
+    },
+  );
 
-  test("a list with every channel confirmed says nothing of checking", async () => {
-    renderAt("/sessions", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(3),
-      "GET /v1/sessions/counts": () => json(200, sessionCounts(3)),
-    });
-    await screen.findByRole("link", { name: opener("세션 3") });
-    await screen.findByText("이 쪽 3개");
-    expect(screen.queryByText("비공개 채널 확인 중…")).toBeNull();
-  });
+  // The second answer is an older server's, which still says a check is on.
+  test.each([
+    ["this server's answer", {}],
+    ["an older server's answer", { private_channels_pending: true }],
+  ])(
+    "%s: the list and its counts read once more, and nothing speaks of a check",
+    async (_name, older) => {
+      const { services } = renderAt("/sessions", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/sessions": async (request) =>
+          json(200, {
+            ...(await (await sessionPages(3)(request)).json()),
+            ...older,
+          }),
+        "GET /v1/sessions/counts": () =>
+          json(200, { ...sessionCounts(3), ...older }),
+      });
+      await screen.findByRole("link", { name: opener("세션 3") });
+      await screen.findByText("이 쪽 3개");
+      expect(document.body.textContent).not.toMatch(/확인 중/);
+      const paces = pacesOf(services.queryClient, "status");
+      expect(paces.length).toBeGreaterThan(1);
+      expect(new Set(paces)).toEqual(new Set([READ_ONCE_MORE_MS]));
+    },
+  );
 
   test("says beside a session's status that it watches for a reminder, or that its reminders paused", async () => {
     // 10:20 in Seoul.
@@ -693,15 +742,15 @@ describe("sessions list", () => {
   test("a count that lags behind the list never stops the address short of a page the list has", async () => {
     const { history } = renderAt("/sessions?page=3", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(40),
-      // Counted before twenty more sessions started.
+      "GET /v1/sessions": sessionPages(30),
+      // Counted before ten more sessions started.
       "GET /v1/sessions/counts": () => json(200, sessionCounts(20)),
     });
     await screen.findByRole("link", { name: opener("세션 25") });
-    expect(listedTitles()).toHaveLength(12);
+    expect(listedTitles()).toHaveLength(6);
     expect(history.location.search).toBe("?page=3");
     // The list's own end, not the count, says how many there are.
-    expect(screen.getByText("25–36 / 40")).toBeTruthy();
+    expect(screen.getByText("25–30 / 30")).toBeTruthy();
   });
 
   test("rows that left between reads leave no empty last page behind", async () => {
@@ -1185,7 +1234,7 @@ describe("sessions list", () => {
       stopped
         .querySelector("[data-slot=status-text]")
         ?.getAttribute("data-status"),
-    ).toBe("done");
+    ).toBe("idle");
     // The sum line: the page's count, the cost sum under the cost column.
     const foot = table.querySelector("tfoot tr") as HTMLElement;
     expect(
@@ -1315,7 +1364,7 @@ describe("sessions list", () => {
     expect(pageCost([])).toBeNull();
   });
 
-  test("a waiting row's dot is the wait's, and a cut-off idle row's is the failure's", async () => {
+  test("a waiting row, a cut-off idle row and an approval wait all draw the wait's dot, each in its own words", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": sessionList([
@@ -1325,15 +1374,22 @@ describe("sessions list", () => {
           last_turn_cut_off: true,
           title: "끊김",
         }),
+        summary(THIRD_ID, {
+          status: "needs_input",
+          awaiting: ["question", "permission"],
+          title: "승인과 질문",
+        }),
       ]),
     });
-    const dot = async (title: string) =>
-      (await screen.findByRole("link", { name: opener(title) }))
+    const shown = async (title: string) => {
+      const status = (await screen.findByRole("link", { name: opener(title) }))
         .closest("tr")
-        ?.querySelector("[data-slot=status-text]")
-        ?.getAttribute("data-status");
-    expect(await dot("기다림")).toBe("wait");
-    expect(await dot("끊김")).toBe("failed");
+        ?.querySelector("[data-slot=status-text]");
+      return [status?.getAttribute("data-status"), status?.textContent];
+    };
+    expect(await shown("기다림")).toEqual(["wait", "답변 대기"]);
+    expect(await shown("끊김")).toEqual(["wait", "하던 일이 끊김"]);
+    expect(await shown("승인과 질문")).toEqual(["wait", "승인 대기"]);
   });
 
   test("the search box asks the API with the trimmed text, and an empty box sends none", async () => {
@@ -1825,7 +1881,7 @@ describe("sessions list", () => {
       ),
     ).toBe(true);
 
-    await user.click(within(tabs).getByRole("tab", { name: "멈춤" }));
+    await user.click(within(tabs).getByRole("tab", { name: "쉬는 중" }));
     expect(await screen.findByText("이 상태의 세션이 없습니다.")).toBeTruthy();
 
     await user.click(within(tabs).getByRole("tab", { name: "전체" }));
@@ -2134,8 +2190,7 @@ describe("sessions list", () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
-      "GET /v1/sessions/counts": () =>
-        json(200, { ...sessionCounts(2), total: 9 }),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(9)),
     });
     const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
     await waitFor(() =>

@@ -5,6 +5,7 @@ import type {
   SESSION_CLEANUP_ROW_STATE_VALUES,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { SessionViewer } from "./session-share-store.ts";
 
 export type SessionCleanupList = (typeof SESSION_CLEANUP_LIST_VALUES)[number];
 
@@ -54,9 +55,13 @@ export type SessionCleanupRestore =
   | { outcome: "not_restorable"; state: string | null };
 
 export interface SessionCleanupAdminStore {
-  /** One page of a workspace's sessions in the cleanup, and its counts. */
+  /**
+   * One page of a workspace's sessions in the cleanup, and its counts. A
+   * session `viewer` may not see is listed without its title and Slack link.
+   */
   list(input: {
     workspaceId: string;
+    viewer: SessionViewer;
     list: SessionCleanupList;
     cursor: string | undefined;
     limit: number;

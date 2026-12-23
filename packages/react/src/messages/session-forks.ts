@@ -17,8 +17,6 @@ export const sessionForksKo = {
   "session.fork.kidsCount": "여기서 갈라진 세션 {count}개",
   "session.fork.kidsCountAtLeast": "여기서 갈라진 세션 {count}개 이상",
   "session.fork.kidMeta": "{time} · 저장 지점 #{revision}에서",
-  "session.fork.pending":
-    "비공개 채널 확인이 아직 끝나지 않아, 이 목록에 빠진 세션이 있을 수 있습니다.",
   "session.rename": "이름 바꾸기",
   "session.rename.label": "세션 제목",
   "session.rename.save": "저장",
@@ -42,8 +40,6 @@ export const sessionForksEn: Record<keyof typeof sessionForksKo, string> = {
   "session.fork.kidsCount": "{count} sessions forked from here",
   "session.fork.kidsCountAtLeast": "{count} or more sessions forked from here",
   "session.fork.kidMeta": "{time} · from checkpoint #{revision}",
-  "session.fork.pending":
-    "Private channel checks are not done yet, so this list may miss some sessions.",
   "session.rename": "Rename",
   "session.rename.label": "Session title",
   "session.rename.save": "Save",
@@ -66,8 +62,6 @@ export const sessionForksJa: Record<keyof typeof sessionForksKo, string> = {
   "session.fork.kidsCount": "ここから分岐したセッション {count}件",
   "session.fork.kidsCountAtLeast": "ここから分岐したセッション {count}件以上",
   "session.fork.kidMeta": "{time} · 保存ポイント #{revision} から",
-  "session.fork.pending":
-    "非公開チャンネルの確認が終わっていないため、この一覧に漏れがあるかもしれません。",
   "session.rename": "名前を変更",
   "session.rename.label": "セッションのタイトル",
   "session.rename.save": "保存",

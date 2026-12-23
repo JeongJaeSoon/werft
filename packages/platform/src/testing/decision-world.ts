@@ -126,6 +126,8 @@ export async function reason(
         channelId: "C0PUBLIC",
         private: false,
       }),
+      privatePlaces: async () => [],
+      publicPlaces: async () => [],
       slackLinked: async () => true,
       isMember: async () => true,
       archived: async () => false,
