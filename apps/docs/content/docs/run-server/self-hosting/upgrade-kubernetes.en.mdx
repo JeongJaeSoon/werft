@@ -58,7 +58,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `4`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `4` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `4`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
+2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `3`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `3` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `3`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
 
 ```bash
 KNOWN='{}'
@@ -73,14 +73,12 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. If a conversation runtime is running now, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
+Requests under way while the egress proxy is replaced are handled by **the version running now**.
 
-```bash
-kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
-```
+- Upgrading from `v0.6.16` or earlier: the old proxy cuts its connections as it stops, so a turn under way at that moment can fail. Upgrade outside working hours.
+- Upgrading from `v0.6.17` or later: a stopping proxy takes no new request and waits up to `120` seconds in all for what is under way. It waits for the model calls and the git calls to configured repositories first; CONNECT tunnels (git to hosts that are not configured, package downloads, addresses the workspace allows) and plain HTTP connections then get up to `10` more seconds of what is left before they are cut, and the proxy logs how many it cut. Only a call that ended within the limit is written to the ledger with its usage. A call cut at the limit has no actual usage recorded, so its cost can differ from what was billed: the reserved amount stays, is marked as of unknown end after `300` seconds, and for an ended turn is settled as estimated after `1` hour (see the storage reference, [budget reservations of unknown end](/run-server/self-hosting/reference/storage)). An old Pod stays `Terminating` for up to `140` seconds.
 
-4. Upgrade the control plane. Leave the conversation runtime out here (`--set conversationRuntime.enabled=false`), and step `2` starts it on the new worker image.
+3. Upgrade the control plane. Do not take the response server down: it keeps answering on its current image, and its Pods are replaced one at a time when step `2` moves it to the new worker image. With `conversationRuntime.replicas` at `2` or more another runtime answers during the replacement; with `1`, answers to mentions and DMs are late until the new Pod is Ready.
 
 ```bash
 KNOWN='{}'
@@ -88,7 +86,6 @@ deployed_values && next_workers control > control-phase.json \
   && helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
     --namespace werft -f values-<installation>.yaml \
     -f worker-reset.json -f worker-previous-reset.json -f control-phase.json \
-    --set conversationRuntime.enabled=false \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
@@ -253,9 +250,9 @@ The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seco
 
 In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
 
-### Release where the conversation runtime is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
+### Release where the response server is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 
-`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new conversation runtime Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). The step order above already upgrades the api (the control plane) before the runtime.
+`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new response server Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). Upgrading in the step order above changes the runtime's image after the api (the control plane).
 
 - The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
 - There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working.
@@ -352,7 +349,7 @@ fi
 
 3. Record the Job `verdict`, confirm an existing session resumes with checkpoint context, update metric rules if renamed ([Collect metrics](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)), and refresh open console tabs.
 
-The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the `cut_turn_retry_since` time. With no value, no turn is run again. Each `helm upgrade` writes this time through the hook Job `werft-cut-turn-retry-since`, once the api, reconciler and egress-proxy Deployments, and the scheduler, slack and metrics Deployments that are on, have all rolled out and the old Pods' `terminationGracePeriodSeconds` has passed. If the rollout is not over within `cutTurnRetrySince.waitSeconds` (180 seconds by default), the Job writes nothing, logs one `Cut-off turns are not run again by themselves yet` line, and the upgrade still succeeds. The line's `pending` names the Deployments not rolled out. In that case, run the command by hand once the rollout is over. Before running it, check that the egress-proxy Deployment has rolled out too, not only the control-host ones.
+The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the `cut_turn_retry_since` time. With no value, no turn is run again. Each `helm upgrade` writes this time through the hook Job `werft-cut-turn-retry-since`, once the api, reconciler and egress-proxy Deployments, and the scheduler, slack and metrics Deployments that are on, have all rolled out and the old Pods' `terminationGracePeriodSeconds` has passed. If the rollout is not over within `cutTurnRetrySince.waitSeconds` (120 seconds by default; it and the longest grace, the egress proxy's 140 seconds, must add up to less than `helm`'s `--timeout`, 5 minutes by default), the Job writes nothing, logs one `Cut-off turns are not run again by themselves yet` line, and the upgrade still succeeds. The line's `pending` names the Deployments not rolled out. In that case, run the command by hand once the rollout is over. Before running it, check that the egress-proxy Deployment has rolled out too, not only the control-host ones.
 
 ```bash
 kubectl -n werft logs job/werft-cut-turn-retry-since

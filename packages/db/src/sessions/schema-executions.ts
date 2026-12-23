@@ -74,6 +74,8 @@ export const sessionRepositoryCommands = pgTable(
       "succeeded" | "refused" | "command_failed" | "no_result"
     >(),
     reportedAt: timestamp("reported_at", { withTimezone: true }),
+    // The agent's own words on a refusal, masked before it is stored.
+    reason: text(),
   },
   (table) => [
     primaryKey({
@@ -750,9 +752,9 @@ export const workerImagePackages = pgTable("worker_image_packages", {
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
 // for a session whose agent release names a server). `egress_report` carries
 // no credential: the forward proxy reads it to ask what the attempt may reach
-// and to name what it turned away (`egress_denials`), bound to its first asker's
-// address: another revokes it alone. All are issued, extended and revoked
-// together otherwise, and a token only ever works for its own purpose.
+// and to name what it turned away (`egress_denials`), held to the address its
+// worker bound: another is refused. All are issued, extended and revoked
+// together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {

@@ -6,6 +6,7 @@ import {
   conversationFreshTextExcess,
   conversationInstructions,
   type ScopeKey,
+  type SlackChannelSharing,
   scopeKeyOf,
 } from "@werft-ai/contracts";
 import type {
@@ -13,6 +14,7 @@ import type {
   ContextFragmentSource,
   ContextRead,
 } from "../ports/context-fragment-source.ts";
+import type { ChannelSharingNow } from "../surface/index.ts";
 import { dataBlock } from "./data-block.ts";
 import type { ConversationKey } from "./ports/conversation-store.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
@@ -170,6 +172,7 @@ export function fragmentText(fragment: ContextFragment): string {
     case "buffered_message":
       return fragment.body;
     case "open_proposal": {
+      if (fragment.draft === null) return "your proposal in this thread";
       const { goal, doneWhen, repository } = fragment.draft;
       return `goal: ${goal} | done when: ${doneWhen}${repository === null ? "" : ` | repository: ${repository}`}`;
     }
@@ -271,7 +274,7 @@ export function fitContext(input: {
     const piece: ContextFragment =
       fragment.kind === "buffered_message"
         ? { ...fragment, body: truncatePost(fragment.body) }
-        : fragment.kind === "open_proposal"
+        : fragment.kind === "open_proposal" && fragment.draft !== null
           ? {
               ...fragment,
               draft: {
@@ -475,6 +478,8 @@ export type TopicTurnContext =
       sources: { keys: SourceKey[]; overflow: boolean };
       /** The text is without the agent's instructions: no room for them. */
       instructionsLeftOut: boolean;
+      /** A DM, or a channel known to be shared with no other organization. */
+      internal: boolean;
     }
   | { outcome: "unknown_conversation" }
   | Extract<FittedContext, { outcome: "too_large" }>;
@@ -551,8 +556,36 @@ function topicTurnText(
  * fragment source: the context a new session of the topic starts from, and
  * whether a live session's sources were deleted since it read them.
  */
-export function topicTurnContexts(source: ContextFragmentSource) {
+export function topicTurnContexts(
+  source: ContextFragmentSource,
+  sharingNow: ChannelSharingNow,
+) {
+  async function sharingOf(
+    conversation: ConversationKey,
+  ): Promise<SlackChannelSharing | null> {
+    // A DM is its one person's.
+    if (conversation.kind === "dm") return "internal";
+    const heard = await source.channelHeard(conversation);
+    return heard === null ? null : sharingNow({ ...heard, ...conversation });
+  }
+
   return {
+    /**
+     * Whether another organization shares the conversation's channel now; null
+     * when that is not known, which is never read as internal.
+     */
+    async sharing(
+      ref: Omit<TopicRef, "topicId">,
+    ): Promise<SlackChannelSharing | null> {
+      const conversation = await source.conversationOf(ref);
+      return conversation === null ? null : sharingOf(conversation);
+    },
+
+    /**
+     * The channel's summary, the posts kept there, a proposal's instructions
+     * and an earlier answer the thread does not show are in it only while the
+     * channel is internal.
+     */
     async assemble(
       topic: TopicRef,
       input: {
@@ -564,21 +597,30 @@ export function topicTurnContexts(source: ContextFragmentSource) {
     ): Promise<TopicTurnContext> {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return { outcome: "unknown_conversation" };
-      const { fragments } = await readContext(
-        source,
-        conversation,
-        topic.topicId,
-      );
+      const internal = (await sharingOf(conversation)) === "internal";
+      const read = await readContext(source, conversation, topic.topicId);
+      const fragments = internal
+        ? read.fragments
+        : read.fragments
+            .filter(
+              (f) =>
+                f.kind !== "channel_summary_line" &&
+                f.kind !== "buffered_message" &&
+                (f.kind !== "conversation_turn" || f.posted),
+            )
+            .map((f) =>
+              f.kind === "open_proposal" ? { ...f, draft: null } : f,
+            );
       const textWith = (instructions: string, room = 0) =>
         topicTurnText(instructions, room, input.current, fragments);
       const whole = textWith(input.instructions, input.room);
       if (whole.outcome === "assembled") {
-        return { ...whole, instructionsLeftOut: false };
+        return { ...whole, instructionsLeftOut: false, internal };
       }
       // The conversation is kept over instructions there is no room for.
       const without = input.instructions === "" ? whole : textWith("");
       return without.outcome === "assembled"
-        ? { ...without, instructionsLeftOut: true }
+        ? { ...without, instructionsLeftOut: true, internal }
         : without;
     },
 

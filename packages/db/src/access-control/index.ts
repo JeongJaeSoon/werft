@@ -5,6 +5,7 @@ export {
   agentNamedInSession,
   agentReachable,
   agentsAdministeredBy,
+  agentsNamedInSessions,
   agentUsable,
   insideAgent,
   liveMember,
@@ -45,7 +46,13 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export {
+  channelKindOf,
+  conversationSeenBy,
+  conversationsSeenBy,
+} from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
+export { heldRequesterKind } from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -76,11 +83,12 @@ export {
 export {
   approverCandidatePages,
   behindPrivateChannel,
-  channelKindOf,
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
   sessionAudienceCount,
+  sessionCostSeenBy,
+  sessionCostsSeen,
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
@@ -94,10 +102,11 @@ export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
-export { lockManager } from "./workspace-settings.ts";
+export { lockManager, setJudgeIfUnset } from "./workspace-settings.ts";
 export {
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
+  setWorkspaceStopped,
   workspaceStopHolds,
   workspaceStopped,
   workspaceStoppedOf,

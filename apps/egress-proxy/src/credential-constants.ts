@@ -20,6 +20,8 @@ export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
  * retractions in it: past this the list is answered without them.
  */
 export const DEFAULT_GO_RETRACTIONS_TIMEOUT_MS = 5_000;
+/** How often a drain looks whether the last call ended. */
+export const DRAIN_LOOK_MS = 50;
 /**
  * One request to the exchange ledger. A billed call waits this long for its
  * open; renewals and releases are waited on by nothing.
@@ -100,6 +102,16 @@ export const PACKAGES_OFF = "packages_off";
  * could forge.
  */
 export const MCP_SERVER_UNAUTHORIZED = "mcp_server_unauthorized";
+/**
+ * What the agent is told of a refused credential, on every route, by the
+ * authorizer's reason_code. Any other refusal names its receipt alone.
+ */
+export const CREDENTIAL_REFUSAL_REASONS = new Map([
+  [
+    "attempt_outside_requester",
+    "connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session",
+  ],
+]);
 /**
  * What a packages_off refusal tells the worker, by the authorizer's
  * `details.cause`. An authorizer from before causes sends none, and means

@@ -81,6 +81,7 @@ domains:
       - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
+      - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of four full CI runs, so each shard's tests take about eight
@@ -514,6 +515,7 @@ domains:
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
       - tests/ci-images.
+      - tests/ci-kind-node.
       - tests/ci-services.
       - tests/ci-plan.
       - tests/ci-reuse.
@@ -742,3 +744,4 @@ domains:
       - tests/third-party-notices.
       - tests/turn-end-sites.
       - tests/turn-insert-sites.
+      - tests/viewing-decisions.

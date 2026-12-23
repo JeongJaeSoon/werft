@@ -38,7 +38,7 @@ sidecar 주입이나 ambient가 켜진 클러스터에서는 chart와 scheduler�
 | Pod | mesh 밖에 두는 까닭 |
 | --- | --- |
 | worker | worker NetworkPolicy가 sidecar를 istiod와 DNS에서 막는다. 주입된 sidecar는 설정을 받지 못해 egress proxy로 가는 연결까지 끊고, 고전 sidecar는 worker가 끝나도 Pod를 Running으로 붙잡는다. |
-| 대화 런타임 | 자기 NetworkPolicy(`-conversation-runtime`)가 worker처럼 egress proxy만 허용하고 DNS도 막는다. 그래서 worker와 같은 까닭으로 sidecar가 설정을 받지 못한다. |
+| 응답 서버 | 자기 NetworkPolicy(`-conversation-runtime`)가 worker처럼 egress proxy만 허용하고 DNS도 막는다. 그래서 worker와 같은 까닭으로 sidecar가 설정을 받지 못한다. |
 | 격리 점검 Job | worker와 같은 모양으로 점검해야 한다. sidecar가 붙으면 Job이 끝나지 않아 release가 실패한다. |
 | 격리 점검 주소 넘기기 Job(`worker.namespace.name`을 따로 둘 때만) | post-install·post-upgrade hook이다. 고전 sidecar가 붙으면 일이 끝나도 Pod가 끝나지 않아 hook이 deadline에서 실패하고 release도 실패한다. |
 | egress proxy | proxy는 worker의 egress report 토큰을 연결의 출발 주소에 묶는다. sidecar가 붙으면 모든 worker의 출발 주소가 한 주소(REDIRECT 모드 sidecar는 `127.0.0.6`)로 보여 이 보호가 약해진다. |
@@ -49,7 +49,7 @@ api, scheduler, reconciler, slack, metrics Pod에는 이 label을 달지 않는�
 
 mesh 밖에 둔 Pod 때문에 운영자가 알아야 할 것이 셋 있다.
 
-- **관측**: mesh 밖 Pod(worker, egress proxy, 대화 런타임, hook Job, CronJob, 이미지 미리 받기)는 Istio telemetry(metrics, trace, access log)와 Kiali 그래프에 나타나지 않는다.
+- **관측**: mesh 밖 Pod(worker, egress proxy, 응답 서버, hook Job, CronJob, 이미지 미리 받기)는 Istio telemetry(metrics, trace, access log)와 Kiali 그래프에 나타나지 않는다.
 - **전송 암호화**: worker → egress proxy → api 연결은 mesh mTLS가 아니라 평문이다. 모든 Pod 사이의 mTLS가 필요한 정책이면 이 연결은 그 정책 밖이다.
 - **DB와 object store의 mTLS**: mesh 밖 hook Job(migrate, 업그레이드 전 검사, cut-turn-retry-since)과 CronJob(checkpoint-gc, session-archive, session-purge)은 DB와 object store로 평문을 보낸다. 클러스터 안의 DB나 object store가 mesh 안이고 mTLS가 STRICT이면 이 연결이 거절되어 설치와 업그레이드가 실패한다. 그 서비스에서 해당 포트만 PERMISSIVE로 두는 PeerAuthentication을 만들거나, sidecar 모드라면 그 포트를 inbound 가로채기에서 뺀다(`traffic.sidecar.istio.io/excludeInboundPorts`). DB와 object store가 클러스터 밖(관리형 서비스)이면 해당 없다.
 
@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-이 값은 scheduler가 세션마다 만드는 worker Pod에 `runtimeClassName`으로 붙는다. 격리 확인 Job의 Pod와, `conversationRuntime.enabled`로 켠 대화 런타임 Pod도 이 이름으로 뜬다. 대화 런타임 Pod에는 전용 VM 단계의 이름(`worker.vm.runtimeClassName`)을 싣지 않는다. api·egress proxy·scheduler 같은 나머지 chart Pod와 pre-pull DaemonSet은 노드 기본 runtime 그대로다. 떠 있던 worker는 다른 worker 설정을 바꿀 때처럼 새 설정으로 다시 만들어진다. gVisor 노드에 taint를 두었다면 RuntimeClass의 `scheduling`으로 worker Pod를 그 노드에 보내고, pre-pull을 쓰면 `worker.nodeSelector`·`worker.tolerations`도 맞춘다. 대화 런타임 Pod도 이 두 값으로 놓이므로, 그 노드에 gVisor(`runsc`)가 있어야 한다. 클러스터에 없는 이름이면 worker Pod와 대화 런타임 Pod 생성이 거절돼 세션이 시작되지 않고 대화 턴도 처리되지 않으므로, 켠 뒤 세션 하나를 실행해 worker Pod의 runtime을 확인한다.
+이 값은 scheduler가 세션마다 만드는 worker Pod에 `runtimeClassName`으로 붙는다. 격리 확인 Job의 Pod와, `conversationRuntime.enabled`로 켠 응답 서버 Pod도 이 이름으로 뜬다. 응답 서버 Pod에는 전용 VM 단계의 이름(`worker.vm.runtimeClassName`)을 싣지 않는다. api·egress proxy·scheduler 같은 나머지 chart Pod와 pre-pull DaemonSet은 노드 기본 runtime 그대로다. 떠 있던 worker는 다른 worker 설정을 바꿀 때처럼 새 설정으로 다시 만들어진다. gVisor 노드에 taint를 두었다면 RuntimeClass의 `scheduling`으로 worker Pod를 그 노드에 보내고, pre-pull을 쓰면 `worker.nodeSelector`·`worker.tolerations`도 맞춘다. 응답 서버 Pod도 이 두 값으로 놓이므로, 그 노드에 gVisor(`runsc`)가 있어야 한다. 클러스터에 없는 이름이면 worker Pod와 응답 서버 Pod 생성이 거절돼 세션이 시작되지 않고 대화 턴도 처리되지 않으므로, 켠 뒤 세션 하나를 실행해 worker Pod의 runtime을 확인한다.
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -372,7 +372,7 @@ Docker Compose 설치에는 이 값이 없다. Docker의 user namespace(`userns-
 
 - **worker가 뜨지 않는 경우**: 위 조건 중 하나라도 맞지 않으면 worker Pod가 `Pending`이나 생성 실패로 남고 세션이 시작되지 않는다. Werft는 조건을 미리 확인하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
 - **격리 범위**: 노드에서 권한을 줄일 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
-- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것까지는 Werft 시험으로 확인했다. 실제 user namespace 위에서 worker 턴이 도는 것과 gVisor와 함께 켠 경우는 아직 실측하지 않았다.
+- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것는 Werft 시험으로 확인했고, `hostUsers: false` Pod가 떠서 Pod의 root가 노드의 root가 아닌 uid로 매핑되는 것은 CI가 kind(containerd 런타임 crun)에서 확인한다. 실제 user namespace 위에서 worker 턴이 도는 것, gVisor와 함께 켠 경우, EKS·GKE 같은 실제 클러스터는 아직 실측하지 않았다.
 
 ### 8. docker 세션 자리(선택) [#8-docker-세션-자리선택]
 
@@ -420,6 +420,7 @@ docker 세션 Pod 하나는 worker 몫에 더해 docker 칸 몫을 쓴다. 노�
 
 - **docker 칸**: `worker.vm.docker.memoryMb`(기본 2048)와 `cpus`(기본 1). requests와 limits가 같다.
 - **docker 디스크**: Pod마다 만들고 Pod와 함께 지우는 볼륨이다. 크기는 `worker.vm.docker.diskMb`(기본 8192)에 파일 시스템 몫 256MiB를 더한 것이다. init 칸 `docker-disk`가 worker 이미지와 worker 칸의 권한으로 그 위에 `diskMb` 크기의 XFS 이미지 파일을 만들고, docker 칸이 VM 안에서 그 파일을 loop로 붙인다. docker가 쓰는 자리는 그 파일 크기를 넘지 않는다. guest 커널이 XFS·loop를 붙이지 못하면 docker 칸이 뜨지 않는다. `storageClass`에서 받고, 비우면 클러스터 기본값이다. pull한 이미지와 docker가 띄운 컨테이너의 데이터가 여기에 쌓이고, 세션이 끝나면 사라진다.
+- **docker network MTU**: docker 칸은 Pod의 `eth0` MTU를 읽어, dockerd가 만드는 모든 network(기본 bridge, compose가 만드는 network)에 같은 값을 준다. Pod network의 MTU가 docker 기본값 1500보다 작을 때를 대비한 것이다. MTU를 읽지 못하거나 숫자가 아니면 docker 칸은 까닭(`no_pod_mtu`)을 적고 뜨지 않는다. compose 파일의 network에 `driver_opts`로 `com.docker.network.driver.mtu`를 적으면 그 값이 이긴다. Pod MTU보다 크게 적으면 그 network는 이 대비 밖이다.
 
 chart는 다음 경우에 렌더를 거절한다.
 
@@ -513,7 +514,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 
 - **첫날 점검 항목**: 설치 직후·1시간 뒤·업무 종료 전에 `kubectl -n werft get job,deploy,pods,pvc`, api·scheduler·reconciler 로그, 각 `--health`, 디스크·inode·PVC 여유를 확인하고, 백업 실패 알림·checkpoint GC 일정·key 폐기 연락 경로·provider 비용 한도를 점검한다(release·namespace가 예시와 다르면 실제 이름으로 바꾼다).
 - **Pod·Job 실패와 CNI 격리**: Pod·Job 로그에서 Secret 키 누락, 잘못된 `installationId`, S3 보호 설정 오류, image pull 실패를 구분한다. NetworkPolicy를 강제하지 않는 CNI에는 worker 격리가 없으며, fixture chart render 성공은 게시 chart 설치 성공과 다르다.
-- **egress 토큰이 반복 회수된다(`Egress token revoked: its source address changed`, `revoke_egress_token`)**: worker는 chart가 만든 ClusterIP Service로만 egress proxy에 닿아야 한다. proxy는 attempt 표식을 worker 시작 시점의 출발 주소에 묶고 다른 주소가 오면 표식을 거둔다. NodePort·LoadBalancer로 proxy를 노출할 때 `externalTrafficPolicy`가 `Cluster`이면 SNAT으로 출발 주소가 바뀌어 정상 worker 표식도 거둬지고 해당 attempt가 끝날 때까지 [허용 주소](/agents/network-access)가 열리지 않으므로 `externalTrafficPolicy: Local`만 쓴다. 이중 스택 Service 호출도 family가 갈릴 수 있지만, Werft는 worker Pod 생성 시 proxy 이름을 단일 ClusterIP로 풀어 `hostAliases`에 적으므로 기본 설치에서는 발생하지 않는다.
+- **api 로그에 `Egress token refused: it is held to another address`가 나온다**: worker는 chart가 만든 ClusterIP Service로만 egress proxy에 닿아야 한다. proxy는 attempt 표식을 worker 시작 시점의 출발 주소에 묶고, 다른 주소에서 온 요청은 그 요청만 거절한다. 표식은 다른 주소에서는 쓸 수 없고, 묶인 주소의 worker는 계속 쓴다. 로그 줄에는 시도(`attempt_id`), 묶인 주소(`bound_address`), 요청한 주소(`asking_address`)가 있고, api 프로세스마다 같은 시도와 요청 주소는 한 번만 적는다. NodePort·LoadBalancer로 proxy를 노출할 때 `externalTrafficPolicy`가 `Cluster`이면 SNAT으로 출발 주소가 바뀌어 worker 자신의 요청도 거절되고, 여러 worker가 한 주소로 보이면 표식이 서로 구분되지 않으므로 `externalTrafficPolicy: Local`만 쓴다. 거절된 요청에는 [허용 주소](/agents/network-access)가 열리지 않는다. 이중 스택 Service 호출도 family가 갈릴 수 있지만, Werft는 worker Pod 생성 시 proxy 이름을 단일 ClusterIP로 풀어 `hostAliases`에 적으므로 기본 설치에서는 발생하지 않는다.
 - **노드 재부팅 뒤 api 준비 지연**: api는 기동 시 object store와 PostgreSQL 응답을 최대 90초 동안 재시도하며 `Waiting for the object store before starting` 또는 `Waiting for the database before starting`을 기록한다. 90초 안에 답이 없으면 `Refusing to start`로 종료되고 Kubernetes가 재시작한다. 이때 `kubectl rollout status`는 이전 상태를 보고 성공으로 끝날 수 있으므로 [확인](#확인) 블록으로 `/readyz`를 직접 점검하고, 30번 안에 ready가 되지 않으면 몇 분 뒤 다시 실행하면서 `kubectl -n werft get pods`(`RESTARTS` 포함)와 `kubectl -n werft logs deploy/werft-api`를 본다.
 - **5단계 콘솔 연결 끊김**: `sudo journalctl -u werft-console.service`로 로그를 확인한다. `lost connection to pod` 뒤에 `Forwarding from 127.0.0.1:3000`이 다시 나오면 새 api Pod에 재연결된 것이다.
 

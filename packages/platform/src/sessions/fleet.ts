@@ -120,7 +120,7 @@ export async function fleetCounts(
     fleet.costOf(actor.ownerId, query, viewer),
   ]);
   return {
-    cost_usd: cost,
+    ...(cost === null ? {} : { cost_usd: cost }),
     awaiting_me: answerable.length,
     awaiting_me_more: more,
   };
@@ -156,16 +156,20 @@ export async function fleetSummaries(
       awaiting.set(agentId, (awaiting.get(agentId) ?? 0) + 1);
   }
   return new Map(
-    agentIds.map((id) => [
-      id,
-      {
-        cost_usd: reads.get(id)?.costUsd ?? "0",
-        current_task: reads.get(id)?.currentTask ?? null,
-        session_count: reads.get(id)?.sessionCount ?? 0,
-        awaiting_me_count: awaiting.get(id) ?? 0,
-        awaiting_me_more: more,
-      },
-    ]),
+    agentIds.map((id) => {
+      const read = reads.get(id);
+      const cost = read === undefined ? "0" : read.costUsd;
+      return [
+        id,
+        {
+          ...(cost === null ? {} : { cost_usd: cost }),
+          current_task: read?.currentTask ?? null,
+          session_count: read?.sessionCount ?? 0,
+          awaiting_me_count: awaiting.get(id) ?? 0,
+          awaiting_me_more: more,
+        },
+      ];
+    }),
   );
 }
 

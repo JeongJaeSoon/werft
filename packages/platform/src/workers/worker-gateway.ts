@@ -186,8 +186,8 @@ import {
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
 import {
-  generateEgressReportToken,
   generateEgressToken,
+  issueEgressReportToken,
 } from "./egress-tokens.ts";
 import {
   type EgressTrustSource,
@@ -278,6 +278,7 @@ import {
 import {
   fenceOf,
   heartbeatCall,
+  mcpRefused,
   rejected,
   tokenRefused,
   unanswerable,
@@ -285,7 +286,6 @@ import {
 } from "./worker-gateway-heartbeat.ts";
 import { type LeaseOptions, leaseTtlOf } from "./worker-gateway-lease.ts";
 import { workerReportCalls } from "./worker-report-calls.ts";
-import type { WorkerStartupReportDeps } from "./worker-startup-report.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -488,194 +488,194 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
 // Both the replay lookup and the commit answer in the same shape.
 const FIRST_TURN_ID = "1";
 
-export function createWorkerGateway(deps: {
-  work: WorkerUnitOfWork;
-  catalog: SessionCatalog;
-  // The engines this build installs: a worker of another (an older image) is
-  // bound to nothing, and so is a session of a runtime none of them runs; a
-  // token an older replica gave one is handed no input. Absent, any engine is.
-  engines?: readonly InstalledEngine[];
-  // Absent, a turn boundary pins a session to its agent's active release
-  // only, and the session keeps the skills it holds.
-  skillCalling?: SkillCallingOf;
-  checkpoints: CheckpointVerifier;
-  // Absent when no object store is configured; see CheckpointProtocol.
-  checkpointProtocol?: CheckpointProtocol;
-  // Ends a nextInput's wait when its session is notified (a turn queued, a
-  // drain asked for or begun). Absent, or while it is not listening, the
-  // poll asks again as often as it always did.
-  wakeup?: {
-    readonly listening: boolean;
-    wait(sessionId: string, signal: AbortSignal): Promise<void>;
-  };
-  // Absent, the pending routes answer 404 and the worker denies what it
-  // cannot put to anyone; heartbeat then never reports an answer waiting.
-  pending?: WorkerPendingStore;
-  // Where a request the turn is about to register was asked, when no one
-  // may answer it there; null when someone may. Absent, every request waits
-  // for an answer or its expiry.
-  noApprover?: (turn: {
-    sessionId: string;
-    attemptId: string;
-    turnId: string;
-  }) => Promise<{ place: ApprovalPlace } | null>;
-  // Issues the credential of a GitHub repository. Absent, a repository
-  // whose credential GitHub issues (`github_app`) is refused.
-  github?: GitHubGate;
-  // Absent, the route of a name neither built in nor a workspace server
-  // is 503: nothing can write the retired catalog server's receipt.
-  mcp?: McpEgressStore;
-  // Absent, a workspace server's route is refused; the retired catalog
-  // server's and `github` stay as they are.
-  workspaceMcp?: {
-    store: WorkspaceMcpEgressStore;
-    credentialFor: Parameters<
-      typeof createWorkspaceMcpEgress
-    >[0]["credentialFor"];
-    /** A server registered as public, judged again on every exchange. */
-    publicUpstream?: PublicUpstreamGate;
-    /** Asks Slack again about a session's channels told so long ago. */
-    observePlace?: SessionPlaceObserver;
-  };
-  onMcpReceiptError?: (error: unknown) => void;
-  onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
-  // Called when the note on why a model was cut could not be written; the
-  // cut stands either way, and a lost note is not retried by a later regrant.
-  onModelCutError?: (
-    error: unknown,
-    cut: { sessionId: string; attemptId: string },
-  ) => void;
-  // A call refused because a person stopped the turn its attempt was running:
-  // the record of it, never a failure of the worker or the platform.
-  onTurnStopped?: (refused: {
-    sessionId: string;
-    attemptId: string;
-    purpose: EgressPurpose;
-  }) => void;
-  onToolAudit?: (finding: {
-    sessionId: string;
-    attemptId: string;
-    dropped: number;
-    conflicts: number;
-    unverified: number;
-  }) => void;
-  extensions?: {
-    archive(workspaceId: string, digest: string): Promise<Uint8Array | null>;
-  };
-  // Absent, the built-in `github` MCP route is refused.
-  githubMcp?: { store: GitHubMcpStore; grantKey: Uint8Array };
-  // The built-in `werft` server: the key its grants are signed with, and
-  // the tools it serves, by its own names. Absent, its route is refused and
-  // a claim names it with no tools; a worker that announced `werft_mcp` is
-  // given it either way.
-  werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
-  // Absent, no attachment reaches a worker and its reports are dropped.
-  attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
-  // Absent, a worker fetches every attached repository at its branch tip,
-  // and `/repository-pins` keeps nothing.
-  repositoryPins?: RepositoryPinStore;
-  // Absent, no claim asks for its image's package list.
-  imagePackages?: ImagePackagesDeps;
-  // Absent, `/startup` reports are answered and not recorded.
-  startups?: WorkerStartupReportDeps;
-  // Absent, no claim names a memory folder and `/memory-files` hands none:
-  // every engine's own memory stays off.
-  memory?: Pick<
-    MemoryService,
-    | "sessionMounts"
-    | "mountFolder"
-    | "harvestTurn"
-    | "handDropped"
-    | "recordDropped"
-  >;
-  // Days a public registry's release is held back, asked at each grant (a
-  // throw refuses it); absent or 0, the registries relay as they answer.
-  packagesMinReleaseAgeDays?: () => Promise<number>;
-  // Whether the session's agent has the public registries on, asked on
-  // every request so a switch turned off holds at the next one. Absent,
-  // every session reaches them.
-  packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
-  // Absent, no access log row is written.
-  recordEgressAccess?: EgressAccessWriter;
-  // Absent, the GitHub Packages registries refuse every request and a
-  // claim names no GitHub owners.
-  githubPackages?: {
-    store: GitHubPackagesStore;
-    upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
-  };
-  // Absent, a session keeps the title cut from its first message.
-  titles?: { store: SessionTitleStore; titler: SessionTitler };
-  // Absent, a metered call's token is refused like any unknown one. A gate
-  // answers for the tokens of its prefix.
-  meteredCalls?: MeteredCalls;
-  // Absent, the judgment route is refused. `upstream` reaches the judge a
-  // connection names; absent, or null for that connection, the route is
-  // unavailable.
-  judgments?: {
-    store: JudgmentEgressStore;
-    upstream?: JudgeConnections["upstream"];
-    network?: JudgeConnections["network"];
-  };
-  // Absent, a connection registered as private is granted without the mark,
-  // and the proxy's own lists decide as they did before it.
-  privateUpstream?: PrivateUpstreamGate;
-  // A model or judge connection that is not private, judged again on every
-  // grant: a name registered as public may since answer with one of the
-  // installation's own addresses, which the proxy's public rules would let
-  // through. Absent, such a grant goes as it is.
-  publicUpstream?: PublicUpstreamGate;
-  // Told when a session's model call is held for the installation's own
-  // addresses while `publicUpstream.stuck` says they have been untold past
-  // a restart's window, a public endpoint waiting on them or a private one
-  // not granted without them; its record is the session's. Not awaited.
-  onInstallationHostsHeld?: (held: {
-    sessionId: string;
-    attemptId: string;
-    cause: string | null;
-    reason: InstallationHostsHeldReason;
-  }) => Promise<unknown>;
-  // Resolves once `catalog` holds the installation settings at least at the
-  // generation stored when it was called; rejects with the store's own error
-  // when it cannot. The provider and judgment routes wait on it before they
-  // read or write anything for the token, the attempt fence included.
-  // Absent, the catalog is taken as it is.
-  settingsCaughtUp?: () => Promise<void>;
-  restorableRuntimes?: Parameters<typeof restorablePlan>[0];
-  // Absent, `/session-allow` stands for nothing and every call is asked.
-  authorization?: AuthorizationPolicy;
-  // Absent, events are stored without the engine-neutral fields beside them.
-  neutralize?: NeutralizeEvent;
-  // Absent, a claim carries no `git` and the worker adds no commit trailer.
-  attribution?: {
-    store: Pick<SessionAttributionStore, "attribution" | "githubLinkOf">;
-    // Absent, a claim's commit values are not kept and a push is not checked
-    // against them.
-    ledger?: CommitAttributionLedger;
-    consoleOrigin: string | null;
-    // The numeric id of an App's bot user; null when GitHub does not say.
-    // Absent, a claim names no commit author and the image's default stays.
-    appBotUserId?: (app: {
-      slug: string;
-      apiBase: string;
-    }) => Promise<string | null>;
-    // Pins an unpinned primary repository at claim (decision D11). Absent,
-    // such a session's commits keep the image's author.
-    commitPin?: {
-      resolver: Pick<GitHubConnectionResolver, "resolve">;
-      // The pin a claim needed was not made; the claim went on regardless.
-      onFailed: (failure: {
-        sessionId: string;
-        repositoryId: string;
-        reason: string;
-      }) => void;
+export function createWorkerGateway(
+  deps: {
+    work: WorkerUnitOfWork;
+    catalog: SessionCatalog;
+    // The engines this build installs: a worker of another (an older image) is
+    // bound to nothing, and so is a session of a runtime none of them runs; a
+    // token an older replica gave one is handed no input. Absent, any engine is.
+    engines?: readonly InstalledEngine[];
+    // Absent, a turn boundary pins a session to its agent's active release
+    // only, and the session keeps the skills it holds.
+    skillCalling?: SkillCallingOf;
+    checkpoints: CheckpointVerifier;
+    // Absent when no object store is configured; see CheckpointProtocol.
+    checkpointProtocol?: CheckpointProtocol;
+    // Ends a nextInput's wait when its session is notified (a turn queued, a
+    // drain asked for or begun). Absent, or while it is not listening, the
+    // poll asks again as often as it always did.
+    wakeup?: {
+      readonly listening: boolean;
+      wait(sessionId: string, signal: AbortSignal): Promise<void>;
     };
-  };
-  // Absent, a claim carries no `telemetry` and a nextInput no `content_mode`:
-  // the worker reads both as tracing off.
-  telemetry?: ClaimTelemetrySource;
-  egressTrust?: EgressTrustSource;
-  options: WorkerGatewayOptions;
-}) {
+    // Absent, the pending routes answer 404 and the worker denies what it
+    // cannot put to anyone; heartbeat then never reports an answer waiting.
+    pending?: WorkerPendingStore;
+    // Where a request the turn is about to register was asked, when no one
+    // may answer it there; null when someone may. Absent, every request waits
+    // for an answer or its expiry.
+    noApprover?: (turn: {
+      sessionId: string;
+      attemptId: string;
+      turnId: string;
+    }) => Promise<{ place: ApprovalPlace } | null>;
+    // Issues the credential of a GitHub repository. Absent, a repository
+    // whose credential GitHub issues (`github_app`) is refused.
+    github?: GitHubGate;
+    // Absent, the route of a name neither built in nor a workspace server
+    // is 503: nothing can write the retired catalog server's receipt.
+    mcp?: McpEgressStore;
+    // Absent, a workspace server's route is refused; the retired catalog
+    // server's and `github` stay as they are.
+    workspaceMcp?: {
+      store: WorkspaceMcpEgressStore;
+      credentialFor: Parameters<
+        typeof createWorkspaceMcpEgress
+      >[0]["credentialFor"];
+      /** A server registered as public, judged again on every exchange. */
+      publicUpstream?: PublicUpstreamGate;
+      /** Asks Slack again about a session's channels told so long ago. */
+      observePlace?: SessionPlaceObserver;
+    };
+    onMcpReceiptError?: (error: unknown) => void;
+    onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
+    // Called when the note on why a model was cut could not be written; the
+    // cut stands either way, and a lost note is not retried by a later regrant.
+    onModelCutError?: (
+      error: unknown,
+      cut: { sessionId: string; attemptId: string },
+    ) => void;
+    // A call refused because a person stopped the turn its attempt was running:
+    // the record of it, never a failure of the worker or the platform.
+    onTurnStopped?: (refused: {
+      sessionId: string;
+      attemptId: string;
+      purpose: EgressPurpose;
+    }) => void;
+    onToolAudit?: (finding: {
+      sessionId: string;
+      attemptId: string;
+      dropped: number;
+      conflicts: number;
+      unverified: number;
+    }) => void;
+    extensions?: {
+      archive(workspaceId: string, digest: string): Promise<Uint8Array | null>;
+    };
+    // Absent, the built-in `github` MCP route is refused.
+    githubMcp?: { store: GitHubMcpStore; grantKey: Uint8Array };
+    // The built-in `werft` server: the key its grants are signed with, and
+    // the tools it serves, by its own names. Absent, its route is refused and
+    // a claim names it with no tools; a worker that announced `werft_mcp` is
+    // given it either way.
+    werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    // Absent, no attachment reaches a worker and its reports are dropped.
+    attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
+    // Absent, a worker fetches every attached repository at its branch tip,
+    // and `/repository-pins` keeps nothing.
+    repositoryPins?: RepositoryPinStore;
+    // Absent, no claim asks for its image's package list.
+    imagePackages?: ImagePackagesDeps;
+    // Absent, no claim names a memory folder and `/memory-files` hands none:
+    // every engine's own memory stays off.
+    memory?: Pick<
+      MemoryService,
+      | "sessionMounts"
+      | "mountFolder"
+      | "harvestTurn"
+      | "handDropped"
+      | "recordDropped"
+    >;
+    // Days a public registry's release is held back, asked at each grant (a
+    // throw refuses it); absent or 0, the registries relay as they answer.
+    packagesMinReleaseAgeDays?: () => Promise<number>;
+    // Whether the session's agent has the public registries on, asked on
+    // every request so a switch turned off holds at the next one. Absent,
+    // every session reaches them.
+    packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
+    // Absent, no access log row is written.
+    recordEgressAccess?: EgressAccessWriter;
+    // Absent, the GitHub Packages registries refuse every request and a
+    // claim names no GitHub owners.
+    githubPackages?: {
+      store: GitHubPackagesStore;
+      upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
+    };
+    // Absent, a session keeps the title cut from its first message.
+    titles?: { store: SessionTitleStore; titler: SessionTitler };
+    // Absent, a metered call's token is refused like any unknown one. A gate
+    // answers for the tokens of its prefix.
+    meteredCalls?: MeteredCalls;
+    // Absent, the judgment route is refused. `upstream` reaches the judge a
+    // connection names; absent, or null for that connection, the route is
+    // unavailable.
+    judgments?: {
+      store: JudgmentEgressStore;
+      upstream?: JudgeConnections["upstream"];
+      network?: JudgeConnections["network"];
+    };
+    // Absent, a connection registered as private is granted without the mark,
+    // and the proxy's own lists decide as they did before it.
+    privateUpstream?: PrivateUpstreamGate;
+    // A model or judge connection that is not private, judged again on every
+    // grant: a name registered as public may since answer with one of the
+    // installation's own addresses, which the proxy's public rules would let
+    // through. Absent, such a grant goes as it is.
+    publicUpstream?: PublicUpstreamGate;
+    // Told when a session's model call is held for the installation's own
+    // addresses while `publicUpstream.stuck` says they have been untold past
+    // a restart's window, a public endpoint waiting on them or a private one
+    // not granted without them; its record is the session's. Not awaited.
+    onInstallationHostsHeld?: (held: {
+      sessionId: string;
+      attemptId: string;
+      cause: string | null;
+      reason: InstallationHostsHeldReason;
+    }) => Promise<unknown>;
+    // Resolves once `catalog` holds the installation settings at least at the
+    // generation stored when it was called; rejects with the store's own error
+    // when it cannot. The provider and judgment routes wait on it before they
+    // read or write anything for the token, the attempt fence included.
+    // Absent, the catalog is taken as it is.
+    settingsCaughtUp?: () => Promise<void>;
+    restorableRuntimes?: Parameters<typeof restorablePlan>[0];
+    // Absent, `/session-allow` stands for nothing and every call is asked.
+    authorization?: AuthorizationPolicy;
+    // Absent, events are stored without the engine-neutral fields beside them.
+    neutralize?: NeutralizeEvent;
+    // Absent, a claim carries no `git` and the worker adds no commit trailer.
+    attribution?: {
+      store: Pick<SessionAttributionStore, "attribution" | "githubLinkOf">;
+      // Absent, a claim's commit values are not kept and a push is not checked
+      // against them.
+      ledger?: CommitAttributionLedger;
+      consoleOrigin: string | null;
+      // The numeric id of an App's bot user; null when GitHub does not say.
+      // Absent, a claim names no commit author and the image's default stays.
+      appBotUserId?: (app: {
+        slug: string;
+        apiBase: string;
+      }) => Promise<string | null>;
+      // Pins an unpinned primary repository at claim (decision D11). Absent,
+      // such a session's commits keep the image's author.
+      commitPin?: {
+        resolver: Pick<GitHubConnectionResolver, "resolve">;
+        // The pin a claim needed was not made; the claim went on regardless.
+        onFailed: (failure: {
+          sessionId: string;
+          repositoryId: string;
+          reason: string;
+        }) => void;
+      };
+    };
+    // Absent, a claim carries no `telemetry` and a nextInput no `content_mode`:
+    // the worker reads both as tracing off.
+    telemetry?: ClaimTelemetrySource;
+    egressTrust?: EgressTrustSource;
+    options: WorkerGatewayOptions;
+  } & Parameters<typeof workerReportCalls>[2],
+) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
   // Only a primary repository on a console App: the App it is pinned to
@@ -1739,7 +1739,7 @@ export function createWorkerGateway(deps: {
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
       const mcpToken = generateEgressToken("mcp");
-      const reportToken = generateEgressReportToken();
+      const reportToken = issueEgressReportToken(request.capabilities);
       const packagesToken = generateEgressToken("packages");
       // Read before the claim, so one that cannot read them spends no nonce;
       // the same read is what the engine is told it may spend.
@@ -1768,9 +1768,7 @@ export function createWorkerGateway(deps: {
               },
             }),
         ...(deps.engines === undefined ? {} : { engines: deps.engines }),
-        ...(deps.skillCalling === undefined
-          ? {}
-          : { skillCalling: deps.skillCalling }),
+        ...(deps.skillCalling && { skillCalling: deps.skillCalling }),
         attemptId: `att_${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
@@ -1779,7 +1777,7 @@ export function createWorkerGateway(deps: {
           repositoryHash: hashWorkerToken(repositoryToken),
           objectStoreHash: hashWorkerToken(objectStoreToken),
           mcpHash: hashWorkerToken(mcpToken),
-          reportHash: hashWorkerToken(reportToken),
+          ...(reportToken && { reportHash: hashWorkerToken(reportToken) }),
           packagesHash: hashWorkerToken(packagesToken),
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
@@ -1996,11 +1994,13 @@ export function createWorkerGateway(deps: {
               token: repositoryToken,
             },
             principal: { owner_scope: binding.ownerScope },
-            egress_report: { kind: "egress_token", token: reportToken },
+            ...(reportToken !== undefined && {
+              egress_report: { kind: "egress_token", token: reportToken },
+            }),
             ...egressTrust.response,
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
-            ...workspaceRestoreOnWire(binding),
+            ...workspaceRestoreOnWire(binding, additional),
             ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -2210,15 +2210,7 @@ export function createWorkerGateway(deps: {
       if (decision.kind === "unavailable") {
         throw unanswerable(decision.message, decision.reasonCode, true);
       }
-      if (decision.kind === "refused") {
-        throw new WorkerGatewayError(
-          decision.status,
-          decision.code,
-          decision.message,
-          false,
-          decision.receiptId,
-        );
-      }
+      if (decision.kind === "refused") throw mcpRefused(decision);
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
@@ -2674,10 +2666,9 @@ export function createWorkerGateway(deps: {
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
       let unread = false; // the last fenced read's `handoverUnread`
-      // The first read is the fenced one, and so is every read a poll
-      // answers on. A poll that waits asks in between, without a lock,
-      // whether the fenced read would say anything new: the session row was
-      // otherwise locked four times a second for every idle worker.
+      // The first read is fenced, as is every read a poll answers on. A
+      // waiting poll asks in between, unlocked, whether it would say anything
+      // new: the session row was otherwise locked 4×/s per idle worker.
       for (let first = true; ; first = false) {
         // Armed before the read: a notification between read and wait ends it.
         const waiting = new AbortController();
@@ -2716,7 +2707,9 @@ export function createWorkerGateway(deps: {
                 ? await turnCoAuthor(fence.sessionId, result.input.actorId)
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
+              const starts = await work.startCommands?.(fence.sessionId);
               return {
+                ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
                   ? {
                       turn_id: result.input.turnId,
@@ -2753,11 +2746,10 @@ export function createWorkerGateway(deps: {
               };
             }
           }
-          // Something is queued that the fenced read did not hand over (a
-          // pause, a takeover, a checkpoint owed), or a seat handover's launch
-          // row was held: what holds it back can lift without a word to this
-          // session, so it is read as often as it always was. A poll waits
-          // long only while the head of the queue is nothing it could be given.
+          // Something queued was not handed over (a pause, a takeover, a
+          // checkpoint owed), or a seat handover's launch row was held: that
+          // can lift without a word to this session, so it is read as often as
+          // before. A poll waits long only while the queue's head is nothing.
           const held = unread || (first ? await ask(budget) : pending);
           // Not past the caller's deadline: a 1 ms wait costs no poll interval.
           const nap = sleep(
@@ -3355,7 +3347,7 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    ...workerReportCalls(requireScope, imagePackages.keep, deps.startups),
+    ...workerReportCalls(requireScope, imagePackages.keep, deps),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a

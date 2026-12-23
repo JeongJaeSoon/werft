@@ -6,9 +6,13 @@ import {
 
 describe("slackChannelSharingOf", () => {
   test.each([
-    [{ is_ext_shared: true }, "external"],
+    [{ is_ext_shared: true, is_pending_ext_shared: false }, "external"],
+    // An invitation is out and not yet accepted.
+    [{ is_ext_shared: false, is_pending_ext_shared: true }, "external"],
     // Shared among one Enterprise's workspaces: Slack sets is_org_shared only.
-    [{ is_ext_shared: false }, "internal"],
+    [{ is_ext_shared: false, is_pending_ext_shared: false }, "internal"],
+    [{ is_ext_shared: false }, "external"],
+    [{ is_pending_ext_shared: false }, "external"],
     [{}, "external"],
   ] as const)("%o is %s", (channel, sharing) => {
     expect(slackChannelSharingOf(channel)).toBe(sharing);

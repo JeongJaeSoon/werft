@@ -138,6 +138,7 @@ function harness(
     gateway?: FakeWorkerGateway;
     outsideTurnCheckpoint?: Partial<OutsideTurnCheckpoint>;
     port?: (gateway: FakeWorkerGateway) => WorkerCheckpointPort;
+    sealRoot?: string;
     sleep?: (ms: number) => Promise<void>;
     timeouts?: Partial<WorkerTimeouts>;
     wrapRun?: (run: AgentRun) => AgentRun;
@@ -174,7 +175,11 @@ function harness(
     logger,
     runtimes,
     timeouts: { ...timeouts, ...overrides.timeouts },
-    workspace: noWorkspace,
+    // A disk taken up as it was left is never sealed.
+    workspace:
+      overrides.sealRoot === undefined
+        ? noWorkspace
+        : { ...noWorkspace, prepare: async () => "clone" as const },
     // Short everywhere: no test waits out a production grace.
     outsideTurnCheckpoint: {
       idleBackgroundGraceMs: 400,
@@ -187,6 +192,9 @@ function harness(
     },
     ...(overrides.engines === undefined ? {} : { engines: overrides.engines }),
     ...(overrides.sleep === undefined ? {} : { sleep: overrides.sleep }),
+    ...(overrides.sealRoot === undefined
+      ? {}
+      : { sealRoot: overrides.sealRoot }),
   });
   return { ...checkpoints, entries, gateway, host, log, runtime };
 }
@@ -2131,6 +2139,345 @@ describe("WorkerHost the scheduler asks to stop while it owes the last turn a ch
   });
 });
 
+describe("WorkerHost with a repository's start servers running", () => {
+  /**
+   * Background shells by command, one process each. The engine's stop ends a
+   * shell and its process; a signal ends any process.
+   */
+  function shells(...commands: string[]) {
+    let live = commands.map((command, index) => ({
+      id: `task_${index + 1}`,
+      command,
+      pid: index + 1,
+    }));
+    // Processes under the run that no background task of the engine's holds.
+    let others: { command: string; pid: number }[] = [];
+    const stopped: string[] = [];
+    const signals: number[] = [];
+    // Processes of a stopped task that have not exited yet.
+    let dying: { command: string; pid: number }[] = [];
+    const slow: { lingerMs: number; onStop?: () => void } = { lingerMs: 0 };
+    const all = () => [...live, ...others, ...dying];
+    const engines: EngineExitWatch = {
+      descendants: async () => all().map(({ pid }) => pid),
+      outsideTasks: async (pids, tasks) =>
+        pids.filter(
+          (pid) => !live.some((s) => s.pid === pid && tasks.includes(s.id)),
+        ),
+      commands: async (pids) =>
+        all()
+          .filter((s) => pids.includes(s.pid))
+          .map((s) => s.command),
+      signal: (pids) => {
+        signals.push(...pids);
+        live = live.filter((s) => !pids.includes(s.pid));
+        others = others.filter((s) => !pids.includes(s.pid));
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const wrapRun = (run: AgentRun): AgentRun =>
+      new Proxy(run, {
+        get(target, key, receiver) {
+          if (key === "backgroundTasks") {
+            return () => live.map(({ id, command }) => ({ id, command }));
+          }
+          if (key === "stopShellTasks") {
+            return async (only?: (command: string) => boolean) => {
+              const ends = live.filter((s) => only?.(s.command) ?? true);
+              stopped.push(...ends.map((s) => s.command));
+              live = live.filter((s) => !ends.includes(s));
+              if (slow.lingerMs > 0) {
+                dying = ends;
+                setTimeout(() => {
+                  dying = [];
+                }, slow.lingerMs);
+              }
+              slow.onStop?.();
+            };
+          }
+          const value = Reflect.get(target, key, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    const orphan = (command: string) =>
+      others.push({ command, pid: 100 + others.length });
+    return { engines, wrapRun, stopped, signals, orphan, slow };
+  }
+
+  function started(
+    work: ReturnType<typeof shells>,
+    overrides: NonNullable<Parameters<typeof harness>[1]> = {},
+  ) {
+    const built = harness(oneTurn, {
+      engines: work.engines,
+      wrapRun: work.wrapRun,
+      outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
+      ...overrides,
+    });
+    built.gateway.startCommands = ["bun dev"];
+    built.gateway.enqueue("start the dev server");
+    return built;
+  }
+
+  const notices = (gateway: FakeWorkerGateway) =>
+    gateway.events
+      .map((event) => event.data as Record<string, unknown>)
+      .filter((data) => data.subtype === "background_tasks_stopped");
+
+  test("goes at the idle timeout as a session without them does, saying nothing", async () => {
+    const work = shells("bun dev > /tmp/dev.log 2>&1");
+    const { captures, gateway, host, log } = started(work);
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(work.stopped).toEqual(["bun dev > /tmp/dev.log 2>&1"]);
+    expect(work.signals).toEqual([]);
+    expect(log).not.toContain("worker.idle.background_grace");
+    expect(notices(gateway)).toEqual([]);
+    expect(captures.at(-1)).toEqual({
+      status: "ready",
+      kind: "before_idle_exit",
+    });
+  });
+
+  test("leaves them while the agent's own work runs, and names only that work when a seat is wanted", async () => {
+    const work = shells("bun dev", "bun test");
+    const { gateway, host, log } = started(work);
+    const loop = host.runLoop();
+
+    await untilLogged(log, "worker.idle.background_grace");
+    expect(work.stopped).toEqual([]);
+    gateway.askBackgroundStop();
+
+    expect((await loop).outcome).toBe("idle");
+    expect(work.stopped).toEqual(["bun dev", "bun test"]);
+    expect(notices(gateway)).toMatchObject([{ commands: ["bun test"] }]);
+  });
+
+  test("gives a seat without a notice when only they run", async () => {
+    const work = shells("bun dev");
+    const { gateway, host } = started(work, {
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.askBackgroundStop();
+
+    expect((await loop).reason).toContain("waiting turn");
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(notices(gateway)).toEqual([]);
+  });
+
+  test("stays on when the capture after the stop fails, and goes once one lands", async () => {
+    const work = shells("bun dev");
+    const { gateway, host, log } = started(work, { failures: [REFUSED] });
+
+    expect((await host.runLoop()).outcome).toBe("idle");
+    expect(log).toContain("worker.idle.stop_blocked");
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(gateway.checkpointCommits.map((c) => c.turn_id)).toEqual(["1"]);
+    expect(notices(gateway)).toEqual([]);
+  });
+
+  test("waits out a stopped server that is slow to exit, with no grace for it", async () => {
+    const work = shells("bun dev");
+    work.slow.lingerMs = 150;
+    const { host, log } = started(work, {
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        stopSignalWaitMs: 20,
+        settleWaitMs: 2_000,
+      },
+    });
+
+    expect((await host.runLoop()).outcome).toBe("idle");
+    expect(log).not.toContain("worker.idle.background_grace");
+  });
+
+  test("leaves the capture to a drain that comes while they are being stopped", async () => {
+    const work = shells("bun dev");
+    const { host, log } = started(work);
+    work.slow.onStop = () => host.drain("received SIGTERM");
+
+    expect((await host.runLoop()).outcome).toBe("drained");
+    expect(log).toContain("worker.drain.capture_owed");
+  });
+
+  test("a drain stops them without a notice", async () => {
+    const work = shells("bun dev");
+    const { gateway, host } = started(work, {
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(notices(gateway)).toEqual([]);
+  });
+
+  test("a server still dying is not named beside the agent's work", async () => {
+    const work = shells("bun dev", "bun test");
+    work.slow.lingerMs = 150;
+    const { gateway, host } = started(work, {
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.askBackgroundStop();
+    await loop;
+
+    expect(notices(gateway)).toMatchObject([{ commands: ["bun test"] }]);
+  });
+
+  test("leaves them running while another process is under the run", async () => {
+    const work = shells("bun dev");
+    work.orphan("node");
+    const { gateway, host, log } = started(work);
+    const loop = host.runLoop();
+
+    await untilLogged(log, "worker.idle.background_grace");
+    await Bun.sleep(50);
+    expect(work.stopped).toEqual([]);
+    gateway.askBackgroundStop();
+
+    expect((await loop).outcome).toBe("idle");
+    expect(work.stopped).toEqual(["bun dev"]);
+    expect(notices(gateway)).toMatchObject([{ commands: ["node"] }]);
+  });
+
+  const threeTurns: ScriptedStep[] = [
+    ...twoTurns,
+    { type: "emit", message: resultMessage(SESSION_ID, 3) },
+    { type: "await-input" },
+  ];
+  const restart = (command: string) =>
+    expect.stringMatching(
+      new RegExp(
+        `^The repository's start servers were stopped[^]*\n- ${command}\n\n`,
+      ),
+    );
+
+  test("tells the next turn of this worker to start them again, once", async () => {
+    const work = shells("cd app && bun dev");
+    const { gateway, host, log, runtime } = harness(threeTurns, {
+      engines: work.engines,
+      wrapRun: work.wrapRun,
+      failures: [REFUSED],
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    gateway.startCommands = ["bun dev"];
+    gateway.enqueue("start the dev server");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+
+    gateway.enqueue("go on");
+    await eventually(() => gateway.finalized.length === 2);
+    gateway.enqueue("and again");
+    await eventually(() => gateway.finalized.length === 3);
+    gateway.requestDrain();
+    await loop;
+
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      "start the dev server",
+      restart("cd app && bun dev"),
+      "and again",
+    ]);
+  });
+
+  test("leaves input that comes during the capture after the stop to a new worker, which is told the commands anew", async () => {
+    const work = shells("bun dev");
+    const { captures, gateway, host, runtime } = harness(twoTurns, {
+      engines: work.engines,
+      wrapRun: work.wrapRun,
+      captureMs: 200,
+    });
+    gateway.startCommands = ["bun dev"];
+    gateway.enqueue("start the dev server");
+    const loop = host.runLoop();
+    await eventually(() => captures.length === 2);
+    gateway.enqueue("go on");
+
+    expect((await loop).outcome).toBe("idle");
+
+    expect(runtime.inputs).toHaveLength(1);
+    expect(gateway.releases).toHaveLength(1);
+  });
+
+  test.each([
+    ["has ended", 0, "seal-nonce"],
+    ["will not die", 30_000, undefined],
+  ])(
+    "leaves its disk stamped on the way out only once a stopped server %s",
+    async (_, lingerMs, stamped) => {
+      const root = await mkdtemp(join(tmpdir(), "seal-start-"));
+      await mkdir(join(root, ".git"));
+      const work = shells("bun dev");
+      work.slow.lingerMs = lingerMs;
+      const gateway = new FakeWorkerGateway();
+      Object.assign(gateway, {
+        workspaceStamp: async () => ({ nonce: "seal-nonce" }),
+      });
+      try {
+        const { host } = started(work, {
+          engines: {
+            ...work.engines,
+            alone: async () =>
+              (await work.engines.descendants?.())?.length === 0,
+          },
+          gateway,
+          outsideTurnCheckpoint: { stopSignalWaitMs: 20 },
+          timeouts: { idleTimeoutMs: 60_000 },
+          port: (held) => ({
+            ...namingPort(held).port,
+            workspaceSeal: async () => ({
+              revision: 0,
+              manifest_sha256: "a".repeat(64),
+              fingerprint: "d".repeat(64),
+            }),
+          }),
+          sealRoot: root,
+        });
+
+        const loop = host.runLoop();
+        await eventually(() => gateway.finalized.length === 1);
+        host.drain("received SIGTERM");
+
+        expect((await loop).outcome).toBe("drained");
+        expect(work.stopped).toEqual(["bun dev"]);
+        expect(
+          await readFile(
+            join(root, ".git", "werft-workspace-stamp"),
+            "utf8",
+          ).catch(() => undefined),
+        ).toBe(stamped);
+      } finally {
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
+
+  test("a command no start line names keeps the grace", async () => {
+    const work = shells("bun dev && bun test");
+    const { host, log } = started(work, {
+      outsideTurnCheckpoint: { idleBackgroundGraceMs: 300 },
+    });
+
+    expect((await host.runLoop()).outcome).toBe("idle");
+    expect(log).toContain("worker.idle.background_grace");
+    expect(work.stopped).toEqual([]);
+  });
+});
+
 describe("WorkerHost asked to stop its background work for a person waiting for the slot", () => {
   let root: string;
 
@@ -2206,7 +2553,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     const summary = await loop;
 
     expect(summary.outcome).toBe("idle");
-    expect(summary.reason).toContain("waiting person");
+    expect(summary.reason).toContain("waiting turn");
     // Once, and before any signal reached the work behind the engine's back.
     expect(told).toEqual([0]);
     expect(work.signals).toEqual([["SIGTERM", [4243]]]);
@@ -2413,7 +2760,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     const summary = await loop;
 
     expect(summary.outcome).toBe("idle");
-    expect(summary.reason).toContain("waiting person");
+    expect(summary.reason).toContain("waiting turn");
     expect(work.signals).toEqual([]);
     expect(stoppedNotices(gateway)).toEqual([]);
     expect(log).not.toContain("worker.idle.background_stopped");
@@ -2673,7 +3020,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
 
     expect(polls).toBe(2);
     expect(summary.outcome).toBe("idle");
-    expect(summary.reason).toContain("waiting person");
+    expect(summary.reason).toContain("waiting turn");
     expect(work.signals).toEqual(["SIGTERM"]);
     expect(
       log.filter((event) => event === "worker.idle.background_stopped"),
@@ -2714,7 +3061,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     const summary = await loop;
 
     expect(summary.outcome).toBe("idle");
-    expect(summary.reason).toContain("waiting person");
+    expect(summary.reason).toContain("waiting turn");
     expect(summary.turns.map((turn) => turn.turnId)).toEqual(["1"]);
     expect(gateway.finalized).toHaveLength(1);
     expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([

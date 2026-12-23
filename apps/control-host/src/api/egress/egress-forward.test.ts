@@ -15,7 +15,7 @@ import {
 import {
   createEgressForwardHandler,
   EGRESS_FORWARD_PATH,
-  egressTokenRevokedLine,
+  egressTokenElsewhereLine,
 } from "./egress-forward.ts";
 
 const proxyBearer = `pb-${crypto.randomUUID()}`;
@@ -41,6 +41,7 @@ function setup(
     port: number;
     client: string;
     entryRules: boolean;
+    apiConnections?: boolean;
   }> = [];
   const lines: string[] = [];
   const service: EgressForwardService = {
@@ -268,6 +269,7 @@ describe("the proxy's question about a destination off its lists", () => {
         port: 443,
         client: "172.18.0.5",
         entryRules: false,
+        apiConnections: false,
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);
@@ -683,50 +685,22 @@ function address(text: string): EgressClientAddress {
   return parsed;
 }
 
-describe("the security audit's line for a revoked token", () => {
-  test("names the attempt, both addresses and why", () => {
+describe("the operator's warning about a token held to another address", () => {
+  test("names the attempt, the bound address and the asking one", () => {
     const attemptId = crypto.randomUUID();
-    const sessionId = crypto.randomUUID();
-    const [message, fields] = egressTokenRevokedLine({
-      attemptId,
-      sessionId,
-      firstAddress: address("10.0.3.2"),
-      otherAddress: address("10.0.9.9"),
-      via: "forward",
-      host: "api.example.com",
-      port: 443,
-    });
-    expect(message).toBe("Egress token revoked: its source address changed");
-    expect(fields).toEqual({
-      attempt_id: attemptId,
-      session_id: sessionId,
-      first_address: "10.0.3.2",
-      other_address: "10.0.9.9",
-      via: "forward",
-      host: "api.example.com",
-      port: 443,
-      reason: "source_address_changed",
-    });
-  });
-
-  test("a worker's bind that revoked it says so, and names no destination", () => {
-    const attemptId = crypto.randomUUID();
-    const sessionId = crypto.randomUUID();
-    const [message, fields] = egressTokenRevokedLine({
-      attemptId,
-      sessionId,
-      firstAddress: address("10.0.9.9"),
-      otherAddress: address("10.0.3.2"),
-      via: "start_bind",
-    });
-    expect(message).toBe("Egress token revoked: its source address changed");
-    expect(fields).toEqual({
-      attempt_id: attemptId,
-      session_id: sessionId,
-      first_address: "10.0.9.9",
-      other_address: "10.0.3.2",
-      via: "start_bind",
-      reason: "source_address_changed",
-    });
+    expect(
+      egressTokenElsewhereLine({
+        attemptId,
+        boundAddress: address("10.0.3.2"),
+        askingAddress: address("10.0.9.9"),
+      }),
+    ).toEqual([
+      "Egress token refused: it is held to another address",
+      {
+        attempt_id: attemptId,
+        bound_address: "10.0.3.2",
+        asking_address: "10.0.9.9",
+      },
+    ]);
   });
 });

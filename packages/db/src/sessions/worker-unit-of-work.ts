@@ -8,7 +8,6 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
-  RESPONSE_LANGUAGE_VALUES,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -20,7 +19,6 @@ import {
   bootGeneration,
   budgetExceeded,
   type CheckpointChanges,
-  type CheckpointPointer,
   type CheckpointStateInput,
   type CheckpointStateResult,
   type ClaimCatalog,
@@ -69,6 +67,7 @@ import {
   reservationTokens,
   runnableOfEngine,
   runtimeShipped,
+  type SecretKey,
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
@@ -165,6 +164,7 @@ import {
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
+import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import {
   contextCoverage,
   contextGap,
@@ -175,6 +175,7 @@ import {
   applyContextRestart,
   holdsWorkspaceRestore,
   restoreUnmet,
+  reusableStamp,
   workspaceRestoreOf,
 } from "./context-restart.ts";
 import {
@@ -185,7 +186,7 @@ import { recordCutOff } from "./cut-off-input.ts";
 import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
-import { egressReportCredentials } from "./egress-forward.ts";
+import { egressReportCredentials } from "./egress-token-address.ts";
 import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
@@ -249,11 +250,9 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
-import {
-  finishTurnRepositoryCommands,
-  withRepositoryInstructions,
-  withSessionEnvironment,
-} from "./repository-commands.ts";
+import * as repo from "./repository-commands.ts";
+import { finishTurnRepositoryCommands } from "./repository-commands.ts";
+import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -711,6 +710,7 @@ export async function advanceCheckpointPointer(
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
         workspaceRestoreRevision: null,
+        workspaceStamp: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -1010,57 +1010,6 @@ function storedPendingReason(
   value: string | null,
 ): CheckpointBlockReason | null {
   return value === null ? null : checkpointBlockReasonSchema.parse(value);
-}
-
-/**
- * The pointer as the session row states it, read inside the caller's
- * transaction so it belongs to the same snapshot as the fence. A row that
- * points at a revision with no checkpoint row is corruption, not a state, and
- * is reported rather than read around as "no checkpoint".
- */
-export async function readCheckpointPointer(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    "id" | "checkpointRevision" | "checkpointCommittedAt"
-  >,
-): Promise<CheckpointPointer | null> {
-  if (session.checkpointRevision === null) return null;
-  const [checkpoint] = await tx
-    .select({
-      manifestRef: checkpoints.manifestRef,
-      manifestSha256: checkpoints.manifestSha256,
-      manifestVersion: checkpoints.manifestVersion,
-      versionsHeld: checkpoints.versionsHeld,
-      parentRevision: checkpoints.parentRevision,
-      committedAt: checkpoints.committedAt,
-      turnSequence: turns.sequence,
-    })
-    .from(checkpoints)
-    .leftJoin(turns, eq(turns.id, checkpoints.turnId))
-    .where(
-      and(
-        eq(checkpoints.sessionId, session.id),
-        eq(checkpoints.revision, session.checkpointRevision),
-      ),
-    )
-    .limit(1);
-  if (!checkpoint) {
-    throw new Error(
-      `Session ${session.id} points at checkpoint revision ${session.checkpointRevision}, which has no row`,
-    );
-  }
-  return {
-    committedAt: session.checkpointCommittedAt ?? checkpoint.committedAt,
-    manifestRef: checkpoint.manifestRef,
-    manifestSha256: checkpoint.manifestSha256,
-    manifestVersion: checkpoint.manifestVersion,
-    parentRevision: checkpoint.parentRevision,
-    revision: session.checkpointRevision,
-    versionsHeld: checkpoint.versionsHeld,
-    turnId:
-      checkpoint.turnSequence === null ? null : String(checkpoint.turnSequence),
-  };
 }
 
 type RunnableFields = Pick<
@@ -1562,15 +1511,6 @@ async function releaseRunOf(
   };
 }
 
-// `follow-user`, a value this image does not know and a release made before
-// the field all ask for nothing, so no session is refused over a language.
-export function responseLanguageOf(
-  snapshot: unknown,
-): (typeof RESPONSE_LANGUAGE_VALUES)[number] | null {
-  const language = (snapshot as { language?: unknown } | undefined)?.language;
-  return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
-}
-
 // The configs the session ran before its model moved, for a restore that
 // lands on a checkpoint made on one of them. Nothing without a restore.
 function withRestoreConfigs(
@@ -1584,10 +1524,7 @@ function withRestoreConfigs(
 
 async function issueCredentials(
   tx: Database,
-  input: Pick<
-    ClaimInput,
-    "credentialHash" | "credentialTtlMs" | "egress" | "egressStartBind"
-  >,
+  input: Pick<ClaimInput, "credentialHash" | "credentialTtlMs" | "egress">,
   attemptId: string,
   session: Pick<
     SessionRow,
@@ -1673,7 +1610,7 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...egressReportCredentials(input, attemptId, session.id, expiresAt),
+    ...egressReportCredentials(input, attemptId, expiresAt),
   ]);
 }
 
@@ -1693,6 +1630,8 @@ export function createPostgresWorkerUnitOfWork(
   options: Parameters<typeof heartbeatLane>[1] & {
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
+    /** Makes a claim's API connection stand-ins; none without it. */
+    secretKey?: SecretKey | null;
   } = {},
 ): WorkerUnitOfWork {
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
@@ -1870,10 +1809,11 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "replayed",
             binding: withLaunchRuntime(
-              await withSessionEnvironment(
+              await repo.withSessionEnvironment(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
+                options.secretKey ?? null,
               ),
               launch,
             ),
@@ -2000,6 +1940,8 @@ export function createPostgresWorkerUnitOfWork(
             executionId: launch.executionId,
             podId: launch.executionId,
             restoreAttemptId: input.attemptId,
+            // Good for one claim: this worker writes to the volume from here.
+            workspaceStamp: null,
             updatedAt: input.now,
           })
           .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
@@ -2060,6 +2002,13 @@ export function createPostgresWorkerUnitOfWork(
           .delete(unassignedSessions)
           .where(eq(unassignedSessions.sessionId, session.id));
         const binding = await bindingOf(tx, session, attempt, at, restore);
+        // Read before the clear above: `session` no longer holds it.
+        const workspaceReuse = await reusableStamp(tx, locked, {
+          restore,
+          image: launch.image,
+          asked: input.workspaceReuse === true,
+          attemptId: attempt.id,
+        });
         await noteRetiredCatalogMcp(tx, {
           sessionId: session.id,
           attemptId: attempt.id,
@@ -2071,7 +2020,16 @@ export function createPostgresWorkerUnitOfWork(
         return {
           outcome: "claimed",
           binding: withLaunchRuntime(
-            await withSessionEnvironment(tx, input, { ...binding, claimedAt }),
+            await repo.withSessionEnvironment(
+              tx,
+              input,
+              {
+                ...binding,
+                claimedAt,
+                ...(workspaceReuse === undefined ? {} : { workspaceReuse }),
+              },
+              options.secretKey ?? null,
+            ),
             launch,
           ),
         };
@@ -2188,7 +2146,7 @@ export function createPostgresWorkerUnitOfWork(
     ): Promise<ProviderUsageResult> {
       return db.transaction((tx) => recordProviderUsageIn(tx, input));
     },
-
+    startCommands: (id) => repo.sessionStartCommands(db, id),
     nextInputAtomic(input: NextInputInput): Promise<NextInputResult> {
       const { fence, now } = input;
       return db.transaction(async (tx) => {
@@ -2379,7 +2337,7 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: await withRepositoryInstructions(
+            message: await repo.withRepositoryInstructions(
               tx,
               fence,
               turn,

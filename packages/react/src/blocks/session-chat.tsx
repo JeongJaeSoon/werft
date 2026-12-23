@@ -102,6 +102,8 @@ export type ChatItem =
       /** Markdown as the model wrote it, or the error's words. */
       readonly text: string;
       readonly error: boolean;
+      /** The error is that the agent's monthly budget is 0. */
+      readonly budgetZero?: true;
       /** The turn's instruction was deleted in Slack: its replies are held back. */
       readonly withheld?: true;
       /** The run stopped the turn for outgrowing its workspace; no event says so. */
@@ -310,6 +312,14 @@ export function chatItems(
           at: frame.occurredAt,
           text,
           error: true,
+          ...(presentation.summary.some(
+            (part) =>
+              typeof part === "object" &&
+              "key" in part &&
+              part.key === "session.event.error.agentBudgetZero",
+          )
+            ? { budgetZero: true as const }
+            : {}),
         });
       }
       continue;
@@ -407,6 +417,10 @@ export function chatItems(
                 part.key === "session.event.agentReleaseChangedModel" ||
                 part.key === "session.event.drainHeld" ||
                 part.key === "session.event.commandsStopped" ||
+                part.key === "session.event.commandResult.command_failed" ||
+                part.key === "session.event.commandResult.refused" ||
+                part.key === "session.event.commandResult.refused.reason" ||
+                part.key === "session.event.commandResult.no_result" ||
                 part.key === "session.event.configPrevious" ||
                 part.key === "session.event.configDefault" ||
                 part.key === "session.event.configBlocked" ||
@@ -624,11 +638,18 @@ export interface SessionChatProps {
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, not its words.
    */
-  readonly routine?: { readonly name: string | null } | undefined;
+  readonly routine?:
+    | { readonly name: string | null; readonly deleted?: boolean }
+    | undefined;
   /** The session has ended, so a wakeup still set will not fire. */
   readonly ended?: boolean;
   /** Turns off the wakeups of an attempt; without it no line offers to. */
   readonly onTurnOff?: (attemptId: string | null) => void;
+  /**
+   * The page already says that the agent's monthly budget is 0: a turn that
+   * failed on it says only that it failed.
+   */
+  readonly budgetZeroSaid?: boolean;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -781,6 +802,7 @@ export function SessionChat({
   routine,
   ended = false,
   onTurnOff,
+  budgetZeroSaid = false,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
@@ -961,11 +983,13 @@ export function SessionChat({
                   data-slot="session-routine-started"
                   className="text-center [overflow-wrap:anywhere]"
                 >
-                  {routine.name === null
-                    ? t("session.chat.routineStartedWithheld")
-                    : t("session.chat.routineStarted", {
-                        name: routine.name,
-                      })}{" "}
+                  {routine.deleted
+                    ? t("session.chat.routineStartedDeleted")
+                    : routine.name === null
+                      ? t("session.chat.routineStartedWithheld")
+                      : t("session.chat.routineStarted", {
+                          name: routine.name,
+                        })}{" "}
                   · {time(item.at)}
                 </Text>
               ) : item.kind === "reminder" ? (
@@ -1017,8 +1041,9 @@ export function SessionChat({
                     className="me-1.5 inline-block align-middle"
                   />
                   <span className="whitespace-pre-wrap">
-                    {t("session.chat.turnFailed")} · {item.text} (
-                    {when(item.at)})
+                    {t("session.chat.turnFailed")}
+                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
+                    ({when(item.at)})
                   </span>
                 </Text>
               ) : (

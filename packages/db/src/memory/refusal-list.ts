@@ -4,9 +4,13 @@ import {
   type MemoryHeldRevisionItem,
   memoryIndexSize,
 } from "@werft-ai/contracts";
-import type { MemoryRefusalListStore } from "@werft-ai/platform";
+import type {
+  DeletionRecords,
+  MemoryHeldReader,
+  MemoryRefusalListStore,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { userDisplayName } from "../access-control/index.ts";
+import { sessionVisibleTo, userDisplayName } from "../access-control/index.ts";
 import {
   decodeMemoryHeldCursor,
   decodeMemoryRefusalCursor,
@@ -15,6 +19,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
@@ -46,10 +51,11 @@ const iso = (value: Date | string) => new Date(value).toISOString();
 
 // A revision outside the agent's folder, with why: a size refusal under its
 // path and body hash is the one harvest records for a revision it held
-// apart; any other was held for what its text looked like.
+// apart; any other was held for what its text looked like. The session and
+// turn that wrote it are named to a viewer who may see the session.
 const heldRows = (
-  workspaceId: string,
-  agentId: string,
+  db: Database,
+  { workspaceId, agentId, viewer }: MemoryHeldReader,
   where: SQL,
   extra: SQL = sql``,
 ) => sql`
@@ -59,12 +65,16 @@ const heldRows = (
       WHERE r.agent_id = d.agent_id AND r.path = d.path
         AND r.body_sha256 = v.body_sha256 AND r.reason = 'size'
     ) THEN 'held_apart' ELSE 'instructions' END AS cause,
-    v.author_session_id, v.author_turn_id, v.created_at,
+    ${sessions.id} AS author_session_id,
+    CASE WHEN ${sessions.id} IS NOT NULL THEN v.author_turn_id END AS author_turn_id,
+    v.created_at,
     v.erased_at, v.erased_by,
     ${userDisplayName(sql`v.erased_by`)} AS erased_by_name,
     v.created_at::text AS cursor_at${extra}
   FROM memory_revisions v
   JOIN memory_documents d ON d.id = v.document_id
+  LEFT JOIN ${sessions} ON ${sessions.id} = v.author_session_id
+    AND ${sessionVisibleTo(db, viewer)}
   WHERE d.workspace_id = ${workspaceId}::uuid
     AND d.scope = 'agent'
     AND d.agent_id = ${agentId}::uuid
@@ -88,6 +98,7 @@ const heldItem = (row: HeldRow): MemoryHeldRevisionItem => ({
 
 export function createPostgresMemoryRefusalListStore(
   db: Database,
+  deletions: DeletionRecords,
 ): MemoryRefusalListStore {
   return {
     async page(input) {
@@ -140,8 +151,8 @@ export function createPostgresMemoryRefusalListStore(
         await db
           .execute(
             sql`${heldRows(
-              input.workspaceId,
-              input.agentId,
+              db,
+              input,
               cursor === null
                 ? sql``
                 : sql`AND (v.created_at, d.id, v.revision) < (${cursor.created_at}::timestamptz, ${cursor.document_id}::uuid, ${cursor.revision})`,
@@ -170,8 +181,8 @@ export function createPostgresMemoryRefusalListStore(
       const [row] = rowsOf<HeldRow & { body: string }>(
         await db.execute(
           heldRows(
-            input.workspaceId,
-            input.agentId,
+            db,
+            input,
             sql`AND d.id = ${input.documentId}::uuid AND v.revision = ${input.revision}`,
             sql`, v.body`,
           ),
@@ -196,6 +207,6 @@ export function createPostgresMemoryRefusalListStore(
       return row === undefined ? null : memoryIndexSize(row.body);
     },
 
-    erase: (input) => eraseMemoryRevision(db, input),
+    erase: (input) => eraseMemoryRevision(db, deletions, input),
   };
 }

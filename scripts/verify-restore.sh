@@ -156,8 +156,9 @@ DEFER_REASON="CASE
     THEN 'recovery_required'
   END"
 UNRESTORABLE="EXISTS (SELECT 1 FROM session_cleanups k WHERE k.session_id = s.id
-         AND (k.state = 'purging' OR (k.state = 'deleted' AND k.purge_after <= now()
-           AND ($DEFER_REASON) IS NULL)))"
+         AND (k.state = 'purging' OR (k.state = 'deleted'
+           AND s.admission_state = 'closed'
+           AND k.purge_after <= now() AND ($DEFER_REASON) IS NULL)))"
 QUERY="SELECT s.id, s.checkpoint_revision, coalesce(c.manifest_ref, ''), coalesce(c.manifest_sha256, ''),
               coalesce(c.manifest_version, ''), coalesce(c.versions_held, false), 1
        FROM sessions s LEFT JOIN checkpoints c

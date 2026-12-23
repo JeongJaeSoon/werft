@@ -254,7 +254,9 @@ export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
  * What each progress edit an install begins adds to the wait before its next
  * one, from every replica, so its edits average one per this long; edits
  * begun side by side are paid for after. Slack takes about 50 chat.update a
- * minute per app and workspace (Tier 3).
+ * minute per app and workspace (Tier 3). It is the ceiling, not the pace: an
+ * edit held back by it is taken by a later pass, once woken or on the pass
+ * loop's interval.
  */
 export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
 /** A progress update a newer one overtook before it went: never sent. */
@@ -331,6 +333,11 @@ export type SurfaceRoutineProposalCard = {
  */
 export type SurfaceOutboxBody = {
   text: string;
+  /**
+   * The last lines of `text`, Werft's own, kept whole where a long `text` is
+   * cut. `text` still holds them: a sender that reads no `tail` sends it all.
+   */
+  tail?: string;
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -362,10 +369,17 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
+  alone_in_channel?: true;
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
+  /**
+   * On the same: what its card says pressing [Start] opens. `changes` as the
+   * draft has it; `new_thread` when its task works under a post of its own.
+   */
+  starts?: { changes?: boolean | undefined; new_thread: boolean };
   /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
    * when the card was written, and the proposal its [Start] names.
@@ -605,7 +619,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     zero?: true;
   } | null;
   /**
-   * What the person who asked is to the agent, read when `budgetRefusal.zero`;
+   * What the person who asked is to the agent, read when `budgetRefusal`;
    * null for a guest, for someone who left, and in a channel shared with
    * another organization.
    */
@@ -622,13 +636,24 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   sessionLimit?: SessionRefusedLimit | null;
   /**
-   * Why the turn did not use the workspace's MCP servers, said under its
-   * answer: `shared_channel`, its place is shared with another organization;
+   * Why the turn did not use the workspace's MCP servers, said to whoever
+   * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
-   * for it; `unconfirmed`, Slack could not tell either. Null or absent when
-   * none of its exchanges was refused so.
+   * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
+   * such a person asked for another turn of the same work. Null or absent
+   * when none of its exchanges was refused so.
    */
-  workspaceToolsSkipped?: "shared_channel" | "requester" | "unconfirmed" | null;
+  workspaceToolsSkipped?:
+    | "shared_channel"
+    | "requester"
+    | "unconfirmed"
+    | "earlier_requester"
+    | null;
+  /**
+   * A GitHub tool was refused in the turn because a guest, or someone who
+   * could not be confirmed, took part in its work; said under its answer.
+   */
+  githubRefused?: true | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none
@@ -1023,6 +1048,8 @@ export type SurfaceCardProposal = {
   sessionId: string | null;
   /** Its starter's linked Slack account in the post's team, if any. */
   starterSlackUserId: string | null;
+  /** The post its task works under, when that is not the card's thread. */
+  startPostTs?: string | undefined;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */

@@ -1,3 +1,5 @@
+import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
+
 /** An agent whose first day ended lately and that speaks first now. */
 export type ShadowDayAgent = {
   agentId: string;
@@ -9,10 +11,17 @@ export type ShadowDayAgent = {
 /** One message the agent would have answered, with where it was. */
 export type ShadowDayExample = {
   channelId: string;
-  /** As the channel's live binding records it; null when none does. */
-  channelKind: "public_channel" | "private_channel" | "dm" | null;
   ts: string;
   judgedAt: Date;
+};
+
+/** The agent's first day, in the conversations `viewer` may see. */
+export type ShadowDaySeen = {
+  workspaceId: string;
+  agentId: string;
+  startedAt: Date;
+  endedAt: Date;
+  viewer: ConversationViewer;
 };
 
 export interface ShadowDayResultStore {
@@ -31,18 +40,9 @@ export interface ShadowDayResultStore {
    * What the agent judged from `startedAt` up to, not including, `endedAt`:
    * the messages its judgments read, and how many judged `speak`.
    */
-  tally(input: {
-    workspaceId: string;
-    agentId: string;
-    startedAt: Date;
-    endedAt: Date;
-  }): Promise<{ judged: number; wouldSpeak: number }>;
+  tally(input: ShadowDaySeen): Promise<{ judged: number; wouldSpeak: number }>;
   /** The latest `speak` judgments of the same span, newest first. */
-  examples(input: {
-    workspaceId: string;
-    agentId: string;
-    startedAt: Date;
-    endedAt: Date;
-    limit: number;
-  }): Promise<ShadowDayExample[]>;
+  examples(
+    input: ShadowDaySeen & { limit: number },
+  ): Promise<ShadowDayExample[]>;
 }

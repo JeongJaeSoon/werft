@@ -25,6 +25,7 @@ import {
 import { contextCoverage } from "./context-gap.ts";
 import { liveDrainer, openControl } from "./control-locks.ts";
 import { PAUSE } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import {
   hasRestorePoint,
   pauseCoverageBlocker,
@@ -158,8 +159,16 @@ export function openPauseReceipt(sessionId: string) {
 export function pauseAtomic(
   db: Database,
   input: PauseSessionInput,
+  told: OutsideStopParticipation,
 ): Promise<PauseSessionResult> {
   const sessionId = input.sessionId.toLowerCase();
+  const tellPaused = (tx: Database, receiptId: string) =>
+    told.stoppedOutside(tx, {
+      sessionId,
+      kind: "paused",
+      actorUserId: input.principal.actor?.userId ?? null,
+      key: receiptId,
+    });
   const scope: IdempotencyScope = {
     principal: input.principal.ownerId,
     actor: receiptActorOf(input.principal),
@@ -186,7 +195,13 @@ export function pauseAtomic(
     // A person's pause takes over a park: the session stays where the park
     // took it, but as their pause, which only they resume.
     if (session.pauseReason === "awaiting_input") {
-      return takeOverPark(tx, session, { scope, input, now });
+      const taken = await takeOverPark(tx, session, { scope, input, now });
+      // The park already said it was waiting; a person's pause changes who
+      // may resume it.
+      if (taken.outcome === "accepted") {
+        await tellPaused(tx, taken.response.receipt_id);
+      }
+      return taken;
     }
     if (session.admissionState !== "active") {
       return { outcome: "rejected", admissionState: session.admissionState };
@@ -227,6 +242,8 @@ export function pauseAtomic(
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
         admissionState: bound ? "pausing" : "paused",
+        // A session a person stops comes back from its checkpoint.
+        workspaceStamp: null,
         updatedAt: now,
       })
       .where(eq(sessions.id, sessionId));
@@ -277,6 +294,7 @@ export function pauseAtomic(
       turnRowId: null,
       now,
     });
+    await tellPaused(tx, receiptId);
     return { outcome: "accepted", response };
   });
 }

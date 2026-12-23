@@ -200,6 +200,8 @@ Only workspace admins, agent administrators, and responsible team members ("insi
 - To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible with the agent hidden.
 - Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
 - `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
+- Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace admin's cleanup list.
+- The [guest setting](/integrations/slack#enable-guest-use) decides which conversations and sessions a Slack guest can see.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
 Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
@@ -263,8 +265,12 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 | Place | Reason (`reason`) |
 | --- | --- |
-| Slack channel shared with another organization, or turn requested by a Slack guest | `mcp_place_external` |
+| Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
+| Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
+| Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
+
+The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 

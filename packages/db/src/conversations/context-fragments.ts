@@ -79,8 +79,9 @@ export function createPostgresSummaryFoldContexts(
 /** A topic turn's context, through the assembler, and its delete checks. */
 export function createPostgresTopicTurnContexts(
   db: Database,
+  sharingNow: Parameters<typeof topicTurnContexts>[1],
 ): TopicTurnContexts {
-  return topicTurnContexts(createPostgresContextFragmentSource(db));
+  return topicTurnContexts(createPostgresContextFragmentSource(db), sharingNow);
 }
 
 export function createPostgresContextFragmentSource(
@@ -113,6 +114,32 @@ export function createPostgresContextFragmentSource(
             workspaceId: row.workspace_id,
             agentId: row.agent_id,
             personUserId: row.person_user_id as string,
+          };
+    },
+
+    async channelHeard(channel) {
+      const [row] = rowsOf<{
+        external_shared: boolean;
+        external_shared_at: Date | string | null;
+      }>(
+        await db.execute(sql`
+          SELECT b.external_shared, b.external_shared_at
+          FROM surface_bindings b
+          JOIN slack_installations i ON i.id = b.installation_id
+          WHERE b.agent_id = ${channel.agentId}::uuid AND b.surface = 'slack'
+            AND b.external_surface_id = ${channel.channelId}
+            AND b.status = 'ready'
+            AND i.workspace_id = ${channel.workspaceId}::uuid
+            AND i.team_id = ${channel.teamId} AND i.status = 'verified'`),
+      );
+      return row === undefined
+        ? null
+        : {
+            externalShared: row.external_shared,
+            sharingObservedAt:
+              row.external_shared_at === null
+                ? null
+                : new Date(row.external_shared_at),
           };
     },
 
@@ -298,7 +325,8 @@ export function createPostgresContextFragmentSource(
               scope: scopeOfRow(row),
               sources: [...set.direct, ...set.inherited],
               turnId: row.turn_id,
-              answer,
+              answer: answer.text,
+              posted: answer.posted,
               endedAt: new Date(row.ended_at),
             });
           }

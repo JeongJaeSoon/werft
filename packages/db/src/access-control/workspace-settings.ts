@@ -12,6 +12,7 @@ import { PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
 
@@ -28,6 +29,24 @@ export async function lockManager(
     PRIMARY_OWNER_ACTIONS.has(action) &&
     (await lockPrimaryOwner(tx, workspaceId, actorUserId));
   return roleHolds(role, action, primaryOwner);
+}
+
+// The row lock rechecks the condition after a concurrent save, so the
+// connection a person picked while this waited is never overwritten.
+export async function setJudgeIfUnset(
+  tx: Database,
+  workspaceId: string,
+  connectionId: string,
+) {
+  const result = await tx.execute(sql`
+    UPDATE workspaces
+       SET settings = jsonb_set(settings, '{achievement_judge}',
+             coalesce(nullif(settings -> 'achievement_judge', 'null'::jsonb), '{}'::jsonb)
+               || jsonb_build_object('connection_id', ${connectionId}::text))
+     WHERE id = ${workspaceId}
+       AND settings -> 'achievement_judge' ->> 'connection_id' IS NULL
+    RETURNING settings -> 'achievement_judge' AS judge`);
+  return rowsOf<{ judge: unknown }>(result)[0];
 }
 
 export function createPostgresSlackGuestSetting(

@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  formatSettingLabel,
   Heading,
   KeyValueList,
   RelativeTime,
@@ -91,6 +92,10 @@ export function ReleaseChangesSummary({
   )
     .map((area) => t(AREA[area]))
     .join(" · ");
+  // `??`: an API from before the label omits it mid-rollout.
+  const pair = [previous.label ?? "", release.label ?? ""];
+  const before = formatSettingLabel(previous.label, locale, pair);
+  const after = formatSettingLabel(release.label, locale, pair);
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -106,11 +111,11 @@ export function ReleaseChangesSummary({
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[40rem]">
         <DialogHeader>
           <DialogTitle>
-            {t("agent.releases.changesTitle", { release: release.label })}
+            {t("agent.releases.changesTitle", { release: after })}
           </DialogTitle>
           <DialogDescription>
             {withNodes((vars) => t("agent.releases.changesAgainst", vars), {
-              previous: <Code>{previous.label}</Code>,
+              previous: <Code>{before}</Code>,
               by,
               at: <RelativeTime value={release.created_at} locale={locale} />,
             })}
@@ -118,8 +123,8 @@ export function ReleaseChangesSummary({
         </DialogHeader>
         <ReleaseChangeList
           changes={changes}
-          beforeLabel={previous.label}
-          afterLabel={release.label}
+          beforeLabel={before}
+          afterLabel={after}
         />
         <DialogFooter>
           <DialogClose asChild>

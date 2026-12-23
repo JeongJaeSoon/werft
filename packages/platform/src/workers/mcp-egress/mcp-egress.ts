@@ -46,6 +46,8 @@ export type McpEgressDecision =
       code: "CREDENTIAL_UNBOUND" | "FORBIDDEN";
       message: string;
       receiptId?: string;
+      /** Told to the egress proxy, which has its own words for the agent. */
+      reasonCode?: string;
     }
   /** Not decided this once (a private server's deny list); asked again. */
   | { kind: "unavailable"; reasonCode: string; message: string };

@@ -78,6 +78,8 @@ export type ConversationTurnRecord = {
   reason: string | null;
   /** The agent's answer, read again where its pointer points; null for none. */
   answer: string | null;
+  /** Slack took the answer: its thread shows it. */
+  posted: boolean;
   /** What the turn came from, direct and inherited. */
   sources: SourceKey[];
 };
@@ -108,6 +110,8 @@ export type ConversationTopicTurn = {
   sources: SourceKey[];
   /** More than the set holds: what the turn held is not known whole. */
   overflow: boolean;
+  /** A tool of it read what only an internal channel's turn is given. */
+  readInternal: boolean;
 };
 
 /**
@@ -194,17 +198,24 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId,
     keys: readonly SourceKey[],
   ): Promise<boolean>;
+  /**
+   * Keeps that a tool read what only an internal channel's turn is given,
+   * before it is handed on; false when the turn is no longer running.
+   */
+  markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
   /** The places among `places` Slack or an admin deleted. */
   deletedAmong(
     workspaceId: string,
     places: readonly SourcePlace[],
   ): Promise<SourcePlace[]>;
   /**
-   * The conversation's ended turns, newest first. A turn a deleted message
-   * went into, or whose sources overflowed, is left out.
+   * The conversation's ended turns, newest first, or with `topicOnly` those of
+   * the turn's own topic. A turn a deleted message went into, or whose sources
+   * overflowed, is left out.
    */
   endedTurns(input: {
     turn: ConversationToolTurn;
+    topicOnly: boolean;
     limit: number;
   }): Promise<ConversationTurnRecord[]>;
   /**
@@ -231,6 +242,15 @@ export interface ConversationReadToolStore {
     viewer: SessionViewer | null;
     events: number;
   }): Promise<ConversationThreadTask | null>;
+  /**
+   * What the turn's own thread was told as the answers of these turns of its
+   * task: the text of each reply Slack took.
+   */
+  postedReplies(input: {
+    turn: ConversationToolTurn;
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
   /**
    * The topic's newest turn but `turnId`: the one its live session last
    * ran, whichever API process served that turn's tools.

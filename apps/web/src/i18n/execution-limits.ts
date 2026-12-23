@@ -4,6 +4,7 @@
  */
 import * as conversation from "./execution-limits-conversation.ts";
 import * as detached from "./execution-limits-detached.ts";
+import * as reuse from "./execution-limits-reuse.ts";
 import * as warmSeats from "./execution-limits-warm-seats.ts";
 
 export const executionLimitsKo = {
@@ -278,6 +279,7 @@ export const executionLimitsKo = {
   "limits.closeLinks.refused": "스레드 연결을 닫지 않습니다.",
   "limits.closeLinks.applies": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.saved": "Slack 스레드 연결 설정을 저장했습니다.",
+  ...reuse.ko,
   "limits.replayBytes.title": "이벤트 다시 보내기 묶음",
   "limits.replayBytes.hint":
     "다시 붙은 이벤트 스트림에 지난 이벤트를 한 번에 보내는 크기입니다.",
@@ -760,6 +762,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.refused": "no thread link is closed.",
     "limits.closeLinks.applies": "A save applies within 10 seconds.",
     "limits.closeLinks.saved": "Saved the Slack thread link setting.",
+    ...reuse.en,
     "limits.replayBytes.title": "Event replay batch",
     "limits.replayBytes.hint":
       "How much of the missed events a reconnected event stream is sent at once.",
@@ -1259,6 +1262,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.refused": "スレッドの紐付けを閉じません。",
     "limits.closeLinks.applies": "保存すると 10 秒以内に適用されます。",
     "limits.closeLinks.saved": "Slack スレッドの紐付けの設定を保存しました。",
+    ...reuse.ja,
     "limits.replayBytes.title": "イベントの再送のまとまり",
     "limits.replayBytes.hint":
       "つなぎ直したイベントストリームに、届かなかったイベントを一度に送る大きさです。",

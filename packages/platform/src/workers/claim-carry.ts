@@ -34,9 +34,8 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
 };
 
 /**
- * The claim's announced capabilities that decide which sessions it may bind,
- * and how its `egress_report` token is issued. `user_env` decides nothing:
- * no claim carries variables.
+ * The claim's announced capabilities that decide which sessions it may bind.
+ * `user_env` decides nothing: no claim carries variables.
  */
 export function claimCapabilitiesOf(
   capabilities: WorkerCapabilities | undefined,
@@ -48,8 +47,8 @@ export function claimCapabilitiesOf(
   | "qualifiedExtensionNames"
   | "renamedExtensionPlugins"
   | "workspaceRestore"
+  | "workspaceReuse"
   | "remoteBaseRestore"
-  | "egressStartBind"
   | "sessionEnvironment"
   | "reportsRepositoryCommands"
 > {
@@ -68,7 +67,7 @@ export function claimCapabilitiesOf(
     ...on("qualifiedExtensionNames", capabilities?.qualified_extension_names),
     ...on("renamedExtensionPlugins", capabilities?.renamed_extension_plugins),
     ...on("workspaceRestore", capabilities?.workspace_restore),
+    ...on("workspaceReuse", capabilities?.workspace_reuse),
     ...on("remoteBaseRestore", capabilities?.remote_base_restore),
-    ...on("egressStartBind", capabilities?.egress_start_bind),
   };
 }

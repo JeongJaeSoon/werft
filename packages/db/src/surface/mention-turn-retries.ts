@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   type BudgetZeroReader,
   budgetReserveNotice,
   budgetZeroNotice,
@@ -39,6 +40,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { budgetZeroReader } from "../access-control/index.ts";
 import {
   countedTries,
+  createPostgresConversationRuntimeTokenStore,
   forgetUnansweredInputs,
   inputTexts,
   keepUnansweredInput,
@@ -47,6 +49,7 @@ import {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -62,7 +65,10 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
-import { channelInside } from "./slack-channel-left.ts";
+import {
+  channelInside,
+  channelReadByMembersOnly,
+} from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -150,6 +156,27 @@ const heldWithNothingOut = sql`q.state = 'leased'
         <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})`;
 
 /**
+ * Whether it is known that no runtime is there: none asked in the last minute
+ * or holds a turn. False when that cannot be read.
+ */
+async function noRuntimeThere(db: Database, at: Date): Promise<boolean> {
+  try {
+    const held = await turnsHeldByToken(db, at);
+    const rows = await createPostgresConversationRuntimeTokenStore(db).list();
+    return !rows.some(
+      (row) =>
+        row.revokedAt === null &&
+        ((held.get(row.id) ?? 0) > 0 ||
+          (row.reportedAt !== null &&
+            at.getTime() - row.reportedAt.getTime() <=
+              PERSON_TURN_RUNTIME_SEEN_MS)),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A mention turn's tries: where each stands, the lines its thread
  * is told, and the input a next try is written from, an unasked turn's too.
  * Every line goes in the turn's topic thread, with the turn's sources, so a
@@ -161,6 +188,8 @@ export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretKey,
   now?: () => Date,
+  /** For the link an admin's budget line carries; null, it goes without. */
+  consoleOrigin: string | null = null,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
   WebInputTurnRetryRequests &
@@ -322,7 +351,7 @@ export function createPostgresMentionTurnRetries(
               AND p.refused_reserve_cost_usd IS NOT NULL, false)
               AS budget_short,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
-            CASE WHEN p.refused_by = 'budget_zero'
+            CASE WHEN p.refused_by IS NOT NULL
               AND t.requester_kind = 'user'
             THEN ${budgetZeroReader(
               db,
@@ -360,10 +389,11 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            (EXISTS (SELECT 1 FROM surface_bindings b
-              WHERE b.installation_id = t.slack_installation_id
-                AND b.external_surface_id = tp.slack_channel_id
-                AND b.external_shared)
+            -- A channel not heard to be internal is one others may read.
+            (NOT ${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
               OR EXISTS (SELECT 1 FROM slack_people_kinds k
                 WHERE k.installation_id = t.slack_installation_id
                   AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
@@ -372,26 +402,13 @@ export function createPostgresMentionTurnRetries(
               OR coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}', 'member')
                 <> 'member') AS outsider,
-            -- A line everyone there reads, known to be members alone. In a
-            -- channel a sharing never heard, no list of who is in it (a void
-            -- empties the list) or a person of no kind is not that.
+            -- A line everyone there reads, known to be members alone.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND ${channelInside(
+              AND ${channelReadByMembersOnly(
                 sql`t.slack_installation_id`,
                 sql`tp.slack_channel_id`,
               )}
-              AND (tp.slack_channel_id LIKE 'D%'
-                OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
-                  WHERE mc.installation_id = t.slack_installation_id
-                    AND mc.channel_id = tp.slack_channel_id
-                    AND cardinality(mc.member_ids) > 0
-                    AND NOT EXISTS (
-                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
-                      LEFT JOIN slack_people_kinds k
-                        ON k.installation_id = mc.installation_id
-                        AND k.slack_user_id = m.id
-                      WHERE k.kind IS DISTINCT FROM 'member')))
             ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -430,12 +447,14 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
+      const budgetUrl = agentBudgetUrl(consoleOrigin, turn.agent_id);
       const zeroNotice =
         line === "budget" && turn.refused_by === "budget_zero"
           ? budgetZeroNotice(
               turn.budget_tellable && !turn.outsider
                 ? turn.budget_zero_reader
                 : null,
+              budgetUrl,
             )
           : null;
       // In a channel, that it cannot be answered, or has no budget at all, is
@@ -483,9 +502,20 @@ export function createPostgresMentionTurnRetries(
                                     turn.budget_tellable && !turn.outsider,
                                     turn.unasked_root,
                                   )
-                                : turn.unknown_price_too
-                                  ? "budgetAccountAgentAndUnknownPrice"
-                                  : "budgetAccountAgent";
+                                : !turn.budget_tellable || turn.outsider
+                                  ? "budgetUntold"
+                                  : turn.unknown_price_too
+                                    ? "budgetAccountAgentAndUnknownPrice"
+                                    : "budgetAccountAgent";
+      // A used-up budget's line in a DM is its reader's alone too; in a
+      // channel thread others read it, so it carries no link.
+      const link_url =
+        zeroNotice?.link_url ??
+        (text.startsWith("budgetAccountAgent") &&
+        turn.budget_zero_reader?.role === "admin" &&
+        turn.channel_id.startsWith("D")
+          ? budgetUrl
+          : undefined);
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -516,6 +546,7 @@ export function createPostgresMentionTurnRetries(
               lift?.liftsOn,
             ),
             locale,
+            ...(link_url === undefined ? {} : { link_url }),
           }),
           // The last line is the turn's one line, as its answer would be.
           dedupeKey:
@@ -615,7 +646,9 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    waitedPast(waitMs, limit) {
+    async waitedPast(waitMs, limit) {
+      // "I'll answer soon" is not said while no runtime is there to.
+      if (await noRuntimeThere(db, now?.() ?? new Date())) return [];
       return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, clock());
     },
 

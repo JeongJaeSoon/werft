@@ -11,7 +11,6 @@ export const commonKo = {
   "common.close": "닫기",
   "common.dismiss": "알림 닫기",
   "common.reasonMasked": "키처럼 보이는 글자는 가렸습니다.",
-  "common.privateChannelsPending": "비공개 채널 확인 중…",
   "pagination.label": "페이지 이동",
   "pagination.previous": "이전 페이지",
   "pagination.next": "다음 페이지",
@@ -51,7 +50,7 @@ export const commonKo = {
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
   "role.admin": "어드민",
-  "role.member": "멤버",
+  "role.member": "구성원",
 
   "status.loading.title": "불러오는 중입니다",
   "status.checkingLogin.title": "로그인 상태를 확인하는 중입니다",
@@ -116,7 +115,6 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "common.close": "Close",
   "common.dismiss": "Dismiss notification",
   "common.reasonMasked": "We masked text that looks like a key.",
-  "common.privateChannelsPending": "Checking private channels…",
   "pagination.label": "Pagination",
   "pagination.previous": "Previous page",
   "pagination.next": "Next page",
@@ -222,7 +220,6 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "common.close": "閉じる",
   "common.dismiss": "通知を閉じる",
   "common.reasonMasked": "キーのように見える文字は伏せました。",
-  "common.privateChannelsPending": "非公開チャンネルを確認中…",
   "pagination.label": "ページ移動",
   "pagination.previous": "前のページ",
   "pagination.next": "次のページ",

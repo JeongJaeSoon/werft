@@ -28,7 +28,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { endUnstartedAgentTurns } from "../conversations/channel-turn-stops.ts";
 import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
-import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
@@ -96,7 +95,10 @@ import {
   emergencyStopHolds,
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
-import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import {
+  createPostgresM1JudgmentStore,
+  requestReplyJudgment,
+} from "../surface/m1-judgments.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
@@ -1820,7 +1822,7 @@ export async function a2Statements(
     listedAcross = (await pending.listOpenAcross(ws, 10)).length;
   });
   const reader = createPostgresSessionReader(db);
-  const viewer = { userId: person, apiKeyId: null };
+  const viewer = { userId: person, apiKeyId: null, agentIds: [] };
   // A term that also passes as an id prefix keeps the id branch in the
   // recorded statement; the dash sits where no uuid has one before its 9th
   // character, so no other session id can match by chance.

@@ -91,7 +91,7 @@ describe("a session list row's wakeup", () => {
     const page = await reader().listSessions(
       ownerId,
       { limit: 50 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     return page.items.map((item) => ({
       id: item.id,
@@ -108,22 +108,18 @@ describe("a session list row's wakeup", () => {
     ]);
   });
 
-  test("is next with the earliest still set while its worker runs, and gone once each fired", async () => {
+  test("is next with the one set last, which took the earlier one's place, and gone once that fired", async () => {
     const s = await newPartitionedSession(db, "wakeup");
     const a = await attempt(s.sessionId, "running", "2027-01-15T07:00:00.000Z");
-    await notice(s.sessionId, a, "wakeup_set", NINE);
     await notice(s.sessionId, a, "wakeup_set", EIGHT);
+    await notice(s.sessionId, a, "wakeup_set", NINE);
 
-    expect(await listed(s.ownerId)).toEqual([
-      { id: s.sessionId, wakeup: { state: "next", at: EIGHT } },
-    ]);
-    const detail = await reader().getSession(s.ownerId, s.sessionId);
-    expect(stateAndAt(detail?.wakeup)).toEqual({ state: "next", at: EIGHT });
-
-    await notice(s.sessionId, a, "wakeup_fired", EIGHT);
     expect(await listed(s.ownerId)).toEqual([
       { id: s.sessionId, wakeup: { state: "next", at: NINE } },
     ]);
+    const detail = await reader().getSession(s.ownerId, s.sessionId);
+    expect(stateAndAt(detail?.wakeup)).toEqual({ state: "next", at: NINE });
+
     await notice(s.sessionId, a, "wakeup_fired", NINE);
     expect(await listed(s.ownerId)).toEqual([
       { id: s.sessionId, wakeup: null },
@@ -318,7 +314,7 @@ describe("when a wakeup was set and who asked", () => {
     const page = await createPostgresSessionReader(db).listSessions(
       s.ownerId,
       { limit: 50 },
-      { userId: null, apiKeyId: null },
+      { userId: null, apiKeyId: null, agentIds: [] },
     );
     expect(page.items[0]?.wakeup).toEqual(detail?.wakeup);
     return detail?.wakeup;
@@ -447,12 +443,25 @@ describe("the first turn a new worker takes after the engine set wakeups", () =>
     const { sessionId, first } = await restored();
     await notice(sessionId, first, "wakeup_set", "2027-01-15T07:30:00.000Z");
     await notice(sessionId, first, "wakeup_fired", "2027-01-15T07:30:00.000Z");
-    await notice(sessionId, first, "wakeup_set", NINE);
     await notice(sessionId, first, "wakeup_set", EIGHT);
     await notice(sessionId, first, "wakeup_dropped", EIGHT);
+    await notice(sessionId, first, "wakeup_set", NINE);
 
     expect(await delivered(await queued(sessionId, 2))).toBe(
       `${TWO}\n\nturn 2`,
+    );
+  });
+
+  test("does not call one a later one replaced a wakeup that never ran", async () => {
+    const { sessionId, first } = await restored();
+    // Told dropped for a pause that was withdrawn, so set again, then replaced.
+    await notice(sessionId, first, "wakeup_set", NINE);
+    await notice(sessionId, first, "wakeup_dropped", NINE);
+    await notice(sessionId, first, "wakeup_set", NINE);
+    await notice(sessionId, first, "wakeup_set", EIGHT);
+
+    expect(await delivered(await queued(sessionId, 2))).toBe(
+      `${ONE}\n\nturn 2`,
     );
   });
 

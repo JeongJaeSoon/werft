@@ -24,12 +24,7 @@ import type {
   UsageToolCallsResponse,
   UsageToolsResponse,
 } from "@werft-ai/contracts";
-import {
-  privateChannelsPending,
-  refetchWhilePending,
-  scopedKey,
-  teamsQuery,
-} from "@werft-ai/core";
+import { readOnceMore, scopedKey, teamsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Findings,
@@ -86,7 +81,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
 import {
@@ -431,8 +426,8 @@ function usageToolCallsQuery(
       agentId ?? null,
       sort,
     ),
-    queryFn: () =>
-      unwrap(
+    queryFn: async () => {
+      const page = (await unwrap(
         client.GET("/v1/usage/tools/{name}/calls", {
           params: {
             path: { name },
@@ -446,8 +441,14 @@ function usageToolCallsQuery(
             },
           },
         }),
-      ) as Promise<UsageToolCallsResponse>,
-    refetchInterval: refetchWhilePending(),
+      )) as UsageToolCallsResponse;
+      // An older server lists nameless rows for the sessions it hides.
+      return {
+        ...page,
+        calls: page.calls.filter((call) => call.session_id !== null),
+      };
+    },
+    refetchInterval: readOnceMore(),
     retry: false,
   });
 }
@@ -461,7 +462,7 @@ function ExecutionQueue() {
   const flow = useQuery({
     queryKey: scopedKey(client, "execution-queue"),
     queryFn: () => unwrap(client.GET("/v1/execution-queue")),
-    refetchInterval: refetchWhilePending(60_000),
+    refetchInterval: readOnceMore(60_000),
     retry: false,
   });
   if (flow.isError && isApiError(flow.error, "NOT_FOUND")) return null;
@@ -560,7 +561,7 @@ export function OperationsOverviewScreen() {
       unwrap(
         client.GET("/v1/sessions/counts"),
       ) as Promise<CountSessionsResponse>,
-    refetchInterval: refetchWhilePending(30_000),
+    refetchInterval: readOnceMore(30_000),
     retry: false,
   });
   const limits = useInstallationLimits(filters.operator);
@@ -590,7 +591,7 @@ export function OperationsOverviewScreen() {
       }
       className="flex min-w-0 flex-col gap-8"
     >
-      <PrivateChannelsPending pending={privateChannelsPending(counts.data)} />
+      <UnansweredAgentsNotice />
       <SessionCounts
         // The whole installation's for its operator; a server older than
         // those figures, or anyone else, gets the ones they can see.
@@ -1186,7 +1187,6 @@ export function OperationsToolsScreen() {
         ) : (
           <UsageToolCallsCard perDay={tools.data?.per_day} />
         )}
-        <PrivateChannelsPending pending={privateChannelsPending(calls.data)} />
         {/* No gap of its own: the picked tool keeps its space from the
             table, and its heading sticks over the table in this box. */}
         <div className="flex min-w-0 flex-col">

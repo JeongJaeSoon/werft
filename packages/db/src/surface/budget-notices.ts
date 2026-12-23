@@ -14,8 +14,9 @@ import { channelInside } from "./slack-channel-left.ts";
  * The line each agent stands at, with the home channel to tell of it: only a
  * home binding that is `ready`, live, not stopped in an emergency and not
  * known to be shared with another organization, of a live agent with its
- * identity, install and app. `key` is the one the adapter's
- * slackBudgetNoticeDedupeKey makes, spelled in SQL.
+ * identity, install and app. Not `channelInside`: a quiet home whose sharing
+ * was never heard is asked of Slack as its line goes out. `key` is the one the
+ * adapter's slackBudgetNoticeDedupeKey makes, spelled in SQL.
  */
 const tellable = () => sql`(
   SELECT al.workspace_id, a.id AS agent_id, sa.id AS slack_app_id,
@@ -64,14 +65,14 @@ export async function untoldBudgetAlerts(
 /**
  * Of the outer statement's `turns` row answered in its `session_links` thread,
  * beside the `linked_accounts` row of who asked: what they are to an agent
- * whose budget of 0 refused the turn. Null when it was refused for something
+ * whose budget refused the turn. Null when it was refused for something
  * else, and for whoever learns no reason: a guest, a person of another
  * organization, and anyone in a channel not known to be the workspace's alone.
  */
 export const budgetZeroReaderOfTurn = (
   db: Database,
 ) => sql<BudgetZeroReader | null>`(
-  CASE WHEN ${budgetRefusalOfTurn} ? 'zero'
+  CASE WHEN ${budgetRefusalOfTurn} IS NOT NULL
     AND NOT coalesce(${turnAskedByOutsider}, false)
     AND ${channelInside(
       sql`${sessionLinks.installationId}`,

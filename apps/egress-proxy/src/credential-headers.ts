@@ -166,7 +166,10 @@ export function responseHeaders(
 const MIN_STREAMED_SECRET_BYTES = 8;
 
 /** Length of the longest tail of `window` that some needle starts with. */
-function pendingPrefix(window: Buffer, needles: readonly Buffer[]): number {
+export function pendingPrefix(
+  window: Buffer,
+  needles: readonly Buffer[],
+): number {
   let longest = 0;
   for (const needle of needles) {
     const most = Math.min(needle.byteLength - 1, window.byteLength);

@@ -305,9 +305,15 @@ describe("a propose_task decision", () => {
       conversationDecisionSchema.parse({
         ...proposal,
         repository: "acme/build",
+        changes: true,
         evidence,
       }),
-    ).toEqual({ ...proposal, repository: "acme/build", evidence });
+    ).toEqual({
+      ...proposal,
+      repository: "acme/build",
+      changes: true,
+      evidence,
+    });
   });
 
   test("its evidence is places alone: a ts, never a message's text or any other key", () => {

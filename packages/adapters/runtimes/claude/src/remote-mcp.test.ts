@@ -178,10 +178,11 @@ describe("remoteMcpRelay", () => {
     expect(fake?.calls().calls).toBe(0);
   });
 
-  test("a server the egress refuses (403) lists no tools and the engine goes on; its calls are tool errors", async () => {
+  test("a server the egress refuses (403) lists no tools and the engine goes on; its calls are tool errors that say why", async () => {
+    const said = "connected tools cannot be used for now";
     const refusing = Bun.serve({
       port: 0,
-      fetch: () => new Response("refused", { status: 403 }),
+      fetch: () => new Response(`refused: ${said}\n`, { status: 403 }),
     });
     try {
       const relay = remoteMcpRelay({
@@ -195,7 +196,9 @@ describe("remoteMcpRelay", () => {
       const engine = new Client({ name: "engine", version: "1" });
       await engine.connect(engineSide);
       expect((await engine.listTools()).tools).toEqual([]);
-      expect((await engine.callTool({ name: "whoami" })).isError).toBe(true);
+      const result = await engine.callTool({ name: "whoami" });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(said);
     } finally {
       await refusing.stop(true);
     }

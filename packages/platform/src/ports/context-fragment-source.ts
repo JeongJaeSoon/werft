@@ -13,6 +13,7 @@ import type {
   SourceKey,
 } from "../conversations/index.ts";
 import type { ConversationKey } from "../conversations/ports/conversation-store.ts";
+import type { HeardChannel } from "../surface/index.ts";
 
 /**
  * A piece of context, tagged with the scope it was read under (taken from
@@ -43,13 +44,16 @@ export type ContextFragment = { scope: ScopeKey; sources: SourceKey[] } & (
       kind: "conversation_turn";
       turnId: ConversationTurnId;
       answer: string;
+      /** Slack took it: the topic's thread shows it. */
+      posted: boolean;
       endedAt: Date;
     }
   | {
       /** The agent's proposal open in the topic: what its [Start] starts. */
       kind: "open_proposal";
       proposalId: TaskProposalId;
-      draft: ConversationTaskDraft;
+      /** Null where its instructions are not told: only that one is open. */
+      draft: ConversationTaskDraft | null;
       openedAt: Date;
     }
   | {
@@ -92,6 +96,13 @@ export interface ContextFragmentSource {
     agentId: string;
     conversationId: ConversationId;
   }): Promise<ConversationKey | null>;
+  /**
+   * What the agent's live binding of the channel last heard of who shares
+   * it; null when the agent is not bound there now.
+   */
+  channelHeard(
+    channel: Extract<ConversationKey, { kind: "channel" }>,
+  ): Promise<Pick<HeardChannel, "externalShared" | "sharingObservedAt"> | null>;
   /** When an admin last deleted the conversation's records; null when never, or no such conversation. */
   recordsDeletedAt(ref: {
     workspaceId: string;

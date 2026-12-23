@@ -960,6 +960,70 @@ describe("현황", () => {
     expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
   });
 
+  // One line per install past its deadline, for admins alone, at both places.
+  const OVERDUE = `GET /v1/workspaces/${WORKSPACE_ID}/slack/overdue-purges`;
+  const overdue = () =>
+    json(200, {
+      items: [
+        {
+          installation_id: "019a0000-0000-7000-8000-0000000000d1",
+          team_id: "T0GONE",
+          agent_name: "배포 지기",
+          due_at: "2026-12-01T03:00:00.000Z",
+        },
+        {
+          installation_id: "019a0000-0000-7000-8000-0000000000d2",
+          team_id: "T0OTHER",
+          agent_name: null,
+          due_at: "2026-12-02T03:00:00.000Z",
+        },
+      ],
+    });
+  const OVERDUE_NOTES = [
+    "배포 지기 앱 · Slack 워크스페이스 T0GONE · 기한 2026년 12월 1일. Werft가 자동으로 다시 시도합니다.",
+    "Slack 워크스페이스 T0OTHER · 기한 2026년 12월 2일.",
+  ];
+
+  test("an overdue Slack deletion is one to-do per install", async () => {
+    renderAt("/", { ...routes(), [OVERDUE]: overdue });
+    const title = "Slack 기록 삭제가 기한을 지났습니다";
+    const link = "/settings/workspace/integrations/slack";
+    await waitFor(async () =>
+      expect(await todoRows()).toEqual([
+        [title, link],
+        [title, link],
+      ]),
+    );
+    const todo = await region("할 일");
+    for (const note of OVERDUE_NOTES) expect(todo.textContent).toContain(note);
+  });
+
+  test("the Slack screen keeps the same lines, with nothing to close them", async () => {
+    renderAt("/settings/workspace/integrations/slack", {
+      ...routes(),
+      [OVERDUE]: overdue,
+    });
+    const lines = await screen.findByRole("list", {
+      name: "Slack 기록 삭제가 기한을 지났습니다",
+    });
+    for (const note of OVERDUE_NOTES) expect(lines.textContent).toContain(note);
+    expect(within(lines).queryAllByRole("button")).toEqual([]);
+  });
+
+  test("a member is not told of an overdue deletion, nor asks", async () => {
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      [OVERDUE]: overdue,
+    });
+    const todo = await region("할 일");
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === "/v1/api-keys")).toBe(true),
+    );
+    expect(todo.textContent).not.toContain("T0GONE");
+    expect(api.calls.some((call) => call.path.includes("overdue"))).toBe(false);
+  });
+
   test("to-dos of one kind are one row with a link", async () => {
     renderAt("/", {
       ...routes(),
@@ -1288,6 +1352,43 @@ describe("현황", () => {
         .filter((path) => path.endsWith("/budget-limit")),
     ).toEqual([`/v1/agents/${budgetAgent}/budget-limit`]);
   });
+
+  test.each([
+    ["never used", [], 85, 1],
+    ["used too", [{ key: budgetAgent, label: "배포 지기" }], 85, 1],
+    ["never used, its budget raised since", [], 20, 0],
+  ] as const)(
+    "an agent's admin sees its own work stopped, of an agent they %s",
+    async (_what, rows, spent, times) => {
+      const { api } = renderAt("/", {
+        ...routes(),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/administered-agents": () =>
+          json(200, {
+            items: [{ id: budgetAgent, name: "배포 지기", via: "user" }],
+          }),
+        "GET /v1/limits": forbidden,
+        "GET /v1/usage/breakdown": () => json(200, breakdown([...rows])),
+        "GET /v1/agent-budget-alerts": budgetAlerts(80),
+        [`GET /v1/agents/${budgetAgent}/budget-limit`]: budget(spent, false),
+      });
+      const todo = await region("할 일");
+      await waitFor(() =>
+        expect(
+          api.calls.filter((call) => call.path.endsWith("/budget-limit")),
+        ).toHaveLength(1),
+      );
+      await Bun.sleep(50);
+      expect(
+        within(todo).queryAllByText(
+          `배포 지기가 이번 달 예산의 ${spent}%를 써서 스스로 하는 일이 멈췄습니다`,
+        ),
+      ).toHaveLength(times);
+      expect(
+        within(todo).queryAllByRole("link", { name: "예산 보기" }),
+      ).toHaveLength(times);
+    },
+  );
 
   test("an admin asks no budget for spend no agent made", async () => {
     const { api } = renderAt("/", {

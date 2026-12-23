@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
   budgetReserveNotice,
@@ -229,12 +230,13 @@ function budgetRefusalText(
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
   /** Who reads a refusal over no budget; null outside the workspace. */
   zeroReader: BudgetZeroReader | null,
-  /** Whether the thread may be told that too little is left. */
+  /** Whether the thread may be told why the budget refused. */
   tellable: boolean,
 ): string {
   if (refusal.zero) {
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
+  if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
   return costUsdSchema.safeParse(refusal.reserveCost).success
     ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
     : inBudgetTimeZone(
@@ -342,6 +344,7 @@ export function createOutboxSlackNoticeSink(
           locale,
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
+          ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },
         dedupeKey: notice.unlessThreadLine
           ? slackThreadNoticeDedupeKey(notice.onceKey)
@@ -712,6 +715,18 @@ export async function enqueueSlackTurnAnswers(deps: {
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             })
           : null;
+    // A workspace admin reading a budget line no one else does is given the
+    // page that sets the budget, in place of the session's link.
+    const budgetUrl =
+      refusal != null &&
+      turn.budgetZeroReader?.role === "admin" &&
+      (alone !== null || turn.channelId.startsWith("D")) &&
+      (refusal.zero === true ||
+        (turn.budgetTellable === true &&
+          refusal.owner === "agent" &&
+          !costUsdSchema.safeParse(refusal.reserveCost).success))
+        ? agentBudgetUrl(deps.consoleOrigin, turn.agentId)
+        : undefined;
     const answer =
       turn.state === "completed" ? finalReplyText(turn.events) : "";
     const text =
@@ -743,7 +758,9 @@ export async function enqueueSlackTurnAnswers(deps: {
                     : turn.terminalReason === TURN_STALLED_REASON
                       ? SLACK_NOTICE_MESSAGES[locale].turnStalled
                       : SLACK_NOTICE_MESSAGES[locale].failed;
-    // Said once, under the turn's own answer in the thread.
+    // Said once: in a channel to the person who asked alone, and of a turn
+    // no one asked for only in the session's record; in a direct message,
+    // where no one else reads, under the turn's own answer.
     const skipped =
       turn.workspaceToolsSkipped == null ||
       card !== null ||
@@ -751,12 +768,19 @@ export async function enqueueSlackTurnAnswers(deps: {
       alone !== null
         ? null
         : SLACK_NOTICE_MESSAGES[locale][
-            turn.workspaceToolsSkipped === "requester"
-              ? "workspaceToolsRequester"
-              : turn.workspaceToolsSkipped === "unconfirmed"
-                ? "workspaceToolsUnconfirmed"
-                : "workspaceToolsSharedChannel"
+            (
+              {
+                shared_channel: "workspaceToolsSharedChannel",
+                requester: "workspaceToolsRequester",
+                unconfirmed: "workspaceToolsUnconfirmed",
+                earlier_requester: "workspaceToolsEarlierRequester",
+              } as const
+            )[turn.workspaceToolsSkipped]
           ];
+    const githubRefused =
+      turn.githubRefused !== true || card !== null || retrying || alone !== null
+        ? null
+        : SLACK_NOTICE_MESSAGES[locale].githubRefused;
     const denied =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
@@ -767,27 +791,36 @@ export async function enqueueSlackTurnAnswers(deps: {
               turn.egressDenied,
               agentAccessUrl(deps.consoleOrigin, turn.agentId),
             );
-    const below = [skipped, denied].filter((line) => line !== null);
-    await deps.outbox.enqueue({
+    const direct = turn.channelId.startsWith("D");
+    const unused = [skipped, githubRefused].filter((line) => line !== null);
+    const below = [...(direct ? unused : []), denied].filter(
+      (line) => line !== null,
+    );
+    const place = {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
       appId: turn.slackAppId,
       installationId: turn.installationId,
+      channelId: turn.channelId,
+      threadTs: turn.threadTs,
+      sessionId: turn.sessionId,
+      sessionLinkId: turn.sessionLinkId,
+    };
+    await deps.outbox.enqueue({
+      ...place,
       kind:
         turn.state === "completed"
           ? "reply"
           : alone === null
             ? "failure_notice"
             : "notice",
-      channelId: turn.channelId,
-      threadTs: turn.threadTs,
       surfaceUserId: alone,
-      sessionId: turn.sessionId,
-      sessionLinkId: turn.sessionLinkId,
       body: {
         text: [text, ...below].join("\n\n"),
+        ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
+        ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
         ...(card === null ? {} : { blocks: card.blocks }),
         ...(retrying ? { progress_only: true as const } : {}),
         // Nothing is asked of whoever asked while the turn runs again.
@@ -807,6 +840,15 @@ export async function enqueueSlackTurnAnswers(deps: {
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
+    if (unused.length > 0 && !direct && turn.requesterSlackUserId !== null) {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "notice",
+        surfaceUserId: turn.requesterSlackUserId,
+        body: { text: unused.join("\n\n"), locale },
+        dedupeKey: `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`,
+      });
+    }
   }
   return turns.length;
 }

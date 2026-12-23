@@ -57,6 +57,50 @@ This command restores PostgreSQL and the object store into a throwaway project a
 
 The migration list recorded in the backup must match the current checkout exactly; older backups or backups with unknown migrations exit with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, restore and verify there, and run migrations as a separate step.
 
+<a id="백업-뒤에-지운-내용" />
+#### Content deleted since the backup
+
+Deleting any of the following leaves a record under `deletions/` in the checkpoint bucket. When the API starts, it reads these records before it takes requests and deletes again whatever a restored database brought back.
+
+- Agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기))
+- Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
+- Messages deleted in Slack, if Werft held anything of them
+- [Conversation records an admin deleted](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
+- [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
+
+A record holds ids, revision numbers, the location of a Slack message, and times. It holds no title, no path, no text, and not who deleted it. When the API deletes agent memory again, the audit log gets one line per file, with the time of the first deletion in its receipt. Who deleted it shows as "Unknown".
+
+If the object store refuses the record, nothing is deleted. If it does not answer within 4 seconds, Werft cannot tell whether the record was stored, so it does not delete right away and says that it could not confirm the deletion. If the record was stored, the API deletes the content when it next starts. To delete it right away, delete it again. Cleanup jobs wait for their next run, so while the object store is down, content stays past its retention. A message deleted in Slack and the removal of a Slack app do not wait: they take effect right away, and the reconciler retries their records on every pass.
+
+Before you restore, check the following.
+
+- **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.
+- **If the original database is still up, make sure no record is waiting to be written.** `SELECT count(*) FROM pending_deletion_records;` must return `0`. If it does not, bring the object store back and wait until the reconciler has written them all.
+- **Then stop the original installation's API, workers, and cleanup jobs.** Whatever the original deletes after the restore has read the records is not copied.
+- **If the original bucket is lost**, pass `--allow-missing-deletions` to restore without the records. Content deleted since the backup may come back.
+- **An installation with the object store off** (`CHECKPOINT_OBJECT_STORE=disabled`) keeps no records. Content deleted since the backup comes back with a restore, and the API logs a warning at every start.
+
+Sessions that had a cleanup notice or were hidden when the backup was taken show again after a restore. If they are still due for cleanup, it starts over from the `7`-day notice.
+
+Content without a record can come back: whatever a release without this feature deleted, and a message that Werft no longer held when it was deleted in Slack but that the backup has. Werft removes such a message again by its own retention.
+
+If an app was removed and then installed again, a restore from a backup made before the removal, or while the app was removed, starts with that app disconnected. Install it again right after the restore. Once its cleanup day passes, the app's conversation records are deleted, and that day can be only hours after the restore. With a backup made while the app was removed, keep the `reconciler` stopped, start the API, and install the app again before you start the `reconciler`. An app removed under a release without these records comes back connected instead. Delete such an app in the console again.
+
+**If you restored with an older release's checkout**, copy the original's deletion records to the new store yourself before you start the API. A release whose `scripts/restore.sh --help` does not list `--allow-missing-deletions` does not copy them. After the restore and its verification, run the following from the checkout of the release you are upgrading to. Set `AWS_REGION` and credentials that can read and write both buckets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in the environment first.
+
+```bash
+# On AWS S3, leave AWS_ENDPOINT_URL out of both commands
+records="$(mktemp -d)"
+AWS_ENDPOINT_URL=http://127.0.0.1:<original-localstack-port> S3_BUCKET=<original-bucket> \
+  bun run scripts/lib/object-store-cli.ts download "$records" deletions/
+AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored-bucket> \
+  bun run scripts/lib/object-store-cli.ts upload "$records"
+```
+
+The commands print how many records they downloaded and uploaded. When the two numbers match, run the migrations and start the API.
+
+Revoking an API key, removing a member, and deleting a connection leave no record. If they happened after the backup, a restore returns them to their state at the time of the backup and they can be used again. Check them after the restore, and revoke, remove, or delete them again where needed.
+
 ### 3. Checkpoint GC
 
 On single-server installations, the `maintenance` service runs checkpoint GC followed by session archive once a week (fixed at every 604800 seconds). Review targets with a dry-run before the first automatic run and on a weekly schedule that does not overlap backups.
@@ -84,6 +128,7 @@ To keep scheduled runs in dry-run mode as well, turn on "Checkpoint cleanup dry 
 ## Troubleshooting
 
 - **Drill stops immediately**: The target bucket is the production bucket or is not empty (contains versions or delete markers). Create a new empty bucket.
+- **`the deletion records of the original bucket … could not be read`**: The original bucket could not be read, or it lacks a record the backup has. Check the original's address and credentials. Use `--allow-missing-deletions` only when the original cannot be recovered ([Content deleted since the backup](#백업-뒤에-지운-내용)).
 - **Version deletion fails**: If legal hold or retention blocks deletion, do not remove protections blindly; inspect the target bucket and retention contract first. Drill output is saved under `restore-drills/` and history.
 
 <a id="되돌리기" />
@@ -110,7 +155,9 @@ Kubernetes installations use AWS managed features and chart CronJobs instead of 
 | Permanent session purge | Chart `sessionPurge.schedule` CronJob (default `0 6 * * *`) |
 
 - **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold so overwrites or deletes keep the version intact. Restores point to existing versions in the same bucket rather than copying the bucket, so do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) exist only as those objects; restoring the database without the bucket makes those events unreadable.
-- **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC. For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable.
+- **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC. For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable. Set no transition on `deletions/` either. If company policy requires an expiration, make it longer than the retention of your oldest backup or snapshot. Content whose record expired sooner comes back when that backup is restored.
+- **Deleted content**: The bucket stays the same, so there are no records to copy. If the original database is still up, first make sure [no record is waiting to be written](#백업-뒤에-지운-내용). Then restore RDS to the earlier point and restart the API. At start it deletes again what the records under `deletions/` name. Restart every API pod that was running before the database was restored.
+- **Sessions with a cleanup notice**: If the restored point is more than a day old, the reconciler takes back cleanup notices, shows hidden sessions again, and starts over from the `7`-day notice. If it is less than a day old, the notices and restore windows continue as they were at that point.
 - **Separating snapshots from GC and purge schedules**: Because RDS snapshots capture pointers from that point in time, align snapshot retention with the GC cadence. Also keep `sessionPurge.schedule` out of backup and snapshot windows: the job deletes objects before database rows, so an overlapping backup can fail when reading missing objects. Restores skip sessions being purged or past their recovery window, report the count, and let the next job finish cleanup.
 
 <a id="다음에-읽을-곳" />

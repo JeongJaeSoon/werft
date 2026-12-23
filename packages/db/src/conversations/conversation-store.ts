@@ -26,6 +26,30 @@ import { dropUnlistenedBuffer, lockAgentsForTally } from "./judgment-buffer.ts";
 
 type ConversationRow = typeof conversations.$inferSelect;
 
+export async function markConversationRecordsDeleted(
+  tx: Database,
+  conversationId: string,
+  adminId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversations
+    SET records_deleted_at = now(), records_deleted_by_user_id = ${adminId}::uuid
+    WHERE id = ${conversationId}::uuid`);
+}
+
+/** For a recorded deletion made again; a later one keeps its time and person. */
+export async function markConversationRecordsDeletedAgain(
+  tx: Database,
+  conversationId: string,
+  at: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversations
+    SET records_deleted_at = ${at}::timestamptz, records_deleted_by_user_id = NULL
+    WHERE id = ${conversationId}::uuid
+      AND (records_deleted_at IS NULL OR records_deleted_at < ${at}::timestamptz)`);
+}
+
 // Postgres takes a uuid in either case and hands it back in lower case, so
 // ids are compared in lower case.
 function lowerIds(key: ConversationKey): ConversationKey {

@@ -4,15 +4,16 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// The line a thread's answer carries when the turn left the workspace's MCP
-// servers unused for where it ran or who asked: read from the egress's
-// refusal receipts of that turn.
+// Why a turn left the workspace's MCP servers unused, for where it ran or who
+// asked: read from the egress's refusal receipts of that turn, for its thread
+// and for its session's record.
 
 const WORKSPACE = "00000000-0000-4000-8000-0000000000b1";
 const OTHER_WORKSPACE = "00000000-0000-4000-8000-0000000000b2";
@@ -33,6 +34,10 @@ type Scene = {
   afterEnd?: boolean;
   /** A second refusal of the turn, with this reason. */
   alsoRefused?: string;
+  /** The server the first refusal's receipt names. */
+  server?: string;
+  /** The first refusal says it was for who asked. */
+  forRequester?: boolean;
 };
 
 const member = { method: "slack_link", slack_user_kind: "member" };
@@ -70,6 +75,15 @@ const SCENES: Record<string, Scene> = {
     refused: "mcp_place_external",
     noTurn: true,
   },
+  "a member's turn in work another person took part in": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+  },
+  "a guest's own turn in work another person took part in": {
+    requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+    refused: "mcp_place_external",
+    alsoRefused: "attempt_outside_requester",
+  },
   "another attempt's refusal naming no turn": {
     requesterAuth: member,
     refused: "mcp_place_external",
@@ -91,6 +105,54 @@ const SCENES: Record<string, Scene> = {
     requesterAuth: member,
     refused: "mcp_place_external",
     otherOwner: true,
+  },
+  "a guest's turn refused a GitHub tool": {
+    requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+    refused: "mcp_place_external",
+    server: "github",
+  },
+  "a member's turn refused one for an earlier turn, and a connected tool": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    server: "github",
+    alsoRefused: "attempt_outside_requester",
+  },
+  "another turn's refused GitHub tool": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    server: "github",
+    otherTurn: true,
+  },
+  "a GitHub tool refused before a turn": {
+    requesterAuth: member,
+    refused: "attempt_no_turn",
+    server: "github",
+  },
+  "a turn whose requester was not confirmed, refused a GitHub tool": {
+    requesterAuth: { method: "slack_link" },
+    refused: "mcp_place_unconfirmed",
+    server: "github",
+  },
+  "a GitHub tool refused long after the turn ended": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    server: "github",
+    afterEnd: true,
+  },
+  "a turn asked in the console, refused for who asked": {
+    requesterAuth: { method: "web_session" },
+    refused: "mcp_place_external",
+    forRequester: true,
+  },
+  "a turn asked in the console, refused for its channel": {
+    requesterAuth: { method: "web_session" },
+    refused: "mcp_place_external",
+  },
+  "a member's turn refused for its channel, and for who asked before": {
+    requesterAuth: member,
+    refused: "attempt_outside_requester",
+    forRequester: true,
+    alsoRefused: "mcp_place_external",
   },
 };
 
@@ -145,7 +207,10 @@ beforeAll(async () => {
       VALUES (${sessionId}::uuid, 1, 'turn 1', 'completed', 'att-1', now(),
         now(), ${JSON.stringify(scene.requesterAuth ?? null)}::jsonb,
         now() - interval '1 minute')`);
-    for (const reason of [scene.refused, scene.alsoRefused]) {
+    for (const [reason, server, forRequester] of [
+      [scene.refused, scene.server ?? "docs", scene.forRequester],
+      [scene.alsoRefused, "docs", undefined],
+    ] as const) {
       if (reason === undefined) continue;
       await db.execute(sql`
         INSERT INTO receipts (id, owner_id, operation, target_ref, status,
@@ -159,42 +224,98 @@ beforeAll(async () => {
           })}::jsonb, 'failed',
           ${JSON.stringify({
             reason,
+            server_id: server,
             attempt_id: scene.otherAttempt ? "att-0" : "att-1",
+            for_requester: forRequester,
           })}::jsonb,
           '{"code":"CREDENTIAL_UNBOUND"}'::jsonb,
-          now() + ${scene.afterEnd ? "1 minute" : "-30 seconds"}::interval)`);
+          now() + ${scene.afterEnd ? "2 minutes" : "-30 seconds"}::interval)`);
     }
   }
 }, 60_000);
 
 afterAll(() => client.close());
 
-test("a turn's answer says why it left the workspace's MCP servers unused: the place, or who asked", async () => {
+test("the turns told of a GitHub tool they were refused", async () => {
   const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
-  const said = Object.fromEntries(
-    [...sessionOf].map(([name, sessionId]) => [
-      name,
-      rows
-        .filter((row) => row.sessionId === sessionId)
-        .map((row) => row.workspaceToolsSkipped ?? null),
-    ]),
-  );
-  expect(said).toEqual({
-    "no refusal": [null],
-    "a shared channel": ["shared_channel"],
-    "a guest asked": ["requester"],
-    "a push decision following a person of another organization": ["requester"],
-    "unconfirmed only": ["unconfirmed"],
-    "a member's turn bundling a post whose author Slack did not tell about": [
-      "unconfirmed",
-    ],
-    "unconfirmed, then shared": ["shared_channel"],
-    "a channel shared from the start, refused as the worker started": [
-      "shared_channel",
-    ],
-    "another attempt's refusal naming no turn": [null],
-    "a refusal naming no turn after the turn ended": [null],
-    "another turn's refusal": [null],
-    "another workspace's receipt": [null],
-  });
+  expect(
+    [...sessionOf].flatMap(([name, sessionId]) =>
+      rows.some(
+        (row) => row.sessionId === sessionId && row.githubRefused === true,
+      )
+        ? [name]
+        : [],
+    ),
+  ).toEqual([
+    "a guest's turn refused a GitHub tool",
+    "a member's turn refused one for an earlier turn, and a connected tool",
+    "a turn whose requester was not confirmed, refused a GitHub tool",
+  ]);
 });
+
+const reader = () => createPostgresSessionReader(db);
+type Read = (sessionId: string) => Promise<(string | null)[]>;
+const READS: Record<string, Read> = {
+  "its answer in Slack": async (sessionId) =>
+    (await createPostgresSlackOutboxStore(db).unansweredTurns(100))
+      .filter((row) => row.sessionId === sessionId)
+      .map((row) => row.workspaceToolsSkipped ?? null),
+  "the session's list of turns": async (sessionId) =>
+    (
+      (await reader().listTurns(WORKSPACE, sessionId, { limit: 10 }))?.items ??
+      []
+    ).map((turn) => turn.workspace_tools_skipped ?? null),
+  "the turn read alone": async (sessionId) => {
+    const turn = await reader().getTurn(WORKSPACE, sessionId, "1");
+    return [turn?.workspace_tools_skipped ?? null];
+  },
+};
+
+test.each(Object.keys(READS))(
+  "%s says why a turn left the workspace's MCP servers unused: the place, or who asked",
+  async (read) => {
+    const said: Record<string, unknown> = {};
+    for (const [name, sessionId] of sessionOf) {
+      said[name] = await READS[read]?.(sessionId);
+    }
+    expect(said).toEqual({
+      "no refusal": [null],
+      "a shared channel": ["shared_channel"],
+      "a guest asked": ["requester"],
+      "a push decision following a person of another organization": [
+        "requester",
+      ],
+      "unconfirmed only": ["unconfirmed"],
+      "a member's turn bundling a post whose author Slack did not tell about": [
+        "unconfirmed",
+      ],
+      "unconfirmed, then shared": ["shared_channel"],
+      "a channel shared from the start, refused as the worker started": [
+        "shared_channel",
+      ],
+      "a member's turn in work another person took part in": [
+        "earlier_requester",
+      ],
+      "a guest's own turn in work another person took part in": ["requester"],
+      "another attempt's refusal naming no turn": [null],
+      "a refusal naming no turn after the turn ended": [null],
+      "another turn's refusal": [null],
+      "another workspace's receipt": [null],
+      "a guest's turn refused a GitHub tool": [null],
+      "a member's turn refused one for an earlier turn, and a connected tool": [
+        "earlier_requester",
+      ],
+      "another turn's refused GitHub tool": [null],
+      "a GitHub tool refused before a turn": [null],
+      "a turn whose requester was not confirmed, refused a GitHub tool": [null],
+      "a GitHub tool refused long after the turn ended": [null],
+      "a turn asked in the console, refused for who asked": ["requester"],
+      "a turn asked in the console, refused for its channel": [
+        "shared_channel",
+      ],
+      "a member's turn refused for its channel, and for who asked before": [
+        "shared_channel",
+      ],
+    });
+  },
+);

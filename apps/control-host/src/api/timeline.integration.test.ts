@@ -16,6 +16,7 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
+  createPostgresSessionShareStore,
   createPostgresTimelineStore,
   memberships,
   sessions,
@@ -83,6 +84,7 @@ integration("the home timeline on PostgreSQL", () => {
       authorization: createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
+        sessions: createPostgresSessionShareStore(db),
         decisions: createPostgresDecisionLog(db),
       }),
       store: createPostgresTimelineStore(db),

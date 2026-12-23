@@ -26,6 +26,7 @@ import {
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
+import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // The places an item of each kind is found in.
@@ -279,10 +280,19 @@ export function createPostgresLookAroundProposals(
           target_key: LookAroundTargetKey;
           state: TaskProposalState;
           expires_at: Date | string;
+          started_at: Date | string | null;
+          open_work: boolean;
           now: Date | string;
         }>(
+          // A press whose task never opened started nothing.
           await tx.execute(sql`
-            SELECT p.target_key, p.state, p.expires_at, n.now
+            SELECT p.target_key, p.state, p.expires_at,
+              CASE WHEN p.started_session_id IS NOT NULL
+                THEN p.started_at END AS started_at,
+              p.started_session_id IS NOT NULL
+                AND ${closedTaskReasonOf(sql`p.started_session_id`)} IS NULL
+                AS open_work,
+              n.now
             FROM (SELECT now() AS now) n
             LEFT JOIN task_proposals p
               ON p.workspace_id = ${run.workspaceId}::uuid
@@ -303,10 +313,16 @@ export function createPostgresLookAroundProposals(
                     target: row.target_key,
                     state: row.state,
                     expiresAt: new Date(row.expires_at).getTime(),
+                    startedAt:
+                      row.started_at === null
+                        ? null
+                        : new Date(row.started_at).getTime(),
                   },
                 ],
           ),
-          openWork: [],
+          openWork: rows
+            .filter((row) => row.open_work)
+            .map((row) => ({ target: row.target_key })),
         });
         if (reason !== null) return { outcome: "skipped", reason };
         const [opened] = rowsOf<{ expires_at: Date | string }>(
@@ -352,6 +368,10 @@ export const lookAroundPlace = sql`(
   JOIN conversations c ON c.agent_id = p.agent_id
     AND c.team_id = i.team_id AND c.channel_id = r.channel_id
   WHERE rr.id = p.routine_run_id)`;
+
+/** What the channel reads of a look-around's draft: never how its task ends. */
+export const offered = (draft: ConversationTaskDraft) =>
+  draft.offer ?? draft.goal;
 
 /**
  * A look-around proposal as a press of its card's [Start] reads it. Null
@@ -415,6 +435,7 @@ export async function lookAroundStartable(
       withdrawnReason: row.withdrawn_reason,
     },
     draft: row.draft,
+    offered: offered(row.draft),
     state: row.state,
     startedByUserId: row.started_by_user_id,
     startedSessionId: row.started_session_id,

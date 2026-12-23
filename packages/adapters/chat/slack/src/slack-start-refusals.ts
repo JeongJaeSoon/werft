@@ -1,5 +1,7 @@
 import {
+  agentBudgetUrl,
   budgetZeroNotice,
+  callerLimitedMessage,
   type SlackNotice,
   type SlackUserKind,
 } from "@werft-ai/contracts";
@@ -38,21 +40,20 @@ export function githubConnectNotice(
   };
 }
 
-const CALLER_LIMITED_NOTICE = {
-  repository: "callerLimitedRepository",
-  credential: "callerLimitedCredential",
-  mcp_server: "callerLimitedMcpServer",
-  tool: "callerLimitedTool",
-} as const;
-
 /** What a refusal over the caller's own limits says, by what it was about. */
 export function callerLimitedNotice(details: unknown): SlackNotice {
-  const dimension = (details as { dimension?: unknown } | null)?.dimension;
+  return { message: callerLimitedMessage(details) };
+}
+
+/** A release that cannot be read is told apart from a model connection off. */
+export function releaseNotice(details: unknown): SlackNotice {
+  const reason = (details as { reason_code?: unknown } | undefined)
+    ?.reason_code;
   return {
     message:
-      typeof dimension === "string" && dimension in CALLER_LIMITED_NOTICE
-        ? CALLER_LIMITED_NOTICE[dimension as keyof typeof CALLER_LIMITED_NOTICE]
-        : "callerLimitedTool",
+      reason === "release_unreadable"
+        ? "releaseUnreadable"
+        : "releaseUnavailable",
   };
 }
 
@@ -65,6 +66,7 @@ export async function budgetZeroNoticeTo(
   deps: {
     bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
     agentDetails: Pick<AgentStore, "budgetZeroReader">;
+    consoleOrigin?: string | null;
   },
   agent: { workspaceId: string; agentId: string; installationId: string },
   asked: {
@@ -91,5 +93,6 @@ export async function budgetZeroNoticeTo(
       agent.agentId,
       asked.userId,
     ),
+    agentBudgetUrl(deps.consoleOrigin ?? null, agent.agentId),
   );
 }

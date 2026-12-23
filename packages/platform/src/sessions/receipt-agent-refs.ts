@@ -91,7 +91,10 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     set_agent_pull_request_settings: { ...ON_AGENT, agents: ["agent_id"] },
     // The target is the workspace; the agent is named in the result.
     set_agent_api_connection: { agents: ["agent_id"] },
-    set_api_connection_key: { agents: ["subject.agent_id"] },
+    create_api_connection: { agents: ["agent_id"] },
+    // Receipts of earlier releases name the agent under `subject`.
+    set_api_connection_key: { agents: ["agent_id", "subject.agent_id"] },
+    delete_api_connection: { agents: ["agent_id"] },
     set_slack_allowed_bots: { target: "agent", agents: ["agent_id"] },
     // The conversation call's agent, null for a session's call.
     resolve_unknown_budget: { agents: ["agent_id"] },
@@ -142,6 +145,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     purge_memory_file: { target: "agent" },
     release_memory_file: { target: "agent" },
     erase_memory_revision: { target: "agent" },
+    delete_memory_again: { target: "agent" },
     // An extension on one agent (the bundle's own receipts carry no agent).
     attach_extension: { target: "agent" },
     detach_extension: { target: "agent" },

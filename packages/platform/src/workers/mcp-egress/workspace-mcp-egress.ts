@@ -8,6 +8,10 @@ import {
   type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
+import {
+  attemptRequesterRefusal,
+  refusedCallActor,
+} from "../attempt-requesters.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
@@ -59,6 +63,10 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "Workspace MCP servers are not called where another organization or a guest takes part: a channel shared with another organization, or a turn a Slack guest asked for",
   mcp_place_unconfirmed:
     "Workspace MCP servers are not called until Slack says whether the session's channel is shared with another organization, or who asked for the turn",
+  attempt_outside_requester:
+    "Workspace MCP servers are not called for now: a guest, or someone who could not be confirmed, took part in this work",
+  attempt_no_turn:
+    "Workspace MCP servers' tools are not called before the session's worker has taken a turn",
   address_not_allowed:
     "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
 };
@@ -117,6 +125,7 @@ export function createWorkspaceMcpEgress(deps: {
 
     const refuse = async (
       why: WorkspaceMcpRefusalReason,
+      forRequester = false,
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
       const generation = state.connection?.generation ?? null;
@@ -131,7 +140,9 @@ export function createWorkspaceMcpEgress(deps: {
           status,
         ]),
       );
-      return recordAndRefuse<WorkspaceMcpRefusalRecord["result"]>(
+      const refused = await recordAndRefuse<
+        WorkspaceMcpRefusalRecord["result"]
+      >(
         store,
         {
           id: receiptId,
@@ -140,7 +151,7 @@ export function createWorkspaceMcpEgress(deps: {
           sessionId: fenced.sessionId,
           turnId: state.turnId,
           status,
-          actor: state.actor,
+          actor: refusedCallActor(why, state.actor),
           result: {
             attempt_id: fenced.attemptId,
             agent_id: state.agentId,
@@ -149,30 +160,28 @@ export function createWorkspaceMcpEgress(deps: {
             workspace_server_id: state.serverId,
             connection_generation: generation,
             reason: why,
+            ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,
           },
           message: REFUSAL_MESSAGES[why],
         },
         deps,
       );
+      // The one the agent is told of: it can call again later.
+      return refused.kind === "refused" && why === "attempt_outside_requester"
+        ? { ...refused, reasonCode: why }
+        : refused;
     };
 
     // Before anything of the server is read: no exchange at all where another
-    // organization or a guest takes part, or where that is not known.
-    if (
-      state.place === "external" ||
-      state.requesterSlackKind === "guest" ||
-      state.requesterSlackKind === "external"
-    ) {
-      return refuse("mcp_place_external");
-    }
-    if (
-      state.place === "unconfirmed" ||
-      state.place === "stale" ||
-      state.requesterSlackKind === "unknown"
-    ) {
-      return refuse("mcp_place_unconfirmed");
-    }
+    // organization or a guest takes part, or where that is not known. Before
+    // the first turn the engine only connects and lists what it may call.
+    if (state.place === "external") return refuse("mcp_place_external");
+    const forRequesters = attemptRequesterRefusal(state, {
+      connecting: request.rpc.method !== "tools/call",
+    });
+    if (forRequesters !== null) return refuse(forRequesters, true);
+    if (state.place !== "internal") return refuse("mcp_place_unconfirmed");
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }

@@ -20,10 +20,12 @@ export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
+export * from "./slack-guard-source.ts";
 export * from "./slack-inbox.ts";
 export * from "./slack-install-service.ts";
 export * from "./slack-interactions.ts";
 export * from "./slack-link-app-service.ts";
+export * from "./slack-linked-kinds.ts";
 export type {
   ListenChanger,
   ListenPress,

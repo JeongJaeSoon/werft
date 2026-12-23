@@ -253,17 +253,47 @@ describe("down.sh", () => {
   });
 });
 
-test("measure.sh finds the Pod and the pins it takes from deploy/kata-check", () => {
+test("measure.sh finds its Pod and the pins it takes from deploy/kata-check", () => {
   const script = readFileSync(join(dir, "measure.sh"), "utf8");
   const names = [...script.matchAll(/\$\(pin (\w+)\)/g)].map((m) => m[1]);
   expect(names.length).toBe(4);
-  const kata = join(dir, "../kata-check");
-  const pins = readFileSync(join(kata, "run.sh"), "utf8");
+  const pins = readFileSync(join(dir, "../kata-check/run.sh"), "utf8");
   for (const name of names) {
     expect(pins).toMatch(new RegExp(`^${name}="[^"]+"$`, "m"));
   }
-  const pod = Bun.YAML.parse(readFileSync(join(kata, "pod.yaml"), "utf8")) as {
+  expect(script).toContain('"$HERE/session.yaml"');
+  const pod = Bun.YAML.parse(
+    readFileSync(join(dir, "session.yaml"), "utf8"),
+  ) as {
     spec: { containers: { name: string }[] };
   };
   expect(pod.spec.containers.map((c) => c.name)).toEqual(["worker", "docker"]);
+});
+
+describe("session.yaml", () => {
+  const pod = Bun.YAML.parse(
+    readFileSync(join(dir, "session.yaml"), "utf8"),
+  ) as {
+    spec: Record<string, unknown> & {
+      containers: { securityContext?: { privileged?: boolean } }[];
+      volumes?: Record<string, unknown>[];
+    };
+  };
+
+  test("has no privileged container and no host namespace", () => {
+    for (const c of pod.spec.containers) {
+      expect(c.securityContext?.privileged).not.toBe(true);
+    }
+    for (const key of ["hostNetwork", "hostPID", "hostIPC"]) {
+      expect(pod.spec[key]).toBeUndefined();
+    }
+  });
+
+  test("mounts no host path", () => {
+    const volumes = pod.spec.volumes ?? [];
+    expect(volumes.length).toBeGreaterThan(0);
+    for (const volume of volumes) {
+      expect(volume.hostPath).toBeUndefined();
+    }
+  });
 });

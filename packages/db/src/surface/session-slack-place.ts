@@ -2,14 +2,14 @@ import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, surfaceBindings } from "../schema.ts";
+import { sessionLinks, surfaceBindings, turns } from "../schema.ts";
 import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import { channelReadByMembersOnly } from "./slack-channel-left.ts";
 
 // Whether someone outside the company may read the outer statement's
 // `session_links` thread answering its `turns` row: a guest or a person of
-// another organization asked, or its channel is shared, of unknown kind or
-// sharing, or has a member the cache already names as one. No Slack read: a
-// guest the cache does not know yet goes unseen.
+// another organization asked, or its channel is of unknown kind, or not every
+// reader of it is known to be a member. No Slack read.
 const readOutside = sql`(
   coalesce(${turnAskedByOutsider}, false)
   OR NOT EXISTS (
@@ -19,15 +19,26 @@ const readOutside = sql`(
         OR (sb.surface_kind IS NOT NULL
           AND NOT sb.external_shared
           AND sb.external_shared_at IS NOT NULL)))
-  OR EXISTS (
-    SELECT 1 FROM slack_channel_member_cache mc
-    JOIN slack_people_kinds pk
-      ON pk.installation_id = mc.installation_id
-      AND pk.slack_user_id = ANY(mc.member_ids)
-    WHERE mc.installation_id = ${sessionLinks.installationId}
-      AND mc.channel_id = ${sessionLinks.channelId}
-      AND pk.kind IN ('guest', 'external'))
+  OR NOT ${channelReadByMembersOnly(
+    sql`${sessionLinks.installationId}`,
+    sql`${sessionLinks.channelId}`,
+  )}
 )`;
+
+/** Whether a person's name may be said in link `linkId`'s thread. */
+export async function companyOnlyThread(
+  tx: Database,
+  linkId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({
+      only: sql<boolean | null>`bool_and(NOT ${readOutside})`,
+    })
+    .from(sessionLinks)
+    .innerJoin(turns, eq(turns.sessionId, sessionLinks.sessionId))
+    .where(eq(sessionLinks.id, linkId));
+  return row?.only === true;
+}
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused

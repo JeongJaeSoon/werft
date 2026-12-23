@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   BEFORE_INPUT_TURN_REASONS,
@@ -6,9 +7,11 @@ import {
   isRecord,
 } from "@werft-ai/contracts";
 import {
+  apiConnectionStandIn,
   createWerftMcpServer,
   environmentStopped,
   repositoryCommandsPart,
+  SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { testDatabaseUrl, withTempDatabase } from "@werft-ai/testkit/postgres";
@@ -31,6 +34,7 @@ import {
   finishRepositoryCommands,
   finishTurnRepositoryCommands,
   repositoryTurnInstructions,
+  sessionStartCommands,
 } from "./repository-commands.ts";
 
 let client: PGlite;
@@ -149,9 +153,34 @@ afterEach(async () => {
   await client.close();
 });
 
+test("the worker is told the start lines a resume runs again, and no other line", async () => {
+  expect(await sessionStartCommands(db, id)).toEqual(["restart"]);
+  expect(await sessionStartCommands(db, crypto.randomUUID())).toEqual([]);
+
+  const [row] = await db.select().from(schema.repositoryConfigs);
+  if (!row?.goodConfig) throw new Error("no config");
+  await db.update(schema.repositoryConfigs).set({
+    goodConfig: {
+      ...row.goodConfig,
+      start: [
+        { run: "both", when: ["session_start", "resume"] },
+        { run: "once", when: ["session_start"] },
+        { run: "asked", when: "on_request" },
+      ],
+    },
+  });
+  expect(await sessionStartCommands(db, id)).toEqual(["both"]);
+});
+
 test("only names cross the API connection boundary and history holds no commands or variable values", async () => {
   queries.length = 0;
-  const response = await claimRepositoryEnvironment(db, scope, true, false);
+  const response = await claimRepositoryEnvironment(
+    db,
+    scope,
+    true,
+    false,
+    null,
+  );
   expect(response).toEqual({
     session_environment: [
       { name: "STAGE", value: publicValue, source: "repository_file" },
@@ -195,6 +224,7 @@ test("only names cross the API connection boundary and history holds no commands
     "createdAt",
     "moment",
     "outcome",
+    "reason",
     "reportedAt",
     "repositoryId",
     "sessionId",
@@ -223,7 +253,9 @@ test("a public-looking API connection name is excluded from claim and marked sec
       start: [],
     },
   });
-  expect(await claimRepositoryEnvironment(db, scope, true, false)).toEqual({
+  expect(
+    await claimRepositoryEnvironment(db, scope, true, false, null),
+  ).toEqual({
     session_environment: [
       { name: "STAGE", value: publicValue, source: "repository_file" },
     ],
@@ -233,16 +265,120 @@ test("a public-looking API connection name is excluded from claim and marked sec
   expect(event?.payload).toMatchObject({ skipped: ["secret_name"] });
 });
 
+test("only the session's own agent's and the workspace's connection names keep a repository value out", async () => {
+  const [own] = await db.select().from(schema.sessions);
+  const [fields] = await db.select().from(schema.apiConnectionFields);
+  if (!own?.workspaceId || !fields) throw new Error("missing seed");
+  const { workspaceId } = own;
+  const mine = (await releaseAgent(db, own.agentReleaseId as string)).agentId;
+  const theirs = (
+    await releaseAgent(db, await makeFixtureRelease(db, { workspaceId }))
+  ).agentId;
+  const agentsOwn = async (agentId: string, envName: string) => {
+    const connectionId = crypto.randomUUID();
+    await db
+      .insert(schema.apiConnections)
+      .values({ id: connectionId, workspaceId, agentId, name: envName });
+    await db.insert(schema.apiConnectionFields).values({
+      connectionId,
+      workspaceId,
+      agentId,
+      fieldNo: 1,
+      envName,
+      placement: "bearer",
+    });
+  };
+  const given = async () => {
+    const claim = await claimRepositoryEnvironment(
+      db,
+      scope,
+      true,
+      false,
+      null,
+    );
+    return claim.session_environment?.map(({ name }) => name);
+  };
+  await agentsOwn(theirs, "STAGE");
+  // Another workspace's connection of the same name takes nothing from this one.
+  const elsewhere = await releaseAgent(
+    db,
+    await makeFixtureRelease(db, { workspaceId: crypto.randomUUID() }),
+  );
+  const elsewhereId = crypto.randomUUID();
+  await db.insert(schema.apiConnections).values({
+    id: elsewhereId,
+    workspaceId: elsewhere.workspaceId,
+    name: "STAGE",
+  });
+  await db.insert(schema.apiConnectionFields).values({
+    connectionId: elsewhereId,
+    workspaceId: elsewhere.workspaceId,
+    fieldNo: 1,
+    envName: "STAGE",
+    placement: "bearer",
+  });
+  expect(await given()).toEqual(["STAGE"]);
+  await agentsOwn(mine, "STAGE");
+  expect(await given()).toBeUndefined();
+});
+
 test("old workers receive no values, only a note, and a stale fence gets neither", async () => {
-  expect(await claimRepositoryEnvironment(db, scope, false, false)).toEqual({});
+  expect(
+    await claimRepositoryEnvironment(db, scope, false, false, null),
+  ).toEqual({});
   const stale = { ...scope, auth_revision: 10 };
-  expect(await claimRepositoryEnvironment(db, stale, true, true)).toEqual({});
+  expect(await claimRepositoryEnvironment(db, stale, true, true, null)).toEqual(
+    {},
+  );
   expect(await repositoryTurnInstructions(db, stale, 1)).toBeNull();
   const line = await repositoryTurnInstructions(db, scope, 1);
   expect(line).toContain("after the session has moved to a new worker");
   expect(line).not.toContain(publicValue);
   expect(line).not.toContain(secret);
   expect(line).not.toContain("forbidden");
+});
+
+test("a workspace connection reaches the session as its stand-in once it has a key", async () => {
+  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  await db.delete(schema.repositoryConfigs);
+  const [connection] = await db.select().from(schema.apiConnections);
+  if (!connection) throw new Error("missing seed");
+  const { id: connectionId, workspaceId } = connection;
+  const claim = () =>
+    claimRepositoryEnvironment(db, scope, true, true, secretKey);
+  const standIn = {
+    session_environment: [
+      {
+        name: "ACCESS_TOKEN",
+        value: apiConnectionStandIn(
+          secretKey,
+          { sessionId: id, connectionId, fieldNo: 1 },
+          { fakePrefix: "", fakeLength: null },
+        ),
+        source: "api_connection" as const,
+      },
+    ],
+  };
+
+  expect(await claim()).toEqual({});
+  await db
+    .insert(schema.apiConnectionKeys)
+    .values({ connectionId, workspaceId, subject: "workspace" });
+  expect(await claim()).toEqual(standIn);
+
+  // A row stored before its name was blocked is not set in the session.
+  for (const envName of ["EDITOR", "NPM_CONFIG_TOKEN"]) {
+    await db.update(schema.apiConnectionFields).set({ envName });
+    expect(await claim()).toEqual({});
+  }
+  await db.update(schema.apiConnectionFields).set({ envName: "ACCESS_TOKEN" });
+  expect(await claim()).toEqual(standIn);
+
+  // A workspace connection sends no agent's key.
+  await db
+    .update(schema.apiConnectionKeys)
+    .set({ subject: `agent:${crypto.randomUUID()}` });
+  expect(await claim()).toEqual({});
 });
 
 const grant = { sessionId: id, attemptId: scope.attempt_id };
@@ -284,9 +420,35 @@ async function deliver(sequence: number, canReport = true) {
       status: "running",
       message: "again",
     });
-  await claimRepositoryEnvironment(db, scope, true, canReport);
+  await claimRepositoryEnvironment(db, scope, true, canReport, null);
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
+
+test.each([
+  ["refused", true],
+  ["failed", false],
+] as const)(
+  "the agent's reason is kept, masked, only on a refusal (%s)",
+  async (outcome, kept) => {
+    await deliver(1);
+    const value = crypto.randomUUID();
+    const store = createPostgresRepositoryCommandStore(db);
+    await store.record(grant, {
+      repository: "web",
+      outcome,
+      reason: ` it wants token=${value} first `,
+    });
+    await closeTurn();
+    const [result] = (await db.select().from(schema.events))
+      .map((event) => event.payload as Record<string, unknown>)
+      .filter((data) => data.subtype === "repository_command_result");
+    expect(result?.reason).toBe(
+      kept ? "it wants token=[REDACTED] first" : undefined,
+    );
+    const rows = await db.select().from(schema.sessionRepositoryCommands);
+    expect(JSON.stringify([rows, result])).not.toContain(value);
+  },
+);
 
 test("a new worker still gets the setup of a delivery whose turn was cut before it was judged", async () => {
   expect(await deliver(1)).toContain("prepare");
@@ -348,7 +510,7 @@ test("a turn whose input never reached the engine records no judgment", async ()
 // An engine lists the server's tools once, before its first input.
 test("a worker that reports results sees the tool before anything is delivered to it", async () => {
   const store = createPostgresRepositoryCommandStore(db);
-  await claimRepositoryEnvironment(db, scope, true, true);
+  await claimRepositoryEnvironment(db, scope, true, true, null);
   expect(await store.available(grant)).toBe(true);
   expect(await store.record(grant, failure)).toBeNull();
 });
@@ -356,7 +518,7 @@ test("a worker that reports results sees the tool before anything is delivered t
 test("an attempt that supports reporting cannot report a delivery that does not", async () => {
   const store = createPostgresRepositoryCommandStore(db);
   await deliver(1, false);
-  await claimRepositoryEnvironment(db, scope, true, true);
+  await claimRepositoryEnvironment(db, scope, true, true, null);
   expect(
     (await db.select().from(schema.attempts))[0]?.reportsRepositoryCommands,
   ).toBe(true);
@@ -645,7 +807,7 @@ test.skipIf(!testDatabaseUrl())(
       try {
         const pg = postgres(pool, { schema });
         await seed(pg);
-        await claimRepositoryEnvironment(pg, scope, true, true);
+        await claimRepositoryEnvironment(pg, scope, true, true, null);
         await repositoryTurnInstructions(pg, scope, 1);
         const store = createPostgresRepositoryCommandStore(pg);
         const outcomes = await Promise.all([

@@ -11,6 +11,7 @@ import type {
   UserId,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
 import type { DecisionEntry } from "../../access-control/ports/decision-log.ts";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
 import type { StoredSourceSet } from "../source-sets.ts";
@@ -151,17 +152,28 @@ export interface TaskProposalStore {
   skip(input: {
     workspaceId: string;
     userId: string;
+    viewer: ConversationViewer;
     proposalId: TaskProposalId;
   }): Promise<boolean>;
   /**
+   * The agents `openPage` could give `userId` a proposal of, to decide the
+   * viewer it is asked with.
+   */
+  openAgentIds(input: {
+    workspaceId: string;
+    userId: string;
+  }): Promise<string[]>;
+  /**
    * The workspace's proposals open and not yet past their expiry, of the
-   * agents `userId` is inside and not skipped by them, the oldest opened
-   * first; a look-around one only once its card is in Slack. `cursor` is a
-   * page's `nextCursor`; `agentId` and `routineId` keep theirs alone.
+   * agents `userId` is inside and the conversations the viewer may see, not
+   * skipped by them, the oldest opened first; a look-around one only once its
+   * card is in Slack. `cursor` is a page's `nextCursor`; `agentId` and
+   * `routineId` keep theirs alone.
    */
   openPage(input: {
     workspaceId: string;
     userId: string;
+    viewer: ConversationViewer;
     agentId?: string;
     routineId?: string;
     cursor?: string;
@@ -209,6 +221,8 @@ export type StartableTaskProposal = Omit<
     withdrawnReason: LookAroundWithdrawnReason | null;
   } | null;
   agentId: string;
+  /** What its card told the thread, which its task is named from. */
+  offered: string;
   state: TaskProposalState;
   /** Set once started; the session stays null until it is opened. */
   startedByUserId: string | null;

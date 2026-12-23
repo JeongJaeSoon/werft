@@ -256,24 +256,70 @@ describe("restore.sh on an older manifest v1", () => {
   );
 });
 
-describe("restore.sh after the restored migrate", () => {
-  /** A whole restore.sh run over fake docker and bun, ending in `migrate`. */
-  async function restoreWithMigrateLog(migrateLog: string) {
+describe("restore.sh over fake docker and bun", () => {
+  /**
+   * A whole restore.sh run, ending in `migrate`. `original` is what the
+   * backup's own bucket has under deletions/ (null: it cannot be read),
+   * `backedUp` what the backup has of it. `steps` answers each object store
+   * step as "<bucket>@<endpoint> <command>", an upload with the keys it
+   * would write; the steps `failing` matches fail. `tables`, `journal` and
+   * `count` are what the new database and bucket answer in place of a
+   * restore's own; `docker` is cases of the fake docker before its others;
+   * `store` is where the original kept its objects.
+   */
+  async function restoreWithMigrateLog(
+    migrateLog: string,
+    {
+      original = [],
+      backedUp = [],
+      args = "",
+      failing = "^$",
+      tables = 0,
+      journal,
+      count = backedUp.length,
+      docker = "",
+      store = "env",
+    }: {
+      original?: readonly string[] | null;
+      backedUp?: readonly string[];
+      args?: string;
+      failing?: string;
+      tables?: number;
+      journal?: string;
+      count?: number;
+      docker?: string;
+      store?: "env" | "localstack";
+    } = {},
+  ) {
     const fake = await mkdtemp(join(tmpdir(), "backup-restore-fake-"));
     const applied = await checkoutMigrations();
     let result: Awaited<ReturnType<typeof bash>> | undefined;
+    let steps: string[] = [];
+    let started = false;
+    const records = async (dir: string, names: readonly string[]) => {
+      await mkdir(join(dir, "deletions/memory"), { recursive: true });
+      for (const name of names) {
+        await writeFile(join(dir, "deletions/memory", name), name);
+      }
+    };
     try {
+      if (original !== null) await records(join(fake, "original"), original);
+      await writeFile(join(fake, "steps"), "");
       await writeFile(join(fake, "migrate.log"), migrateLog);
       await writeFile(
         join(fake, "applied"),
-        applied.map((entry) => `${entry.hash} ${entry.when}\n`).join(""),
+        journal ??
+          applied.map((entry) => `${entry.hash} ${entry.when}\n`).join(""),
       );
       await writeFile(
         join(fake, "docker"),
         `#!/usr/bin/env bash
 case "$*" in
+  ${docker}
+  *" up -d --wait "*) touch "${fake}/started" ;;
   *" run --rm -T migrate") cat "${fake}/migrate.log" ;;
   *__drizzle_migrations*) cat "${fake}/applied" ;;
+  *pg_tables*) echo ${tables} ;;
   *"SELECT count(*)"*) echo 0 ;;
   *" port postgres 5432") echo 127.0.0.1:1 ;;
 esac
@@ -283,39 +329,225 @@ esac
       await writeFile(
         join(fake, "bun"),
         `#!/usr/bin/env bash
-case "$*" in *" count") echo 0 ;; esac
+[ "$1" = run ] && shift 2
+at="$S3_BUCKET@$AWS_ENDPOINT_URL $1"
+[[ "$at" =~ ${failing} ]] && exit 1
+case "$1" in
+  count) echo ${count} ;;
+  download)
+    echo "$at $3" >> "${fake}/steps"
+    cp -R "${fake}/original/." "$2" 2>/dev/null || exit 1 ;;
+  upload)
+    keys="$(cd "$2" && find . -type f | sed 's#^./##' | grep -vxFf "$3" | sort | tr '\\n' ' ')"
+    [[ "$at $keys" =~ ${failing} ]] && exit 1
+    echo "$at $keys" >> "${fake}/steps"
+    echo "$keys" | wc -w ;;
+  repin) echo "$at" >> "${fake}/steps" ;;
+  restart-cleanups)
+    echo "$at" >> "${fake}/steps"
+    echo 4 ;;
+esac
 `,
         { mode: 0o755 },
       );
-      await withManifest(applied, async (dir) => {
-        await writeFile(join(dir, "db.sql"), "");
-        await bash(`source "${lib}"; write_checksums "${dir}"`, repoRoot);
-        result = await bash(
-          `PATH="${fake}:$PATH" scripts/restore.sh "${dir}" --into backup-restore-test --object-store env --bucket fresh`,
-          repoRoot,
-          Object.fromEntries(
-            ["REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((name) => [
-              `AWS_${name}`,
-              "unused",
-            ]),
-          ),
-        );
-      });
+      await withManifest(
+        applied,
+        async (dir) => {
+          await writeFile(join(dir, "db.sql"), "");
+          await records(join(dir, "objects"), backedUp);
+          await bash(`source "${lib}"; write_checksums "${dir}"`, repoRoot);
+          result = await bash(
+            `PATH="${fake}:$PATH" scripts/restore.sh "${dir}" --into backup-restore-test --object-store env --bucket fresh ${args}`,
+            repoRoot,
+            {
+              ...Object.fromEntries(
+                ["REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((name) => [
+                  `AWS_${name}`,
+                  "unused",
+                ]),
+              ),
+              AWS_ENDPOINT_URL: "http://target",
+            },
+          );
+        },
+        1,
+        {
+          bucket: "claude-sessions",
+          count: backedUp.length,
+          endpoint: "http://original",
+          store,
+        },
+      );
+      steps = (await readFile(join(fake, "steps"), "utf8"))
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      started = await Bun.file(join(fake, "started")).exists();
     } finally {
       await rm(fake, { force: true, recursive: true });
     }
     if (result === undefined) throw new Error("restore.sh did not run");
-    return result;
+    return { ...result, started, steps };
   }
+
+  const NOOP = `{"event":"db.migrate.noop"}\n`;
+
+  test("copies the deletion records made since the backup from its own bucket, after the backup's objects, and none the backup has", async () => {
+    const result = await restoreWithMigrateLog(NOOP, {
+      original: ["1.json", "2.json", "3.json"],
+      backedUp: ["1.json"],
+    });
+    expect(result.stderr).toContain(
+      "2 deletion records made since the backup copied",
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.steps).toEqual([
+      "claude-sessions@http://original download deletions/",
+      "fresh@http://target upload deletions/memory/1.json",
+      "fresh@http://target repin",
+      "fresh@http://target upload deletions/memory/2.json deletions/memory/3.json",
+      "fresh@http://target restart-cleanups",
+    ]);
+    expect(result.stderr).toContain(
+      "4 sessions the cleanup had told or hidden are shown again and told anew",
+    );
+  }, 30_000);
+
+  test("reads the deletion records of an original on its own LocalStack from there, on the port it has now, and writes them to the store the restore goes into", async () => {
+    const result = await restoreWithMigrateLog(NOOP, {
+      original: ["1.json"],
+      store: "localstack",
+      docker: `*"-p fixture "*" port localstack 4566") echo 127.0.0.1:4599 ;;
+  *"-p fixture "*" ps -aq localstack") echo original-localstack ;;
+  inspect*original-localstack) printf 'AWS_%s=unused\\n' DEFAULT_REGION ACCESS_KEY_ID SECRET_ACCESS_KEY ;;`,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.steps).toEqual([
+      "claude-sessions@http://127.0.0.1:4599 download deletions/",
+      "fresh@http://target upload",
+      "fresh@http://target repin",
+      "fresh@http://target upload deletions/memory/1.json",
+      "fresh@http://target restart-cleanups",
+    ]);
+  }, 30_000);
+
+  test.each([
+    ["cannot be read", null, ["1.json"]],
+    // A backup made before the first deletion has no record to miss.
+    ["cannot be read and the backup has no record", null, []],
+    ["lacks a record the backup has", ["2.json"], ["1.json"]],
+  ] as const)(
+    "stops before anything starts when the original bucket %s; --allow-missing-deletions says deleted memory may come back, and goes on",
+    async (_name, original, backedUp) => {
+      const stopped = await restoreWithMigrateLog(NOOP, { original, backedUp });
+      expect(stopped.stderr).toContain(
+        "deletion records of the original bucket claude-sessions could not be read",
+      );
+      expect(stopped.exitCode).toBe(1);
+      expect(stopped.started).toBe(false);
+
+      const allowed = await restoreWithMigrateLog(NOOP, {
+        original,
+        backedUp,
+        args: "--allow-missing-deletions",
+      });
+      expect(allowed.stderr).toMatch(
+        /warning — going on without the original bucket's deletion records: what was deleted since the backup may come back/,
+      );
+      expect(allowed.exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  test.each<[string, Parameters<typeof restoreWithMigrateLog>[1], string]>([
+    [
+      "the new bucket is refused",
+      { failing: "check-target" },
+      "bucket fresh cannot take this restore",
+    ],
+    [
+      "the new database has tables already",
+      { tables: 3 },
+      "fresh database already has 3 tables",
+    ],
+    [
+      "the restored journal is another",
+      { journal: "another 1\n" },
+      "restored drizzle journal differs",
+    ],
+    [
+      "the new bucket takes a second create-only write",
+      { failing: "create-only-check" },
+      "does not refuse a second create-only write",
+    ],
+    [
+      "the backup's objects are not all written",
+      { failing: "upload.*1.json" },
+      "objects could not be uploaded to fresh",
+    ],
+    [
+      "the checkpoints are not pinned again",
+      { failing: "repin" },
+      "checkpoint re-pin failed",
+    ],
+    [
+      "the new bucket cannot be counted",
+      { failing: "count" },
+      "could not count the objects in fresh",
+    ],
+    [
+      "the new bucket has another number of objects",
+      { count: 7 },
+      "object count after sync and re-pin is 7, manifest says 1",
+    ],
+    [
+      "the deletion records are not all copied",
+      { failing: "upload.*2.json" },
+      "the deletion records made since the backup could not be copied to fresh",
+    ],
+  ])(
+    "stops, and says why, when %s",
+    async (_name, scene, reason) => {
+      const result = await restoreWithMigrateLog(NOOP, {
+        original: ["1.json", "2.json"],
+        backedUp: ["1.json"],
+        ...scene,
+      });
+      expect(result.stderr).toContain(reason);
+      expect(result.stdout).not.toContain("restore: done");
+      expect(result.exitCode).toBe(1);
+    },
+    30_000,
+  );
+
+  test.each([
+    [
+      "is a project with a volume",
+      "volume*) echo left ;;",
+      "already has containers, volumes or networks",
+    ],
+    [
+      "is being restored into",
+      '"network create"*) exit 1 ;;',
+      "another restore into 'backup-restore-test' is in progress",
+    ],
+  ])(
+    "exits 4 before anything starts when the name %s",
+    async (_name, docker, reason) => {
+      const result = await restoreWithMigrateLog(NOOP, { docker });
+      expect(result.stderr).toContain(reason);
+      expect(result.started).toBe(false);
+      expect(result.exitCode).toBe(4);
+    },
+    30_000,
+  );
 
   // The verdict line first and more behind it than a pipe holds: a reader that
   // stops at its match would leave the writer with SIGPIPE every time.
   const after = `${"x".repeat(64 * 1024)}\n`.repeat(19);
 
   test("accepts a noop reported ahead of more output than a pipe holds", async () => {
-    const result = await restoreWithMigrateLog(
-      `{"event":"db.migrate.noop"}\n${after}`,
-    );
+    const result = await restoreWithMigrateLog(`${NOOP}${after}`);
     expect(result.stderr.slice(-500)).toContain(
       "restore: migrate reports noop",
     );
@@ -1477,14 +1709,18 @@ esac
     expect(refused.exitCode).toBe(5);
   }, 60_000);
 
-  test("verify-restore.sh prints its whole usage", async () => {
+  test.each([
+    [
+      "verify-restore.sh",
+      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
+    ],
+    ["restore.sh", "[--allow-missing-deletions]\n"],
+  ])("%s prints its whole usage", async (script, end) => {
     const result = await bash(
-      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --help`,
+      `bash "${join(repoRoot, "scripts", script)}" --help`,
       repoRoot,
     );
     expect(result.exitCode).toBe(2);
-    expect(result.stderr).toEndWith(
-      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
-    );
+    expect(result.stderr).toEndWith(end);
   });
 });

@@ -6,10 +6,11 @@ import {
   SLACK_CHANNEL_INTERNAL_FRESH_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
-import type {
-  ConversationRepositoryRead,
-  ConversationRepositoryReadRefusal,
-  RepositoryReadLocation,
+import {
+  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
+  type ConversationRepositoryRead,
+  type ConversationRepositoryReadRefusal,
+  type RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
 import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
@@ -164,6 +165,7 @@ function setup(
     jobsOfAnyRun: false,
     api: null as Error | "never" | null,
     recorded: "recorded" as "recorded" | "turn_ended",
+    marks: true as boolean | Error,
     closed: false,
     tally: null as Error | null,
     clock: NOW,
@@ -175,6 +177,7 @@ function setup(
     listings: [] as unknown[],
     calls: [] as string[],
     places: [] as RepositoryReadLocation[],
+    marked: [] as string[],
     tallies: [] as string[],
     logs: [] as { message: string; fields: Record<string, unknown> }[],
     closes: 0,
@@ -297,6 +300,11 @@ function setup(
       async channelBinding() {
         seen.bindingAsks += 1;
         return state.binding;
+      },
+      async markInternalRead(turnId) {
+        seen.marked.push(turnId);
+        if (state.marks instanceof Error) throw state.marks;
+        return state.marks;
       },
       async recordRepositoryRead(_turnId, place) {
         seen.places.push(place);
@@ -472,6 +480,7 @@ describe("the agent's own turn reads a repository it may read", () => {
       },
       store: {
         channelBinding: async () => s.state.binding,
+        markInternalRead: async () => true,
         tallyRepositoryRead: async () => {},
         recordRepositoryRead: () => {
           order.push("place asked");
@@ -817,12 +826,9 @@ describe("only the agent's own turn in a channel reads", () => {
       "later_kind",
     ]) {
       const s = setup(turnOf({ requester: { kind, id: "someone" } }));
-      for (const asked of [
-        FILE,
-        { tool: "list_repositories", args: {} },
-        PULL_FILES,
-        CI_LOG,
-      ] as ConversationRepositoryRead[]) {
+      // Every read tool there is: one added is refused here too.
+      for (const tool of CONVERSATION_REPOSITORY_READ_TOOL_VALUES) {
+        const asked = { tool, args: {} } as ConversationRepositoryRead;
         expect(await s.read(asked)).toEqual(refused("tool_not_allowed"));
       }
       expect(s.seen.bindingAsks).toBe(0);
@@ -899,14 +905,17 @@ describe("the channel is judged again at every read", () => {
     }
   });
 
-  test("a channel another organization shares is refused whatever the window, and Slack is not asked", async () => {
-    for (const observedAt of [
-      new Date(NOW - 1_000),
-      new Date(NOW - 301_000),
-      null,
-    ]) {
+  test("a channel last heard shared is refused: inside the window Slack is not asked, after it anything but Slack's internal leaves it refused", async () => {
+    for (const [observedAt, slack, asks] of [
+      [new Date(NOW - 1_000), "internal", 0],
+      [new Date(NOW - 301_000), "external", 4],
+      [new Date(NOW - 301_000), null, 4],
+      [new Date(NOW - 301_000), new Error("Slack is down"), 4],
+      [null, null, 4],
+    ] as const) {
       const s = setup();
       s.state.binding = bound(observedAt, true);
+      s.state.slack = slack;
       for (const asked of [
         FILE,
         { tool: "list_repositories", args: {} },
@@ -915,10 +924,17 @@ describe("the channel is judged again at every read", () => {
       ] as ConversationRepositoryRead[]) {
         expect(await s.read(asked)).toEqual(refused("external_shared_channel"));
       }
-      expect(s.seen.slackAsks).toEqual([]);
+      expect(s.seen.slackAsks).toHaveLength(asks);
       expect(s.seen.grants).toEqual([]);
       expect(s.seen.listings).toEqual([]);
     }
+  });
+
+  test("a channel last heard shared is read again once Slack says it is internal", async () => {
+    const s = setup();
+    s.state.binding = bound(new Date(NOW - 301_000), true);
+    s.state.slack = "internal";
+    expect((await s.read(FILE)).outcome).toBe("read");
   });
 
   test("a channel the agent is not bound to now is refused even inside the window", async () => {
@@ -1067,6 +1083,23 @@ describe("what a read never hands on", () => {
     expect(await s.read(FILE)).toEqual({ outcome: "not_holder" });
     expect(s.seen.logs).toEqual([]);
   });
+
+  test.each([[FILE], [{ tool: "list_repositories", args: {} } as const]])(
+    "a read (%j) is kept on its turn as an internal read, and hands on nothing when that is not kept; a refused one is not kept",
+    async (asked) => {
+      const s = setup();
+      expect((await s.read(asked)).outcome).toBe("read");
+      expect(s.seen.marked).toEqual([s.turn.turnId]);
+      s.state.marks = false;
+      expect(await s.read(asked)).toEqual({ outcome: "not_holder" });
+      s.state.marks = new Error("database down");
+      await expect(s.read(asked)).rejects.toThrow("database down");
+      s.seen.marked = [];
+      s.state.binding = { ...bound(new Date(NOW)), externalShared: true };
+      expect(await s.read(asked)).toEqual(refused("external_shared_channel"));
+      expect(s.seen.marked).toEqual([]);
+    },
+  );
 
   test("a path that looks like a secret store is refused before a token is asked", async () => {
     const s = setup();
@@ -1368,6 +1401,7 @@ describe("what the agent may read now, as one string", () => {
         },
         store: {
           channelBinding: async () => null,
+          markInternalRead: async () => true,
           recordRepositoryRead: async () => "recorded",
           closeRepositoryReads: async () => {},
           repositoryReadsClosed: async () => false,

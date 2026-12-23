@@ -20,6 +20,7 @@ import {
   createPostgresConsoleChanges,
   createPostgresSessionFleet,
   createPostgresSessionReader,
+  createPostgresUsageReader,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -34,6 +35,7 @@ import {
   pendingRequests,
   sessionCleanups,
   sessionShares,
+  sessionShareTargets,
   sessions,
   slackInstallations,
   surfaceBindings,
@@ -72,7 +74,12 @@ describe("the fleet reads the sessions the list shows", () => {
   const viewerOf = (
     userId: string,
     privateChannels: string[] = [],
-  ): SessionViewer => ({ userId, apiKeyId: null, privateChannels });
+  ): SessionViewer => ({
+    userId,
+    apiKeyId: null,
+    agentIds: [],
+    privateChannels,
+  });
 
   async function openRequest(sessionId: string) {
     const [turn] = await db
@@ -737,5 +744,133 @@ describe("the fleet reads the sessions the list shows", () => {
     const open = listed.find((item) => item.id === ids.open);
     expect(open?.parent_conversation_id).toBeNull();
     expect(open?.cost_usd).toBe("1.000000");
+  });
+
+  // Last: its sessions would change the figures the tests above read.
+  test("a session's cost is told to who started it, its agent's people and an admin, in every read alike; anyone else sees the session without it", async () => {
+    await db.insert(sessionShares).values({
+      sessionId: ids.other,
+      ownerId: ws,
+      workspaceId: ws,
+      scope: "people",
+    });
+    await db.insert(sessionShareTargets).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      sessionId: ids.other,
+      userId: stranger,
+    });
+    const outside = viewerOf(stranger);
+    expect(await fleet().costOf(ws, {}, outside)).toBeNull();
+    expect(
+      (await fleet().agentFleet(ws, [agentB], outside)).get(agentB),
+    ).toEqual({ costUsd: null, currentTask: null, sessionCount: 1 });
+
+    const admin = randomUUID();
+    await db.insert(users).values({
+      id: admin,
+      email: `${admin}@example.invalid`,
+      displayName: "admin",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: ws, userId: admin, role: "admin" });
+    const [release] = await db
+      .select({ id: agentReleases.id })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentB));
+    const own = randomUUID();
+    const taken = randomUUID();
+    const agentless = randomUUID();
+    for (const [id, agentReleaseId, holder, costUsd] of [
+      [own, release?.id, stranger, 64],
+      [taken, release?.id, stranger, 128],
+      [agentless, null, requester, 256],
+    ] as const) {
+      await db.insert(sessions).values({
+        id,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: holder,
+        agentReleaseId,
+        ...sessionPinColumns(),
+        status: "idle",
+        costUsd,
+      });
+    }
+    // Started by the requester; the stranger only took it over.
+    await db.insert(turns).values({
+      message: "go",
+      sequence: 1,
+      sessionId: taken,
+      status: "completed",
+      actorId: requester,
+    });
+
+    const costsTo = async (viewer: SessionViewer) => {
+      const { items } = await createPostgresSessionReader(db).listSessions(
+        ws,
+        { limit: 100 },
+        viewer,
+      );
+      const told = items.filter((item) => item.cost_usd !== undefined);
+      const usage = createPostgresUsageReader(db);
+      for (const item of items) {
+        expect(await usage.sessionCostSeen(item.id, viewer)).toBe(
+          item.cost_usd !== undefined,
+        );
+      }
+      const [edge] = await db
+        .select({ at: sql<string>`(${windowStart})::text` })
+        .from(sql`(SELECT 1) one`);
+      expect(Number(await fleet().costOf(ws, {}, viewer))).toBe(
+        told
+          .filter(
+            (item) => Date.parse(item.created_at) >= Date.parse(edge?.at ?? ""),
+          )
+          .reduce((sum, item) => sum + Number(item.cost_usd), 0),
+      );
+      const named = { other: ids.other, own, taken, agentless };
+      return Object.fromEntries(
+        Object.entries(named).map(([name, id]) => {
+          const item = items.find((each) => each.id === id);
+          return [name, item ? (item.cost_usd ?? "not told") : "not seen"];
+        }),
+      );
+    };
+    const all = {
+      other: "32.000000",
+      own: "64.000000",
+      taken: "128.000000",
+      agentless: "256.000000",
+    };
+    expect(await costsTo(outside)).toEqual({
+      other: "not told",
+      own: "64.000000",
+      taken: "not told",
+      agentless: "not told",
+    });
+    expect(await costsTo(viewerOf(requester))).toEqual(all);
+    expect(await costsTo(viewerOf(member))).toEqual({
+      ...all,
+      other: "not seen",
+      agentless: "not told",
+    });
+    expect(await costsTo(viewerOf(admin))).toEqual({
+      ...all,
+      other: "not seen",
+    });
+    const key = { userId: null, apiKeyId: randomUUID(), agentIds: [] };
+    expect(await costsTo({ ...key, keyAgentId: agentB })).toEqual({
+      ...all,
+      other: "not seen",
+      agentless: "not told",
+    });
+    expect(await costsTo({ ...key, keyAgentId: agentA })).toMatchObject({
+      own: "not seen",
+      agentless: "not told",
+    });
   });
 });

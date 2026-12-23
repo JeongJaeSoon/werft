@@ -4,6 +4,7 @@ import type {
   MemoryWritePolicy,
   ReportModeChoice,
   SessionShareScope,
+  SlackChannelSharing,
   SurfaceBindingStatus,
   SurfaceCeiling,
   SurfaceChannelKind,
@@ -11,7 +12,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
-/** A Slack channel some agent's linked sessions came from. */
+/** A Slack channel an agent has sessions or a conversation of. */
 export type ChannelSessionPlace = {
   workspaceId: string;
   agentId: string;
@@ -418,8 +419,10 @@ export interface SurfaceBindingStore {
    * when `kindNow` cannot tell: nothing changes. In one transaction: a live
    * binding still of the other kind follows, a public one turned private waiting for
    * approval (reason `channel_now_private`), a private one turned public
-   * ready (a `left` one stays, its kind checked by the table); then the
-   * channel's sessions follow (`ChannelScopePlan`). Running it again with
+   * ready (a `left` one stays, its kind checked by the table); the channel's
+   * revoked bindings, of any agent, take the kind, as reads of the channel go
+   * by them once none is live; then the channel's sessions follow
+   * (`ChannelScopePlan`). Running it again with
    * the same kind changes nothing. A failed receipt write undoes it all.
    */
   channelKindChanged(
@@ -488,14 +491,16 @@ export interface SurfaceBindingStore {
    * share at an equal time passes, so a retried channel_shared runs again; an
    * unshare at an equal time does not undo a share. Shared, the channel's
    * held posts are removed in the same transaction, and no post of it is held
-   * until an answer says otherwise. False when nothing was written.
+   * until an answer says otherwise; newly so, whoever asked for each task open
+   * there is told, once a task. What the binding holds then: this answer,
+   * or a newer one it kept; null with no live binding.
    */
   recordExternalShared(
     agentId: string,
     channelId: string,
     shared: boolean,
     at: Date,
-  ): Promise<boolean>;
+  ): Promise<SlackChannelSharing | null>;
   /**
    * Slack could not say, as of `at`, whether another organization shares the
    * channel: an "internal" recorded before then is no longer taken as known,

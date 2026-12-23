@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
@@ -124,13 +125,14 @@ export type RoutineRunRead = RoutineRunRecord & {
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
-   * the channel; all 0 on a `task` one's.
+   * the channel and those Slack did not take; all 0 on a `task` one's.
    */
   proposals: Record<
     | TaskProposalState
     | "unposted"
     | "unposted_channel_shared"
-    | "unposted_sharing_unconfirmed",
+    | "unposted_sharing_unconfirmed"
+    | "unposted_refused",
     number
   >;
 };
@@ -266,7 +268,8 @@ export interface RoutineStore {
   /**
    * The marks of the routine's latest run that ended, as it kept them; null
    * before one ended with marks. A run that failed read nothing, so the next
-   * one does not compare with it.
+   * one does not compare with it. Null too while Slack did not take a proposal
+   * of that latest run: nobody saw it, so the next run looks again.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**
@@ -340,10 +343,13 @@ export interface RoutineStore {
   runs(routineId: string): Promise<RoutineRunRecord[]>;
   /** The agent's routines not deleted, newest first. */
   list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
-  /** A page of the routine's runs, `size` at most. */
+  /**
+   * A page of the routine's runs, `size` at most. A run whose session `viewer`
+   * may not see is there, its `sessionId` null.
+   */
   runPage(
     routineId: string,
-    page: { cursor?: string; size: number },
+    page: { viewer: SessionViewer; cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
   /** The routine's runs scheduled at `since` or after, summed. */
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;

@@ -69,6 +69,7 @@ const DEFAULTS: InstallationConfig = {
   checkpoint_gc_dry_run: entry(false),
   reconciler_dry_run: entry(false),
   slack_close_links: entry(true),
+  workspace_reuse: entry(true),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
   pending_request_park_after_sec: entry(300),
   parked_request_ttl_sec: entry(604_800),
@@ -648,6 +649,16 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
       refused: "스레드 연결을 닫지 않습니다.",
       shown: "켜짐",
     },
+    {
+      key: "workspace_reuse",
+      title: "남은 작업 디스크 그대로 쓰기",
+      label: "남은 작업 디스크 그대로 쓰기",
+      // Born in the console: nothing to carry in, so it is never blocked.
+      env: undefined,
+      saved: "작업 디스크 설정을 저장했습니다.",
+      refused: "작업 디스크를 그대로 쓰지 않습니다.",
+      shown: "켜짐",
+    },
   ] as const;
 
   for (const each of SWITCHES) {
@@ -674,6 +685,9 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
       ).toEqual([{ [each.key]: !on }]);
     });
 
+    // A key born in the console has no variable to be blocked by.
+    if (each.env === undefined) continue;
+
     test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 멈추는 일을 알리고, 보이는 값 그대로 저장할 수 있다`, async () => {
       const { api } = renderAt(PAGE, {
         ...routes(() => ({
@@ -696,6 +710,37 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
       ).toEqual([{ [each.key]: DEFAULTS[each.key].value }]);
     });
   }
+
+  test("남은 작업 디스크 줄은 작업 공간 줄들의 맨 앞에 선다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => DEFAULTS),
+    );
+    const reuse = await sectionOf("남은 작업 디스크 그대로 쓰기");
+    const stopped = await sectionOf("멈춘 세션의 작업 공간");
+    const groups = screen.getAllByRole("group");
+    expect(groups.indexOf(stopped) - groups.indexOf(reuse)).toBe(1);
+  });
+
+  test("꺼 둔 남은 작업 디스크 스위치는 꺼짐으로 보이고, 켜면 켬을 보낸다", async () => {
+    const off = { ...DEFAULTS, workspace_reuse: entry(false, true) };
+    const { api } = renderAt(PAGE, {
+      ...routes(() => off),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("남은 작업 디스크 그대로 쓰기");
+    const toggle = within(area).getByRole("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await user.click(toggle);
+    await user.click(saveButton());
+    await screen.findByText("작업 디스크 설정을 저장했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ workspace_reuse: true }]);
+  });
 
   test("새 작업 공간 보호는 0을 받고, 범위 밖은 보내지 않으며, 그 키만 보낸다", async () => {
     const { api } = renderAt(PAGE, {
@@ -751,6 +796,7 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
       checkpoint_gc_dry_run: _checkpoint,
       reconciler_dry_run: _reconciler,
       slack_close_links: _links,
+      workspace_reuse: _reuse,
       ...older
     } = DEFAULTS;
     const { api } = renderAt(

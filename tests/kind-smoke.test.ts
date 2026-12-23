@@ -50,6 +50,8 @@ beforeEach(() => {
   for (const name of ["smoke.sh", "netpol.sh", "lib.sh"]) {
     copyFileSync(join(kindDir, name), join(dir, "deploy/kind", name));
   }
+  // Never this machine's daemon.
+  fake("bin/docker", 'echo "docker $*"');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -68,6 +70,34 @@ test("smoke.sh keeps the failed step's exit code through long, failing diagnosti
     "end of: -n werft logs deploy/werft-egress-proxy --tail=150 --all-containers",
   );
   expect(code).toBe(7);
+});
+
+test("smoke.sh keeps a cluster that failed to come up long enough to print its nodes' logs", () => {
+  fake(
+    "bin/kind",
+    'case "$*" in "get nodes"*) echo k8s-smoke-control-plane ;; esac',
+  );
+  fake("bin/helm", "exit 99");
+  fake("bin/kubectl", "exit 1");
+  fake("deploy/kind/up.sh", 'echo "retain=${KIND_RETAIN:-} $*" >&2; exit 7');
+
+  const { code, err } = run("smoke.sh");
+
+  expect(code).not.toBe(0);
+  expect(err).toContain("retain=1");
+  for (const command of [
+    "crictl ps -a",
+    "journalctl -u kubelet --no-pager -n 2000",
+    "journalctl -u containerd --no-pager -n 2000",
+  ])
+    expect(err).toContain(`docker exec k8s-smoke-control-plane ${command}`);
+  // The logs are read before the teardown deletes the node.
+  expect(err.indexOf("journalctl -u kubelet")).toBeLessThan(
+    err.indexOf("retain=1 down"),
+  );
+  expect(readFileSync(join(kindDir, "up.sh"), "utf8")).toContain(
+    "${KIND_RETAIN:+--retain} --config -",
+  );
 });
 
 /** kind_setup_link_token over a kubectl whose bootstrap-owner exec runs `issue`. */
@@ -117,6 +147,127 @@ test("kind_setup_link_token says nothing for a new link or an existing owner", (
       'echo "A live owner exists, so no setup link is issued." >&2; exit 1',
     ),
   ).toEqual({ code: 0, out: "", err: "" });
+});
+
+/** Runs `call` with lib.sh sourced, over a kubectl that runs `kubectl`. */
+function lib(kubectl: string, call: string) {
+  fake("bin/kubectl", kubectl);
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      `set -euo pipefail; . "$1"; kind_suite t; current=t; NAMESPACE=werft; STATE_DIR="$2"; ${call}`,
+      "bash",
+      join(kindDir, "lib.sh"),
+      dir,
+    ],
+    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+const meshLabels = {
+  "sidecar.istio.io/inject": "false",
+  "istio.io/dataplane-mode": "none",
+};
+
+/** all_out_of_mesh over the Pods named, each with its containers and state. */
+function meshCheck(
+  pods: Record<
+    string,
+    { init?: string[]; names?: string[]; ready?: string; deleted?: boolean }
+  >,
+) {
+  const items = Object.entries(pods).map(([name, pod]) => ({
+    metadata: {
+      name,
+      labels: meshLabels,
+      ...(pod.deleted ? { deletionTimestamp: new Date().toISOString() } : {}),
+    },
+    spec: {
+      initContainers: (pod.init ?? []).map((n) => ({ name: n })),
+      containers: (pod.names ?? ["egress-proxy"]).map((n) => ({ name: n })),
+    },
+    status: { conditions: [{ type: "Ready", status: pod.ready ?? "True" }] },
+  }));
+  for (const item of items) {
+    writeFileSync(join(dir, item.metadata.name), JSON.stringify(item));
+  }
+  writeFileSync(join(dir, "pods"), JSON.stringify({ items }));
+  return lib(
+    `case "$*" in
+  *" get pods -l "*) cat "${dir}/pods" ;;
+  *" get pod "*) cat "${dir}/$5" ;;
+esac`,
+    "all_out_of_mesh werft component=egress-proxy",
+  );
+}
+
+test("all_out_of_mesh looks at every Ready Pod, not the first", () => {
+  const clean = meshCheck({ a: {}, b: {} });
+  expect(clean.code).toBe(0);
+  expect(clean.out).toContain("b containers:");
+
+  const second = meshCheck({ a: {}, b: { init: ["istio-proxy"] } });
+  expect(second.err).toContain("b in werft was given an istio-proxy");
+  expect(second.code).toBe(1);
+});
+
+test("all_out_of_mesh counts an istio-init left without its proxy", () => {
+  expect(meshCheck({ a: { init: ["istio-init"] } }).code).toBe(1);
+});
+
+test("all_out_of_mesh skips terminating and unready Pods, and fails on none left", () => {
+  const injected = { names: ["istio-proxy"] };
+  expect(
+    meshCheck({
+      old: { ...injected, deleted: true },
+      starting: { ...injected, ready: "False" },
+      a: {},
+    }).code,
+  ).toBe(0);
+
+  const none = meshCheck({ old: { deleted: true } });
+  expect(none.err).toContain("no Ready Pod with component=egress-proxy");
+  expect(none.code).toBe(1);
+});
+
+test("injection_on fails for a namespace without the label", () => {
+  expect(lib("echo enabled", "injection_on werft").code).toBe(0);
+  expect(lib(":", "injection_on werft").err).toContain(
+    "namespace werft lost istio-injection=enabled",
+  );
+});
+
+test("webhook_retry tries again only while the webhook does not answer", () => {
+  // The first call meets no webhook, the second answers.
+  const flaky = `echo call >>"${dir}/calls"
+[ "$(grep -c call "${dir}/calls")" -gt 1 ] || { echo 'failed calling webhook' >&2; exit 1; }
+echo answered`;
+  expect(lib(flaky, "webhook_retry kubectl run")).toMatchObject({
+    code: 0,
+    out: "answered\n",
+  });
+
+  const refused = lib(
+    `echo call >>"${dir}/refused"; echo 'violates PodSecurity' >&2; exit 1`,
+    "webhook_retry kubectl run",
+  );
+  expect(refused.err).toContain("violates PodSecurity");
+  expect(refused.code).toBe(1);
+  expect(readFileSync(join(dir, "refused"), "utf8")).toBe("call\n");
+
+  // A webhook that never answers: each sleep passes the deadline, and the
+  // fifth ends a loop that did not stop at it.
+  const never = lib(
+    "echo 'failed calling webhook' >&2; exit 1",
+    "n=0; sleep() { SECONDS=$((SECONDS + 121)); n=$((n + 1)); [ $n -lt 5 ] || exit 9; }; webhook_retry kubectl run",
+  );
+  expect(never.code).toBe(1);
 });
 
 test("netpol.sh finds the proxy beside the headless Service of the same label", () => {
@@ -220,6 +371,146 @@ test("smoke.sh's last step runs the highest level's checks under the stand-in cl
   expect(step).toContain('isolation_runtime "$vm_class" -vm');
   expect(step.indexOf("isolation_verdict")).toBeLessThan(
     step.indexOf("isolation_runtime"),
+  );
+});
+
+test("CI's two smoke jobs run every step of smoke.sh between them, and install in both", () => {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const ci = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "..", ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        strategy?: { "fail-fast"?: boolean; matrix?: { part?: string[] } };
+        steps: { env?: Record<string, string> }[];
+      }
+    >;
+  };
+  const job = ci.jobs["k8s-smoke"];
+  expect(job?.strategy).toEqual({
+    "fail-fast": false,
+    matrix: { part: ["core", "levels"] },
+  });
+  expect(job?.steps.find((step) => step.env?.SMOKE_PART)?.env?.SMOKE_PART).toBe(
+    "${{ matrix.part }}",
+  );
+  // What lies inside neither part's `if` runs in both.
+  const steps = (text: string) =>
+    [...text.matchAll(/^ *step ([a-z-]+)$/gm)].map((match) => match[1]);
+  const block = (name: string) =>
+    script.match(
+      new RegExp(`^if .*; then # ${name}, [\\s\\S]*?^fi # ${name}$`, "m"),
+    )?.[0] ?? "";
+  const core = block("core");
+  const levels = block("levels");
+  expect(core).toStartWith('if [ "$part" != levels ]; then');
+  expect(levels).toStartWith('if [ "$part" != core ]; then');
+  expect(steps(levels)).toEqual([
+    "missing-handler",
+    "highest-level",
+    "docker-rules",
+  ]);
+  expect(steps(script.replace(core, "").replace(levels, ""))).toEqual([
+    "failed-install",
+    "install",
+  ]);
+  expect(steps(core)).toContain("upgrade");
+  // failed-install leaves the core job's install to be its retry, alone.
+  expect(script).toMatch(
+    /^if \[ "\$part" != levels \] && \[ -n "\$created" \]/m,
+  );
+});
+
+test("smoke.sh refuses a part it does not have, rather than running every step", () => {
+  fake("bin/kind", "exit 99");
+  const result = Bun.spawnSync(["bash", join(dir, "deploy/kind/smoke.sh")], {
+    env: {
+      PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+      HOME: dir,
+      STATE_DIR: join(dir, "state"),
+      SMOKE_PART: "level",
+    },
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain(
+    "SMOKE_PART must be all, core or levels, not 'level'",
+  );
+});
+
+test("smoke.sh alone asks for the short grace periods", () => {
+  fake("bin/kind", "echo werft-smoke");
+  fake("bin/helm", "exit 99");
+  fake("bin/kubectl", "exit 1");
+  fake("deploy/kind/up.sh", 'echo "grace=${KIND_SHORT_GRACE:-}" >&2; exit 7');
+  expect(run("smoke.sh").err).toContain("grace=1");
+  for (const name of ["upgrade.sh", "replicas.sh"])
+    expect(readFileSync(join(kindDir, name), "utf8")).not.toContain(
+      "KIND_SHORT_GRACE",
+    );
+});
+
+/** smoke.sh's user-namespace step, over a kubectl whose Pod reads `uidMap`. */
+function userNamespace(uidMap: string) {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const step = script.match(
+    /^if \[ "\$\{SMOKE_USER_NAMESPACE:-\}" = 1 \]; then\n[\s\S]*?^fi$/m,
+  )?.[0];
+  fake(
+    "bin/kubectl",
+    `case " $* " in *" exec "*) echo "${uidMap}" ;; *" apply "*) cat >"${join(dir, "pod.yaml")}" ;; esac`,
+  );
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      `set -euo pipefail; . "$1"; kind_suite t; k() { kubectl "$@"; }\n${step}`,
+      "bash",
+      join(kindDir, "lib.sh"),
+    ],
+    {
+      env: {
+        PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+        NAMESPACE: "werft",
+        PROBE_IMAGE: "busybox",
+        SMOKE_USER_NAMESPACE: "1",
+      },
+    },
+  );
+  return {
+    code: result.exitCode,
+    err: result.stderr.toString(),
+    pod: readFileSync(join(dir, "pod.yaml"), "utf8"),
+  };
+}
+
+test("smoke.sh's user-namespace step holds a hostUsers: false Pod to a root that is not the node's", () => {
+  const mapped = userNamespace("         0 1234567      65536");
+  expect(mapped.code).toBe(0);
+  expect(mapped.pod).toContain("\n  hostUsers: false\n");
+  const host = userNamespace("         0          0 4294967295");
+  expect(host.err).toContain(
+    "FAIL user-namespace: uid 0 in the Pod is uid 0 on the node",
+  );
+  expect(host.code).toBe(1);
+});
+
+test("CI runs the user-namespace step on the crun node unless a dispatch asks for runc", () => {
+  const ci = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "..", ".github/workflows/ci.yml"),
+      "utf8",
+    ),
+  ) as { jobs: Record<string, { steps: { env?: Record<string, string> }[] }> };
+  const env = ci.jobs["k8s-smoke"]?.steps.find(
+    (step) => step.env?.KIND_NODE_IMAGE,
+  )?.env;
+  expect(env?.SMOKE_USER_NAMESPACE).toBe("1");
+  expect(env?.KIND_NODE_IMAGE).toMatch(
+    /^\$\{\{ inputs\.runc_kind_node && '[^']+\/kind-node@[^']+' \|\| '[^']+\/kind-node-crun@[^']+' \}\}$/,
   );
 });
 

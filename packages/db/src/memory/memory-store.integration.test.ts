@@ -8,6 +8,8 @@ import type {
 } from "@werft-ai/contracts";
 import {
   createMemoryService,
+  type DeletionRecordStore,
+  deletionRecordKey,
   type MemoryHandedFile,
   type MemoryService,
   type MemoryTurnRef,
@@ -16,9 +18,10 @@ import {
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { memoryScenes } from "../testing/memory-scenes.ts";
+import { agentOf, memoryScenes } from "../testing/memory-scenes.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -43,7 +46,7 @@ integration("a memory harvest on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "memory_store" });
     pool = new Pool({ connectionString: database.url, max: 2 });
     db = drizzle(pool, { schema }) as unknown as Database;
-    memory = createMemoryService(createPostgresMemoryStore(db));
+    memory = createMemoryService(createPostgresMemoryStore(db, "disabled"));
     await pool.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId}`],
@@ -273,6 +276,135 @@ integration("a memory harvest on PostgreSQL", () => {
       expect(await send()).toEqual(answers);
       expect(await revisionsOf(path)).toEqual(landed);
     }
+  });
+
+  describe("a deletion's record, written while its transaction is open", () => {
+    // One for the deletion, one for what runs beside it, one to look on.
+    let beside: Pool;
+    let besideDb: Database;
+    beforeAll(() => {
+      beside = new Pool({ connectionString: database.url, max: 4 });
+      besideDb = drizzle(beside, { schema }) as unknown as Database;
+    });
+    afterAll(() => beside.end());
+
+    const put = (path: string, body: string | null, baseRevision?: number) => ({
+      path,
+      body,
+      baseRevision: baseRevision ?? null,
+    });
+    const stateOf = async (agentId: string, path: string) =>
+      (
+        await pool.query<{ state: string }>(
+          "SELECT state FROM memory_documents WHERE agent_id = $1 AND path = $2",
+          [agentId, path],
+        )
+      ).rows[0]?.state;
+    /** Until a statement of this database waits: on `advisory`, or on another's row. */
+    async function untilWaiting(event: "advisory" | "transactionid") {
+      for (let n = 0; n < 250; n++) {
+        const { rows } = await pool.query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = $1",
+          [event],
+        );
+        if (rows.length > 0) return;
+        await Bun.sleep(20);
+      }
+      throw new Error(`nothing came to wait on ${event}`);
+    }
+
+    /** A file, and its deletion stopped where its record is stored and unanswered. */
+    async function deleting() {
+      const agent = await agentOf({
+        memory,
+        db,
+        workspaceId,
+        query: (text, params) =>
+          pool.query<Record<string, unknown>>(text, params),
+      });
+      const session = await agent.session();
+      await memory.harvest(await session.turn(), [put("gone.md", "- one\n")]);
+      const objects = new Map<string, string>();
+      const stored = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      const store: DeletionRecordStore = {
+        async write(record) {
+          objects.set(deletionRecordKey(record), JSON.stringify(record));
+          stored.resolve();
+          await answer.promise;
+          return "stored";
+        },
+        list: async () => [...objects.keys()],
+        read: async (key) => objects.get(key) as string,
+      };
+      const deletion = createMemoryService(
+        createPostgresMemoryStore(besideDb, store),
+      )
+        .harvest(await session.turn(), [put("gone.md", null, 1)])
+        .then(
+          () => "deleted",
+          () => "refused",
+        );
+      await stored.promise;
+      const start = () =>
+        applyDeletionRecords(besideDb, store, [...objects.keys()], () => {});
+      return { agent, answer, deletion, start };
+    }
+
+    test.each([
+      { answered: true, deletion: "deleted", applied: 0 },
+      { answered: false, deletion: "refused", applied: 1 },
+    ])(
+      "a start that finds the record waits for the deletion, and makes it only if it did not stand: $deletion",
+      async (scene) => {
+        const { agent, answer, deletion, start } = await deleting();
+        const starting = start();
+        try {
+          await untilWaiting("transactionid");
+        } finally {
+          if (scene.answered) answer.resolve();
+          else answer.reject(new Error("no answer"));
+        }
+        expect(await deletion).toBe(scene.deletion);
+        expect(await starting).toBe(scene.applied);
+        expect(await stateOf(agent.agentId, "gone.md")).toBe("deleted");
+      },
+      30_000,
+    );
+
+    test("two starts at once make a deletion once between them", async () => {
+      const { agent, answer, deletion, start } = await deleting();
+      answer.reject(new Error("no answer"));
+      expect(await deletion).toBe("refused");
+      const applied = await Promise.all([start(), start()]);
+      expect(applied.sort()).toEqual([0, 1]);
+      expect(await stateOf(agent.agentId, "gone.md")).toBe("deleted");
+    }, 30_000);
+
+    test("while the record is being written, another session's hand-in for the agent waits; a session's start and its folder do not", async () => {
+      const { agent, answer, deletion } = await deleting();
+      let handIn: Promise<unknown> | undefined;
+      try {
+        // A session's start reads the folder and marks what it was handed:
+        // both answer with the record still unanswered.
+        const session = await agent.session();
+        expect(
+          (await memory.folder(workspaceId, agent.agentId)).map(
+            (file) => file.path,
+          ),
+        ).toEqual(["gone.md"]);
+        const turn = await session.turn();
+        handIn = memory.harvest(turn, [put("new.md", "- two\n")]);
+        handIn.catch(() => {});
+        await untilWaiting("advisory");
+      } finally {
+        answer.resolve();
+      }
+      expect(await deletion).toBe("deleted");
+      expect(await handIn).toMatchObject({
+        files: [{ path: "new.md", outcome: "accepted" }],
+      });
+    }, 30_000);
   });
 
   describe("a request sent again, and a deletion beside another session's write", () => {

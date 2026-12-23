@@ -4039,7 +4039,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       {
         method: "chat.postEphemeral",
         channelId: CHANNEL,
-        threadTs: THREAD,
+        // A new mention in the channel: shown there, under no thread.
+        threadTs: null,
         userId: STRANGER,
         // A stranger has no language of their own: English.
         text: `${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,

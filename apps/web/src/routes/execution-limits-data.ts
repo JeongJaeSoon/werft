@@ -3,7 +3,8 @@ import type { InstallationConfigKey } from "@werft-ai/contracts";
 export type SwitchKey =
   | "checkpoint_gc_dry_run"
   | "reconciler_dry_run"
-  | "slack_close_links";
+  | "slack_close_links"
+  | "workspace_reuse";
 export type NumberKey = Exclude<
   InstallationConfigKey,
   | "workspace_enforce"
@@ -288,9 +289,13 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
 export type SwitchSetting = {
   readonly key: SwitchKey;
   /** Its messages, under `limits.<name>.`. */
-  readonly name: "checkpointDryRun" | "reconcilerDryRun" | "closeLinks";
-  /** What migrate carried the value in from. */
-  readonly env: string;
+  readonly name:
+    | "checkpointDryRun"
+    | "reconcilerDryRun"
+    | "closeLinks"
+    | "workspaceReuse";
+  /** What migrate carried the value in from; a key born here has none. */
+  readonly env: string | undefined;
 };
 
 export const SWITCH_SETTINGS: readonly SwitchSetting[] = [
@@ -309,4 +314,5 @@ export const SWITCH_SETTINGS: readonly SwitchSetting[] = [
     name: "closeLinks",
     env: "SLACK_ROLE_CLOSE_LINKS",
   },
+  { key: "workspace_reuse", name: "workspaceReuse", env: undefined },
 ];

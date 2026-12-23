@@ -23,10 +23,12 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
+import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
 import { commonEn } from "./common.ts";
+import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
@@ -253,7 +255,8 @@ export const slackEn = {
   "slack.proactive.revertOf": "Undo for {channel}",
   "slack.proactive.reverted": "It proposes first in that channel again.",
   "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
-  "slack.proactive.shared": "Shared with another organization",
+  "slack.proactive.shared":
+    "Shared with another organization, or an invitation is pending",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
@@ -279,7 +282,9 @@ export const slackEn = {
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack. A private channel's records and counts are shown too.",
+    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
+  "slack.judgments.visibleOnly":
+    "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
@@ -480,6 +485,7 @@ export const slackEn = {
 export const en: Record<MessageKey, string> = {
   ...slackEn,
   ...commonEn,
+  ...conversationRuntimesEn,
   ...shellEn,
   ...authEn,
   ...homeEn,
@@ -514,6 +520,7 @@ export const en: Record<MessageKey, string> = {
   ...budgetZeroEn,
   ...slackChannelKindCheckEn,
   ...auditLogEn,
+  ...auditViewEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,

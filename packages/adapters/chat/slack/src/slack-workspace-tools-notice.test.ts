@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
-import type {
-  SurfaceOutboxEntry,
-  SurfaceUnansweredTurn,
+import {
+  type SurfaceOutboxEntry,
+  type SurfaceUnansweredTurn,
+  WORKER_OWNERSHIP_LOST_REASON,
 } from "@werft-ai/platform";
 import { enqueueSlackTurnAnswers } from "./slack-outbox-enqueue.ts";
 
@@ -45,14 +46,18 @@ async function textsFor(turns: SurfaceUnansweredTurn[]) {
     consoleOrigin: "https://console.example",
     limit: 10,
   });
-  return rows.map(({ kind, body }) => ({ kind, text: body.text }));
+  return rows.map(({ kind, body, surfaceUserId }) => ({
+    kind,
+    text: body.text,
+    to: surfaceUserId,
+  }));
 }
 
-test("a turn whose workspace tools went unused for its place says why once, under its answer, in the thread's language", async () => {
-  const [plain] = await textsFor([turn(1, {})]);
-  const said = plain?.text ?? "";
-  const [plainJa] = await textsFor([turn(1, { locale: "ja" })]);
-  const saidJa = plainJa?.text ?? "";
+const { ko, en, ja } = SLACK_NOTICE_MESSAGES;
+const answer = async (locale: "ko" | "ja" = "ko") =>
+  (await textsFor([turn(1, { locale })]))[0]?.text ?? "";
+
+test("a turn whose workspace tools went unused for its place tells whoever asked for it why, alone and in the thread's language, and its answer says nothing of it", async () => {
   expect(
     await textsFor([
       turn(1, {}),
@@ -65,28 +70,91 @@ test("a turn whose workspace tools went unused for its place says why once, unde
         events: [],
       }),
       turn(5, { workspaceToolsSkipped: "unconfirmed" }),
+      turn(6, { workspaceToolsSkipped: "earlier_requester" }),
+      turn(7, { workspaceToolsSkipped: "earlier_requester", locale: "ja" }),
     ]),
   ).toEqual([
-    { kind: "reply", text: said },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "notice", text: ko.workspaceToolsSharedChannel, to: "U0ASKER" },
+    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "notice", text: ja.workspaceToolsRequester, to: "U0ASKER" },
+    { kind: "failure_notice", text: en.failed, to: null },
+    { kind: "notice", text: en.workspaceToolsSharedChannel, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "notice", text: ko.workspaceToolsUnconfirmed, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    {
+      kind: "notice",
+      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
+      to: "U0ASKER",
+    },
+    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
+  ]);
+});
+
+test("a turn no one in Slack asked for says nothing of it in the channel, and one in a direct message says it under its answer", async () => {
+  expect(
+    await textsFor([
+      turn(1, {
+        requesterSlackUserId: null,
+        workspaceToolsSkipped: "shared_channel",
+      }),
+      turn(2, { channelId: "D0ASKER", workspaceToolsSkipped: "requester" }),
+    ]),
+  ).toEqual([
+    { kind: "reply", text: await answer(), to: null },
     {
       kind: "reply",
-      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsSharedChannel}`,
-    },
-    {
-      kind: "reply",
-      text: `${saidJa}\n\n${SLACK_NOTICE_MESSAGES.ja.workspaceToolsRequester}`,
-    },
-    {
-      kind: "failure_notice",
-      text: `${SLACK_NOTICE_MESSAGES.en.failed}\n\n${SLACK_NOTICE_MESSAGES.en.workspaceToolsSharedChannel}`,
-    },
-    {
-      kind: "reply",
-      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsUnconfirmed}`,
+      text: `${await answer()}\n\n${ko.workspaceToolsRequester}`,
+      to: null,
     },
   ]);
-  expect(said).not.toBe("");
 });
+
+test("the GitHub tools' line goes where the connected tools' does, in each language, and both in one", async () => {
+  expect([ko.githubRefused, en.githubRefused, ja.githubRefused]).toEqual([
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 새 작업으로 요청하면 쓸 수 있어요",
+    "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. A workspace member can ask for them as new work",
+    "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが新しい作業として依頼すれば使えます",
+  ]);
+  const both = `${ko.workspaceToolsRequester}\n\n${ko.githubRefused}`;
+  expect(
+    await textsFor([
+      turn(1, { githubRefused: true, locale: "ja" }),
+      turn(2, { githubRefused: true, workspaceToolsSkipped: "requester" }),
+      turn(3, { githubRefused: true, requesterSlackUserId: null }),
+      turn(4, {
+        githubRefused: true,
+        workspaceToolsSkipped: "requester",
+        channelId: "D0ASKER",
+      }),
+    ]),
+  ).toEqual([
+    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "notice", text: ja.githubRefused, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "notice", text: both, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: `${await answer()}\n\n${both}`, to: null },
+  ]);
+});
+
+test.each(["again", "gave_up"] as const)(
+  "a turn cut off with its worker (%s) says only that",
+  async (cutTurnRetry) => {
+    const cut: Partial<SurfaceUnansweredTurn> = {
+      state: "failed",
+      events: [],
+      terminalReason: WORKER_OWNERSHIP_LOST_REASON,
+      cutTurnRetry,
+    };
+    expect(await textsFor([turn(1, { ...cut, githubRefused: true })])).toEqual(
+      await textsFor([turn(1, cut)]),
+    );
+  },
+);
 
 test("a line said to the person who asked alone carries no such line", async () => {
   expect(
@@ -95,10 +163,10 @@ test("a line said to the person who asked alone carries no such line", async () 
         state: "failed",
         events: [],
         budgetRefusal: { owner: "user", first: false },
+        budgetTellable: true,
         workspaceToolsSkipped: "shared_channel",
+        githubRefused: true,
       }),
     ]),
-  ).toEqual([
-    { kind: "notice", text: SLACK_NOTICE_MESSAGES.ko.budgetAccountUser },
-  ]);
+  ).toEqual([{ kind: "notice", text: ko.budgetAccountUser, to: "U0ASKER" }]);
 });

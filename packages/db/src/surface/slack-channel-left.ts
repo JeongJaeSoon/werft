@@ -46,8 +46,8 @@ export const channelNotWaiting = (row: SQL) => sql`(
 
 /**
  * True when the workspace alone reads the channel: a DM with the bot, or one
- * still connected and heard not to be shared. One no longer connected, or whose
- * sharing was never heard, is not known.
+ * still connected and heard not to be shared, nor another organization invited.
+ * One no longer connected, or whose sharing was never heard, is not known.
  */
 export const channelInside = (
   installationId: SQL,
@@ -58,3 +58,24 @@ export const channelInside = (
   WHERE sb.installation_id = ${installationId}
     AND sb.external_surface_id = ${channelId}
     AND sb.revoked_at IS NULL), false))`;
+
+/**
+ * True when everyone who reads the channel is known to be a member of the
+ * workspace's company: no list of who is in it (a void empties the list) or a
+ * person of no known kind is not that.
+ */
+export const channelReadByMembersOnly = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`(${channelInside(installationId, channelId)}
+  AND (${channelId} LIKE 'D%' OR EXISTS (
+    SELECT 1 FROM slack_channel_member_cache mc
+    WHERE mc.installation_id = ${installationId}
+      AND mc.channel_id = ${channelId}
+      AND cardinality(mc.member_ids) > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM unnest(mc.member_ids) AS m (id)
+        LEFT JOIN slack_people_kinds k
+          ON k.installation_id = mc.installation_id
+          AND k.slack_user_id = m.id
+        WHERE k.kind IS DISTINCT FROM 'member'))))`;

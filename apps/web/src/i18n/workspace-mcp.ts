@@ -124,7 +124,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.description":
     "URL을 넣고 탐색하면 서버가 요구하는 인증을 보여 줍니다. 등록한 URL은 바꿀 수 없습니다.",
   "workspaceMcp.identityNotice":
-    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
+    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 구성원 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
   "workspaceMcp.register.url": "서버 URL",
   "workspaceMcp.register.urlHint":
     "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 사설 주소로만 풀리는 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
@@ -315,7 +315,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Remote MCP servers agents call, registered and signed in to by the workspace's admins.",
   "workspaceMcp.title": "Workspace servers",
   "workspaceMcp.description":
-    "Servers an admin registered and signed in to. Every agent calls it through this one connection by default and never see its token.",
+    "Servers an admin registered and signed in to. Every agent calls it through this one connection by default and never sees its token.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.readOnly":

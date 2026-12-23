@@ -34,6 +34,7 @@ const configActions = {
   slack_events_agent_per_minute: manage,
   slack_events_bot_per_minute: manage,
   slack_close_links: manage,
+  workspace_reuse: manage,
   turn_stall_after_sec: manage,
   queue_owner_share_percent: manage,
   queue_slot_hold_sec: manage,

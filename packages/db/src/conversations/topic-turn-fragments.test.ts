@@ -7,14 +7,18 @@ import {
   type ConversationTurnId,
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
+  conversationTurnLeaseIdSchema,
+  type SlackChannelSharing,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
   type ConversationKey,
+  type ConversationToolTurn,
+  channelSharingNow,
+  createConversationReadTools,
   createTopicSessionChecks,
   placeSource,
   storedSourceSet,
-  topicTurnContexts,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -24,7 +28,12 @@ import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { createPostgresContextFragmentSource } from "./context-fragments.ts";
+import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
+import {
+  createPostgresContextFragmentSource,
+  createPostgresTopicTurnContexts,
+} from "./context-fragments.ts";
+import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { beginConversationTurn } from "./conversation-turns.ts";
 
@@ -55,6 +64,21 @@ describe("topic turn fragments", () => {
   });
   const store = () => createPostgresConversationStore(db);
   const source = () => createPostgresContextFragmentSource(db);
+  /** The contexts as they are wired, Slack answering `said` when asked. */
+  const contexts = (said: SlackChannelSharing | null = null) =>
+    createPostgresTopicTurnContexts(
+      db,
+      channelSharingNow({ sharing: { sharingOf: async () => said } }),
+    );
+  const asked = {
+    instructions: "",
+    current: {
+      inputId: null,
+      body: "when was it?",
+      sources: [],
+      receivedAt: new Date(),
+    },
+  };
   const channelKey = (channel = CHANNEL) => ({
     kind: "channel" as const,
     workspaceId,
@@ -312,7 +336,7 @@ describe("topic turn fragments", () => {
 
     const goalsIn = async (topic: ConversationTopicId) =>
       (await proposalsIn(topic)).flatMap((f) =>
-        f.kind === "open_proposal" ? [f.draft.goal] : [],
+        f.kind === "open_proposal" ? [f.draft?.goal] : [],
       );
     expect(await goalsIn(topicId)).toEqual(["own goal"]);
     expect(await goalsIn(sibling)).toEqual(["sibling goal"]);
@@ -333,7 +357,7 @@ describe("topic turn fragments", () => {
       [turnId],
     );
     const goals = (await proposalsIn()).flatMap((f) =>
-      f.kind === "open_proposal" ? [f.draft.goal] : [],
+      f.kind === "open_proposal" ? [f.draft?.goal] : [],
     );
     expect(goals).toEqual(["first goal"]);
   });
@@ -362,22 +386,207 @@ describe("topic turn fragments", () => {
   });
 
   test("after its session is gone, a topic's turn starts from a context holding its earlier answer", async () => {
+    await bound();
     await answered({ answer: "the deploy is at five" });
-    const assembled = await topicTurnContexts(source()).assemble(ref(), {
-      instructions: "",
-      current: {
-        inputId: null,
-        body: "when was it?",
-        sources: [],
-        receivedAt: new Date(),
-      },
-    });
-    expect(assembled).toMatchObject({
+    expect(await contexts().assemble(ref(), asked)).toMatchObject({
       outcome: "assembled",
       text: expect.stringMatching(
         /\n\| \[your earlier answer\] the deploy is at five\nDATA>>>\n\n\[now\] when was it\?$/,
       ),
     });
+  });
+
+  /**
+   * Binds the agent to the channel, Slack having just said it is internal.
+   * `post` puts a turn's row in the outbox.
+   */
+  async function bound() {
+    const installationId = randomUUID();
+    await client.query(
+      `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status, bot_user_id, verified_at)
+       VALUES ($1, $2, 'A0TOPIC', $3, 'verified', 'U0BOT', now())`,
+      [installationId, workspaceId, TEAM],
+    );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, listen,
+        ceiling_actions, ceiling_disclosure, status, external_shared,
+        external_shared_at)
+       VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'mention',
+        '{}', 'full', 'ready', false, now())`,
+      [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+    );
+    const appId = randomUUID();
+    await db.insert(schema.slackApps).values({
+      id: appId,
+      workspaceId,
+      kind: "agent",
+      agentId,
+      state: "created",
+      appId: "A0TOPIC",
+      clientId: "1.topic",
+      redirectUrl: "https://example.invalid/slack/callback",
+      eventsState: "verified",
+    });
+    const post = (
+      turnId: ConversationTurnId,
+      kind:
+        | "conversation_reply"
+        | "task_proposal"
+        | "routine_proposal"
+        | "channel_introduction",
+      text: string,
+      status: "sent" | "pending" = "sent",
+    ) =>
+      db.insert(schema.slackOutbox).values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        slackAppId: appId,
+        installationId,
+        kind,
+        channelId: CHANNEL,
+        // An introduction is a post of the channel, and opens its thread.
+        threadTs: kind === "channel_introduction" ? "" : "1700000000.000001",
+        body: { text },
+        dedupeKey: `${kind}:${turnId}`,
+        conversationTurnId: turnId,
+        status,
+      });
+    return { installationId, post };
+  }
+
+  test.each(["internal", "external", null] as const)(
+    "a topic's earlier answers in a channel whose sharing is %p",
+    async (sharing) => {
+      const { installationId, post } = await bound();
+      await client.query(
+        "UPDATE surface_bindings SET external_shared_at = NULL",
+      );
+      for (const [answer, kind] of [
+        ["a reply", "conversation_reply"],
+        ["a task's card", "task_proposal"],
+        ["a routine's card", "routine_proposal"],
+        ["an introduction", "channel_introduction"],
+      ] as const) {
+        await post(await answered({ answer }), kind, answer);
+      }
+      await answered({ answer: "no post" });
+      await post(
+        await answered({ answer: "a post on its way" }),
+        "conversation_reply",
+        "a post on its way",
+        "pending",
+      );
+      // A turn's one row may hold a line of the server's in place of its answer.
+      await post(
+        await answered({ answer: "another line's" }),
+        "conversation_reply",
+        "On it.",
+      );
+
+      const posted = [
+        "a reply",
+        "a task's card",
+        "a routine's card",
+        "an introduction",
+      ];
+      const read =
+        sharing === "internal"
+          ? [...posted, "no post", "a post on its way", "another line's"]
+          : posted;
+      const assembled = await contexts(sharing).assemble(ref(), asked);
+      if (!("text" in assembled)) throw new Error(assembled.outcome);
+      expect(
+        assembled.text.split("\n").filter((line) => line.startsWith("| ")),
+      ).toEqual(read.map((answer) => `| [your earlier answer] ${answer}`));
+
+      const turn: ConversationToolTurn = {
+        ...ref(),
+        turnId: randomUUID() as ConversationTurnId,
+        requester: { kind: "agent", id: agentId },
+        installationId,
+        place: {
+          kind: "channel",
+          teamId: TEAM,
+          channelId: CHANNEL,
+          private: false,
+        },
+        thread: null,
+      };
+      const tools = createConversationReadTools({
+        store: {
+          ...createPostgresConversationReadToolStore(db),
+          admit: async () => ({ outcome: "admitted", turn }),
+          addDirectSources: async () => true,
+          markInternalRead: async () => true,
+        },
+        contexts: contexts(sharing),
+        threads: {} as never,
+        door: {} as never,
+        events: {} as never,
+        sharingOf: {} as never,
+      });
+      const listed = await tools.call({
+        runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+        turnId: turn.turnId,
+        leaseId: conversationTurnLeaseIdSchema.parse(randomUUID()),
+        tool: "read_turns",
+      });
+      if (listed.outcome !== "read") throw new Error(listed.outcome);
+      expect(
+        (
+          JSON.parse(listed.text) as { turns: { answer: string | null }[] }
+        ).turns
+          .flatMap(({ answer }) => answer ?? [])
+          .reverse(),
+      ).toEqual(read);
+    },
+  );
+
+  test("a summary made while the channel was internal is in no turn once the channel is shared, invited or not known, and is there again when it is internal; the topic goes on all the while", async () => {
+    const { post } = await bound();
+    const heard = (set: string) =>
+      client.query(`UPDATE surface_bindings SET ${set}`);
+    const written = await createPostgresChannelSummaryStore(db).append({
+      place: { workspaceId, teamId: TEAM, channelId: CHANNEL },
+      agentId,
+      expectedVersion: 0,
+      lines: [{ text: "the summary", sources: [placeSource(place(ts()))] }],
+    });
+    expect(written.outcome).toBe("written");
+    const answer = "the deploy is at five";
+    await post(await answered({ answer }), "conversation_reply", answer);
+
+    const readIn = async (said: SlackChannelSharing | null) => {
+      const assembled = await contexts(said).assemble(ref(), asked);
+      return "text" in assembled
+        ? assembled.text.split("\n").filter((line) => line.startsWith("| "))
+        : assembled.outcome;
+    };
+    const without = ["| [your earlier answer] the deploy is at five"];
+    const withSummary = ["| [channel summary] the summary", ...without];
+    // What the binding heard just now stands; Slack is not asked.
+    expect(await readIn("external")).toEqual(withSummary);
+    await heard("external_shared = true");
+    expect(await readIn("internal")).toEqual(without);
+    // Heard long ago, it is Slack's word that counts.
+    await heard(
+      "external_shared = false, external_shared_at = now() - interval '1 hour'",
+    );
+    expect(await readIn("external")).toEqual(without);
+    expect(await readIn(null)).toEqual(without);
+    expect(await readIn("internal")).toEqual(withSummary);
+    // Nor is a binding since taken back one to go by.
+    await heard("status = 'revoked', revoked_at = now()");
+    expect(await readIn("internal")).toEqual(without);
+    await heard("status = 'ready', revoked_at = NULL");
+    expect(await readIn("internal")).toEqual(withSummary);
+    // An install that is not verified holds no binding to go by.
+    await client.query(
+      "UPDATE slack_installations SET status = 'pending', verified_at = NULL",
+    );
+    expect(await readIn("internal")).toEqual(without);
   });
 
   test("knows the agent's conversation by its id, and no other agent's", async () => {
@@ -394,18 +603,25 @@ describe("topic turn fragments", () => {
   });
 
   test("a live session that read a message deleted since is dropped, and the next turn's context lacks it", async () => {
+    await bound();
     const read = ts();
     await answered({ answer: "about the message", read });
     let clock = 0;
     // The turns are not rows here: the one served last is the topic's last.
     let last: ConversationTurnId | null = null;
     const checks = createTopicSessionChecks({
-      contexts: topicTurnContexts(source()),
+      contexts: contexts(),
       turns: {
         async previousTurn() {
           return last === null
             ? null
-            : { turnId: last, ended: true, sources: [], overflow: false };
+            : {
+                turnId: last,
+                ended: true,
+                sources: [],
+                overflow: false,
+                readInternal: false,
+              };
         },
       },
       instructions: () => Promise.resolve(""),

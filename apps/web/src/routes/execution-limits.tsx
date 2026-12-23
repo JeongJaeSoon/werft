@@ -56,6 +56,7 @@ import {
   type SwitchKey,
   type SwitchSetting,
 } from "./execution-limits-data.ts";
+import { TurnsRow } from "./execution-limits-turns.tsx";
 import {
   ARCHIVE_DAYS,
   ARCHIVE_DRY_RUN_ENV,
@@ -180,7 +181,8 @@ export function ExecutionLimitsScreen() {
 const ROWS: readonly Row[] = [
   // The yield switch sits right below the turn time it goes by, and the
   // trace content mode right above the content size it goes with; the
-  // budget time zone follows the spend limits.
+  // budget time zone follows the spend limits. The reuse switch heads the
+  // workspace rows.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
     limit.name === "longTurn"
       ? [limit.name, "yield"]
@@ -188,11 +190,15 @@ const ROWS: readonly Row[] = [
         ? ["contentMode", limit.name]
         : limit.name === "tokens"
           ? [limit.name, "budgetTimeZone"]
-          : [limit.name],
+          : limit.name === "stopped"
+            ? ["workspaceReuse", limit.name]
+            : [limit.name],
   ),
   "enforce",
   "archive",
-  ...SWITCH_SETTINGS.map((setting) => setting.name),
+  ...SWITCH_SETTINGS.map((setting) => setting.name).filter(
+    (name) => name !== "workspaceReuse",
+  ),
   "cleanup",
   "redirects",
   "channelKind",
@@ -494,6 +500,21 @@ function Limits({
     if (turnsCleanupOn) setConfirming(true);
     else save.mutate(patch);
   };
+  const switchRows = (reuse: boolean) =>
+    switchesOf(config)
+      .filter((setting) => (setting.key === "workspace_reuse") === reuse)
+      .map(({ key, name, env }) => (
+        <SwitchRow
+          key={key}
+          name={name}
+          env={env}
+          entry={config[key]}
+          enabled={drafts[key] ?? config[key].value}
+          error={errors[name]}
+          controlRef={controlOf(name)}
+          onChange={(value) => change({ [key]: value })}
+        />
+      ));
 
   return (
     <SettingsSection
@@ -541,6 +562,7 @@ function Limits({
                 onChange={(value) => change({ trace_content_mode: value })}
               />
             ) : null}
+            {limit.name === "stopped" ? switchRows(true) : null}
             <NumberRow
               limit={limit}
               entry={config[limit.key]}
@@ -614,18 +636,7 @@ function Limits({
           modeRef={controlOf("archiveMode")}
           onChange={change}
         />
-        {switchesOf(config).map(({ key, name, env }) => (
-          <SwitchRow
-            key={key}
-            name={name}
-            env={env}
-            entry={config[key]}
-            enabled={drafts[key] ?? config[key].value}
-            error={errors[name]}
-            controlRef={controlOf(name)}
-            onChange={(value) => change({ [key]: value })}
-          />
-        ))}
+        {switchRows(false)}
         {cleanup === undefined ? null : (
           <CleanupRow
             entry={cleanup}
@@ -870,55 +881,6 @@ function SwitchRow({
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
-    </FormRow>
-  );
-}
-
-/** How many turns the conversation runtime runs at once; nothing to change. */
-function TurnsRow({
-  runtimes,
-  turns,
-  reportedAt,
-}: {
-  /** How many runtimes are there; one when the API is older than the field. */
-  readonly runtimes: number;
-  /** Null while no runtime has said, or the API is older than it. */
-  readonly turns: number | null;
-  /** When a runtime last asked; null when none is there. */
-  readonly reportedAt: string | null;
-}) {
-  const { t, locale } = useI18n();
-  const id = useId();
-  const number = new Intl.NumberFormat(locale);
-  return (
-    <FormRow
-      label={t("limits.conversationTurns.title")}
-      hint={t("limits.conversationTurns.hint")}
-    >
-      <Notes
-        id={`${id}-notes`}
-        lines={
-          turns === null
-            ? [t("limits.conversationTurns.unknown")]
-            : [
-                runtimes > 1
-                  ? t("limits.conversationTurns.valueOfRuntimes", {
-                      runtimes: number.format(runtimes),
-                      turns: number.format(turns),
-                    })
-                  : t("limits.conversationTurns.value", {
-                      turns: number.format(turns),
-                    }),
-                ...(reportedAt === null
-                  ? []
-                  : [
-                      t("limits.conversationTurns.reportedAt", {
-                        at: formatTimestamp(reportedAt, locale),
-                      }),
-                    ]),
-              ]
-        }
-      />
     </FormRow>
   );
 }

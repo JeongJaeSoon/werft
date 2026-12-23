@@ -242,14 +242,6 @@ function toolCalls(name: string) {
         outcome: "unknown",
       },
       {
-        session_id: null,
-        title: null,
-        agent: "배포 도우미",
-        occurred_at: "2026-10-24T12:36:41.000Z",
-        duration_ms: 41200,
-        outcome: "ok",
-      },
-      {
         session_id: "22222222-2222-4222-8222-222222222222",
         title: "에이전트 없는 세션",
         agent: null,
@@ -930,7 +922,36 @@ describe("사용량·한도", () => {
     );
   });
 
-  test("도구 활동 탭: 표와 그 아래 고른 도구, 볼 수 없는 세션은 링크가 없고 결과 모름·시간 없음·에이전트 없음을 그대로 쓴다", async () => {
+  // An older server lists a nameless row for a session the reader cannot see.
+  test("도구 활동 탭: 볼 수 없는 세션의 호출이 있든 없든 화면이 같고 합계 안내가 늘 나온다", async () => {
+    setSystemTime(NOW);
+    const page = toolCalls("Bash");
+    const nameless = { ...page.calls[0], session_id: null, title: null };
+    const screens: (string | null)[] = [];
+    for (const calls of [page.calls, [...page.calls, nameless]]) {
+      renderAt(
+        "/operations/tools",
+        {
+          "GET /v1/auth/me": () => json(200, me()),
+          ...usageRoutes,
+          "GET /v1/usage/tools/Bash/calls": () => json(200, { ...page, calls }),
+        },
+        "ko",
+        "warn",
+      );
+      await screen.findByText("Bash 리뷰");
+      screens.push(
+        screen.getByRole("region", { name: "선택한 도구 Bash" }).textContent,
+      );
+      cleanup();
+    }
+    expect(screens[0]).toContain(
+      "볼 수 없는 세션의 호출도 합계에 들어 있습니다.",
+    );
+    expect(screens[1]).toBe(screens[0] as string);
+  });
+
+  test("도구 활동 탭: 표와 그 아래 고른 도구, 결과 모름·시간 없음·에이전트 없음을 그대로 쓴다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/tools", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -990,7 +1011,6 @@ describe("사용량·한도", () => {
     // The reader's zone, Asia/Seoul in tests.
     expect(items.map((item) => item.textContent)).toEqual([
       "Bash 리뷰리뷰 봇 · 21:39—결과 모름",
-      "볼 수 없는 세션배포 도우미 · 21:3641.2초완료",
       "에이전트 없는 세션21:313.4초실패",
     ]);
     expect(
@@ -3088,7 +3108,7 @@ describe("사용량·한도", () => {
     const table = await screen.findByRole("table", { name: "한도" });
     // Wait on a figure from the response: the row labels render while loading.
     expect(await within(table).findByText("7 / 10")).toBeTruthy();
-    const tokens = within(table).getByText("세션 토큰").closest("[role=row]");
+    const tokens = within(table).getByText("세션 토큰").closest("tr");
     expect(tokens?.textContent).toContain("한도 없음");
   });
 
@@ -3111,10 +3131,10 @@ describe("사용량·한도", () => {
       });
       const table = await screen.findByRole("table", { name: "한도" });
       await within(table).findByText("$25.00");
-      const rows = [...table.querySelectorAll("[role=row]")]
+      const rows = [...table.querySelectorAll("tr")]
         .slice(1)
         .map((row) =>
-          [...row.querySelectorAll("[role=cell]")]
+          [...row.querySelectorAll("td")]
             .slice(0, 3)
             .map((cell) => cell.textContent),
         );

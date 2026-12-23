@@ -25,6 +25,10 @@ export const sessionListKo = {
   "sessionList.agentNone": "에이전트 없음",
   "sessionList.agentHidden": "볼 수 없는 에이전트",
   "sessionList.agentArchived": "보관됨",
+  "sessionList.hidden":
+    "볼 수 없는 세션 {count}개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
+  "sessionList.hidden.one":
+    "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
   "sessionList.adminTitle": "세션 관리",
   "sessionList.admin.requester": "요청자",
   "sessionList.admin.source": "시작한 곳",
@@ -78,7 +82,7 @@ export const sessionListKo = {
   "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
   "session.shareChange.workspaceLimitedHint": "이 에이전트의 팀 사람이 봅니다.",
   "session.shareChange.teamHint":
-    "고른 팀의 지금 멤버가 봅니다. 내가 속한 팀에서 고릅니다.",
+    "고른 팀의 지금 구성원이 봅니다. 내가 속한 팀에서 고릅니다.",
   "session.shareChange.peopleHint":
     "지정한 사람을 그대로 둡니다. 이 창에서는 사람을 더하거나 빼지 않습니다.",
   "session.shareChange.privateWarning":
@@ -130,6 +134,10 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.agentNone": "No agent",
   "sessionList.agentHidden": "Agent you can't view",
   "sessionList.agentArchived": "Archived",
+  "sessionList.hidden":
+    "{count} sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
+  "sessionList.hidden.one":
+    "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
   "sessionList.adminTitle": "Sessions",
   "sessionList.admin.requester": "Requested by",
   "sessionList.admin.source": "Started from",
@@ -238,6 +246,10 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.agentNone": "エージェントなし",
   "sessionList.agentHidden": "表示できないエージェント",
   "sessionList.agentArchived": "アーカイブ済み",
+  "sessionList.hidden":
+    "見られないセッション {count}件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
+  "sessionList.hidden.one":
+    "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
   "sessionList.adminTitle": "セッション管理",
   "sessionList.admin.requester": "依頼者",
   "sessionList.admin.source": "開始元",

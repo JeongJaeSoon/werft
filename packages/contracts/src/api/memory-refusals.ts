@@ -52,13 +52,17 @@ export const memoryHeldRevisionItemSchema = z
     path: z.string().min(1).max(MEMORY_TITLE_MAX_LENGTH),
     revision: z.number().int().min(1),
     cause: z.enum(MEMORY_HELD_CAUSE_VALUES),
-    /** The session and turn whose harvest wrote it; null when none is named. */
+    /**
+     * The session and turn whose harvest wrote it; null when none is named or
+     * the caller may not see the session.
+     */
     session_id: z.uuid().nullable(),
     turn_id: z.number().int().min(0).nullable(),
     created_at: timestampSchema,
     /**
-     * When its text was erased and by whom; null while it has its text. An
-     * api from before erasing leaves both out.
+     * When its text was erased and by whom; null while it has its text. Only
+     * the person is null for one erased again after a restore from an older
+     * backup. An api from before erasing leaves both out.
      */
     erased_at: timestampSchema.nullable().optional(),
     erased_by: memoryRevisionEraserSchema.nullable().optional(),
@@ -86,13 +90,30 @@ export const memoryHeldRevisionResponseSchema = memoryHeldRevisionItemSchema
 
 export const eraseMemoryRevisionParamsSchema = memoryHeldRevisionParamsSchema;
 
-/** The revision whose text is gone: the first erasure's time and person, however often it is asked. */
+/**
+ * `details.reason_code` of a 503 BACKEND_UNAVAILABLE for an erasure that did
+ * not happen: the object store refused the record that keeps it from being
+ * undone by a restore. The text is as it was.
+ */
+export const MEMORY_DELETION_RECORD_NOT_WRITTEN = "deletion_record_not_written";
+
+/**
+ * The same, when it is not known whether the record was stored. The text is
+ * there now, and the API's next start erases it if the record was stored.
+ */
+export const MEMORY_DELETION_RECORD_UNCONFIRMED = "deletion_record_unconfirmed";
+
+/**
+ * The revision whose text is gone: the first erasure's time and person,
+ * however often it is asked. No person when it was erased again after a
+ * restore from an older backup.
+ */
 export const eraseMemoryRevisionResponseSchema = z
   .object({
     document_id: z.uuid(),
     revision: z.number().int().min(1),
     erased_at: timestampSchema,
-    erased_by: memoryRevisionEraserSchema,
+    erased_by: memoryRevisionEraserSchema.nullable(),
   })
   .strict();
 

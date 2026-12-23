@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { holdRepeats } from "./button.tsx";
 
 /*
  * shadcn/ui new-york Dialog — with sheet.tsx, the only place packages/ui
@@ -100,6 +101,7 @@ export function DialogFooter({
         "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
         className,
       )}
+      {...holdRepeats}
       {...props}
     />
   );

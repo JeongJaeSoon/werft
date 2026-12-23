@@ -16,9 +16,11 @@ import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   IMAGE_PACKAGES_FILE,
   imagePackagesSchema,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
+  DEFAULT_LEASE_TTL_MS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
@@ -637,6 +639,21 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
     expect(graceSeconds * 1000).toBeGreaterThan(
       SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
+    );
+  });
+
+  test("compose's only egress proxy waits less than a worker's lease allows, inside its grace", () => {
+    const proxy = localStack()["egress-proxy"];
+    const command = proxy?.command ?? [];
+    const drain = Number(command[command.indexOf("--drain-seconds") + 1]);
+    const graceSeconds = Number(
+      proxy?.stop_grace_period?.match(/^(\d+)s$/)?.[1],
+    );
+    expect(graceSeconds).toBeGreaterThan(drain);
+    // Nothing else takes its calls: the worker lets go this long after its
+    // last heartbeat.
+    expect(drain * 1000).toBeLessThan(
+      DEFAULT_LEASE_TTL_MS - WORKER_LEASE_SAFETY_MARGIN_MS,
     );
   });
 
@@ -5467,6 +5484,14 @@ describe("compose layers", () => {
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );
+
+  // A restored database's unsent messages are deleted again by then.
+  test("the slack role starts after the API is ready, and still renders alone in its profile", () => {
+    // Compose refuses a required dependency on a service of another profile.
+    expect(core.slack).toMatchObject({
+      depends_on: { api: { condition: "service_healthy", required: false } },
+    });
+  });
 });
 
 describe("worker compatibility runs before a release, not on every pull request", () => {

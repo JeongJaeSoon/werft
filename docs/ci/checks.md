@@ -4,7 +4,7 @@
 
 용어: **필수 check**는 main의 ruleset이 merge 전에 green을 요구하는 이름이다. **집계 job**은 다른 job들의 결과를 읽어 한 이름으로 판정하는 job이다. **gate**는 필수가 아니지만 정해진 동작을 지키는 workflow다.
 
-게시만 하는 workflow(`pages.yml`, `sdk-release.yml`, `ui-release.yml`, `ci-image-mirror.yml`)와 `images.yml`의 게시 job은 이 문서가 다루지 않는다.
+게시만 하는 workflow(`pages.yml`, `sdk-release.yml`, `ui-release.yml`, `ci-image-mirror.yml`, `ci-kind-node.yml`)와 `images.yml`의 게시 job은 이 문서가 다루지 않는다. `ci-kind-node.yml`은 그 파일이나 `.github/kind-node-crun/`을 바꾼 PR에서 build job만 돌고, 필수 check가 아니다.
 
 `images.yml`의 `release-asserts` job은 릴리스 승인(`release-approve`) 앞에서 돈다. 이 job은 게시 전 이미지 두 개(control-host, worker)의 두 플랫폼 버전 label이 `CHANGELOG.md` 맨 위 판과 같은지 본다. 또 저장소가 참조하는 CI 미러 digest가 마지막 미러 run이 복사한 것과 같은지 본다. 손으로 민 `v*` 태그 길(`tag-conformance`)은 이 검사 밖이다.
 
@@ -147,7 +147,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `worker-compat.yml` | 지원 기간 안 릴리스의 worker 이미지 위에 지금 egress proxy와 control host를 차례로 올려도 turn이 끝나고 checkpoint에서 이어진다 | workflow 자신, `worker-compat-plan.sh`, `tests/compat/` | 매일 04:41. 릴리스 때 `images.yml`이 부르고, 실패하면 릴리스가 멈춘다 | 빨간 run뿐 |
 | `worker-baseline.yml` | worker protocol baseline이 가장 새 릴리스 태그의 것이다. 태그가 생긴 뒤 갱신 PR이 병합될 때까지 main과, worker protocol을 바꾸는 PR(PR의 base와 head에서 만든 protocol이 다르거나 만들지 못하는 PR)에서 실패한다. 다른 PR에는 notice만 남긴다 | 모든 PR. main push마다도 | 없음 | 빨간 run뿐 |
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose와 kind에 설치하면 `/readyz`가 200을 낸다 | workflow 자신, `rehearsal-release.sh` | 없음. 앞 칸의 경로가 닿는 PR에서, 그리고 수동(릴리스 tag를 줄 수 있다)으로 돈다 | 빨간 run뿐 |
-| `kata-docker-check.yml` | Kata microVM Pod 안에서 `privileged` 없이 rootless Docker가 떠서 hello-world와 작은 compose가 돈다. 어느 단계에서 멈췄는지와 통과한 첫 securityContext가 결과다. 통과해도 NetworkPolicy가 없는 Pod라 격리를 확인한 것은 아니다 | - | 없음. 수동(`hypervisor` qemu 또는 clh) | 빨간 run뿐 |
+| `kata-docker-check.yml` | chart의 worker·proxy NetworkPolicy와 docker namespace 규칙을 건 k3s에서, Kata VM 안 root docker가 egress proxy를 우회하지 못한다. docker Pod는 scheduler가 만드는 그대로다(`docker-pod-shape.ts`가 찍고, worker 칸의 명령만 바꾼다. 이미지는 worker 칸과 docker-disk init 칸 모두 docker CLI 이미지에 xfsprogs를 더해 runner에서 짓는다). 장면 S와 N1–N14: 그 Pod에서 dockerd가 뜬다, 바깥 IP·DNS·노드·메타데이터·API·DB·다른 worker·IPv6 막힘, VM 방화벽을 비우거나 경로·주소·ARP를 바꿔도 막힘, admission 거부, proxy 허용 목록, 큰 image pull과 1500 byte를 넘는 답, docker 디스크와 overlay, 디스크를 끝까지 채우면 자리 없음으로 끝나고 Pod는 남는다, VM 안의 시작 스크립트 사본은 고쳐져도 다음 Pod가 받을 ConfigMap은 그대로다. 세 번 시도해 한 번이라도 답하면 뚫림이다. 변이 둘(docker Pod 규칙 binding 지움, worker 정책의 나가는 줄 뺌)이 빨강이어야 초록이다. 고른 장면마다 기대한 행 수가 다 있어야 하고, 막힘은 받는 쪽이나 노드의 캡처, 또는 정책이 없는 sender에서의 대조로 뒷받침된다. 대조가 없으면 "확인하지 못함"(unchecked)으로 따로 센다. docker-kata를 고르지 않은 run은 docker를 여는 근거가 아니다. 주소를 바꾼 옆 Pod 흉내는 확인 못 함: 위조 packet을 막는 CNI(calico)에서는 그 packet이 닿지 않아 장면이 서지 않고, flannel은 N4·N9가 뚫리므로 docker를 열지 않는다(docker를 여는 PR의 조건). docker를 여는 PR은 이 workflow의 초록 run 번호를 적는다 | - | 없음. 수동(`hypervisor` qemu 또는 clh, `cni` flannel 또는 calico) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 빨간 run뿐 |
 | `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 사람과 worker PR은 예외가 없다. 필수 check는 아니다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
@@ -271,6 +271,21 @@ bun run check:fast
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
 - PR을 열기 전에는 commit한 뒤 `bun scripts/pre-pr.ts`를 돌린다. `origin/main`을 받고, `test:changed`, lint, baseline ratchet, 바뀐 시험 파일이 도는 integration 잡, main 병합 충돌, migration을 바꿨으면 `db:restack --check`를 차례로 보고, 처음 실패한 단계에서 1로 끝난다. 시험을 CI에 맡겼으면 나머지 검사를 마치고 3으로 끝난다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
+
+### main을 받을 때 생성 파일의 충돌
+
+migration이 있는 브랜치는 다른 migration이 main에 들어올 때마다 migration 번호, `packages/db/migrations/meta/`, `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json` 같은 생성 파일에서 충돌한다. 이 파일들은 손으로 풀지 않는다.
+
+```bash
+git fetch origin main && git merge --no-commit --no-ff origin/main
+bun run --cwd packages/db db:restack
+```
+
+- 코드에도 충돌이 있으면 아무것도 바꾸지 않고 그 파일 이름을 말하며 1로 끝난다. 코드를 풀어 `git add`한 뒤 같은 명령을 다시 부른다.
+- 브랜치의 migration은 여럿이어도 순서와 SQL을 그대로 두고 main의 다음 번호로 옮긴다. main의 migration과 journal 줄은 바꾸지 않는다. 나머지 생성 파일은 생성 명령으로 다시 쓰고 merge를 commit한다. push는 하지 않는다.
+- 합친 `schema.ts`가 main과 다른 만큼이 브랜치의 snapshot이 전에 바꾼 만큼과 다르면 멈추고 다른 곳을 말한다. migration 없이 `schema.ts`를 바꿨거나, main이 같은 표나 CHECK를 바꿔 브랜치의 SQL이 맞지 않는 경우다. SQL을 main의 것과 견줘 고친 뒤 `--sql-fits-main`을 붙여 다시 부른다.
+- `a2-statements.json`에서 브랜치가 main과 다르게 하는 줄을 찍는다. 사람이 읽는다.
+- 끝에 `scripts/regen-only-check.ts`의 판정을 찍는다. PASS면 앞 head에서 바뀐 것이 생성 파일과 번호뿐이다. FAIL이면 적힌 파일을 다시 읽는다. FAIL이어도 merge는 끝난 것이라 명령은 0으로 끝난다.
 
 ## 규칙
 

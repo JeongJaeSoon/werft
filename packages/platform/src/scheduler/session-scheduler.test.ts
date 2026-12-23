@@ -397,7 +397,7 @@ class MemoryStore implements SchedulerStore {
   /** The `personFirst` of each line read, in order: 0 when none asked. */
   readonly personFirstReads: number[] = [];
 
-  async personInLine(): Promise<boolean> {
+  async seatAskerInLine(): Promise<boolean> {
     return [...this.unassigned].some((id) => this.personSessions.has(id));
   }
 
@@ -10339,7 +10339,7 @@ describe("idle workers whose session left background work running", () => {
     h.records.filter(
       (r) =>
         r.message ===
-        "Background work asked to stop; a person waits for the seat",
+        "Background work asked to stop; a turn waits for the seat",
     );
 
   test("with every slot a background worker's, no idle worker and no turn to park, the pass reads the line itself and asks the worker idle longest for the one person", async () => {

@@ -814,11 +814,11 @@ export interface SchedulerStore extends WarmLaunchStore {
   /** See `BackgroundWaits`; claimed launches that hold a slot on `backend`. */
   backgroundWaits(backend: ExecutionBackendKind): Promise<BackgroundWaits>;
   /**
-   * Some session in line has a queued turn a person waits on, eligible to
-   * launch or not: a pass that finds none reads the line no further for a
-   * seat handover.
+   * Some session in line has a queued turn a person waits on, or a routine's
+   * that is no look-around, eligible to launch or not: a pass that finds none
+   * reads the line no further for a seat handover.
    */
-  personInLine(): Promise<boolean>;
+  seatAskerInLine(): Promise<boolean>;
   /**
    * Asks an idle worker to stop the background work its session left
    * running, capture, and go: its slot is a waiting person's. Not a drain:

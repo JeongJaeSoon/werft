@@ -24,13 +24,13 @@ type Asked = BackgroundWaits["asked"][number];
  * its poll. The stage reads the line itself, since a pass with no idle
  * worker and no turn to park counts no session that waits. With no worker
  * that could be asked and no ask standing, it reads nothing more, and with
- * no person in line it does not read the line.
+ * nobody in line that asks, it does not read the line.
  */
 export async function requestSeatHandovers(
   ctx: PassWith<
     | "backgroundWaits"
     | "inspectDemand"
-    | "personInLine"
+    | "seatAskerInLine"
     | "requestSeatHandover"
     | "withdrawSeatHandover"
   >,
@@ -64,9 +64,9 @@ export async function requestSeatHandovers(
   let owners: SchedulerDemand["owners"] = [];
   let warm = 0;
   lock.throwIfAborted();
-  // With no person in line no worker is asked, and the asks still standing
-  // are taken back, as an empty line has it: the line is not read on.
-  if (line.free === 0 && (await store.personInLine())) {
+  // With nobody in line that asks, no worker is asked, and the asks still
+  // standing are taken back, as an empty line has it: the line is not read on.
+  if (line.free === 0 && (await store.seatAskerInLine())) {
     lock.throwIfAborted();
     // As many as could be given a slot at all, and every session a person
     // waits on that a worker could be asked for, however far back it stands.
@@ -112,6 +112,9 @@ export async function requestSeatHandovers(
   const personWaiting = waiting.filter(
     (s) => s.awaitedByPerson === true,
   ).length;
+  const routineWaiting = waiting.filter(
+    (s) => s.awaitedByRoutine === true,
+  ).length;
   for (const asked of verdict.withdraw) {
     lock.throwIfAborted();
     if (!(await store.withdrawSeatHandover(refOf(asked)))) continue;
@@ -140,9 +143,10 @@ export async function requestSeatHandovers(
     }
     requested += 1;
     summary.seatHandoversAsked.push(refOf(worker));
-    logger.info("Background work asked to stop; a person waits for the seat", {
+    logger.info("Background work asked to stop; a turn waits for the seat", {
       ...fields,
       person_waiting: personWaiting,
+      routine_waiting: routineWaiting,
       returning,
     });
   }

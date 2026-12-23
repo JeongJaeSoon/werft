@@ -278,6 +278,22 @@ describe("audit rows and the role the apps connect as", () => {
     );
   });
 
+  test("a deletion record once applied is not its to unmark, though it marks one and finds one marked", async () => {
+    const db = await prepared();
+    const mark =
+      "INSERT INTO applied_deletion_records (record_id) VALUES ('memory/one') ON CONFLICT DO NOTHING RETURNING record_id";
+    expect(await refusal(db, mark)).toBeNull();
+    for (const statement of [
+      "DELETE FROM applied_deletion_records",
+      "UPDATE applied_deletion_records SET record_id = 'memory/two'",
+    ]) {
+      expect(await refusal(db, statement), statement).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+    }
+    expect((await asApps(db, () => db.query(mark))).rows).toEqual([]);
+  });
+
   test("an egress access is not its to delete, though it reads, writes and adds counts there", async () => {
     const db = await prepared();
     expect(await refusal(db, "DELETE FROM egress_accesses")).toBe(
@@ -291,6 +307,32 @@ describe("audit rows and the role the apps connect as", () => {
         )
       ).rows[0],
     ).toEqual({ reads: true, writes: true, updates: true, deletes: false });
+  });
+
+  test("an egress request row is not its to delete or rewrite; only how it ended is filled in", async () => {
+    const db = await prepared();
+    // Its session and attempt are not under test.
+    await db.query("SET session_replication_role = replica");
+    await db.query(
+      "INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, connection_id, method, host, port, path) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'att_1', gen_random_uuid(), 'GET', 'api.example.invalid', 443, '/')",
+    );
+    await db.query("RESET session_replication_role");
+    for (const statement of [
+      "DELETE FROM egress_requests",
+      "UPDATE egress_requests SET path = '/other'",
+      "UPDATE egress_requests SET key_subject = 'workspace', key_version = 1",
+    ]) {
+      expect([statement, await refusal(db, statement)]).toEqual([
+        statement,
+        INSUFFICIENT_PRIVILEGE,
+      ]);
+    }
+    expect(
+      await refusal(
+        db,
+        "UPDATE egress_requests SET ended_at = now(), status = 200, bytes_sent = 1, bytes_received = 1, end_reason = 'done'",
+      ),
+    ).toBeNull();
   });
 
   test("under the release before, whose migrations made no such function, a table stays its to delete until the function is there; a receipt never is", async () => {
@@ -517,8 +559,8 @@ describe("the marks of audit rows not yet exported and the role the apps connect
       "DROP TABLE audit_export_marks, audit_export_bundles, audit_export_backfills, audit_export_start",
     );
     await db.query("DROP SEQUENCE audit_export_version_seq");
-    // Nor any egress access: it came after that release.
-    await db.query("DROP TABLE egress_accesses");
+    // Nor any egress access or request record: they came after that release.
+    await db.query("DROP TABLE egress_accesses, egress_requests");
     await ensureAppRole(db, { role: APP_ROLE, password: laterRunWord });
     expect(await refusal(db, "DELETE FROM receipts")).toBe(
       INSUFFICIENT_PRIVILEGE,

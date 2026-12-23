@@ -1,15 +1,5 @@
-import { randomUUID } from "node:crypto";
-import {
-  type ConversationInputId,
-  type ConversationTopicId,
-  type JudgmentRule,
-  M1_PROMPT_VERSION,
-} from "@werft-ai/contracts";
 import { M1_CHANNEL_WINDOW_MS } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import type { Database } from "../queries.ts";
-import { sessionAdmission } from "../sessions/index.ts";
-import { sessionWorkClosed } from "./session-work.ts";
 
 /**
  * Whether a buffered row (alias `i`) is held for a reply's judgment, not
@@ -52,61 +42,4 @@ export function engagedJudgmentsInWindow(channel: {
       AND j.grade = 'm1_engaged'
       AND j.claimed_at > ${channel.at} - make_interval(secs => ${M1_CHANNEL_WINDOW_MS / 1000})
       AND (j.outcome IS NULL OR j.attempts > 0))`;
-}
-
-/**
- * Writes the waiting judgment of an unmentioned reply, in the transaction that
- * takes it: `m1_to_task` while its session's work is open, `m1` once it is
- * closed (`sessionWorkClosed`), `m1_engaged` for one held with no session, or
- * the bound thread's grade a held one names (`heldAs`). A reply already waiting
- * or judged adds none.
- */
-export async function requestReplyJudgment(
-  tx: Database,
-  input: {
-    workspaceId: string;
-    agentId: string;
-    teamId: string;
-    channelId: string;
-    ts: string;
-    topicId: ConversationTopicId;
-    inputId: ConversationInputId;
-    /** The session the reply became a turn of; none for one held. */
-    sessionId: string | null;
-    /** A held reply of a thread bound to work. */
-    heldAs?: "m1" | "m1_to_task";
-    /** Of one held `m1_to_task`: the session whose work it waits on. */
-    workSessionId?: string;
-    rule: JudgmentRule;
-  },
-): Promise<void> {
-  let grade: string = input.heldAs ?? "m1_engaged";
-  let workSessionId = input.workSessionId ?? null;
-  if (input.sessionId !== null) {
-    workSessionId = input.sessionId;
-    const admission = await sessionAdmission(tx, input.sessionId);
-    grade = sessionWorkClosed(admission) ? "m1" : "m1_to_task";
-  }
-  await tx.execute(sql`
-    INSERT INTO conversation_judgments (
-      id, workspace_id, agent_id, conversation_id, grade, slack_team_id,
-      slack_channel_id, refs, input_id, prompt_version, rule_decision,
-      rule_reason, work_session_id
-    )
-    SELECT ${randomUUID()}::uuid, ${input.workspaceId}::uuid,
-      ${input.agentId}::uuid, t.conversation_id, ${grade}, ${input.teamId},
-      ${input.channelId}, ARRAY[${input.ts}]::text[], ${input.inputId}::uuid,
-      ${M1_PROMPT_VERSION}, ${input.rule.decision}, ${input.rule.reason},
-      ${grade === "m1_to_task" ? workSessionId : null}::uuid
-    FROM conversation_topics t
-    JOIN agents a ON a.id = t.agent_id
-    WHERE t.id = ${input.topicId}::uuid
-      -- The gate as far as this transaction can see it; the judge asks it
-      -- again before the call and the record.
-      AND a.conversation_rollout <> 'off'
-      AND NOT EXISTS (
-        SELECT 1 FROM surface_bindings b
-        WHERE b.agent_id = t.agent_id AND b.surface = 'slack'
-          AND b.external_surface_id = ${input.channelId} AND b.external_shared)
-    ON CONFLICT (input_id) WHERE input_id IS NOT NULL DO NOTHING`);
 }

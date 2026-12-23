@@ -217,6 +217,7 @@ export function createWorkerHost(
         runtime,
       }),
     engines,
+    sealRoot: config.runtime.cwd,
     execution: {
       bootstrapNonce: config.bootstrapNonce,
       generation: config.executionGeneration,

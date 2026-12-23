@@ -2,8 +2,10 @@ import { z } from "zod";
 import type { SlackUserKind } from "../../access-control/authorization.ts";
 
 /**
- * `external`: shared with another organization (Slack Connect). A channel
- * shared only among the workspaces of one Enterprise is `internal`.
+ * `external`: shared with another organization (Slack Connect), or with an
+ * invitation to one still pending, whose people read what was posted before
+ * they came. A channel shared only among the workspaces of one Enterprise is
+ * `internal`.
  */
 export const SLACK_CHANNEL_SHARING_VALUES = ["internal", "external"] as const;
 export const slackChannelSharingSchema = z.enum(SLACK_CHANNEL_SHARING_VALUES);
@@ -11,13 +13,17 @@ export type SlackChannelSharing = z.infer<typeof slackChannelSharingSchema>;
 
 /**
  * Whether `conversations.info`'s channel is shared with another
- * organization. Slack sets `is_ext_shared` on every channel; one that does
- * not say is taken as shared.
+ * organization, or about to be. Slack sets both flags on every channel; one
+ * that does not say either is taken as shared.
  */
 export function slackChannelSharingOf(channel: {
   is_ext_shared?: boolean | undefined;
+  is_pending_ext_shared?: boolean | undefined;
 }): SlackChannelSharing {
-  return channel.is_ext_shared === false ? "internal" : "external";
+  return channel.is_ext_shared === false &&
+    channel.is_pending_ext_shared === false
+    ? "internal"
+    : "external";
 }
 
 /**

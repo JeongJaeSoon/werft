@@ -160,6 +160,7 @@ export function createConversationRepositoryReads(deps: {
   store: Pick<
     ConversationReadToolStore,
     | "channelBinding"
+    | "markInternalRead"
     | "recordRepositoryRead"
     | "closeRepositoryReads"
     | "repositoryReadsClosed"
@@ -797,6 +798,10 @@ export function createConversationRepositoryReads(deps: {
         return refused({ refused: "unavailable", detail: "late" });
       }
       if ("refused" in answered) return refused(answered);
+      // Only an internal channel's turn gets this far.
+      if (!(await deps.store.markInternalRead(turn.turnId))) {
+        return { outcome: "not_holder" };
+      }
       if (answered.place !== null) {
         // The place before the answer: a turn that ended meanwhile keeps
         // none, and is handed nothing.
