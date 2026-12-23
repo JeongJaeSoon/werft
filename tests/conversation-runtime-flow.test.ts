@@ -966,7 +966,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     );
 
     const [one, two] = turnStarts(s.provider.requests);
-    const [started] = userTexts(one as never);
+    const started = userTexts(one as never)[0] ?? "";
     expect(started).toStartWith(conversationInstructions(instructions));
     expect(started).toContain(earlier);
     expect(started).toEndWith("[now] question 1");
