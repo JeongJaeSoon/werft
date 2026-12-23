@@ -32,8 +32,12 @@ export const permissionGrantSchema = z
 export const refusedCallSchema = z.object({
   input_hash: sha256HexSchema,
   // Which of them, for what the model is told. Absent from a control host
-  // that predates it, and dropped by a worker that does.
-  outcome: z.enum(["denied", "expired", "withdrawn"]).optional(),
+  // that predates it, and dropped by a worker that does. A value added later
+  // reads as absent: the refusal itself stands whatever it is.
+  outcome: z
+    .enum(["denied", "expired", "withdrawn"])
+    .optional()
+    .catch(undefined),
 });
 
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;

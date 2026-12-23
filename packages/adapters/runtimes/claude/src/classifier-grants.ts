@@ -16,7 +16,12 @@ type Grant = {
  * whatever the engine answers (`turn`), or, for a carried allow that no
  * longer counts, an input after the one that brought it (`carried`).
  */
-type Refusal = { until: "input" | "turn" | "carried"; message: string };
+type Refusal = {
+  until: "input" | "turn" | "carried";
+  message: string;
+  /** Its input came while the engine answered on its own: that answer's end. */
+  endsWithAnswer?: true;
+};
 
 const UNTIL_NEW_MESSAGE =
   "It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.";
@@ -56,8 +61,6 @@ export const CARRIED = "carried";
 export class ClassifierGrants {
   private readonly grants = new Map<string, Grant>();
   private readonly refused = new Map<string, Refusal>();
-  /** The input that ends the refusals came while the engine answered on its own. */
-  private releasing = false;
 
   /** Null for arguments that are not JSON: nothing is granted for them. */
   keyOf(tool: string, input: unknown, agentId: string | undefined) {
@@ -76,14 +79,20 @@ export class ClassifierGrants {
   /**
    * What people answered before this input, of the main thread's calls. An
    * input that brings no refusal ends those that stand; `midAnswer`, only
-   * once the answer the engine gives on its own is over.
+   * once the answer the engine gives on its own is over. One that people
+   * give after the input is not of those, for the same call either.
    */
   carry(
     { refusedCallAllows = [], refusedCalls = [] }: CarriedAnswers,
     { midAnswer }: { midAnswer: boolean },
   ): void {
-    this.releasing = refusedCalls.length === 0;
-    if (!midAnswer) this.release();
+    if (refusedCalls.length === 0) {
+      for (const [key, refusal] of this.refused) {
+        if (refusal.until !== "input") continue;
+        if (midAnswer) refusal.endsWithAnswer = true;
+        else this.refused.delete(key);
+      }
+    }
     for (const inputHash of refusedCallAllows) {
       const key = keyOfHash(inputHash, undefined);
       this.refused.delete(key);
@@ -94,14 +103,6 @@ export class ClassifierGrants {
         keyOfHash(inputHash, undefined),
         ANSWERED[outcome ?? "unsaid"],
       );
-    }
-  }
-
-  private release(): void {
-    if (!this.releasing) return;
-    this.releasing = false;
-    for (const [key, { until }] of this.refused) {
-      if (until === "input") this.refused.delete(key);
     }
   }
 
@@ -176,11 +177,10 @@ export class ClassifierGrants {
     for (const [key, grant] of this.grants) {
       if (!unprompted || grant.approval !== undefined) this.grants.delete(key);
     }
-    this.release();
     for (const [key, refusal] of this.refused) {
-      if (refusal.until === "turn") this.refused.delete(key);
-      // Only now: the input that brought the allow must not end it above.
-      else refusal.until = "input";
+      if (refusal.until === "turn" || refusal.endsWithAnswer) {
+        this.refused.delete(key);
+      } else refusal.until = "input";
     }
   }
 }

@@ -345,7 +345,12 @@ function unknownInputReceiptOf(sessionId: string, turnSequence: number) {
 // SDK result and usage, if the worker got that far, stay.
 function settledResultJson(
   existing: unknown,
-  decision: { decision: string; evidence_ref: string | null; reason: string },
+  decision: {
+    decision: string;
+    evidence_ref: string | null;
+    reason: string;
+    rerun_turn?: number;
+  },
 ): Record<string, unknown> {
   const {
     finalize_key: _key,
@@ -785,6 +790,7 @@ async function rerunUnknownTurn(
         decision: "start_fresh",
         evidence_ref: null,
         reason,
+        ...(limited === null ? { rerun_turn: next } : {}),
       }),
     })
     .where(eq(turns.id, old.id));

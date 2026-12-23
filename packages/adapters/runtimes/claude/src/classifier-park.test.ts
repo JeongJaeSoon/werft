@@ -528,6 +528,109 @@ describe("a refusal put to a person", () => {
     expect(await hook("PreToolUse", "toolu_4")).toEqual(refuses);
   });
 
+  describe("beside a person's message", () => {
+    /** An answer under way, with one call each named by its command. */
+    async function answering() {
+      const ledger = new TurnLedger("s1");
+      // A held ask waits until the test says no to it.
+      const held = new Map<string, () => void>();
+      const { hook } = gates(
+        { classifierApproval: true },
+        (request) =>
+          request.toolUseId.startsWith("held")
+            ? new Promise((resolve) => {
+                held.set(request.toolUseId, () =>
+                  resolve({
+                    behavior: "deny",
+                    message: DENIED,
+                    byPeople: true,
+                  }),
+                );
+              })
+            : byPeople(DENIED)(),
+        ledger,
+      );
+      const call = (command: string) => ({ tool_input: { command } });
+      ledger.observe({ type: "assistant", session_id: "s1" });
+      return {
+        denied: (command: string) =>
+          hook(
+            "PermissionDenied",
+            crypto.randomUUID(),
+            undefined,
+            call(command),
+          ),
+        /** Asks about the call now; the answer is given by the return. */
+        asked(command: string) {
+          const id = `held-${crypto.randomUUID()}`;
+          const settled = hook(
+            "PermissionDenied",
+            id,
+            undefined,
+            call(command),
+          );
+          return async () => {
+            held.get(id)?.();
+            await settled;
+          };
+        },
+        message(uuid: string) {
+          ledger.queued(uuid);
+          ledger.carryAnswers?.({});
+        },
+        ends: () => ledger.observe(result),
+        stands: async (command: string) =>
+          Object.keys(
+            await hook(
+              "PreToolUse",
+              crypto.randomUUID(),
+              undefined,
+              call(command),
+            ),
+          ).length > 0,
+      };
+    }
+
+    test("it stands or ends by when it was given (1)", async () => {
+      const answer = await answering();
+      await answer.denied("before");
+      answer.message("input");
+      await answer.denied("after");
+      expect(await answer.stands("before")).toBe(true);
+      expect(await answer.stands("after")).toBe(true);
+      answer.ends();
+      expect(await answer.stands("before")).toBe(false);
+      expect(await answer.stands("after")).toBe(true);
+      answer.ends();
+      expect(await answer.stands("after")).toBe(true);
+      answer.message("next");
+      expect(await answer.stands("after")).toBe(false);
+    });
+
+    test("it stands or ends by when it was given (2)", async () => {
+      const answer = await answering();
+      const again = answer.asked("same");
+      await answer.denied("same");
+      answer.message("input");
+      await again();
+      answer.ends();
+      expect(await answer.stands("same")).toBe(true);
+    });
+
+    test("it stands or ends by when it was given (3)", async () => {
+      const answer = await answering();
+      await answer.denied("before");
+      answer.message("first");
+      await answer.denied("between");
+      answer.message("second");
+      await answer.denied("after");
+      answer.ends();
+      expect(await answer.stands("before")).toBe(false);
+      expect(await answer.stands("between")).toBe(false);
+      expect(await answer.stands("after")).toBe(true);
+    });
+  });
+
   test("refused for the platform's own reasons, it ends with the turn and is not told as people's", async () => {
     const ledger = new TurnLedger("s1");
     const { batch, hook } = gates(

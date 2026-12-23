@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { ALLOW_WITHDRAWN } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -93,6 +94,7 @@ async function asked(
     inputHash: HASH,
     expiresAt: new Date(Date.now() + 60_000),
     answer: DENY,
+    answeredAt: at(1),
     ...row,
   });
 }
@@ -115,6 +117,21 @@ describe("what stands", () => {
       { answer: null, expiresAt: past },
       EXPIRED,
     ],
+    [
+      "one past its time as what it waited for was called off",
+      {
+        answer: null,
+        settledOutcome: "cancelled",
+        expiresAt: past,
+        settledAt: past,
+      },
+      EXPIRED,
+    ],
+    [
+      "a denied call whose turn was called off before the denial reached it",
+      { settledOutcome: "cancelled", settledAt: past },
+      DENIED,
+    ],
   ] as const)("%s, as what it was", async (_, row, stands) => {
     await asked(first.id, row);
     expect(await standingRefusals(db, first)).toEqual([...stands]);
@@ -129,7 +146,12 @@ describe("what stands", () => {
     ],
     [
       "a call whose request was cancelled",
-      { answer: null, settledOutcome: "cancelled", expiresAt: past },
+      {
+        answer: null,
+        settledOutcome: "cancelled",
+        expiresAt: past,
+        settledAt: new Date(past.getTime() - 1),
+      },
       {},
     ],
     ["a call still waiting", { answer: null }, {}],
@@ -215,66 +237,57 @@ describe("which turn ends the refusals before it", () => {
     expect(await standingRefusals(db, turn)).toEqual(DENIED);
   });
 
-  test("a message run again by a start_fresh decision does not; the same words sent anew after it do", async () => {
-    await db
+  /** `turnId` as a start_fresh decision leaves it, run again as `rerunTurn`. */
+  const runAgainAs = (turnId: number, rerunTurn?: number) =>
+    db
       .update(turns)
-      .set({ status: "cancelled", terminalReason: START_FRESH_RERUN_REASON })
-      .where(eq(turns.id, first.id));
-    await asked(first.id);
+      .set({
+        status: "cancelled",
+        terminalReason: START_FRESH_RERUN_REASON,
+        resultJson: {
+          operator_decision: {
+            decision: "start_fresh",
+            evidence_ref: null,
+            reason: "again",
+            rerun_turn: rerunTurn,
+          },
+        },
+      })
+      .where(eq(turns.id, turnId));
+
+  test("a message run again by a start_fresh decision does not", async () => {
     const { message } = first;
-    const again = await nextTurn({ sentByPerson: true, message });
-    expect(await standingRefusals(db, again)).toEqual(DENIED);
-    const anew = await nextTurn({
-      sequence: first.sequence + 2,
-      sentByPerson: true,
-      message,
-      deliveryStartedAt: at(20),
-    });
-    expect(await standingRefusals(db, anew)).toBeUndefined();
-  });
-
-  test("a rerun is told by its own session's turns and its own words", async () => {
-    const rerun = {
-      status: "cancelled",
-      terminalReason: START_FRESH_RERUN_REASON,
-    };
-    const { message } = first;
-    const here = sessionId;
-    // Elsewhere the same words were run again too, then a person wrote.
-    sessionId = await newSession();
-    await handedOver({ ...rerun, message } as typeof first);
-    await nextTurn({ sentByPerson: true, message });
-    await nextTurn({
-      sequence: first.sequence + 2,
-      sentByPerson: true,
-      deliveryStartedAt: at(50),
-    });
-    sessionId = here;
-
     await asked(first.id);
-    const second = await nextTurn({ sentByPerson: true, message });
-    expect(await standingRefusals(db, second)).toBeUndefined();
-
-    await db
-      .update(turns)
-      .set({ status: "cancelled", terminalReason: START_FRESH_RERUN_REASON })
-      .where(eq(turns.id, first.id));
-    // Queued before the decision, so ahead of the rerun, with other words.
-    await db
-      .update(turns)
-      .set({ message: "other words" })
-      .where(eq(turns.id, second.id));
-    expect(await standingRefusals(db, second)).toBeUndefined();
-    await asked(second.id, { inputHash: OTHER });
+    const before = await nextTurn({ sentByPerson: true, message });
+    await runAgainAs(first.id, first.sequence + 2);
+    expect(await standingRefusals(db, before)).toBeUndefined();
+    await asked(before.id, { answeredAt: at(11) });
     const again = await nextTurn({
       sequence: first.sequence + 2,
       sentByPerson: true,
       message,
       deliveryStartedAt: at(20),
     });
-    expect(await standingRefusals(db, again)).toEqual([
-      { input_hash: OTHER, outcome: "denied" },
-    ]);
+    expect(await standingRefusals(db, again)).toEqual(DENIED);
+    const anew = await nextTurn({
+      sequence: first.sequence + 3,
+      sentByPerson: true,
+      message,
+      deliveryStartedAt: at(30),
+    });
+    expect(await standingRefusals(db, anew)).toBeUndefined();
+  });
+
+  test("a rerun is told by its own session's decision; one that ran nothing again names none", async () => {
+    const here = sessionId;
+    sessionId = await newSession();
+    const elsewhere = await handedOver({});
+    await runAgainAs(elsewhere.id, first.sequence + 1);
+    sessionId = here;
+    await asked(first.id);
+    await runAgainAs(first.id);
+    const turn = await nextTurn({ sentByPerson: true });
+    expect(await standingRefusals(db, turn)).toBeUndefined();
   });
 
   test("a person's message still in the queue does not", async () => {
@@ -286,6 +299,18 @@ describe("which turn ends the refusals before it", () => {
     });
     const turn = await nextTurn({ sequence: first.sequence + 2 });
     expect(await standingRefusals(db, turn)).toEqual(DENIED);
+  });
+
+  test("a message handed over does, though another is still in the queue", async () => {
+    await asked(first.id);
+    const message = await nextTurn({ sentByPerson: true });
+    await nextTurn({
+      sequence: first.sequence + 2,
+      sentByPerson: true,
+      status: "queued",
+      deliveryStartedAt: null,
+    });
+    expect(await standingRefusals(db, message)).toBeUndefined();
   });
 
   test("a message queued before the turn a park went on in, and handed over after it, does", async () => {
@@ -317,6 +342,89 @@ describe("which turn ends the refusals before it", () => {
     expect(await standingRefusals(db, carrying)).toEqual([
       { input_hash: OTHER, outcome: "denied" },
     ]);
+  });
+
+  describe("by when it was given", () => {
+    const WITHDRAWN = [{ input_hash: HASH, outcome: "withdrawn" as const }];
+    const withdrawn = { answer: ALLOW, settledReason: ALLOW_WITHDRAWN };
+    /** A person's message at 10, another turn at 30, a person's again at 40. */
+    async function stands(row: Partial<typeof pendingRequests.$inferInsert>) {
+      await asked(first.id, row);
+      const after: Awaited<ReturnType<typeof standingRefusals>>[] = [];
+      for (const [index, [seconds, sentByPerson]] of (
+        [
+          [10, true],
+          [30, false],
+          [40, true],
+        ] as const
+      ).entries()) {
+        const turn = await nextTurn({
+          sequence: first.sequence + 1 + index,
+          sentByPerson,
+          deliveryStartedAt: at(seconds),
+        });
+        after.push(await standingRefusals(db, turn));
+      }
+      // The first was handed over before the refusal, or as it came.
+      return after.slice(1);
+    }
+
+    test.each([
+      ["denied", { answeredAt: at(20) }, DENIED],
+      [
+        "left to expire",
+        { answer: null, settledOutcome: "expired", expiresAt: at(20) },
+        EXPIRED,
+      ],
+      [
+        "past its time unreported",
+        { answer: null, expiresAt: at(20) },
+        EXPIRED,
+      ],
+      [
+        "allowed, and that allow withdrawn",
+        { ...withdrawn, settledAt: at(20) },
+        WITHDRAWN,
+      ],
+    ] as const)(
+      "%s, it stands until a person's next message",
+      async (_, row, refusals) => {
+        expect(await stands(row)).toEqual([[...refusals], undefined]);
+      },
+    );
+
+    test.each([
+      ["denied", { answeredAt: at(10) }, DENIED],
+      [
+        "expired",
+        { answer: null, settledOutcome: "expired", expiresAt: at(10) },
+        EXPIRED,
+      ],
+      ["withdrawn", { ...withdrawn, settledAt: at(10) }, WITHDRAWN],
+    ] as const)(
+      "%s at the very time a message was handed over, it stands",
+      async (_, row, refusals) => {
+        expect(await stands(row)).toEqual([[...refusals], undefined]);
+      },
+    );
+
+    test.each([
+      ["denied", { answeredAt: at(9) }],
+      [
+        "expired",
+        { answer: null, settledOutcome: "expired", expiresAt: at(9) },
+      ],
+      ["withdrawn", { ...withdrawn, settledAt: at(9) }],
+    ] as const)(
+      "%s before a message was handed over, it ends",
+      async (_, row) => {
+        expect(await stands(row)).toEqual([undefined, undefined]);
+      },
+    );
+
+    test("withdrawn, with its request not settled yet, it stands", async () => {
+      expect(await stands(withdrawn)).toEqual([WITHDRAWN, WITHDRAWN]);
+    });
   });
 
   test("in a session no person wrote to, as a routine's run, none does: every turn's stand", async () => {
