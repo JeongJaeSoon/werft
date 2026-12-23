@@ -13,7 +13,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "./emergency-stop-hold.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
-import { reservationReleased } from "./session-link-openers.ts";
+import { linkTaskEnded, reservationReleased } from "./session-link-openers.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 
 /**
@@ -102,6 +102,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     },
 
     threadLinkGone: reservationReleased,
+    linkTaskEnded,
 
     async lockBeforeSession(tx, { sessionId, from }) {
       const origin = from.origin;

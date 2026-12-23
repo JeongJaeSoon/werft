@@ -5463,18 +5463,98 @@ describe.each(ENGINES)(
       expect((await taskOfTurn(turn.turn_id))?.effect).toBe("failed");
     });
 
+    /** The next failure gives the turn's task up. */
+    const oneTryLeft = async (turnId: string) => {
+      await db.execute(sql`
+        UPDATE conversation_turns SET task_failures = 2,
+          task_failed_at = now() - interval '3 minutes'
+        WHERE id = ${turnId}::uuid`);
+      const tasks = createPostgresConversationTasks(db, key);
+      const pending = await tasks.pending(turnId as ConversationTurnId);
+      if (pending === null) throw new Error("no task pending");
+      return { tasks, pending };
+    };
+
+    test("a give-up beside a pass that made the session leaves the task opened", async () => {
+      const { fixture, turn } = await reservedNotCommitted();
+      const { tasks, pending } = await oneTryLeft(turn.turn_id);
+      const read = tasks.madeSession;
+      let ran = false;
+      tasks.madeSession = async (task) => {
+        const made = await read.call(tasks, task);
+        if (!ran) {
+          ran = true;
+          // The other pass, between this read and the give-up's transaction.
+          await db.execute(sql`
+            CREATE OR REPLACE FUNCTION unrecorded() RETURNS trigger
+            LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'repro'; END $$`);
+          await db.execute(sql`
+            CREATE TRIGGER unrecorded BEFORE UPDATE OF task_effect
+            ON conversation_turns FOR EACH ROW EXECUTE FUNCTION unrecorded()`);
+          await retried().catch(() => {});
+          await db.execute(sql`DROP TRIGGER unrecorded ON conversation_turns`);
+        }
+        return made;
+      };
+      const gaveUp = await tasks.giveUp(pending, TASK_OPEN_GIVE_UP);
+      await endings(new Date(Date.now() + 20 * 60_000));
+      expect({
+        gaveUp,
+        effect: (await taskOfTurn(turn.turn_id))?.effect,
+        sessions: (await sessionsOf(fixture)).length,
+        linked: (await links()).map((link) => link.sessionId !== null),
+        lines: (await conversationRepliesOf(fixture)).length,
+      }).toEqual({
+        gaveUp: false,
+        effect: "opened",
+        sessions: 1,
+        linked: [true],
+        lines: 0,
+      });
+    });
+
+    test("a task another pass gave up before this one reserved the thread makes no session", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      // The other pass's give-up, committed as this one reserves.
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION given_up() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+          UPDATE conversation_turns SET task_effect = 'failed'
+          WHERE decision = 'spawn_task' AND task_effect IS NULL;
+          RETURN NEW; END $$`);
+      await db.execute(sql`
+        CREATE TRIGGER given_up BEFORE INSERT ON session_links
+        FOR EACH ROW EXECUTE FUNCTION given_up()`);
+      await endings();
+      await db.execute(sql`DROP TRIGGER given_up ON session_links`);
+      expect({
+        effect: (await taskOfTurn(turn.turn_id))?.effect,
+        sessions: (await sessionsOf(fixture)).length,
+        links: await links(),
+      }).toEqual({ effect: "failed", sessions: 0, links: [] });
+    });
+
     // The two run at once only where two connections can.
-    test.skipIf(engine === "PGlite")(
-      "giving a task up while another try opens it leaves one or the other, never a session with no thread",
-      async () => {
-        const { fixture, turn } = await reservedNotCommitted();
-        await db.execute(sql`
-          UPDATE conversation_turns SET task_failures = 2,
-            task_failed_at = now() - interval '3 minutes'
-          WHERE id = ${turn.turn_id}::uuid`);
-        const tasks = createPostgresConversationTasks(db, key);
-        const pending = await tasks.pending(turn.turn_id as ConversationTurnId);
-        if (pending === null) throw new Error("no task pending");
+    test.skipIf(engine === "PGlite").each(["reserved", "not yet reserved"])(
+      "giving a task up while another try opens it, its thread %s, leaves one or the other",
+      async (thread) => {
+        let fixture: Fixture;
+        let turnId: string;
+        if (thread === "reserved") {
+          const reserved = await reservedNotCommitted();
+          fixture = reserved.fixture;
+          turnId = reserved.turn.turn_id;
+        } else {
+          fixture = await agentInSlack("main", { rollout: "on" });
+          await deliver(fixture, mention("100.000100"));
+          await drain(handler().handle);
+          turnId = (await spawnDecided()).turn_id;
+        }
+        const turn = { turn_id: turnId };
+        const { tasks, pending } = await oneTryLeft(turnId);
         await Promise.all([
           retried(),
           tasks.giveUp(pending, TASK_OPEN_GIVE_UP),

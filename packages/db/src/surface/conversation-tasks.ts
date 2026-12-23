@@ -190,13 +190,18 @@ export function createPostgresConversationTasks(
       if ((await this.madeSession(task)) !== null) return false;
       return db.transaction(async (tx) => {
         const { thread } = task;
+        // Held against a session create for the task, which shares it.
+        await tx.execute(sql`
+          SELECT 1 FROM conversation_turns
+          WHERE id = ${task.turnId}::uuid FOR UPDATE`);
+        // Linked or not: a session made since the look above is found by it.
         const [link] = rowsOf<{ id: string; workspace_id: string }>(
           await tx.execute(sql`
             SELECT id, workspace_id FROM session_links
             WHERE installation_id = ${thread.installationId}::uuid
               AND channel_id = ${thread.channelId}
               AND thread_id = ${thread.threadTs}
-              AND opened_by_ts = ${thread.messageTs} AND session_id IS NULL`),
+              AND opened_by_ts = ${thread.messageTs}`),
         );
         // Its session was made after all: the next try adopts it.
         if (

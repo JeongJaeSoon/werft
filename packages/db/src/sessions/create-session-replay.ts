@@ -21,6 +21,10 @@ export async function answeredCreate(
   input: AcceptSessionInput,
   participation: SessionInputParticipation,
 ): Promise<AcceptSessionResult | undefined> {
+  // Before the key's lock: a give-up takes the task's turn, then the key.
+  const taskEnded =
+    input.threadLinkId !== undefined &&
+    (await participation.linkTaskEnded(tx, input.threadLinkId));
   await lockIdempotencyScope(tx, scope);
   const existing = await findIdempotent(tx, scope);
   if (existing) {
@@ -34,7 +38,8 @@ export async function answeredCreate(
   }
   if (
     input.threadLinkId !== undefined &&
-    (await participation.threadLinkGone(tx, input.threadLinkId))
+    (taskEnded ||
+      (await participation.threadLinkGone(tx, input.threadLinkId)))
   ) {
     return { outcome: "conflict" };
   }

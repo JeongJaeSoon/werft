@@ -87,6 +87,11 @@ export type SessionInputParticipation<Part = unknown> = {
    * let go since. Under the idempotency lock its release takes too.
    */
   threadLinkGone(tx: Database, linkId: string): Promise<boolean>;
+  /**
+   * Whether the task the link was reserved for has ended with no session.
+   * Holds what a give-up of it takes first, before the idempotency lock.
+   */
+  linkTaskEnded(tx: Database, linkId: string): Promise<boolean>;
   /** The locks the surface takes before the session's row is taken. */
   lockBeforeSession(
     tx: Database,
@@ -200,6 +205,9 @@ export const withoutSurface: SessionInputParticipation = {
     return false;
   },
   async threadLinkGone() {
+    throw new Error(NEEDS_SURFACE);
+  },
+  async linkTaskEnded() {
     throw new Error(NEEDS_SURFACE);
   },
   async lockBeforeSession() {},

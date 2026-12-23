@@ -53,6 +53,29 @@ export async function releaseReservation(
   return true;
 }
 
+/**
+ * Whether the task the link was reserved for has ended with no session. Holds
+ * its turn's row, which a give-up takes before it lets the link go.
+ */
+export async function linkTaskEnded(
+  tx: Database,
+  linkId: string,
+): Promise<boolean> {
+  const turns = rowsOf<{ effect: string | null }>(
+    await tx.execute(sql`
+      SELECT t.task_effect AS effect FROM session_links l
+      JOIN conversation_engagements e
+        ON e.channel_id = l.channel_id AND e.ts = l.opened_by_ts
+          AND e.kind = 'mention'
+      JOIN conversation_turns t ON t.id = e.conversation_turn_id
+        AND t.slack_installation_id = l.installation_id
+        AND t.origin = 'm2' AND t.decision = 'spawn_task'
+      WHERE l.id = ${linkId}::uuid
+      FOR SHARE OF t`),
+  );
+  return turns.some(({ effect }) => effect !== null && effect !== "opened");
+}
+
 const any = async (db: Database, query: SQL) =>
   rowsOf(await db.execute(query)).length > 0;
 
