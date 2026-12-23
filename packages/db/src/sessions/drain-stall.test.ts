@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { TURN_DRAIN_HELD } from "@werft-ai/contracts";
 import { egressClientAddressOf, type SessionCatalog } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -26,7 +27,6 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { TURN_DRAIN_HELD } from "./boundary-stop.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 import { createPostgresEgressForwardBinding } from "./egress-forward.ts";
 

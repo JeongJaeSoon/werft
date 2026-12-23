@@ -7,6 +7,7 @@ import {
   SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
   type SessionStatus,
+  TURN_DRAIN_HELD,
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -26,7 +27,6 @@ import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, events, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { TURN_DRAIN_HELD } from "./boundary-stop.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";

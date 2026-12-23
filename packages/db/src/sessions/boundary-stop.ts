@@ -2,6 +2,7 @@ import {
   type BOUNDARY_STOP_TURN_REASONS,
   type BoundaryStopReason,
   carriedFromSchema,
+  TURN_DRAIN_HELD,
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -37,7 +38,6 @@ export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
 export const TURN_RAN_LONG = "turn_ran_long";
 export const TURN_WORKER_DRAINED = "turn_worker_drained";
-export const TURN_DRAIN_HELD = "turn_drain_held";
 /** Continuations in a row a drain may cut before any tool finished. */
 const DRAIN_CONTINUATIONS_WITHOUT_PROGRESS = 3;
 const CARRIED_BY_BOUNDARY_STOP = "boundary_stop";
