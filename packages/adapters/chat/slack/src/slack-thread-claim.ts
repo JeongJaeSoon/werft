@@ -1,10 +1,20 @@
 // A message and the other openers of its thread: what it waits for, and when
 // it is looked at again because the thread changed under it.
-import { joinedSession, type SessionLinkRecord } from "@werft-ai/platform";
+import {
+  DEFAULT_USER_LOCALE,
+  replyUndeliveredText,
+} from "@werft-ai/contracts";
+import {
+  joinedSession,
+  type SessionLinkRecord,
+  type SurfaceInboundClaim,
+} from "@werft-ai/platform";
 import {
   SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
+  SlackInboundExpired,
 } from "./slack-inbox.ts";
+import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
 /**
@@ -12,6 +22,68 @@ import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
  * opener gives up well before, so one still at it is at fault.
  */
 const SLACK_OPENING_WAIT_MS = 10 * 60_000;
+
+/** A waiting message, and where the line for one that waited too long goes. */
+export type SlackOpeningWaiter = Omit<
+  SlackThreadNoticeRecord,
+  "notice" | "sessionId" | "sessionLinkId" | "onceKey"
+> & { claim: SurfaceInboundClaim };
+
+/**
+ * Gives the message back to wait, or past the wait ends it, with the others
+ * of its thread that waited as long, and one line asking their writers to
+ * send again.
+ */
+async function waitForOpening(
+  deps: Pick<SlackSessionHandlerDeps, "notices">,
+  { claim, ...at }: SlackOpeningWaiter,
+): Promise<never> {
+  const receivedAt: Date | undefined = claim.receivedAt;
+  if (
+    receivedAt === undefined ||
+    Date.now() - receivedAt.getTime() <= SLACK_OPENING_WAIT_MS
+  ) {
+    throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
+  }
+  const entry = await deps.notices.threadEntry({
+    ...at,
+    sessionId: null,
+    sessionLinkId: null,
+    notice: { message: "replyUndelivered" },
+    onceKey: `undelivered:${claim.id}`,
+  });
+  const locale = entry.body.locale ?? DEFAULT_USER_LOCALE;
+  throw new SlackInboundExpired({
+    olderThanMs: SLACK_OPENING_WAIT_MS,
+    line: (writers) => ({
+      ...entry,
+      body: {
+        ...entry.body,
+        text: replyUndeliveredText(
+          locale,
+          writers.map((writer) => `<@${writer}>`),
+        ),
+        mention_user_ids: writers,
+      },
+    }),
+  });
+}
+
+/**
+ * A reply to a thread whose link is reserved and still being opened waits
+ * before anything is asked of Slack for it.
+ */
+export async function holdForOpening(
+  deps: SlackSessionHandlerDeps,
+  link: SessionLinkRecord,
+  ts: string,
+  waiter: SlackOpeningWaiter,
+): Promise<void> {
+  if (link.openedByTs === ts) return;
+  const hold = await deps.threadSessions.openingHold(link);
+  if (hold === "released") throw new SlackInboundDeferred(0);
+  if (hold === "held") await waitForOpening(deps, waiter);
+}
 
 /** A thread read with no link: deferred when something has taken it since. */
 export async function deferIfThreadTaken(
@@ -36,19 +108,11 @@ export async function claimThread(
   link: SessionLinkRecord,
   ts: string,
   sessionId: string | null,
-  { receivedAt }: { receivedAt?: Date },
+  waiter: SlackOpeningWaiter,
 ) {
   const claimed = await deps.threadSessions.claim(link, ts);
   if (claimed === "released") throw new SlackInboundDeferred(0);
-  if (claimed === "held") {
-    if (
-      receivedAt !== undefined &&
-      Date.now() - receivedAt.getTime() > SLACK_OPENING_WAIT_MS
-    ) {
-      throw new Error("The Slack thread's session is still opening");
-    }
-    throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
-  }
+  if (claimed === "held") return waitForOpening(deps, waiter);
   const joined = joinedSession(claimed.link, ts);
   if (joined !== null && joined !== sessionId) {
     throw new SlackInboundDeferred(0);

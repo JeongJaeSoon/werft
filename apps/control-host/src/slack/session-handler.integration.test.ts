@@ -5617,21 +5617,62 @@ describe.each(ENGINES)(
       });
     });
 
-    test("a reply that waited ten minutes on an opening task is an ordinary failure", async () => {
-      const { fixture } = await reservedNotCommitted();
-      await deliver(
-        fixture,
-        message("100.000200", { thread_ts: "100.000100" }),
-      );
-      await db.execute(sql`
+    /** The waiting rows arrived that long ago. */
+    const waitingSince = (minutes: number) =>
+      db.execute(sql`
         UPDATE slack_inbound_events
-        SET received_at = received_at - interval '11 minutes'
+        SET received_at = received_at - ${minutes} * interval '1 minute'
         WHERE status = 'received'`);
-      expect(await drain(handler().handle)).toMatchObject({
-        deferred: 0,
-        retried: 1,
-      });
-    });
+    const undelivered = async () =>
+      (
+        await db
+          .select({ body: schema.slackOutbox.body })
+          .from(schema.slackOutbox)
+          .where(sql`dedupe_key LIKE '%undelivered:%'`)
+      ).map((row) => row.body);
+
+    test.each([false, true])(
+      "replies that waited ten minutes on an opening task end at once with one line naming their writers, muted: %p",
+      async (muted) => {
+        const { fixture } = await reservedNotCommitted();
+        if (muted) {
+          await db.update(schema.sessionLinks).set({ muted: true });
+        }
+        for (const [ts, user] of [
+          ["100.000200", "U0ONE"],
+          ["100.000300", "U0TWO"],
+          ["100.000400", "U0ONE"],
+        ]) {
+          await deliver(
+            fixture,
+            message(ts as string, { thread_ts: "100.000100", user }),
+          );
+        }
+        await waitingSince(11);
+        await deliver(
+          fixture,
+          message("100.000500", { thread_ts: "100.000100" }),
+        );
+        expect(await drain(handler().handle)).toMatchObject({
+          processed: 1,
+          deferred: 1,
+          retried: 0,
+        });
+        const lines = await undelivered();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({
+          mention_user_ids: ["U0ONE", "U0TWO"],
+          text: expect.stringContaining("<@U0ONE> <@U0TWO>"),
+        });
+        slack.messages.length = 0;
+        await sendOutbox();
+        expect(
+          postsIn("100.000100").filter((posted) =>
+            posted.text.includes("<@U0ONE> <@U0TWO>"),
+          ),
+        ).toHaveLength(1);
+      },
+    );
 
     test("a mention ending in spawn_task hands its event row's traceparent through its turn to the task's first turn", async () => {
       const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;

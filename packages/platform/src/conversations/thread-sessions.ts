@@ -181,6 +181,9 @@ export function createThreadSessionRouter(deps: {
       return deps.links.attachSession(linkId, sessionId);
     },
 
+    /** Who may still be opening the link's session; see the store. */
+    openingHold: (link: SessionLinkRecord) => deps.links.openingHold(link),
+
     /**
      * The link as the message at `ts` finds it. When its opening message gave
      * out before the link learned its session, the session it made is kept,

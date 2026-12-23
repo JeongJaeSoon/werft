@@ -122,6 +122,13 @@ export class SlackInboundDropped extends Error {
   }
 }
 
+/** Thrown by a handler to end a post that waited too long, and say so. */
+export class SlackInboundExpired extends Error {
+  constructor(readonly expiry: SurfaceInboundExpiry) {
+    super("Slack event waited too long");
+  }
+}
+
 /** A claim whose failure ends its row `failed`: nothing takes it up again. */
 export function slackInboundLastTry(attempts: number): boolean {
   return attempts >= SLACK_INBOUND_MAX_ATTEMPTS;
@@ -213,6 +220,13 @@ export async function drainSlackInbox(deps: {
         })
       ) {
         drain.deferred += 1;
+      } else lost();
+      return;
+    }
+    if (failure?.error instanceof SlackInboundExpired) {
+      if (await deps.inbox.expire(event, failure.error.expiry)) {
+        drain.processed += 1;
+        deps.logger.warn("Slack event waited too long; its writers told", ids);
       } else lost();
       return;
     }

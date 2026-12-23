@@ -237,6 +237,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskChannel: "이 채널에서는 작업을 시작할 수 없어요",
   taskNoRight: "이 요청으로는 작업을 시작할 권한이 없어요",
   taskFailed: "작업을 시작하지 못했어요.",
+  // Replies that waited too long on a task still opening. {people} are their
+  // writers' mentions.
+  replyUndelivered:
+    "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
@@ -651,6 +655,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskChannel: "このチャンネルでは作業を始められません",
     taskNoRight: "このリクエストでは作業を始める権限がありません",
     taskFailed: "作業を始められませんでした。",
+    replyUndelivered:
+      "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
     workStopped:
@@ -990,6 +996,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
     taskFailed: "The task couldn't be started.",
+    replyUndelivered:
+      "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
     workStopped:
@@ -1346,6 +1354,16 @@ export function listenChangedText(
  * speaking first is off, so the channel hears every message again but no
  * suggestion will go out.
  */
+export function replyUndeliveredText(
+  locale: UserLocale,
+  people: readonly string[],
+): string {
+  return SLACK_NOTICE_MESSAGES[locale].replyUndelivered.replaceAll(
+    "{people}",
+    () => people.join(" "),
+  );
+}
+
 export function listenUndoneText(
   locale: UserLocale,
   input: { person: string; agentOff: boolean },

@@ -94,7 +94,11 @@ import {
   stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
-import { claimThread, deferIfThreadTaken } from "./slack-thread-claim.ts";
+import {
+  claimThread,
+  deferIfThreadTaken,
+  holdForOpening,
+} from "./slack-thread-claim.ts";
 import {
   continueOnMention,
   runThreadCommand,
@@ -2167,6 +2171,20 @@ export function createSlackSessionHandler(
       )
     )
       return;
+    const waiter = { ...agent, slackAppId: claim.slackAppId, claim, threadTs };
+    const opening = {
+      ...waiter,
+      teamId: claim.teamId,
+      channelId: event.channel,
+      readerSlackUserId: event.user,
+    };
+    // A stop word goes the whole way, judged as one that found its work.
+    const asksStop = isStopRequest(
+      unescapeSlackText(withoutBotMention(event.text, agent.botUserId)),
+    );
+    if (!asksStop && command === null && found !== null && sessionId === null) {
+      await holdForOpening(deps, found, event.ts, opening);
+    }
     const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
     if (botToken === null) {
       throw new Error("The Slack app has no bot token stored");
@@ -2656,7 +2674,7 @@ export function createSlackSessionHandler(
         createdBy: decision.actorUserId,
       });
     }
-    const opened = await claimThread(deps, link, event.ts, sessionId, claim);
+    const opened = await claimThread(deps, link, event.ts, sessionId, opening);
     link = opened.link;
     const { joined } = opened;
     const place = {

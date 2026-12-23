@@ -8,6 +8,12 @@ import type {
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
 
+/** How posts that waited too long end: how old, and the line for their writers. */
+export type SurfaceInboundExpiry = {
+  olderThanMs: number;
+  line: (writers: string[]) => SurfaceOutboxEntry;
+};
+
 /**
  * One event as the events route stored it. A `dropped` row has a reason,
  * the sender fields and no payload; the others keep the envelope as Slack
@@ -212,6 +218,15 @@ export interface SurfaceInboundEventStore {
   complete(
     fence: SurfaceInboundFence,
     input?: SurfaceInboundReceipt,
+  ): Promise<boolean>;
+  /**
+   * Ends the row `processed`, with its thread's other waiting posts received
+   * more than `olderThanMs` ago, and in the same transaction enqueues `line`
+   * naming their writers, bots left out. False when the lease is gone.
+   */
+  expire(
+    fence: SurfaceInboundFence,
+    expiry: SurfaceInboundExpiry,
   ): Promise<boolean>;
   /** Ends the row `dropped` for `reason`, its payload and key cleared. */
   drop(

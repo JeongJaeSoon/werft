@@ -1279,6 +1279,13 @@ export function createMemorySlackInboundEventStore(
       row.nextAttemptAt = spent ? null : now() + retryInMs;
       return spent ? "failed" : "retry";
     },
+    // Ends the fenced row alone; no line is kept here.
+    async expire(fence) {
+      const row = held(fence);
+      if (row === undefined) return false;
+      release(row, "processed");
+      return true;
+    },
     async defer(fence, { retryInMs }) {
       const row = held(fence);
       if (row === undefined) return false;

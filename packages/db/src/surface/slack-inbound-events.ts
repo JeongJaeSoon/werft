@@ -10,7 +10,7 @@ import {
   type SurfaceInboundEventStore,
   type SurfaceInboundFence,
 } from "@werft-ai/platform";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import {
   dropBufferedInputs,
   holdBufferedInput,
@@ -359,6 +359,55 @@ export function createPostgresSlackInboundEventStore(
             channel_id: received.channelId,
           });
         }
+        return true;
+      });
+    },
+
+    async expire(fence, { olderThanMs, line }) {
+      return db.transaction(async (tx) => {
+        const gone = rowsOf<{ id: string; writer: string | null }>(
+          await tx.execute(sql`
+            SELECT f.id, CASE WHEN f.from_bot IS TRUE THEN NULL
+              ELSE f.payload -> 'event' ->> 'user' END AS writer
+            FROM slack_inbound_events h
+            JOIN slack_inbound_events f ON f.id = h.id OR (
+              f.status = 'received' AND f.conversation_key = h.conversation_key
+              AND ${lane("f")} = ${lane("h")}
+              AND f.received_at <= now()
+                - ${olderThanMs} * interval '1 millisecond'
+              AND (f.claim_token IS NULL OR f.lease_expires_at <= now()))
+            WHERE h.id = ${fence.id}::uuid
+              AND h.claim_token = ${fence.claimToken}::uuid
+              AND h.lease_expires_at > now()
+            ORDER BY ${order("f")}
+            FOR UPDATE OF f`),
+        );
+        if (gone.length === 0) return false;
+        await tx
+          .update(t)
+          .set({
+            status: "processed",
+            payload: null,
+            nextAttemptAt: null,
+            ...released,
+          })
+          .where(
+            inArray(
+              t.id,
+              gone.map((row) => row.id),
+            ),
+          );
+        const writers = [
+          ...new Set(gone.flatMap((row) => (row.writer ? [row.writer] : []))),
+        ];
+        if (writers.length === 0) return true;
+        const { createPostgresSlackOutboxStore } = await import(
+          "./slack-outbox.ts"
+        );
+        const told = await createPostgresSlackOutboxStore(tx).enqueue(
+          line(writers),
+        );
+        if (told === "enqueued") await wakeSlack(tx, "outbox");
         return true;
       });
     },
