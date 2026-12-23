@@ -18,6 +18,7 @@ import { sql } from "drizzle-orm";
 import {
   createPostgresTaskProposalStore,
   followUpSourceOfTurn,
+  proposalEffectWriter,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -105,12 +106,10 @@ export function createPostgresConversationProposals(
         ) {
           return "none";
         }
-        const settle = async (effect: ConversationProposalEffect) => {
-          await tx.execute(sql`
-            UPDATE conversation_turns SET task_effect = ${effect}
-            WHERE id = ${turnId}::uuid`);
-          return effect;
-        };
+        const settle = proposalEffectWriter<ConversationProposalEffect>(
+          tx,
+          turnId,
+        );
         // Lowered since the turn was taken: the decision is all that is kept.
         if (turn.rollout !== "on") return settle("rollout_not_on");
         if (

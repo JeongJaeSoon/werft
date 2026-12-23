@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ConversationId,
+  ConversationProposalEffect,
+  ConversationRoutineProposalEffect,
   ConversationTopicId,
   ConversationTurnId,
   EngagementKind,
@@ -78,6 +80,18 @@ export async function markTurnGaveUp(
   await tx.execute(sql`
     UPDATE conversation_turns SET end_reason = 'gave_up_after_retries'
     WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
+}
+
+// The caller holds the turn lock and has checked the decision and task_effect IS NULL.
+export function proposalEffectWriter<
+  Effect extends ConversationProposalEffect | ConversationRoutineProposalEffect,
+>(tx: Database, turnId: ConversationTurnId) {
+  return async (effect: Effect) => {
+    await tx.execute(sql`
+      UPDATE conversation_turns SET task_effect = ${effect}
+      WHERE id = ${turnId}::uuid`);
+    return effect;
+  };
 }
 
 const BEGUN_REQUESTER_KINDS: readonly string[] = [
