@@ -104,6 +104,7 @@ import {
   confirmExecutionGone,
   launchSession,
 } from "@werft-ai/db/testing/launches";
+import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -3888,7 +3889,7 @@ describe.each(ENGINES)(
       const { log, notHeld } = logged();
       await deliver(fixture, message("100.000100", { user: GUEST }));
       await deliver(fixture, message("100.000200"));
-      await drain(handler(undefined, log).handle);
+      await withGuestUseOpen(() => drain(handler(undefined, log).handle));
       expect(await heldTs(fixture)).toEqual(["100.000200"]);
       expect(notHeld()).toEqual([
         expect.objectContaining({ reason: "guest_author" }),
@@ -4128,16 +4129,37 @@ describe.each(ENGINES)(
       expect(await sharedColumn(fixture)).toEqual([true]);
     });
 
-    test("a guest's mention follows the guest setting as before", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
+    test("a guest's mention, in a channel, a member's thread or a DM, is refused to them alone whatever the workspace stored; a member asking in the same channel is served", async () => {
+      const fixture = await agentInSlack();
+      await db
+        .update(workspaces)
+        .set({ settings: { slack_guest_enabled: true } })
+        .where(eq(workspaces.id, fixture.workspaceId));
       slack.users.set(GUEST, { isRestricted: true });
       const { handle, notices } = handler();
-      await deliver(fixture, mention("100.000100", { user: GUEST }));
+      await deliver(fixture, mention("100.000100"));
       await drain(handle);
-      expect(await sessionsOf(fixture)).toEqual([]);
-      expect(notices.map((notice) => notice.reason)).toEqual([
-        "guest_disabled",
-      ]);
+      expect(notices).toEqual([]);
+      const served = await sessionsOf(fixture);
+      expect(served).toHaveLength(1);
+
+      const user = GUEST;
+      await deliver(fixture, mention("100.000200", { user }));
+      await deliver(
+        fixture,
+        mention("100.000300", { user, thread_ts: "100.000100" }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { user, channel: "D0GUEST", channel_type: "im" }),
+      );
+      await drain(handle);
+      expect(await sessionsOf(fixture)).toEqual(served);
+      expect(
+        notices.map(({ reason, slackUserId }) => ({ reason, slackUserId })),
+      ).toEqual(
+        Array(3).fill({ reason: "guest_disabled", slackUserId: GUEST }),
+      );
     });
 
     test("an older answer about sharing does not undo a newer one; at the same instant a share wins", async () => {

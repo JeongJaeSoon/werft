@@ -179,8 +179,8 @@ const workspaceSettingsFields = (
    */
   audit_slack_text_hidden: z.boolean().default(false),
   /**
-   * Whether a Slack guest may call an agent at all. On, a guest still has
-   * to link their Slack account like anyone else.
+   * Whether a Slack guest may call an agent at all. Reads as off, whatever
+   * is stored, while this version keeps guest use closed.
    */
   slack_guest_enabled: z.boolean().default(false),
   /**

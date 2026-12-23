@@ -117,7 +117,8 @@ export interface PersonalMcpReviewSettingStore {
 export interface SlackGuestSettingStore {
   /**
    * False when the workspace does not exist or `actorUserId` is no longer an
-   * active admin of it when the write commits.
+   * active admin of it when the write commits. Off is not written where the
+   * setting was never set: that it was is what says guests were once let in.
    */
   setSlackGuestEnabled(input: {
     workspaceId: string;
