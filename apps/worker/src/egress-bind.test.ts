@@ -5,8 +5,8 @@ import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import {
   claimWithBoundToken,
   createEgressBind,
+  EGRESS_BIND_ELSEWHERE_REASON,
   EGRESS_BIND_PATH,
-  EGRESS_BIND_REVOKED_REASON,
   type EgressBindOutcome,
   egressProxyOf,
   rememberingBound,
@@ -208,10 +208,10 @@ describe("the bind through the egress proxy", () => {
     expect(answers).toEqual([]);
   });
 
-  test("a refusal ends it at once, and a revoke for a bind from elsewhere has a reason of its own", async () => {
+  test("a refusal ends it at once, and a token another address holds has a reason of its own", async () => {
     for (const [status, reason] of [
       [403, "the egress proxy answered 403"],
-      [409, EGRESS_BIND_REVOKED_REASON],
+      [409, EGRESS_BIND_ELSEWHERE_REASON],
     ] as const) {
       let sent = 0;
       const bind = createEgressBind({
@@ -270,6 +270,15 @@ describe("the bind through the egress proxy", () => {
       `proxy-authorization: Basic ${btoa(`werft:${token}`)}\r\n`,
     );
     expect(head).toContain("content-length: 0\r\n");
+  });
+
+  test("a trace id goes as the Basic user name instead", async () => {
+    const proxy = proxyAnswering("200 OK");
+    const trace = `egress-trace-${crypto.randomUUID()}`;
+    expect(await sendBind(proxy.url, trace, 2_000)).toBe(200);
+    expect(proxy.heads.join("")).toContain(
+      `proxy-authorization: Basic ${btoa(`${trace}:none`)}\r\n`,
+    );
   });
 
   test("a proxy from before the bind answers 400, and the bind fails at once", async () => {

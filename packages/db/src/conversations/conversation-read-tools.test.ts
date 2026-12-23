@@ -1255,7 +1255,7 @@ describe("the read tools' store on PostgreSQL", () => {
       store: store(),
       threads: {} as never,
       door: {} as never,
-      contexts: {} as never,
+      contexts: { sharing: async () => "internal" } as never,
       events: {} as never,
       sharingOf: {} as never,
     });

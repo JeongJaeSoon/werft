@@ -57,9 +57,11 @@ import {
   PasswordSignIn,
   type PermissionReader,
   PRIMARY_OWNER,
+  type ProfileStore,
   passwordLoginAccepted,
   passwordResetIssueDenial,
   permissionEffect,
+  photoUrlOf,
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
@@ -89,6 +91,8 @@ import {
   webSessionInput,
 } from "../../auth.ts";
 import type { ClientNetwork } from "../../client-address.ts";
+import type { createGooglePhotoSync } from "../../google-photo.ts";
+import { GOOGLE_ISSUER, type OidcIdentity } from "../../oidc/index.ts";
 import type { PasswordChecks } from "../../password-checks.ts";
 import {
   type ProviderLogin,
@@ -96,6 +100,7 @@ import {
 } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
+import { registerMemberPhotoRoute } from "./member-photo.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
 
 const flowCookie = {
@@ -129,6 +134,10 @@ export interface AuthRouteDeps {
   loginSettings?: Pick<LoginSettingsStore, "read">;
   /** Absent: no provider test can finish. */
   authorization?: AuthorizationPolicy;
+  /** Absent: nobody renames themselves, and nobody has a photo. */
+  profiles?: ProfileStore;
+  /** Started after a Google sign-in, which does not wait for it. */
+  syncPhoto?: ReturnType<typeof createGooglePhotoSync>;
 }
 
 /**
@@ -687,6 +696,35 @@ export function registerPublicAuthRoutes(
       { reason_code: reason },
     );
 
+  /**
+   * What a Google sign-in brings to a person's profile. Neither part can
+   * fail the sign-in, which has already ended.
+   */
+  const updateProfile = async (
+    context: Context,
+    identity: OidcIdentity,
+    person: { userId: string; workspaceId: string },
+  ) => {
+    if (identity.issuer !== GOOGLE_ISSUER) return;
+    void deps.syncPhoto?.(person.userId, identity);
+    const displayName = clampDisplayName(identity.name ?? "");
+    if (!displayName) return;
+    await deps.profiles
+      ?.fillBlankName({
+        userId: person.userId,
+        workspaceId: person.workspaceId,
+        displayName,
+        receiptId: randomUUID(),
+        requestId: context.get("requestId"),
+      })
+      .catch((error: unknown) =>
+        deps.logger?.warn("Blank name not filled", {
+          user_id: person.userId,
+          error: messageOf(error),
+        }),
+      );
+  };
+
   /** The end of an `invite` flow: the invite admits, the provider says who. */
   const signUpByInvite = async (
     context: Context,
@@ -738,6 +776,7 @@ export function registerPublicAuthRoutes(
       via: result.via === "invite" ? "invite_token" : result.via,
     });
     setWebSessionCookie(context, token, result.expiresAt);
+    await updateProfile(context, identity, result);
     return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
       outcome: "signed_in",
       user_id: result.userId,
@@ -852,6 +891,7 @@ export function registerPublicAuthRoutes(
       via: result.via,
     });
     setWebSessionCookie(context, token, result.expiresAt);
+    await updateProfile(context, identity, result);
     return jsonWithSchema(context, providerLoginCallbackResponseSchema, {
       outcome: "signed_in",
       user_id: result.userId,
@@ -936,6 +976,7 @@ function displayNameFor(identity: {
 export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
   registerLoginSessionRoutes(router, deps.identity);
   registerViewMarkRoutes(router, deps.identity);
+  registerMemberPhotoRoute(router, deps.profiles);
   apiRoute(router, "logout", async (context) => {
     const principal = context.get("principal");
     const cookie = webSessionCookie(context);
@@ -961,10 +1002,33 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         "A user's settings change from their own session only",
       );
     }
-    const body = await parseJsonBody(context, updateAuthMeRequestSchema);
-    await storageMapped(() =>
-      deps.identity.setUserLocale(session.userId, body.locale),
+    const { display_name: displayName, locale } = await parseJsonBody(
+      context,
+      updateAuthMeRequestSchema,
     );
+    if (displayName !== undefined) {
+      const renamed = await storageMapped(async () =>
+        deps.profiles?.renameSelf({
+          userId: session.userId,
+          workspaceId: session.workspaceId,
+          displayName,
+          receiptId: randomUUID(),
+          requestId: context.get("requestId"),
+        }),
+      );
+      // Suspended or removed after this request was let in.
+      if (renamed?.outcome !== "saved") {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only a member of the workspace can change their name",
+        );
+      }
+    }
+    if (locale !== undefined) {
+      await storageMapped(() =>
+        deps.identity.setUserLocale(session.userId, locale),
+      );
+    }
     return context.body(null, 204);
   });
 
@@ -1030,6 +1094,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         created_at: method.createdAt.toISOString(),
         last_login_at: method.lastLoginAt?.toISOString() ?? null,
         usable: method.usable,
+        photo_source: method.photoSource,
       })),
       linkable: mine.linkable.map((provider) => ({
         id: provider.id,
@@ -1337,6 +1402,9 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
               return null;
             })
         : null;
+      const photoVersion = await storageMapped(
+        async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
+      );
       const { subject } = context.get("caller");
       // The same: the reads it explains are each refused on their own.
       const slackAccount = await deps.authorization
@@ -1353,6 +1421,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           id: session.userId,
           email: session.email,
           display_name: session.displayName,
+          ...photoUrlOf(session.userId, photoVersion),
           locale: session.locale,
           primary_owner: primaryOwner,
           ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
