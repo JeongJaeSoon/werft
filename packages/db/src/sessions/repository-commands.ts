@@ -16,7 +16,7 @@ import {
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { and, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
@@ -37,15 +37,29 @@ import { sessionRepositoryInputs } from "./repository-inputs.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
-/** Include disabled connections too. Nothing here can open a connection's key. */
-export async function connectionEnvironmentNames(
+/**
+ * The workspace's connections' names and the agent's own, disabled ones too.
+ * Nothing here can open a connection's key.
+ */
+async function connectionEnvironmentNames(
   db: Database,
   workspaceId: string,
+  agentId: string | null,
 ) {
   const rows = await db
     .select({ name: apiConnectionFields.envName })
     .from(apiConnectionFields)
-    .where(eq(apiConnectionFields.workspaceId, workspaceId));
+    .where(
+      and(
+        eq(apiConnectionFields.workspaceId, workspaceId),
+        agentId === null
+          ? isNull(apiConnectionFields.agentId)
+          : or(
+              isNull(apiConnectionFields.agentId),
+              eq(apiConnectionFields.agentId, agentId),
+            ),
+      ),
+    );
   return new Set(rows.map((row) => row.name));
 }
 
@@ -234,7 +248,11 @@ export async function claimRepositoryEnvironment(
           });
     const configs = await sources(tx, scope.session_id);
     const connectionNames = configs.length
-      ? await connectionEnvironmentNames(tx, session.workspaceId)
+      ? await connectionEnvironmentNames(
+          tx,
+          session.workspaceId,
+          session.agentId,
+        )
       : new Set<string>();
     const { env } = mergeWerftConfigs(configs, { connectionNames });
     const entries = [
@@ -497,6 +515,7 @@ export async function repositoryTurnInstructions(
     const [current] = await tx
       .select({
         workspaceId: sessions.workspaceId,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
         checkpoint: sessions.checkpointRevision,
         spec: sessions.specSource,
         acceptsEnvironment: attempts.acceptsSessionEnvironment,
@@ -565,6 +584,7 @@ export async function repositoryTurnInstructions(
     const connectionNames = await connectionEnvironmentNames(
       tx,
       current.workspaceId,
+      current.agentId,
     );
     const tools = current.spec?.tools;
     const result = repositoryHandover(inputs, {

@@ -244,6 +244,45 @@ test("a public-looking API connection name is excluded from claim and marked sec
   expect(event?.payload).toMatchObject({ skipped: ["secret_name"] });
 });
 
+test("only the session's own agent's and the workspace's connection names keep a repository value out", async () => {
+  const [own] = await db.select().from(schema.sessions);
+  const [fields] = await db.select().from(schema.apiConnectionFields);
+  if (!own?.workspaceId || !fields) throw new Error("missing seed");
+  const { workspaceId } = own;
+  const mine = (await releaseAgent(db, own.agentReleaseId as string)).agentId;
+  const theirs = (
+    await releaseAgent(db, await makeFixtureRelease(db, { workspaceId }))
+  ).agentId;
+  const agentsOwn = async (agentId: string, envName: string) => {
+    const connectionId = crypto.randomUUID();
+    await db
+      .insert(schema.apiConnections)
+      .values({ id: connectionId, workspaceId, agentId, name: envName });
+    await db.insert(schema.apiConnectionFields).values({
+      connectionId,
+      workspaceId,
+      agentId,
+      fieldNo: 1,
+      envName,
+      placement: "bearer",
+    });
+  };
+  const given = async () => {
+    const claim = await claimRepositoryEnvironment(
+      db,
+      scope,
+      true,
+      false,
+      null,
+    );
+    return claim.session_environment?.map(({ name }) => name);
+  };
+  await agentsOwn(theirs, "STAGE");
+  expect(await given()).toEqual(["STAGE"]);
+  await agentsOwn(mine, "STAGE");
+  expect(await given()).toBeUndefined();
+});
+
 test("old workers receive no values, only a note, and a stale fence gets neither", async () => {
   expect(
     await claimRepositoryEnvironment(db, scope, false, false, null),
