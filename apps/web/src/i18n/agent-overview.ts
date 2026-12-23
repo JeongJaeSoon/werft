@@ -9,7 +9,7 @@ export const agentOverviewKo = {
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
-    "도는 작업이 멈추고 기존 세션은 읽기만 됩니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
+    "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
   "session.agentDeleted": "삭제된 에이전트라 이어 갈 수 없습니다.",
   "agent.panel.none": "없음",
   "agent.overview.notActive":
@@ -87,7 +87,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
-    "Running work stops and existing sessions become read-only. This cannot be undone. A new agent can use the same identifier.",
+    "Running work stops and existing sessions take no new work. Their title and sharing can still be changed. This cannot be undone. A new agent can use the same identifier.",
   "session.agentDeleted":
     "The agent was deleted, so this session cannot go on.",
   "agent.panel.none": "None",
@@ -226,7 +226,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
-    "実行中の作業は停止し、既存のセッションは閲覧のみになります。元に戻せません。同じ識別子は新しいエージェントで使えます。",
+    "実行中の作業は停止し、既存のセッションには新しい作業を依頼できません。タイトルと共有は変更できます。元に戻せません。同じ識別子は新しいエージェントで使えます。",
   "session.agentDeleted":
     "エージェントが削除されたため、このセッションは続けられません。",
   "agent.panel.none": "なし",

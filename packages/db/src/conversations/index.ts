@@ -35,6 +35,8 @@ export {
   conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
+  markConversationRecordsDeleted,
+  markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
 export {
@@ -57,9 +59,13 @@ export {
   withdrawUntakenTurn,
 } from "./conversation-turn-queue.ts";
 export {
+  countTaskOpenFailure,
+  deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
   proposalEffectWriter,
+  recordRouteEffect,
+  recordTaskEffect,
   turnThreads,
 } from "./conversation-turns.ts";
 export {
@@ -74,7 +80,7 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
-export { postEngaged } from "./engagements.ts";
+export { deleteChannelEngagements, postEngaged } from "./engagements.ts";
 export {
   dropFollowUpsOfAgent,
   dropFollowUpsOfSource,
@@ -125,6 +131,7 @@ export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,
   proposalStateOfTurn,
+  reopenAbandonedTaskProposal,
   taskProposalStateOfTurn,
   turnProposal,
   withdrawForThreadWork,

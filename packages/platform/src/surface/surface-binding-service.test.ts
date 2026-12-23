@@ -121,7 +121,7 @@ function service(
     botRemovedFrom: async () => false,
     lastLeaveNoted: async () => null,
     recordJoin: async () => true,
-    recordExternalShared: async () => false,
+    recordExternalShared: async () => null,
     unconfirmExternalShared: async () => {},
     endEmergencyStop: async () => ({ outcome: "not_found" }),
     findBinding: async () => null,

@@ -171,6 +171,7 @@ export const memoryRevisions = pgTable(
     // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
     erasedAt: timestamp("erased_at", { withTimezone: true }),
+    // Null too for an erasure carried out again from its deletion record.
     erasedBy: uuid("erased_by").references(() => users.id),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -193,7 +194,7 @@ export const memoryRevisions = pgTable(
     ),
     check(
       "memory_revisions_erased_check",
-      sql`(${table.erasedAt} IS NULL) = (${table.erasedBy} IS NULL) AND (${table.erasedAt} IS NULL OR (${table.body} = '' AND ${table.unmerged} IS NULL))`,
+      sql`(${table.erasedBy} IS NULL OR ${table.erasedAt} IS NOT NULL) AND (${table.erasedAt} IS NULL OR (${table.body} = '' AND ${table.unmerged} IS NULL))`,
     ),
     check(
       "memory_revisions_body_sha256_check",
@@ -222,6 +223,25 @@ export const memoryRevisions = pgTable(
       .where(sql`${table.sources} IS NOT NULL`),
   ],
 );
+
+// The deletion records in the bucket that this database has carried out: one
+// that is not here was written after the backup the database came from.
+export const appliedDeletionRecords = pgTable("applied_deletion_records", {
+  recordId: text("record_id").primaryKey(),
+  appliedAt: timestamp("applied_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+// The records of deletions that did not wait for the bucket, until it has
+// them. Text, not jsonb: a record written twice must be the same bytes.
+export const pendingDeletionRecords = pgTable("pending_deletion_records", {
+  recordId: text("record_id").primaryKey(),
+  body: text().notNull(),
+  writtenAt: timestamp("written_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 // `derives_from_id`: a summary, translation, redaction or promotion keeps its
 // line back to what it was made from. Both ends are in one workspace.

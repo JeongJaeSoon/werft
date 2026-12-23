@@ -972,28 +972,14 @@ export async function expireTurnCalls(
 }
 
 /**
- * The conversation turns' leases ended under them with no report: each takes
- * no provider call from here on, and each call it has in flight leaves flight
- * as one given up, its reservation held as of unknown end. Run in the
- * transaction that ends the leases, so the try after such a turn never finds
- * a call of it out. A call's state and end alone change, and no row goes: a
- * late report still settles the call at what it says.
+ * The caller has expired the permits in this transaction. Close in-flight
+ * calls before the next try can see them and hold their reservations as
+ * unknown. A late report can still settle each call at its actual cost.
  */
 export async function closeLeaseEndedTurnCalls(
   tx: Database,
   turnIds: readonly ConversationTurnId[],
 ): Promise<void> {
-  if (turnIds.length === 0) return;
-  const ids = sql.join(
-    turnIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  );
-  // The permits first: a call granted on one while this waited for it is in
-  // flight by the read below.
-  await tx.execute(sql`
-    UPDATE conversation_turn_permits
-    SET expires_at = LEAST(expires_at, clock_timestamp())
-    WHERE turn_id IN (${ids})`);
   const open = await tx
     .select({ id: conversationCalls.id })
     .from(conversationCalls)

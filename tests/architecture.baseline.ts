@@ -249,10 +249,12 @@ export const baseline: Baseline = {
  */
 export const dbRootFiles: readonly string[] = [
   "packages/db/src/app-role.ts",
+  "packages/db/src/apply-deletion-records.ts",
   "packages/db/src/commit-notices.ts",
   "packages/db/src/control-shared.ts",
   "packages/db/src/cursors.ts",
   "packages/db/src/db-clock.ts",
+  "packages/db/src/deletion-records.ts",
   "packages/db/src/index.ts",
   "packages/db/src/migrate.ts",
   "packages/db/src/migration-folder.ts",

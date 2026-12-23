@@ -3,16 +3,29 @@ import {
   type ConversationId,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import type { StoredSourceSet } from "@werft-ai/platform";
+import type {
+  ConversationRecordsDeletionRecord,
+  DeletionRecords,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
+  deleteChannelEngagements,
   deleteChannelSummary,
+  deleteRuntimeTurns,
   dropBufferedInputs,
   leaveMentionThreadResets,
   lockSlackChannelMarks,
   lockSlackSourceMark,
+  markConversationRecordsDeleted,
+  markConversationRecordsDeletedAgain,
 } from "../conversations/index.ts";
+import { dbNow } from "../db-clock.ts";
+import {
+  claimDeletionRecord,
+  madeBy,
+  recordDeletion,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   insertUnlinkedReceipt,
@@ -99,13 +112,14 @@ const directTsIn = (sources: SQL, teamId: string, channelId: string) => sql`
 async function recordsOf(
   tx: Database,
   c: ChannelConversation,
+  upTo?: string,
 ): Promise<Records> {
   const channel = sql`${c.workspace_id}::uuid, ${c.team_id}::text, ${c.channel_id}::text`;
   const engagementTs = rowsOf<{ ts: string }>(
     await tx.execute(sql`
       SELECT ts FROM conversation_engagements
       WHERE (workspace_id, team_id, channel_id) = (${channel})
-        AND agent_id = ${c.agent_id}::uuid
+        AND agent_id = ${c.agent_id}::uuid ${madeBy("created_at", upTo)}
       ORDER BY ts`),
   ).map((row) => row.ts);
   const buffered = rowsOf<{ id: string; slack_ts: string }>(
@@ -114,7 +128,7 @@ async function recordsOf(
       JOIN conversation_topics t ON t.id = i.topic_id
       WHERE t.conversation_id = ${c.id}::uuid
         AND i.agent_id = ${c.agent_id}::uuid
-        AND i.buffer_expires_at IS NOT NULL
+        AND i.buffer_expires_at IS NOT NULL ${madeBy("i.received_at", upTo)}
       ORDER BY i.id`),
   );
   const summary = rowsOf<{ ts: string | null; lines: string }>(
@@ -129,7 +143,8 @@ async function recordsOf(
     await tx.execute(sql`
       SELECT DISTINCT s.ts FROM conversation_turns ct
       CROSS JOIN LATERAL ${directTsIn(sql`ct.sources`, c.team_id, c.channel_id)}
-      WHERE ct.conversation_id = ${c.id}::uuid AND ct.origin = 'm2'`),
+      WHERE ct.conversation_id = ${c.id}::uuid AND ct.origin = 'm2'
+        ${madeBy("ct.created_at", upTo)}`),
   ).map((row) => row.ts);
   const touched = [
     ...new Set([
@@ -200,12 +215,44 @@ const within = (inner: readonly string[], outer: readonly string[]) => {
  * its own input goes on. A receipt keeps who, which conversation and how many
  * rows. Calling again removes nothing more and writes nothing, but stops what
  * a failure after an earlier commit left running. `by` is the email of an
- * admin of the conversation's workspace.
+ * admin of the conversation's workspace. Nothing goes when `records` cannot
+ * take the deletion's record.
  */
-export async function deleteConversationRecords(
+export const deleteConversationRecords = (
   db: Database,
   input: { conversationId: ConversationId; by: string; dryRun?: boolean },
+  records: DeletionRecords = "disabled",
+): Promise<ConversationRecordsDeletion> => removeRecords(db, input, records);
+
+/**
+ * Carries out a recorded delete in a restored database: the rows made by its
+ * time, and the channel's summary whole. Names nobody and writes no receipt,
+ * as the record does not say who. False when it was already.
+ *
+ * Marked applied last, so that a start cut short before the sessions stopped
+ * does it over.
+ */
+export async function deleteConversationRecordsAgain(
+  db: Database,
+  record: ConversationRecordsDeletionRecord,
+): Promise<boolean> {
+  await removeRecords(
+    db,
+    { conversationId: record.conversation_id, by: null, upTo: record.at },
+    "disabled",
+  );
+  return claimDeletionRecord(db, record);
+}
+
+async function removeRecords(
+  db: Database,
+  input: { conversationId: string; dryRun?: boolean } & (
+    | { by: string; upTo?: undefined }
+    | { by: null; upTo: string }
+  ),
+  deletions: DeletionRecords,
 ): Promise<ConversationRecordsDeletion> {
+  const { upTo } = input;
   const find = async (tx: Database, lock: boolean) =>
     rowsOf<Conversation>(
       await tx.execute(sql`
@@ -217,8 +264,9 @@ export async function deleteConversationRecords(
   if (first === undefined) return { outcome: "not_found" };
   if (first.kind !== "channel") return { outcome: "dm_not_supported" };
   const conversation = first as ChannelConversation;
-  const adminOf = async (tx: Database) =>
-    rowsOf<{ id: string }>(
+  const adminOf = async (tx: Database) => {
+    if (input.by === null) return null;
+    return rowsOf<{ id: string }>(
       await tx.execute(sql`
         SELECT u.id FROM users u
         JOIN memberships m ON m.user_id = u.id
@@ -228,6 +276,7 @@ export async function deleteConversationRecords(
           AND m.disabled_at IS NULL AND u.disabled_at IS NULL
         FOR SHARE OF m`),
     )[0]?.id;
+  };
   if ((await adminOf(db)) === undefined) return { outcome: "not_admin" };
 
   const place = {
@@ -271,7 +320,7 @@ export async function deleteConversationRecords(
           // waits on a session, which may wait on a mark lock taken below.
           const admin = await adminOf(tx);
           if (admin === undefined) return null;
-          const seen = await recordsOf(tx, conversation);
+          const seen = await recordsOf(tx, conversation, upTo);
           // Then mark locks, which every write naming a message takes first;
           // then the summary row before the conversation: a Slack channel delete
           // holds the summary while it waits on a buffer hold, which waits on
@@ -292,7 +341,7 @@ export async function deleteConversationRecords(
             FOR UPDATE`),
             ).length > 0;
           await find(tx, true);
-          const records = await recordsOf(tx, conversation);
+          const records = await recordsOf(tx, conversation, upTo);
           if (!within(records.touched, seen.touched))
             throw recordsMoved.abort();
           const marked =
@@ -324,14 +373,11 @@ export async function deleteConversationRecords(
           await tx.execute(leaveMentionThreadResets(conversation.id));
           // An engagement is written without the conversation's lock: all of
           // the conversation's go, and one not seen before starts again.
-          const engagementTs = rowsOf<{ ts: string }>(
-            await tx.execute(sql`
-            DELETE FROM conversation_engagements
-            WHERE (workspace_id, team_id, channel_id) =
-                (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
-              AND agent_id = ${conversation.agent_id}::uuid
-            RETURNING ts`),
-          ).map((row) => row.ts);
+          const engagementTs = await deleteChannelEngagements(
+            tx,
+            { ...place, agentId: conversation.agent_id },
+            upTo,
+          );
           if (!within(engagementTs, seen.touched)) throw recordsMoved.abort();
           const engagements = engagementTs.length;
           // After the engagements that point at them, before the buffer, so
@@ -339,12 +385,7 @@ export async function deleteConversationRecords(
           // its row gone and writes no result; its calls stay, unlinked.
           // A turn begun since names messages under the locks it took, which
           // need not be these: one not seen starts again.
-          const gone = rowsOf<{ sources: StoredSourceSet | null }>(
-            await tx.execute(sql`
-            DELETE FROM conversation_turns
-            WHERE conversation_id = ${conversation.id}::uuid AND origin = 'm2'
-            RETURNING sources`),
-          );
+          const gone = await deleteRuntimeTurns(tx, conversation.id, upTo);
           const turns = gone.length;
           const turnTs = gone.flatMap(({ sources }) =>
             (sources?.direct ?? []).flatMap((s) =>
@@ -360,7 +401,8 @@ export async function deleteConversationRecords(
           // M1's judgments name the posts they judged: they go with them.
           await tx.execute(sql`
             DELETE FROM conversation_judgments
-            WHERE conversation_id = ${conversation.id}::uuid`);
+            WHERE conversation_id = ${conversation.id}::uuid
+              ${madeBy("created_at", upTo)}`);
           const result = {
             engagements,
             summaryLines: summary.lines,
@@ -371,10 +413,15 @@ export async function deleteConversationRecords(
           if (engagements + summary.lines + buffered + turns + marked === 0) {
             return result;
           }
-          await tx.execute(sql`
-          UPDATE conversations
-          SET records_deleted_at = now(), records_deleted_by_user_id = ${admin}::uuid
-          WHERE id = ${conversation.id}::uuid`);
+          if (admin === null) {
+            await markConversationRecordsDeletedAgain(
+              tx,
+              conversation.id,
+              upTo as string,
+            );
+            return result;
+          }
+          await markConversationRecordsDeleted(tx, conversation.id, admin);
           await insertUnlinkedReceipt(tx, {
             id: randomUUID(),
             ownerId: place.workspaceId,
@@ -400,6 +447,12 @@ export async function deleteConversationRecords(
               actor_user_id: admin,
               agent_id: null,
             },
+          });
+          await recordDeletion(tx, deletions, {
+            workspace_id: place.workspaceId,
+            kind: "conversation_records_deleted",
+            at: await dbNow(tx),
+            conversation_id: conversation.id,
           });
           return result;
         })) ?? undefined;

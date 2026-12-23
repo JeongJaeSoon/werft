@@ -1,6 +1,24 @@
+import type { M1Place } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+export async function deleteChannelEngagements(
+  tx: Database,
+  place: M1Place,
+  upTo?: string,
+) {
+  return rowsOf<{ ts: string }>(
+    await tx.execute(sql`
+      DELETE FROM conversation_engagements
+      WHERE (workspace_id, team_id, channel_id) =
+        (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
+        AND agent_id = ${place.agentId}::uuid
+        ${madeBy("created_at", upTo)}
+      RETURNING ts`),
+  ).map((row) => row.ts);
+}
 
 /** Whether the agent took the Slack post into a session or a turn already. */
 export async function postEngaged(

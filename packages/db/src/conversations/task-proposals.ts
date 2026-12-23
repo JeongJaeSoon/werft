@@ -102,6 +102,19 @@ const closed = (row: ClosedRow): ClosedTaskProposal => ({
   routineRunId: row.routine_run_id ?? null,
 });
 
+export async function reopenAbandonedTaskProposal(
+  tx: Database,
+  proposalId: TaskProposalId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE task_proposals
+    SET state = 'open', started_by_user_id = NULL, started_at = NULL,
+      start_reply_ts = NULL, start_post_ts = NULL,
+      start_post_claimed_at = NULL
+    WHERE id = ${proposalId}::uuid AND state = 'started'
+      AND started_session_id IS NULL`);
+}
+
 /**
  * Withdraws the agent's proposal open in a topic once work opened in its
  * thread another way: no [Start] could open its task there any more.

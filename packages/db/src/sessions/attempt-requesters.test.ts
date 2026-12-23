@@ -10,6 +10,7 @@ import * as schema from "../schema.ts";
 import { surfaceBindings, turns } from "../schema.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
 
 // Who asked for the turns an attempt has run: every turn of it, not the
@@ -45,18 +46,39 @@ const agentsOwn = () => ({
   requesterId: world.agentId,
   requesterAuth: null,
 });
+const routines = () => ({
+  requesterKind: "routine",
+  requesterId: randomUUID(),
+  requesterAuth: null,
+});
+type Root = {
+  requesterKind: string | null;
+  requesterId: string | null;
+  requesterAuth: ReturnType<typeof slackAuth> | null;
+};
+const rootOf = (root: Root) => ({
+  requester_kind: root.requesterKind,
+  requester_id: root.requesterId,
+  requester_auth: root.requesterAuth,
+  via: [],
+});
 /** A turn a wait woke, carrying on the request of `root`. */
-const woken = (root: ReturnType<typeof person>) => ({
+const woken = (root: Root) => ({
   ...agentsOwn(),
   requesterAuth: {
     method: "wait",
     wait_id: randomUUID(),
-    root: {
-      requester_kind: root.requesterKind,
-      requester_id: root.requesterId,
-      requester_auth: root.requesterAuth,
-      via: [],
-    },
+    root: rootOf(root),
+  },
+});
+/** A turn a push's decision started, carrying on the request of `root`. */
+const pushDecided = (root?: Root) => ({
+  ...agentsOwn(),
+  requesterAuth: {
+    method: "push_decision",
+    push_request_id: randomUUID(),
+    decision: "approve",
+    ...(root === undefined ? {} : { root: rootOf(root) }),
   },
 });
 
@@ -206,6 +228,234 @@ describe("the agent's own turn", () => {
     await turn(1, { attemptId: randomUUID(), ...person("member") });
     await turn(2, woken(person("guest")));
     expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  for (const [name, carrying] of [
+    ["a push's decision", pushDecided],
+    ["a wait", woken],
+  ] as const) {
+    test(`started by ${name} for a routine, it is the workspace's own, and so is a member's turn after it`, async () => {
+      await turn(1, routines());
+      await turn(2, carrying(routines()));
+      await turn(3, { status: "running", ...person("member") });
+      expect(await read()).toEqual({
+        turnId: "3",
+        requesterSlackKind: "member",
+        attemptRequesters: "inside",
+      });
+    });
+
+    test(`started by ${name} whose requester was not kept, it is nobody known`, async () => {
+      for (const set of [
+        pushDecided(),
+        carrying({ ...person("member"), requesterAuth: null }),
+        carrying({
+          requesterKind: null,
+          requesterId: null,
+          requesterAuth: null,
+        }),
+      ]) {
+        await turn(1, { status: "running", ...set });
+        expect(await read()).toEqual({
+          turnId: "1",
+          requesterSlackKind: "unknown",
+          attemptRequesters: "outside",
+        });
+      }
+    });
+  }
+});
+
+describe("a turn given an earlier turn's input before its own", () => {
+  const earlier = randomUUID();
+  const given = (prependedTurn: number) => ({
+    prependedTurn,
+    prependSkipReason: null,
+  });
+
+  test("counts as the requester of both", async () => {
+    for (const [kind, expected] of [
+      ["guest", "outside"],
+      ["external", "outside"],
+      [undefined, "outside"],
+      ["member", "inside"],
+    ] as const) {
+      await turn(1, { attemptId: earlier, status: "failed", ...person(kind) });
+      await turn(2, { status: "running", ...person("member"), ...given(1) });
+      expect(await read()).toEqual({
+        turnId: "2",
+        requesterSlackKind: "member",
+        attemptRequesters: expected,
+      });
+      await turn(2, person("member"));
+      await turn(3, person("member"));
+      expect((await read()).attemptRequesters).toBe(expected);
+    }
+  });
+
+  test("counts its own requester alone when that input was left out", async () => {
+    await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
+    for (const prependSkipReason of [
+      "continuation",
+      "retry",
+      "left_trace",
+      "deleted_source",
+      "unreadable_web_input",
+      "emergency_stopped",
+    ] as const) {
+      await turn(2, {
+        status: "running",
+        ...person("member"),
+        prependedTurn: 1,
+        prependSkipReason,
+      });
+      expect((await read()).attemptRequesters).toBe("inside");
+    }
+  });
+
+  test("is given the turn's own input, not the one that turn was given", async () => {
+    await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
+    await turn(2, {
+      attemptId: earlier,
+      status: "failed",
+      ...person("member"),
+      ...given(1),
+    });
+    await turn(3, { status: "running", ...person("member"), ...given(2) });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("counts whoever the agent's own turn it was given carries on", async () => {
+    await turn(1, { attemptId: earlier, ...person("guest") });
+    await turn(2, { attemptId: earlier, status: "failed", ...agentsOwn() });
+    await turn(3, { status: "running", ...person("member"), ...given(2) });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("counts for the agent's own turn that carries it on", async () => {
+    await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
+    await turn(2, { attemptId: earlier, ...person("member"), ...given(1) });
+    await turn(3, { status: "running", ...agentsOwn() });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+});
+
+describe("a turn that goes on from another", () => {
+  const earlier = randomUUID();
+  type Asked = { requesterAuth: Record<string, unknown> };
+  const from = <T extends Asked>(
+    asked: T,
+    sequence: number,
+    reason: string,
+    rest: Record<string, unknown> = {},
+  ) => ({
+    ...asked,
+    requesterAuth: {
+      ...asked.requesterAuth,
+      carried_from: { turn: String(sequence), reason, ...rest },
+    },
+  });
+  const CARRIES = [
+    ["parked", () => person("member"), "continuation"],
+    ["stopped at a boundary", () => person("member"), "boundary_stop"],
+    [
+      "that asked for a push",
+      () => pushDecided(person("member")),
+      "push_follow_up",
+    ],
+    ["that armed a wait", () => woken(person("member")), "wait"],
+  ] as const;
+
+  for (const [name, asked, reason] of CARRIES) {
+    test(`${name} counts with what that one was given, one step on and two`, async () => {
+      for (const [kind, expected] of [
+        ["guest", "outside"],
+        ["member", "inside"],
+      ] as const) {
+        await turn(1, {
+          attemptId: earlier,
+          status: "failed",
+          ...person(kind),
+        });
+        await turn(2, {
+          attemptId: earlier,
+          ...person("member"),
+          prependedTurn: 1,
+          prependSkipReason: null,
+        });
+        await turn(3, { status: "running", ...from(asked(), 2, reason) });
+        expect((await read()).attemptRequesters).toBe(expected);
+        await turn(3, { attemptId: earlier, ...from(asked(), 2, reason) });
+        await turn(4, { status: "running", ...from(asked(), 3, reason) });
+        expect((await read()).attemptRequesters).toBe(expected);
+      }
+    });
+  }
+
+  test("of another session, or later than itself, counts its own requester alone", async () => {
+    await turn(1, { attemptId: earlier, ...person("guest") });
+    await turn(3, { attemptId: earlier, ...person("guest") });
+    const elsewhere = { session_id: randomUUID() };
+    for (const set of [
+      from(person("member"), 1, "continuation", elsewhere),
+      from(person("member"), 3, "continuation"),
+    ]) {
+      await turn(2, { status: "running", ...set });
+      expect((await read()).attemptRequesters).toBe("inside");
+    }
+    const here = { session_id: world.sessionId };
+    await turn(2, {
+      status: "running",
+      ...from(person("member"), 1, "continuation", here),
+    });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("counts with what that one was given when it was itself given to the next", async () => {
+    const given = (prependedTurn: number) => ({
+      prependedTurn,
+      prependSkipReason: null,
+    });
+    const cut = { attemptId: earlier, status: "failed" };
+    await turn(1, { ...cut, ...person("guest") });
+    await turn(2, { attemptId: earlier, ...person("member"), ...given(1) });
+    await turn(3, { ...cut, ...from(person("member"), 2, "continuation") });
+    await turn(4, { status: "running", ...person("member"), ...given(3) });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+});
+
+describe("turns of another session at the same places", () => {
+  const earlier = randomUUID();
+  let other: { sessionId: string; attemptId: string };
+  beforeEach(async () => {
+    const { sessionId } = await newPartitionedSession(db, "routines");
+    other = { sessionId, attemptId: randomUUID() };
+  });
+
+  test("are no input the agent's own turn carries on", async () => {
+    await turn(1, { attemptId: earlier, ...person("guest") });
+    await turn(2, { ...other, ...person("member") });
+    await turn(3, { status: "running", ...agentsOwn() });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("say nothing of what a turn here was given", async () => {
+    await turn(1, { attemptId: earlier, ...person("guest") });
+    await turn(2, { status: "running", ...person("member") });
+    await turn(2, {
+      ...other,
+      ...person("member"),
+      prependedTurn: 1,
+      prependSkipReason: null,
+    });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("do not count beside a turn here", async () => {
+    await turn(1, { status: "running", ...person("member") });
+    await turn(1, { ...other, ...person("guest") });
+    expect((await read()).attemptRequesters).toBe("inside");
   });
 });
 

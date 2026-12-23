@@ -12,6 +12,7 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  formatSettingLabel,
 } from "@werft-ai/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { agentQuery, queryKeysOf } from "../../api/queries.ts";
@@ -58,7 +59,7 @@ export function useReleaseActivation({
   readonly onOutcome: (outcome: Outcome | null) => void;
   readonly openRelease: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
@@ -68,7 +69,7 @@ export function useReleaseActivation({
     const release = detail.releases.find((r) => r.id === releaseId);
     return release
       ? t("agent.releaseLabel", {
-          release: release.label,
+          release: formatSettingLabel(release.label, locale),
           connection: release.connection_id,
         })
       : t("agent.noActive");

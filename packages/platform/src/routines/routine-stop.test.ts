@@ -29,6 +29,7 @@ describe("countsTowardStop", () => {
       budget_zero: false,
       provider_refused: false,
       membership_unconfirmed: false,
+      channel_shared: true,
       sharing_unconfirmed: false,
       unchanged: false,
       source_unreadable: true,

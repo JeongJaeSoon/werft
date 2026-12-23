@@ -144,6 +144,7 @@ describe("waking a due follow-up", () => {
       workspaceId: world.workspaceId,
       block: null,
       asker: null,
+      sharing: "internal",
       late: false,
       dryRun: false,
       turn: turnWrite(),
@@ -396,11 +397,6 @@ describe("waking a due follow-up", () => {
       "binding",
     ],
     [
-      "the channel shared with another organization",
-      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
-      "binding",
-    ],
-    [
       "the app's install revoked",
       "UPDATE slack_installations SET status = 'revoked', revoked_at = now() WHERE id = $1",
       "installation",
@@ -416,6 +412,37 @@ describe("waking a due follow-up", () => {
     ]);
     expect(await wake(followUp)).toEqual(dropped("channel_unreachable"));
     expect(await rowOf(followUp.id)).toEqual(droppedRow("channel_unreachable"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test("a channel shared with another organization drops it with that reason, whether Slack says so now or its binding already does", async () => {
+    const asked = await due();
+    expect(await wake(asked, { sharing: "external" })).toEqual(
+      dropped("channel_shared"),
+    );
+    expect(await rowOf(asked.id)).toEqual(droppedRow("channel_shared"));
+    const heard = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+    });
+    await client.query(
+      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
+      [place.bindingId],
+    );
+    expect(await wake(heard)).toEqual(dropped("channel_shared"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test("a channel nobody could say of whether it is shared: it waits while in time, then is dropped with that reason", async () => {
+    const followUp = await due();
+    expect(await wake(followUp, { sharing: null })).toEqual({
+      outcome: "wait",
+      on: "sharing",
+    });
+    expect(await rowOf(followUp.id)).toMatchObject({ state: "pending" });
+    expect(
+      await wake(followUp, { sharing: null, late: true, turn: null }),
+    ).toEqual(dropped("sharing_unconfirmed"));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("sharing_unconfirmed"));
     expect(await ownTurns()).toEqual([]);
   });
 
@@ -517,10 +544,45 @@ describe("waking a due follow-up", () => {
     },
   );
 
+  test("while the provider refuses the agent's connection it waits in time, and past its grace ends as provider_refused with nothing said in its thread", async () => {
+    const followUp = await due();
+    const block = "provider_refused";
+    expect(await wake(followUp, { block })).toEqual({
+      outcome: "wait",
+      on: "connection",
+    });
+    expect((await rowOf(followUp.id))?.state).toBe("pending");
+    expect(
+      await createPostgresLateFollowUps(db)(followUp, {
+        block,
+        asker: null,
+        sharing: "internal",
+        dryRun: false,
+        claimMs: MINUTE,
+      }),
+    ).toEqual(dropped(block));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow(block));
+    expect(await ownTurns()).toEqual([]);
+    expect(
+      (
+        await client.query(
+          "SELECT 1 FROM slack_outbox WHERE workspace_id = $1",
+          [world.workspaceId],
+        )
+      ).rows,
+    ).toEqual([]);
+  });
+
   test("past its grace nothing runs: it is dropped as server_down with one grey line in its thread, in the agent's notice language, and none the second time", async () => {
     const followUp = await due({ agoMs: 11 * MINUTE });
     const late = createPostgresLateFollowUps(db);
-    const input = { block: null, asker: null, dryRun: false, claimMs: MINUTE };
+    const input = {
+      block: null,
+      asker: null,
+      sharing: "internal",
+      dryRun: false,
+      claimMs: MINUTE,
+    } as const;
     expect(await late(followUp, input)).toEqual({
       outcome: "dropped",
       reason: "server_down",
@@ -637,6 +699,7 @@ describe("waking a due follow-up", () => {
       await createPostgresLateFollowUps(db)(followUp, {
         block: null,
         asker: null,
+        sharing: "internal",
         dryRun: false,
         claimMs: MINUTE,
       }),
@@ -660,6 +723,7 @@ describe("waking a due follow-up", () => {
       await createPostgresLateFollowUps(db)(stopped, {
         block: null,
         asker: null,
+        sharing: "internal",
         dryRun: true,
         claimMs: MINUTE,
       }),
@@ -804,7 +868,12 @@ describe("waking a due follow-up", () => {
     expect(first.map((read) => read.followUp.id)).toEqual([earlier.id]);
     expect(first[0]).toMatchObject({
       channelId: FOLLOW_UP_CHANNEL,
-      binding: { installationId: place.installationId, private: false },
+      binding: {
+        installationId: place.installationId,
+        private: false,
+        externalShared: false,
+        sharingObservedAt: null,
+      },
     });
     const second = await store().due(1, first[0]?.followUp);
     expect(second.map((read) => read.followUp.id)).toEqual([later.id]);

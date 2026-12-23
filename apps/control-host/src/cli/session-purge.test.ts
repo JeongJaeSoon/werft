@@ -5,6 +5,7 @@ import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { bucketServer } from "../testing/bucket-server.ts";
 import { runSessionPurge } from "./session-purge.ts";
 
 function logger() {
@@ -23,9 +24,8 @@ function logger() {
   );
 }
 
-// Keyless, as a deployment that signs with its role: no key is needed to
-// read the settings.
-const bucket = { AWS_REGION: "ap-northeast-1", S3_BUCKET: "claude-sessions" };
+const records = bucketServer();
+const bucket = records.environment;
 const DATABASE_URL = "postgres://unused";
 const locked = {
   ...bucket,
@@ -38,9 +38,12 @@ beforeAll(async () => {
   client = await migratedPGlite();
 });
 afterAll(async () => {
+  await records.stop();
   await client.close();
 });
 beforeEach(async () => {
+  records.keys.length = 0;
+  records.state.failing = null;
   await client.exec(
     "DELETE FROM receipts; DELETE FROM session_cleanups; DELETE FROM events; DELETE FROM sessions; DELETE FROM installation_config",
   );
@@ -152,9 +155,14 @@ test("with no session due it exits 0, and its one line counts nothing", async ()
     throw new Error("no session to ask about");
   });
 
-  expect(
-    await runSessionPurge({ connect, environment: locked, logger: log }),
-  ).toBe(0);
+  // Keyless, as a deployment that signs with its role: no key is needed to
+  // read the settings.
+  const {
+    AWS_ACCESS_KEY_ID: _id,
+    AWS_SECRET_ACCESS_KEY: _secret,
+    ...environment
+  } = locked;
+  expect(await runSessionPurge({ connect, environment, logger: log })).toBe(0);
 
   expect(calls).toEqual(["close"]);
   expect(log.lines).toEqual([
@@ -301,6 +309,50 @@ test.each([
   },
 );
 
+test.each(["locked", "unversioned"])(
+  "a purge is recorded in the bucket the API writes to: %s",
+  async (protection) => {
+    const sessionId = await dueSession();
+    const { connect } = stores(async () => ({ archiveObjects: 0, objects: 0 }));
+    const environment = {
+      ...locked,
+      CHECKPOINT_OBJECT_PROTECTION: protection,
+    };
+    expect(
+      await runSessionPurge({ connect, environment, logger: logger() }),
+    ).toBe(0);
+    expect(records.keys).toEqual([`deletions/session/${sessionId}.json`]);
+  },
+);
+
+test("while the bucket takes no record no session is touched, the run says the rest waits, and exits 1", async () => {
+  const due = [await dueSession(), await dueSession()];
+  records.state.failing = 403;
+  const log = logger();
+  const { calls, connect } = stores(async () => {
+    throw new Error("must not be asked");
+  });
+
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: log }),
+  ).toBe(1);
+
+  expect(calls).toEqual(["close"]);
+  for (const sessionId of due) {
+    expect(await stateOf(sessionId)).toEqual({
+      cleanup: "deleted",
+      events: 1,
+      title: "a title a person wrote",
+      receipts: [],
+    });
+  }
+  expect(log.lines.map(({ message }) => message)).toEqual([
+    "The object store refused a deletion record",
+    "Session purge stopped until its next run: a deletion record could not be written, so what is left stays past its day",
+    "Session purge completed",
+  ]);
+});
+
 test("a session whose objects could not be deleted keeps every row, and the run exits 1", async () => {
   const sessionId = await dueSession();
   const log = logger();
@@ -320,7 +372,7 @@ test("a session whose objects could not be deleted keeps every row, and the run 
   });
   expect(log.lines).toEqual([
     {
-      message: "Session purge failed for a session",
+      message: "Session purge failed",
       fields: { error: "Error: AccessDenied" },
     },
     {

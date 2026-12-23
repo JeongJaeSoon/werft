@@ -221,7 +221,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
+import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
@@ -1324,11 +1324,11 @@ export function createPostgresSessionReader(
       .select({
         turn: turns,
         awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
-        creatorName: users.displayName,
+        ...turnBeside(),
         sourceDeletedAt: turnSourceDeletedAt(sources),
-        launchedAt: workerLaunches.createdAt,
       })
       .from(turns)
+      .innerJoin(sessions, eq(sessions.id, turns.sessionId))
       .leftJoin(users, eq(users.id, turns.actorId))
       .leftJoin(attempts, eq(attempts.id, turns.attemptId))
       .leftJoin(

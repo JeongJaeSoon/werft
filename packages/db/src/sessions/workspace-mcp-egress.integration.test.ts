@@ -1192,7 +1192,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         expect(await placeOf(sessionId)).toBe("unconfirmed");
         expect(
           await bindings.recordExternalShared(agentId, "C5", false, at(40)),
-        ).toBe(true);
+        ).toBe("internal");
         expect(await placeOf(sessionId)).toBe("internal");
         // An answer newer than the ask that failed stays.
         await bindings.unconfirmExternalShared(agentId, "C5", at(45));
@@ -1200,7 +1200,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         // The next input's ask finds it shared, no channel_shared having come.
         expect(
           await bindings.recordExternalShared(agentId, "C5", true, at(30)),
-        ).toBe(true);
+        ).toBe("external");
         expect(await placeOf(sessionId)).toBe("external");
         // A failed ask never undoes a share.
         await bindings.unconfirmExternalShared(agentId, "C5", at(0));
@@ -1228,7 +1228,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         // Asked again on a turn: still not shared.
         expect(
           await bindings.recordExternalShared(agentId, "C6", false, new Date()),
-        ).toBe(true);
+        ).toBe("internal");
         expect(await placeOf(sessionId)).toBe("internal");
         // A share told long ago is still a share.
         const other = await setup();

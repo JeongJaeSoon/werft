@@ -843,7 +843,13 @@ describe("chatItems for a repository's commands", () => {
   const system = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", { event: "system", data: { type: "system", ...data } });
 
-  test("says in the conversation that they stopped, and nothing for each run", () => {
+  test.each([
+    ["command_failed", undefined, "command_failed"],
+    ["refused", undefined, "refused"],
+    ["refused", "it deletes files", "refused.reason"],
+    ["no_result", undefined, "no_result"],
+    ["succeeded", undefined, null],
+  ])("says what came of them in one line (%s, %s)", (outcome, reason, key) => {
     expect(
       shape(
         chatItems(
@@ -852,8 +858,22 @@ describe("chatItems for a repository's commands", () => {
               subtype: "repository_command_result",
               repository: "web",
               moment: "resume",
-              outcome: "no_result",
+              outcome,
+              reason,
             }),
+          ],
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual(key ? [["notice", `session.event.commandResult.${key}`]] : []);
+  });
+
+  test("says in the conversation that they stopped", () => {
+    expect(
+      shape(
+        chatItems(
+          [
             system("2", {
               subtype: "repository_commands_stopped",
               repository: "web",
