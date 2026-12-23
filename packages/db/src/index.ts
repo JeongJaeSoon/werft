@@ -601,8 +601,12 @@ export const createPostgresWaitArmStore = (db: Database) =>
   });
 
 /** The waits due to be read from GitHub, and what the reads saw. */
-export const createPostgresWaitReadStore = (db: Database) =>
-  createWaitReadStoreWith(db, waitWakeParts);
+export const createPostgresWaitReadStore = (
+  db: Database,
+  onError: Parameters<typeof createWaitReadStoreWith>[2] = (_, error) => {
+    throw error;
+  },
+) => createWaitReadStoreWith(db, waitWakeParts, onError);
 
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (

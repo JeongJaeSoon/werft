@@ -39,6 +39,8 @@ const REFUSED_AGAIN_MS = 60 * 60_000;
 /** The names of failed checks a row of facts keeps, and how long each is. */
 const FAILED_NAMES_KEPT = 20;
 const FAILED_NAME_MAX = 120;
+/** All of them together, escaped, well inside what a row of facts may take. */
+const FAILED_NAMES_BYTES = 6_000;
 
 /** The newest review seen, by when it was submitted. Numbers, never text. */
 export type WaitBaseline = { submitted_at?: number; review_id?: number };
@@ -123,6 +125,23 @@ function failedNames(ci: GitHubCommitCi): string[] {
       .map((run) => run.name);
   const checks = failed(ci.checkRuns);
   return checks.length > 0 ? checks : failed(ci.workflowRuns);
+}
+
+/**
+ * The names a row of facts keeps. PostgreSQL refuses half an emoji or a NUL
+ * in them, and with it the whole read, so neither gets there.
+ */
+function keptNames(failed: readonly string[]): string[] {
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const name of failed.slice(0, FAILED_NAMES_KEPT)) {
+    const text = Buffer.from(name.replaceAll("\0", "")).toString();
+    const cut = [...text].slice(0, FAILED_NAME_MAX).join("");
+    bytes += Buffer.byteLength(JSON.stringify(cut));
+    if (bytes > FAILED_NAMES_BYTES) break;
+    kept.push(cut);
+  }
+  return kept;
 }
 
 /**
@@ -313,9 +332,7 @@ export function createWaitGitHubReader(deps: {
         pull_request_number: number,
         head_sha: headSha,
         failed_count: failed.length,
-        failed: failed
-          .slice(0, FAILED_NAMES_KEPT)
-          .map((name) => name.slice(0, FAILED_NAME_MAX)),
+        failed: keptNames(failed),
         ...(failed.length === 0
           ? {}
           : { failure_shape: ciFailureShape(failed) }),

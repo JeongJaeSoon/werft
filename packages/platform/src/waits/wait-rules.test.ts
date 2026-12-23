@@ -27,7 +27,6 @@ import {
   outcomeSeenIn,
   pushFailureShape,
   pushStands,
-  turnFailureShape,
   WAIT_NOTICE_VALUES,
   type WaitNotice,
   type WaitOutcomeSeen,
@@ -35,6 +34,7 @@ import {
   waitLength,
   waitMoveAllowed,
   wakeVerdict,
+  wokenTurnsFailed,
 } from "./wait-rules.ts";
 
 const DAY_MS = 86_400_000;
@@ -47,6 +47,7 @@ const open = {
   place: "open" as const,
   budgetTakesAgentWork: true,
   failureShapes: [] as readonly string[],
+  turnsFailed: 0,
 };
 
 const LINT_UNIT = ciFailureShape(["lint", "unit"]);
@@ -129,6 +130,45 @@ describe("the same failure three times", () => {
     });
   });
 
+  test("woken turns that did nothing are counted by themselves: passing checks and other failures between them clear none", () => {
+    const { shapes, failures } = [
+      { kind: "passed" as const },
+      failed(LINT),
+      failed(UNIT),
+    ].reduce(
+      ({ shapes, failures }, between) => {
+        const counted = nextFailureShapes(shapes, { kind: "turn_failed" });
+        return {
+          shapes: nextFailureShapes(counted, between),
+          failures: [...failures, wokenTurnsFailed(counted)],
+        };
+      },
+      { shapes: [] as readonly string[], failures: [] as number[] },
+    );
+    expect(failures).toEqual([1, 2, 3]);
+    expect(wakeVerdict({ ...open, turnsFailed: 2 })).toEqual({
+      outcome: "wake",
+    });
+    expect(wakeVerdict({ ...open, turnsFailed: 3 })).toEqual({
+      outcome: "hold",
+      reason: "same_failure",
+    });
+    // Cleared by a turn that did its work, and by a person, alone.
+    expect(nextFailureShapes(shapes, { kind: "turn_done" })).toEqual([
+      LINT,
+      UNIT,
+    ]);
+    expect(nextFailureShapes(shapes, { kind: "person_wrote" })).toEqual([]);
+  });
+
+  test("five shapes are kept however many turns fail", () => {
+    let shapes: readonly string[] = [];
+    for (let n = 0; n < 7; n += 1) {
+      shapes = nextFailureShapes(shapes, { kind: "turn_failed" });
+    }
+    expect(shapes).toHaveLength(5);
+  });
+
   test("passing checks start it over too; a review or a reply does not", () => {
     expect(nextFailureShapes([LINT, LINT], { kind: "passed" })).toEqual([]);
     expect(nextFailureShapes([LINT, LINT], { kind: "happened" })).toEqual([
@@ -156,7 +196,6 @@ describe("the same failure three times", () => {
     expect(pushFailureShape("lint")).toBe(pushFailureShape("lint"));
     expect(pushFailureShape("lint")).not.toBe(pushFailureShape("unit"));
     expect(pushFailureShape("lint")).not.toBe(LINT);
-    expect(pushFailureShape("lint")).not.toBe(turnFailureShape("lint"));
   });
 
   test("only the last five shapes are kept, so a run of three is still told", () => {
@@ -172,7 +211,9 @@ describe("the same failure three times", () => {
     expect(ciFailureShape(["lint", "unit", "lint"])).toBe(LINT_UNIT);
     expect(LINT_UNIT).not.toBe(LINT);
     expect(LINT_UNIT).toMatch(/^[0-9a-f]{64}$/);
-    expect(turnFailureShape("lint")).not.toBe(LINT);
+    expect(nextFailureShapes([], { kind: "turn_failed" })).toEqual([
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    ]);
   });
 });
 

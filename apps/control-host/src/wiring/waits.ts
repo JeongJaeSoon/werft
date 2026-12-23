@@ -49,7 +49,12 @@ export const startWaitReads = (
   logger: ReadPassDeps["logger"],
 ) =>
   createWaitReadPass({
-    store: createPostgresWaitReadStore(db),
+    store: createPostgresWaitReadStore(db, (waitId, error) =>
+      logger.warn("Wait read failed", {
+        wait_id: waitId,
+        error: String(error),
+      }),
+    ),
     reader: waitReaderOf(db, gate),
     members,
     logger,

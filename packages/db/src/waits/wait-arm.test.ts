@@ -100,8 +100,11 @@ async function onlyWait() {
   return wait;
 }
 
-/** The wait's checks fail, and the turn that wakes from it runs. */
+/** The wait's checks fail once its turn ended, and the turn it wakes runs. */
 async function wokenBy(id: string) {
+  const { armedTurnSequence } = await onlyWait();
+  if (armedTurnSequence === null) throw new Error("not a session's wait");
+  await endTurn(db, world.sessionId, armedTurnSequence, "completed");
   const reads = createPostgresWaitReadStore(db);
   await waitDue(db, id as WaitId);
   const due = (await reads.claimDue({ limit: 10, leaseMs: 120_000 })).find(

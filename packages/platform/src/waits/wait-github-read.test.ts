@@ -269,6 +269,42 @@ describe("a wait on a pull request's checks", () => {
     });
     expect(Buffer.byteLength(JSON.stringify(reading.facts))).toBeLessThan(8192);
   });
+
+  test.each([
+    ["an emoji where the name is cut", `${"n".repeat(119)}🚀 e2e`],
+    ["half an emoji", "e2e \ud83d"],
+    ["a NUL", "e2e\0"],
+    ["characters that escape long", "\u0001".repeat(300)],
+    ["emoji alone", "🚀".repeat(300)],
+  ])("names with %s are ones PostgreSQL takes", async (_, name) => {
+    const { state, reader, target } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: Array.from({ length: 30 }, () =>
+        run(name, "completed", "failure"),
+      ),
+    });
+    const reading = await reader.read(target("pr_checks"), {});
+    if (reading.kind !== "happened") throw new Error(reading.kind);
+    const failed = reading.facts.failed as string[];
+    expect(failed.length).toBeGreaterThan(5);
+    for (const kept of failed) {
+      expect(Buffer.from(kept).toString()).toBe(kept);
+      expect(kept).not.toContain("\0");
+      expect([...kept].length).toBeLessThanOrEqual(120);
+    }
+    expect(Buffer.byteLength(JSON.stringify(reading.facts))).toBeLessThan(7000);
+  });
+
+  test("a name cut at an emoji keeps it whole", async () => {
+    const { state, reader, target } = world();
+    const kept = `${"n".repeat(119)}🚀`;
+    state.ci.set(state.headSha, {
+      checkRuns: [run(`${kept} e2e`, "completed", "failure")],
+    });
+    expect(await reader.read(target("pr_checks"), {})).toMatchObject({
+      facts: { failed: [kept] },
+    });
+  });
 });
 
 describe("a wait on a pull request's merge", () => {

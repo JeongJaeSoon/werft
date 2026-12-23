@@ -19,6 +19,7 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
+import { getWait } from "./wait-store.ts";
 
 /**
  * Servers side by side on separate connections, which PGlite, one statement
@@ -89,5 +90,44 @@ integration("waits read and woken by several servers on PostgreSQL", () => {
       );
       expect(events.map(({ state }) => state)).toEqual(["delivered"]);
     }
+  }, 60_000);
+
+  test("ending a wait whose asker is gone waits for the session before it holds the wait, as a wake does", async () => {
+    const world = await waitWorld(db);
+    const id = await armedWait(db, world);
+    const store = createPostgresWaitReadStore(db);
+    const [due] = await store.claimDue({ limit: 1, leaseMs: 120_000 });
+    if (due === undefined) throw new Error("the wait is not due");
+    const wakes = await pool.connect();
+    try {
+      await wakes.query("BEGIN");
+      await wakes.query("SELECT id FROM sessions WHERE id = $1 FOR UPDATE", [
+        world.sessionId,
+      ]);
+      const ended = store.endAskerGone(due);
+      const blocked = async () =>
+        (
+          await pool.query(
+            `SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          )
+        ).rowCount;
+      for (let n = 0; n < 200 && (await blocked()) === 0; n += 1) {
+        await Bun.sleep(25);
+      }
+      expect(await blocked()).toBe(1);
+      const free = await wakes.query(
+        "SELECT id FROM agent_waits WHERE id = $1 FOR UPDATE NOWAIT",
+        [id],
+      );
+      expect(free.rowCount).toBe(1);
+      await wakes.query("COMMIT");
+      await ended;
+    } finally {
+      wakes.release();
+    }
+    expect((await getWait(db, world.workspaceId, id))?.endReason).toBe(
+      "asker_gone",
+    );
   }, 60_000);
 });

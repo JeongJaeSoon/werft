@@ -85,10 +85,13 @@ export function pushFailureShape(code: string): string {
   return shapeHash(["push", code]);
 }
 
-/** The shape of a woken turn that itself ended in failure: its reason. */
-export function turnFailureShape(terminalReason: string): string {
-  return shapeHash(["turn", terminalReason]);
-}
+/**
+ * The shape of a woken turn that did none of its work, whatever the reason:
+ * three of those stop the wait even when each failed in its own way.
+ */
+export const WOKEN_TURN_FAILED_SHAPE = shapeHash(["turn"]);
+
+const wokenTurnFailed = (shape: string) => shape === WOKEN_TURN_FAILED_SHAPE;
 
 /** How often a push a wait hangs on is looked at: in the database, not GitHub. */
 export const WAIT_PUSH_LOOK_EVERY_MS = 15_000;
@@ -121,8 +124,12 @@ export function pushStands(
 /** What came of what the wait waited for, as far as failures go. */
 export type WaitOutcomeSeen =
   | { kind: "failed"; shape: string }
-  // The checks passed: the failures start over.
+  // The checks passed: their failures start over, the woken turns' do not.
   | { kind: "passed" }
+  // A woken turn failed, or a budget refused it.
+  | { kind: "turn_failed" }
+  // A woken turn did its work.
+  | { kind: "turn_done" }
   // A person wrote in the session or thread: so do they.
   | { kind: "person_wrote" }
   // A review, a merge or a reply: no failure, and nothing starts over.
@@ -150,13 +157,24 @@ export function nextFailureShapes(
   switch (seen.kind) {
     case "failed":
       return [...shapes, seen.shape].slice(-WAIT_FAILURE_SHAPES_KEPT);
+    case "turn_failed":
+      return [...shapes, WOKEN_TURN_FAILED_SHAPE].slice(
+        -WAIT_FAILURE_SHAPES_KEPT,
+      );
     case "passed":
+      return shapes.filter(wokenTurnFailed);
+    case "turn_done":
+      return shapes.filter((shape) => !wokenTurnFailed(shape));
     case "person_wrote":
       return [];
     case "happened":
       return [...shapes];
   }
 }
+
+/** How many woken turns in the kept shapes did none of their work. */
+export const wokenTurnsFailed = (shapes: readonly string[]) =>
+  shapes.filter(wokenTurnFailed).length;
 
 /**
  * Whether the session a wait carries on in can take its turn now: `open`,
@@ -175,7 +193,8 @@ export type WaitVerdict =
  * What to do with a waiting wait whose thing happened, judged in this order:
  * its end date, its place, the agent's budget for its own work, then the
  * same failure three times (`failureShapes` already holds the one just
- * seen). Only `wake` queues a turn.
+ * seen) or `turnsFailed` woken turns that did nothing. Only `wake` queues a
+ * turn.
  */
 export function wakeVerdict(facts: {
   now: Date;
@@ -183,6 +202,7 @@ export function wakeVerdict(facts: {
   place: WaitPlaceStands;
   budgetTakesAgentWork: boolean;
   failureShapes: readonly string[];
+  turnsFailed: number;
 }): WaitVerdict {
   if (waitExpired(facts.now, facts.expiresAt)) {
     return { outcome: "end", reason: "expired" };
@@ -195,7 +215,10 @@ export function wakeVerdict(facts: {
     return { outcome: "hold", reason: "work_stopped" };
   }
   if (!facts.budgetTakesAgentWork) return { outcome: "hold", reason: "budget" };
-  if (repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES) {
+  if (
+    facts.turnsFailed >= WAIT_SAME_FAILURE_TIMES ||
+    repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES
+  ) {
     return { outcome: "hold", reason: "same_failure" };
   }
   return { outcome: "wake" };

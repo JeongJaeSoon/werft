@@ -22,13 +22,13 @@ import {
   pushFailureShape,
   pushStands,
   sessionWorkClosed,
-  turnFailureShape,
   WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
   waitExpired,
   waitLength,
   waitTurnInput,
   wakeVerdict,
+  wokenTurnsFailed,
 } from "@werft-ai/platform";
 import { and, eq, gt, max, type SQL, sql } from "drizzle-orm";
 import {
@@ -49,7 +49,6 @@ import {
   budgetRefusedOnTurn,
   type CutTurnRequesterParticipation,
   enqueueWithin,
-  lastTurnStatus,
   newTurnQueue,
   personWaitsOnTurn,
   requesterRootOf,
@@ -254,11 +253,13 @@ async function endWait(
   );
 }
 
-type Leased = Pick<DueWait, "id" | "workspaceId" | "leasedUntil">;
+type Leased = Pick<DueWait, "id" | "workspaceId" | "sessionId" | "leasedUntil">;
 
 export function createPostgresWaitReadStore(
   db: Database,
   parts: WaitWakeParts,
+  /** One wait that could not be claimed: the others due with it are. */
+  onError: (waitId: WaitId, error: unknown) => void,
 ): WaitReadStore {
   const shares = createPostgresSessionShareStore(db);
 
@@ -296,6 +297,14 @@ export function createPostgresWaitReadStore(
     });
   }
 
+  /** The session before its waits, as whoever arms or judges one locks them. */
+  const lockSession = (tx: Database, sessionId: string) =>
+    tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
+
   /** The wait as this lease holds it, locked, or null once it does not. */
   async function lockLeased(
     tx: Database,
@@ -310,6 +319,8 @@ export function createPostgresWaitReadStore(
 
   const endLeased = (due: Leased, reason: "asker_gone" | "push_cancelled") =>
     db.transaction(async (tx) => {
+      // What it tells the thread holds the session too.
+      await lockSession(tx, due.sessionId);
       const wait = await lockLeased(tx, due);
       if (wait === null) return;
       await endWait(tx, wait, reason, parts, await dbNow(tx));
@@ -320,14 +331,9 @@ export function createPostgresWaitReadStore(
    * another open one for it, the one armed later stays and the other ends
    * with no word. False when this one is not open under the lease any more.
    */
-  const numbered = (due: Leased & { sessionId: string }, number: number) =>
+  const numbered = (due: Leased, number: number) =>
     db.transaction(async (tx) => {
-      // The session first, as whoever arms a wait locks them.
-      await tx
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.id, due.sessionId))
-        .for("update");
+      await lockSession(tx, due.sessionId);
       const wait = await lockLeased(tx, due);
       if (wait === null) return false;
       const [row] = rowsOf<WaitRow>(
@@ -361,7 +367,7 @@ export function createPostgresWaitReadStore(
 
   /** What to read of the wait now, or null when it went no further. */
   async function lookOf(
-    due: Leased & { sessionId: string },
+    due: Leased,
     { target, baseline }: SessionWait,
   ): Promise<DueWait["look"] | null> {
     const { kind, repositoryId } = target;
@@ -409,41 +415,54 @@ export function createPostgresWaitReadStore(
     }
   }
 
+  /** A leased wait as it is to be read, or null when it went no further. */
+  async function claimedOf(
+    wait: SessionWait,
+    leasedUntil: Date,
+  ): Promise<DueWait | null> {
+    const { sessionId } = wait.place;
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (session === undefined) return null;
+    const armedBy = await armingTurnOf(db, wait);
+    const place = await turnRowPlace(
+      db,
+      (owner, id) => shares.privateChannels(owner, id),
+      armedBy.id,
+    );
+    const claimed = {
+      id: wait.id,
+      workspaceId: wait.workspaceId,
+      agentId: wait.agentId,
+      sessionId,
+      leasedUntil,
+      asker: place?.requesterUserId
+        ? {
+            userId: place.requesterUserId,
+            channelIds: place.channels.map(({ channelId }) => channelId),
+          }
+        : null,
+    };
+    const asker = await askerStands(db, wait, session, armedBy, parts);
+    if (asker === "no") await endLeased(claimed, "asker_gone");
+    if (asker !== "yes") return null;
+    const look = await lookOf(claimed, wait);
+    return look === null ? null : { ...claimed, look };
+  }
+
   return {
     async claimDue({ limit, leaseMs }) {
       const due: DueWait[] = [];
       const { waits, leasedUntil } = await leaseDue(limit, leaseMs);
       for (const wait of waits) {
-        const { sessionId } = wait.place;
-        const [session] = await db
-          .select()
-          .from(sessions)
-          .where(eq(sessions.id, sessionId));
-        if (session === undefined) continue;
-        const armedBy = await armingTurnOf(db, wait);
-        const place = await turnRowPlace(
-          db,
-          (owner, id) => shares.privateChannels(owner, id),
-          armedBy.id,
-        );
-        const claimed = {
-          id: wait.id,
-          workspaceId: wait.workspaceId,
-          agentId: wait.agentId,
-          sessionId,
-          leasedUntil,
-          asker: place?.requesterUserId
-            ? {
-                userId: place.requesterUserId,
-                channelIds: place.channels.map(({ channelId }) => channelId),
-              }
-            : null,
-        };
-        const asker = await askerStands(db, wait, session, armedBy, parts);
-        if (asker === "no") await endLeased(claimed, "asker_gone");
-        if (asker !== "yes") continue;
-        const look = await lookOf(claimed, wait);
-        if (look !== null) due.push({ ...claimed, look });
+        try {
+          const claimed = await claimedOf(wait, leasedUntil);
+          if (claimed !== null) due.push(claimed);
+        } catch (error) {
+          onError(wait.id, error);
+        }
       }
       return due;
     },
@@ -548,24 +567,20 @@ const wokenTurnUnfinished = sql`EXISTS (
     AND t.requester_auth ->> 'wait_id' = w.id::text
     AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
-/** A woken turn of any wait, queued in the session and not started. */
-const wokenTurnQueued = (sessionId: SQL) => sql<boolean>`EXISTS (
-  SELECT 1 FROM turns t WHERE t.session_id = ${sessionId}
-    AND t.status = 'queued' AND t.requester_auth ->> 'method' = 'wait')`;
-
 /**
  * Whether the session (`s`) cannot take the turn now: it is not active, a
- * person has to act on it first, or its last turn was cut off. So is one
- * whose woken turn was taken back before it ran, or it would be woken again
- * at once. A routine's run stops on the same (threadWorkStopped).
+ * person has to act on it first, or its last turn was cut off. A person's
+ * input taken back before it ran says nothing: the turn before it does. A
+ * woken turn taken back, or a line a stop emptied, is a stop.
  */
 const workStopped = sql<boolean>`(s.admission_state <> 'active'
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
   OR ${turnAwaitsInput(sql`s.id`)}
-  OR coalesce(${lastTurnStatus(sql`s.id`)} IN ('interrupted', 'outcome_unknown'), false)
-  OR coalesce((SELECT t.status = 'cancelled'
-      AND t.requester_auth ->> 'method' = 'wait'
+  OR coalesce((
+    SELECT t.status IN ('interrupted', 'outcome_unknown', 'cancelled')
     FROM turns t WHERE t.session_id = s.id
+      AND (t.status <> 'cancelled' OR t.terminal_reason = 'stop_requested'
+        OR t.requester_auth ->> 'method' = 'wait')
     ORDER BY t.sequence DESC LIMIT 1), false))`;
 
 const personWroteSinceHeld = sql`EXISTS (
@@ -573,9 +588,12 @@ const personWroteSinceHeld = sql`EXISTS (
   WHERE ${turns.sessionId} = w.session_id AND ${turns.createdAt} > w.held_at
     AND ${personWaitsOnTurn})`;
 
-/** A turn a person sent does what it can first; the wait goes on after it. */
-const sessionIdle = sql`NOT EXISTS (
-  SELECT 1 FROM turns t WHERE t.session_id = w.session_id
+/**
+ * Whether the session has no turn left to end. What is under way does what it
+ * can first, and a woken turn in line behind it would start after a stop.
+ */
+const sessionIdle = (sessionId: SQL) => sql<boolean>`NOT EXISTS (
+  SELECT 1 FROM turns t WHERE t.session_id = ${sessionId}
     AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
 /**
@@ -596,11 +614,11 @@ async function waitsToJudge(db: Database, now: Date) {
         OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished})
         OR (a.status = 'active' AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
-              AND NOT ${wokenTurnQueued(sql`w.session_id`)})
+              AND (${sessionIdle(sql`s.id`)} OR ${workStopped}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
-              WHEN 'work_stopped' THEN ${sessionIdle} AND NOT ${workStopped}
-              ELSE ${sessionIdle} AND ${personWroteSinceHeld} END))))
+              WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped}
+              ELSE ${sessionIdle(sql`s.id`)} AND ${personWroteSinceHeld} END))))
       ORDER BY w.created_at, w.id`),
   );
 }
@@ -655,57 +673,85 @@ async function queueWokenTurn(
   return sequence;
 }
 
-/** The turn the wait last woke, or the one that went on with it. */
-async function lastWokenTurn(tx: Database, wait: SessionWait) {
-  const [turn] = rowsOf<{
-    status: TurnStatus;
-    terminal_reason: string | null;
-    refused: boolean;
-  }>(
+type WokenTurn = { sequence: number; status: TurnStatus; refused: boolean };
+
+/**
+ * The turn the wait last woke, or the one that went on with it: a woken turn
+ * may arm a wait of its own beside the one that woke it.
+ */
+async function lastWokenTurn(
+  tx: Database,
+  wait: SessionWait,
+): Promise<WokenTurn | undefined> {
+  const [turn] = rowsOf<WokenTurn>(
     await tx.execute(sql`
-      SELECT t.status, t.terminal_reason,
+      SELECT t.sequence, t.status,
         ${budgetRefusedOnTurn(sql`t.session_id`, sql`t.id`)} AS refused
       FROM turns t
       WHERE t.session_id = ${wait.place.sessionId}::uuid
         AND t.requester_auth ->> 'method' = 'wait'
-        AND t.requester_auth ->> 'wait_id' = ${wait.id}
+        AND (t.requester_auth ->> 'wait_id' = ${wait.id}
+          OR t.sequence = ${wait.place.armedTurnSequence})
       ORDER BY t.sequence DESC LIMIT 1`),
   );
-  if (turn === undefined) throw new Error(`wait ${wait.id} has no woken turn`);
   return turn;
+}
+
+/** Whether a woken turn that ended did none of its work, for any reason. */
+const didNothing = ({ status, refused }: WokenTurn) =>
+  status === "failed" || (status === "completed" && refused);
+
+/**
+ * The wait's shapes with what became of the woken turn that armed it:
+ * arming it did not finish that turn's work.
+ */
+async function shapesSinceArmed(
+  tx: Database,
+  wait: SessionWait,
+  shapes: readonly string[],
+): Promise<readonly string[]> {
+  const turn = await lastWokenTurn(tx, wait);
+  if (turn?.sequence !== wait.place.armedTurnSequence) return shapes;
+  return nextFailureShapes(shapes, {
+    kind: didNothing(turn) ? "turn_failed" : "turn_done",
+  });
 }
 
 /** A wait whose woken turn ended without arming it again. */
 async function afterWokenTurn(
   tx: Database,
   wait: SessionWait,
+  session: SessionRow,
   shapes: readonly string[],
   parts: WaitWakeParts,
   now: Date,
 ): Promise<WaitStep> {
   const turn = await lastWokenTurn(tx, wait);
+  if (turn === undefined) throw new Error(`wait ${wait.id} has no woken turn`);
   switch (turn.status) {
     case "completed":
     case "failed": {
-      if (turn.status === "completed" && !turn.refused) {
+      if (!didNothing(turn)) {
         await endWait(tx, wait, "done", parts, now);
         return "ended";
       }
-      // Read and judged again at once: the budget that refused it holds the
-      // wait there, and failing the same way over stops it.
+      // Read and judged again at once: the agent's budget holds the wait
+      // there, and a third turn that did nothing stops it.
       await moveWait(tx, wait.workspaceId, wait.id, {
         to: "waiting",
         nextCheckAt: now,
-        failureShapes: nextFailureShapes(shapes, {
-          kind: "failed",
-          shape: turnFailureShape(turn.terminal_reason ?? turn.status),
-        }),
+        failureShapes: nextFailureShapes(shapes, { kind: "turn_failed" }),
       });
       return "waiting";
     }
     case "interrupted":
     case "cancelled":
-    case "outcome_unknown":
+    case "outcome_unknown": {
+      const armedBy = await armingTurnOf(tx, wait);
+      if ((await askerStands(tx, wait, session, armedBy, parts)) === "no") {
+        await endWait(tx, wait, "asker_gone", parts, now);
+        return "ended";
+      }
       await moveWait(tx, wait.workspaceId, wait.id, {
         to: "held",
         reason: "work_stopped",
@@ -720,6 +766,7 @@ async function afterWokenTurn(
         now,
       );
       return "held";
+    }
     default:
       return null;
   }
@@ -789,18 +836,19 @@ async function judgeHappened(
   const events = createPostgresInboundEventStore(tx);
   const { open: event } = await events.ofWait(workspaceId, id);
   if (event === null) throw new Error(`wait ${id} has no event to judge`);
-  const [facts] = rowsOf<{ busy: boolean; stopped: boolean }>(
+  const [facts] = rowsOf<{ idle: boolean; stopped: boolean }>(
     await tx.execute(sql`
-      SELECT ${wokenTurnQueued(sql`s.id`)} AS busy, ${workStopped} AS stopped
+      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped} AS stopped
       FROM sessions s WHERE s.id = ${session.id}::uuid`),
   );
-  // The turn before it may do this one's work too: judged once it started.
-  if (facts === undefined || facts.busy) return null;
+  // The turn before it may do this one's work too: judged once it ended.
+  if (facts === undefined || !(facts.idle || facts.stopped)) return null;
   const armedBy = await armingTurnOf(tx, wait);
   const asker = await askerStands(tx, wait, session, armedBy, parts);
   if (asker === "agent_paused") return null;
+  const counted = await shapesSinceArmed(tx, wait, shapes);
   const seen = nextFailureShapes(
-    shapes,
+    counted,
     outcomeSeenIn(event.kind, event.facts),
   );
   const verdict = wakeVerdict({
@@ -812,6 +860,7 @@ async function judgeHappened(
       await parts.budgetOf(tx, workspaceId, agentId),
     ),
     failureShapes: seen,
+    turnsFailed: wokenTurnsFailed(counted),
   });
   switch (verdict.outcome) {
     case "end":
@@ -901,7 +950,7 @@ function judgeWait(
     // A person writing starts the count of failures over.
     const shapes = written === undefined ? wait.failureShapes : [];
     if (wait.state === "waking") {
-      return afterWokenTurn(tx, wait, shapes, parts, now);
+      return afterWokenTurn(tx, wait, session, shapes, parts, now);
     }
     if (workspaceStopped || !(await agentActive(tx, wait.agentId))) return null;
     if (wait.state === "held") return resumeHeld(tx, wait, parts, now);
