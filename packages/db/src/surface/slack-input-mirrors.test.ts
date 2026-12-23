@@ -14,6 +14,7 @@ import {
   seedCardRelease,
   seedRequester,
 } from "../testing/notice-locale-cases.ts";
+import { markMirrorUnconfirmed, mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Where a web DM message is mirrored in Slack: the DM is opened only for the
@@ -484,6 +485,26 @@ describe("a DM topic is the person's own thread by when Slack placed it, not whe
       }),
     ]);
   });
+});
+
+test("a late mirror post restores an unconfirmed input and a later failure cannot undo it", async () => {
+  const dm = await dmOf({});
+  const inputId = await dm.input(await dm.topic(null));
+  const fail = () =>
+    db.transaction((tx) => markMirrorUnconfirmed(tx, [inputId]));
+  await fail();
+  expect(await mirrorStateOf(inputId)).toBe("unconfirmed");
+
+  const post = {
+    workspaceId: dm.workspaceId,
+    installationId: dm.installationId,
+    inputId,
+    channelId: "D0LATE",
+    threadTs: "",
+  };
+  await db.transaction((tx) => mirrorPosted(tx, post, "1700000000.000300"));
+  await fail();
+  expect(await mirrorStateOf(inputId)).toBe("pending");
 });
 
 describe("a web input whose mirror never got on its way", () => {
