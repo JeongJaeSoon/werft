@@ -187,7 +187,7 @@ describe("a workspace stamp is cleared", () => {
         throw new Error("not used");
       },
     });
-    const finish = async (outcome: "removed" | "retained") => {
+    const finish = async (outcome: "removed" | "released") => {
       await stamped(sessionId, { workspaceReclaimId: "claim" });
       await store.finishWorkspaceReclaim({
         sessionId,
@@ -197,7 +197,7 @@ describe("a workspace stamp is cleared", () => {
       return (await row(sessionId)).workspaceStamp;
     };
 
-    expect(await finish("retained")).toEqual(STAMP);
+    expect(await finish("released")).toEqual(STAMP);
     expect(await finish("removed")).toBeNull();
   });
 

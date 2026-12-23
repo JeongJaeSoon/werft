@@ -1,17 +1,10 @@
 import { randomBytes } from "node:crypto";
-import type { WorkerFence } from "@werft-ai/platform";
+import type { WorkerFence, WorkspaceSeal } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessions, turns, workerLaunches } from "../schema.ts";
+import { launchPlans, sessions, turns, workerLaunches } from "../schema.ts";
 import { acquireFence } from "./fence.ts";
 import { readCheckpointPointer } from "./worker-unit-of-work.ts";
-
-export type WorkspaceStampRequest = {
-  revision: number;
-  manifestSha256: string;
-  fingerprint: string;
-  instructionsCommit?: string;
-};
 
 /**
  * Records that the attempt's workspace volume is what `revision` restores, in
@@ -22,7 +15,7 @@ export type WorkspaceStampRequest = {
 export function sealWorkspaceStamp(
   db: Database,
   fence: WorkerFence,
-  request: WorkspaceStampRequest,
+  request: WorkspaceSeal,
 ): Promise<string | null> {
   return db.transaction(async (tx) => {
     const fenced = await acquireFence(tx, fence);
@@ -44,10 +37,13 @@ export function sealWorkspaceStamp(
       .limit(1);
     if (running !== undefined) return null;
     const [launch] = await tx
-      .select({ image: workerLaunches.image })
+      .select({ image: workerLaunches.image, docker: launchPlans.docker })
       .from(workerLaunches)
+      .leftJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
       .where(eq(workerLaunches.executionId, session.executionId));
-    if (launch === undefined) return null;
+    // An image the launch did not record cannot be matched at the next claim,
+    // and a session with Docker has more on disk than its workspace.
+    if (launch?.image == null || launch.docker === true) return null;
     const nonce = randomBytes(32).toString("hex");
     await tx
       .update(sessions)

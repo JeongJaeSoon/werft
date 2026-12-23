@@ -660,6 +660,15 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.
   workspace_restore: checkpointRefSchema.optional(),
+  // The volume's seal for `restore`, of the `workspace_reuse` capability.
+  // Handed to one claim only.
+  workspace_reuse: z
+    .object({
+      nonce: z.string().min(1),
+      fingerprint: sha256HexSchema,
+      instructions_commit: repositoryPinCommitSchema.optional(),
+    })
+    .optional(),
   // Present when the session's checkpoints up to `restore` were committed
   // under other configs than the one it runs now (its model was moved):
   // the checkpoint restored, the pointer's or a fallback's, may be checked
@@ -1254,6 +1263,21 @@ export const repositoryPinsResponseSchema = z
   .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
   .strict();
 
+// The attempt asks, on its way out, to seal its workspace volume as what
+// `revision` restores.
+export const workspaceStampRequestSchema = workerScopeSchema
+  .extend({
+    revision: revisionSchema,
+    manifest_sha256: sha256HexSchema,
+    fingerprint: sha256HexSchema,
+    instructions_commit: repositoryPinCommitSchema.optional(),
+  })
+  .strict();
+// No nonce: not sealed, and the next attempt restores.
+export const workspaceStampResponseSchema = z
+  .object({ nonce: z.string().min(1).optional() })
+  .strict();
+
 // One file of an agent's memory folder as an attempt mounts it: its path
 // under the folder, and the revision its body is.
 export const memoryFolderFileSchema = z.object({
@@ -1723,6 +1747,10 @@ export type ProtectedCommitsRequest = z.infer<
 export type ProtectedCommitsResponse = z.infer<
   typeof protectedCommitsResponseSchema
 >;
+export type WorkspaceStampRequest = z.infer<typeof workspaceStampRequestSchema>;
+export type WorkspaceStampResponse = z.infer<
+  typeof workspaceStampResponseSchema
+>;
 export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
 export type RepositoryPinsResponse = z.infer<
   typeof repositoryPinsResponseSchema
@@ -1860,6 +1888,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/repository-pins": {
     request: repositoryPinsRequestSchema,
     response: repositoryPinsResponseSchema,
+  },
+  "/workspace-stamp": {
+    request: workspaceStampRequestSchema,
+    response: workspaceStampResponseSchema,
   },
   "/memory-files": {
     request: memoryFilesRequestSchema,

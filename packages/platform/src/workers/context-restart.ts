@@ -1,14 +1,36 @@
-import type { CheckpointRef } from "@werft-ai/contracts";
+import type {
+  BootstrapClaimResponse,
+  CheckpointRef,
+} from "@werft-ai/contracts";
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
+import type { WorkerBinding } from "./ports/worker-unit-of-work.ts";
 import type { RestorePlanInput } from "./restorable-runtimes.ts";
 
-/** The claim's `workspace_restore`: only a session that holds one carries it. */
+/** The claim's `workspace_restore` and `workspace_reuse`, where it has them. */
 export function workspaceRestoreOnWire(binding: {
   workspaceRestore?: CheckpointRef | undefined;
-}): { workspace_restore?: CheckpointRef } {
-  return binding.workspaceRestore === undefined
-    ? {}
-    : { workspace_restore: binding.workspaceRestore };
+  workspaceReuse?: WorkerBinding["workspaceReuse"];
+}): {
+  workspace_restore?: CheckpointRef;
+  workspace_reuse?: BootstrapClaimResponse["workspace_reuse"];
+} {
+  const { workspaceRestore, workspaceReuse } = binding;
+  return {
+    ...(workspaceRestore === undefined
+      ? {}
+      : { workspace_restore: workspaceRestore }),
+    ...(workspaceReuse === undefined
+      ? {}
+      : {
+          workspace_reuse: {
+            nonce: workspaceReuse.nonce,
+            fingerprint: workspaceReuse.fingerprint,
+            ...(workspaceReuse.instructionsCommit === undefined
+              ? {}
+              : { instructions_commit: workspaceReuse.instructionsCommit }),
+          },
+        }),
+  };
 }
 
 /**

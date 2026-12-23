@@ -1,4 +1,5 @@
 import { type CheckpointRef, CUT_OFF_TURN_REASONS } from "@werft-ai/contracts";
+import type { WorkerBinding } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { checkpoints, sessions, turns } from "../schema.ts";
@@ -151,6 +152,37 @@ export function holdsWorkspaceRestore(
 }
 
 /** The claim's `workspace_restore`: that checkpoint, or nothing. */
+/**
+ * What a claim hands its worker of the seal on `session`: only to one that
+ * asks, for the revision it restores, on the image that made it.
+ */
+export function reusableStamp(
+  session: Pick<SessionRow, "workspaceStamp">,
+  input: {
+    restore: CheckpointRef | null;
+    image: string | null;
+    asked: boolean;
+  },
+): WorkerBinding["workspaceReuse"] {
+  const stamp = session.workspaceStamp;
+  if (
+    !input.asked ||
+    stamp === null ||
+    input.restore?.revision !== stamp.revision ||
+    input.restore.manifest_sha256 !== stamp.manifestSha256 ||
+    input.image !== stamp.image
+  ) {
+    return undefined;
+  }
+  return {
+    nonce: stamp.nonce,
+    fingerprint: stamp.fingerprint,
+    ...(stamp.instructionsCommit === undefined
+      ? {}
+      : { instructionsCommit: stamp.instructionsCommit }),
+  };
+}
+
 export async function workspaceRestoreOf(
   tx: Database,
   session: RestartColumns & Pick<SessionRow, "id" | "checkpointRevision">,

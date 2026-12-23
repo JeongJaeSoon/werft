@@ -148,6 +148,12 @@ export const workerCapabilitiesSchema = z
      */
     workspace_restore: z.literal(true).optional(),
     /**
+     * A claim may carry `workspace_reuse`: the volume was sealed as what
+     * `restore` brings back (`/workspace-stamp`), and the worker keeps it
+     * once it has checked that itself. A worker without the key restores.
+     */
+    workspace_reuse: z.literal(true).optional(),
+    /**
      * A claim may carry a checkpoint whose bundles leave out the history the
      * session's remote has: the worker fetches the commits the manifest's
      * `remoteBase` names before it opens them. A worker without the key is

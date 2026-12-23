@@ -180,6 +180,7 @@ import {
   applyContextRestart,
   holdsWorkspaceRestore,
   restoreUnmet,
+  reusableStamp,
   workspaceRestoreOf,
 } from "./context-restart.ts";
 import {
@@ -2156,6 +2157,12 @@ export function createPostgresWorkerUnitOfWork(
           .delete(unassignedSessions)
           .where(eq(unassignedSessions.sessionId, session.id));
         const binding = await bindingOf(tx, session, attempt, at, restore);
+        // Read before the clear above: `session` no longer holds it.
+        const workspaceReuse = reusableStamp(locked, {
+          restore,
+          image: launch.image,
+          asked: input.workspaceReuse === true,
+        });
         await noteRetiredCatalogMcp(tx, {
           sessionId: session.id,
           attemptId: attempt.id,
@@ -2167,7 +2174,11 @@ export function createPostgresWorkerUnitOfWork(
         return {
           outcome: "claimed",
           binding: withLaunchRuntime(
-            await withSessionEnvironment(tx, input, { ...binding, claimedAt }),
+            await withSessionEnvironment(tx, input, {
+              ...binding,
+              claimedAt,
+              ...(workspaceReuse === undefined ? {} : { workspaceReuse }),
+            }),
             launch,
           ),
         };

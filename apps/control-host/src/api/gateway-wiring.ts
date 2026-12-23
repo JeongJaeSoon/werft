@@ -3,6 +3,7 @@ import {
   createPostgresWorkerStartups,
   type Database,
   recordInstallationHostsHeld,
+  sealWorkspaceStamp,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { createWorkerGateway } from "@werft-ai/platform";
@@ -25,14 +26,15 @@ export function egressTrustSource(
   };
 }
 
-/** The stores behind what a worker reports: its package list, its startup. */
+/** The stores behind what a worker reports: packages, startup, volume seal. */
 export function workerReportStores(
   db: Database,
   logger: StructuredLogger,
-): Pick<GatewayDeps, "imagePackages" | "startups"> {
+): Pick<GatewayDeps, "imagePackages" | "startups" | "workspaceStamps"> {
   return {
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
+    workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
   };
 }
 

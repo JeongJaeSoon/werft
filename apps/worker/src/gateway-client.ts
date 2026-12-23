@@ -65,7 +65,10 @@ import {
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
+  type WorkspaceStampRequest,
+  type WorkspaceStampResponse,
   workerReadyResponseSchema,
+  workspaceStampResponseSchema,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import {
@@ -342,6 +345,12 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   startup(request: StartupReportRequest): Promise<StartupReportResponse> {
     return this.post("/startup", request, startupReportResponseSchema);
+  }
+
+  workspaceStamp(
+    request: WorkspaceStampRequest,
+  ): Promise<WorkspaceStampResponse> {
+    return this.post("/workspace-stamp", request, workspaceStampResponseSchema);
   }
 
   finalize(request: FinalizeRequest): Promise<FinalizeResponse> {
