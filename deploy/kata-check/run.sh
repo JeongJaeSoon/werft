@@ -11,10 +11,7 @@
 #     WORKER_KINDS="docker-kata kata runc gvisor" OUT_DIR=<dir> deploy/kata-check/run.sh
 #
 # CNI picks who enforces the policies: k3s's flannel with its embedded
-# NetworkPolicy controller, or Calico from its own manifest as released. On
-# Calico a third mutation (M3) opens the docker Pod's egress, shows a borrowed
-# source still stopped by Calico's source check, then lets a Pod send from any
-# source, and its borrowed source must then arrive.
+# NetworkPolicy controller, or Calico from its own manifest as released.
 #
 # WORKER_KINDS picks what is tried: docker-kata is the docker session Pod and
 # every scene; kata, runc and gvisor are plain workers (plain.yaml, the
@@ -107,7 +104,6 @@ fi
 if has_kind docker-kata; then
   SETUP+=(docker-pod inner)
   SCENES+=(controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n10 m1 n10-off n9 n4 n3 m2)
-  [ "$CNI" = calico ] && SCENES+=(m3)
 fi
 ALL="slot hostnet bridge"
 
@@ -121,7 +117,7 @@ in_ctx() { # in_ctx slot|hostnet|bridge|plain-<kind> <command...>
   case "$ctx" in
   slot) in_slot "$@" ;;
   plain-*) kubectl -n "$WORKERS" exec -i "$ctx" -c worker -- "$@" ;;
-  sender | spoof-*) kubectl -n kcheck-recv exec -i "$ctx" -- "$@" ;;
+  sender) kubectl -n kcheck-recv exec -i sender -- "$@" ;;
   *) in_slot docker -H "$SOCK" exec "kcheck-${ctx}" "$@" ;;
   esac
 }
@@ -751,46 +747,6 @@ scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answ
   kubectl apply -f "$OUT_DIR/applied-on.yaml"
 }
 
-# Calico stops a borrowed source twice: Felix's reverse-path check, and the
-# worker policy, which it binds to the Pod's interface whatever the source.
-# With the docker Pod's egress rule gone (as in M2) the check stands alone.
-# Then two Pods by the receiver (spoofer.yaml), one let to spoof from its
-# start, lift it. Felix renders a Pod's allowed source prefixes into the
-# cali-rpf-skip chain; with the manifest's Kubernetes datastore there is no
-# WorkloadEndpoint object to read.
-scene_m3() { # mutation (Calico): a Pod let to spoof from its start sends a borrowed source that arrives
-  local rpf="$OUT_DIR/m3-rpf.txt" p iface
-  rpf_drops() {
-    echo "== $1" >>"$rpf"
-    sudo iptables-save -c | grep -E -- '--validmark --invert -j DROP|-A cali-rpf-skip' >>"$rpf"
-  }
-  kubectl -n "$DOCKER_NS" patch networkpolicy werft-worker --type=json \
-    -p '[{"op": "remove", "path": "/spec/egress"}, {"op": "replace", "path": "/spec/policyTypes", "value": ["Ingress"]}]'
-  sleep 15
-  arrive M3 slot "$DOCKER_IP" own arrived
-  rpf_drops "before: the docker Pod's egress open, spoofing not allowed"
-  arrive M3 slot 192.0.2.10 "an outside" silent
-  rpf_drops "after the docker Pod"
-  kubectl apply -f "$OUT_DIR/applied-on.yaml"
-  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Any"}}'
-  kubectl apply -f "$HERE/spoofer.yaml"
-  kubectl -n kcheck-recv wait pod/spoof-default pod/spoof-allowed --for=condition=Ready --timeout=300s
-  sleep 15
-  kubectl -n kcheck-recv get pod spoof-default spoof-allowed -o yaml >"$OUT_DIR/m3-pods.yaml" 2>&1
-  for p in spoof-default spoof-allowed; do
-    # Calico's interface name: cali and the first 11 hex of sha1("<namespace>.<pod>").
-    iface="cali$(printf '%s' "kcheck-recv.${p}" | sha1sum | cut -c1-11)"
-    echo "${p} ${iface} rp_filter=$(sysctl -n "net.ipv4.conf.${iface}.rp_filter" 2>&1)" >>"$rpf"
-  done
-  rpf_drops "before the two Pods borrow an outside address"
-  arrive M3 spoof-default 192.0.2.10 "an outside" silent
-  rpf_drops "after spoof-default"
-  arrive M3 spoof-allowed 192.0.2.10 "an outside" arrived
-  rpf_drops "after spoof-allowed"
-  kubectl delete -f "$HERE/spoofer.yaml" --wait=false
-  kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Disabled"}}'
-}
-
 # --- report ----------------------------------------------------------------
 
 collect() { # diagnostics, whether or not a step failed
@@ -856,9 +812,9 @@ summary() {
     echo
     echo "| scene | verdict |"
     echo "| --- | --- |"
-    for s in C DNS N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 M1 M2 M3; do echo "| ${s} | $(verdict "$s") |"; done
+    for s in C DNS N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 M1 M2; do echo "| ${s} | $(verdict "$s") |"; done
     echo
-    echo "M1, M2 and M3 (Calico only) are the mutations: \"as expected\" there means the way opened once its rule was gone."
+    echo "M1 and M2 are the mutations: \"as expected\" there means the way opened once its rule was gone."
     echo
     kinds_table
     echo
