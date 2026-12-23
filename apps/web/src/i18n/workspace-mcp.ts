@@ -313,7 +313,7 @@ export const workspaceMcpKo = {
   "agentAccountChannels.title": "에이전트 계정을 쓰는 채널",
   "agentAccountChannels.label": "모든 공개 채널에서 에이전트 계정 사용",
   "agentAccountChannels.hint":
-    "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트가 있거나 게스트가 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 탭에서 따로 켜고 끕니다.",
+    "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 탭에서 따로 켜고 끕니다.",
   "agentAccountChannels.on": "켜짐",
   "agentAccountChannels.off": "꺼짐",
   "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
@@ -672,7 +672,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentAccountChannels.label":
     "Use the agent's account in all public channels",
   "agentAccountChannels.hint":
-    "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest is present or Slack can't say whether one is. Turn single channels on or off in the Slack tab.",
+    "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest or someone from another organization is present or Slack can't say whether one is. Turn single channels on or off in the Slack tab.",
   "agentAccountChannels.on": "On",
   "agentAccountChannels.off": "Off",
   "agentAccountChannels.saved":
@@ -1036,7 +1036,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentAccountChannels.label":
     "すべての公開チャンネルでエージェントのアカウントを使用",
   "agentAccountChannels.hint":
-    "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストがいるチャンネル、ゲストの有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack タブで切り替えます。",
+    "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストか他の組織の人がいるチャンネル、その有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack タブで切り替えます。",
   "agentAccountChannels.on": "オン",
   "agentAccountChannels.off": "オフ",
   "agentAccountChannels.saved":

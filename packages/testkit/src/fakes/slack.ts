@@ -1488,7 +1488,6 @@ export function createFakeSlackWebApi(
             ...(seed.team_id === undefined ? {} : { teamId: seed.team_id }),
             ...(seed.name === undefined ? {} : { name: seed.name }),
             isBot: seed.is_bot === true,
-            isRestricted: seed.is_restricted === true,
             deleted: seed.deleted === true,
             isRestricted: seed.is_restricted === true,
             ...(seed.unread === undefined ? {} : { unread: seed.unread }),

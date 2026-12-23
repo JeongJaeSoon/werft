@@ -1009,7 +1009,7 @@ describe("Slack management", () => {
         ],
         [
           "guest_unknown",
-          "Slack에서 이 채널에 게스트가 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
+          "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
         ],
       ] as const) {
         reason = next;
