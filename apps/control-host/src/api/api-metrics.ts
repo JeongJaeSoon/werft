@@ -169,9 +169,11 @@ export function serveApiMetrics(
 ) {
   const port = metricsPortFromEnv(environment);
   if (port === undefined) return undefined;
-  return Bun.serve({
+  const server = Bun.serve({
     port,
     ...(hostname === undefined ? {} : { hostname }),
     fetch: metricsHandler(async () => responses.render(), logger),
   });
+  logger.info("API metrics listening", { port: server.port });
+  return server;
 }

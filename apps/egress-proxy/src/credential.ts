@@ -49,9 +49,11 @@ import {
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
+  askedAtConnection,
   createDialing,
   type Dialable,
-  type PrivateVerdict,
+  RefusedAtConnection,
+  UnrenewedAtConnection,
 } from "./credential-dial.ts";
 import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
@@ -61,6 +63,8 @@ import {
   type EgressGrant,
   type ExchangeSince,
   grantedFor,
+  isModelCall,
+  type LedgerCall,
   ledgered,
   MAX_AUTHORIZER_ADDRESSES,
   parseGrant,
@@ -898,10 +902,7 @@ export function startCredentialProxy(
     let sent: Uint8Array | null = null;
     // When the request began to go: the answer's head is timed from it.
     let sentAt = performance.now();
-    // count_tokens is free; only a Messages answer and a judgment are metered.
-    const modelCall =
-      route.purpose === "judgment" ||
-      (route.purpose === "provider" && route.path === "/v1/messages");
+    const modelCall = isModelCall(route);
     let record: ReturnType<typeof modelCallRecord> | undefined;
     try {
       const body =
@@ -972,23 +973,6 @@ export function startCredentialProxy(
           });
           return undecidedReply(route.purpose);
         }
-        // A registered private upstream is asked about once more when the
-        // connection stands, of an authorizer that says it answers: an
-        // address a component took since the last grant is on no list this
-        // exchange holds, a connection waiting on an address no one held
-        // goes through the moment one takes it, and nothing has been
-        // written yet. No answer, nothing is written.
-        const refusal = at.refusal;
-        const again = since?.again;
-        const atConnection =
-          refusal === undefined || again === undefined || grant.recheck !== true
-            ? undefined
-            : async () => {
-                const renewed = await again();
-                const verdict = refusal();
-                if (verdict !== null) throw new RefusedAtConnection(verdict);
-                if (!renewed) throw new UnrenewedAtConnection();
-              };
         try {
           response = await send(
             upstream,
@@ -1000,7 +984,7 @@ export function startCredentialProxy(
                   Math.min(BUILTIN_CONNECT_TIMEOUT_MS, deadline - Date.now()),
                 )
               : undefined,
-            atConnection,
+            askedAtConnection(at, since?.again, grant.recheck === true),
           );
           dialled = at;
           break;
@@ -1946,29 +1930,6 @@ export function startCredentialProxy(
     },
   };
 }
-
-/**
- * A registered private upstream that the lists as they are once the
- * connection stands hold off: nothing was written to it.
- */
-class RefusedAtConnection extends Error {
-  constructor(readonly verdict: PrivateVerdict) {
-    super(verdict.reason);
-  }
-}
-
-/** The authorizer could not tell its hosts when asked at the connection. */
-class UnrenewedAtConnection extends Error {}
-
-/** A billed provider call's entry in the exchange ledger. */
-type LedgerCall = {
-  /** Null lets the call go upstream; a response answers it instead. */
-  open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
-  /** Says the provider never billed an opened call; `provider`: its error answer. */
-  release(provider?: Response, kept?: number): void;
-  /** Says an opened call was sent and no answer came: the API settles it now. */
-  cut(): Promise<unknown>;
-};
 
 /**
  * A body read through `meter`, which is settled once however the exchange ends:

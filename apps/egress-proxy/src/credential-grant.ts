@@ -141,20 +141,26 @@ export function grantedFor(grant: EgressGrant, purpose: string): boolean {
     : grant.purpose === purpose;
 }
 
-/**
- * Whether the route's call is opened in the exchange ledger under the grant:
- * a judgment's call, and a billed provider call; count_tokens is not one.
- */
-export function ledgered(
+/** A judgment's call, or a billed provider call; count_tokens is free. */
+export const isModelCall = (route: { purpose: string; path: string }) =>
+  route.purpose === "judgment" ||
+  (route.purpose === "provider" && route.path === "/v1/messages");
+
+/** Whether the route's call is opened in the exchange ledger under the grant. */
+export const ledgered = (
   grant: EgressGrant,
   route: { purpose: string; path: string },
-): boolean {
-  return (
-    grant.ledger &&
-    (route.purpose === "judgment" ||
-      (route.purpose === "provider" && route.path === "/v1/messages"))
-  );
-}
+): boolean => grant.ledger && isModelCall(route);
+
+/** A billed provider call's entry in the exchange ledger. */
+export type LedgerCall = {
+  /** Null lets the call go upstream; a response answers it instead. */
+  open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
+  /** Says the provider never billed an opened call; `provider`: its error answer. */
+  release(provider?: Response, kept?: number): void;
+  /** Says an opened call was sent and no answer came: the API settles it now. */
+  cut(): Promise<unknown>;
+};
 
 export type EgressGrant = Billed & {
   upstream: URL;

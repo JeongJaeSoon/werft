@@ -51,6 +51,40 @@ export type Send = (
   beforeRequest?: () => Promise<void>,
 ) => Promise<Response>;
 
+/**
+ * A registered private upstream that the lists as they are once the
+ * connection stands hold off: nothing was written to it.
+ */
+export class RefusedAtConnection extends Error {
+  constructor(readonly verdict: PrivateVerdict) {
+    super(verdict.reason);
+  }
+}
+
+/** The authorizer could not tell its hosts when asked at the connection. */
+export class UnrenewedAtConnection extends Error {}
+
+/**
+ * A registered private upstream is asked about once more when the
+ * connection stands, of an authorizer that says it answers: an address a
+ * component took since the last grant is on no list this exchange holds, a
+ * connection waiting on an address no one held goes through the moment one
+ * takes it, and nothing has been written yet. No answer, nothing is written.
+ */
+export function askedAtConnection(
+  { refusal }: Dialable,
+  again: (() => Promise<boolean>) | undefined,
+  answers: boolean,
+): (() => Promise<void>) | undefined {
+  if (refusal === undefined || again === undefined || !answers) return;
+  return async () => {
+    const renewed = await again();
+    const verdict = refusal();
+    if (verdict !== null) throw new RefusedAtConnection(verdict);
+    if (!renewed) throw new UnrenewedAtConnection();
+  };
+}
+
 /** To the worker; which rule and which address stay in the proxy's log. */
 const PRIVATE_UPSTREAM_REFUSED =
   "egress denied: a registered private upstream may not be this address";
