@@ -650,12 +650,12 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
     },
     {
       key: "workspace_reuse",
-      title: "쉬었다 돌아온 세션의 작업 폴더",
-      label: "남은 작업 폴더를 그대로 쓰기",
+      title: "남은 작업 디스크 그대로 쓰기",
+      label: "남은 작업 디스크 그대로 쓰기",
       // Born in the console: nothing to carry in, so it is never blocked.
       env: undefined,
-      saved: "작업 폴더 설정을 저장했습니다.",
-      refused: "작업 폴더를 그대로 쓰지 않습니다.",
+      saved: "작업 디스크 설정을 저장했습니다.",
+      refused: "작업 디스크를 그대로 쓰지 않습니다.",
       shown: "켜짐",
     },
   ] as const;
@@ -709,6 +709,37 @@ describe("설정 › 세션 규칙의 새 작업 공간 보호와 세 스위치"
       ).toEqual([{ [each.key]: DEFAULTS[each.key].value }]);
     });
   }
+
+  test("남은 작업 디스크 줄은 작업 공간 줄들의 맨 앞에 선다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => DEFAULTS),
+    );
+    const reuse = await sectionOf("남은 작업 디스크 그대로 쓰기");
+    const stopped = await sectionOf("멈춘 세션의 작업 공간");
+    const groups = screen.getAllByRole("group");
+    expect(groups.indexOf(stopped) - groups.indexOf(reuse)).toBe(1);
+  });
+
+  test("꺼 둔 남은 작업 디스크 스위치는 꺼짐으로 보이고, 켜면 켬을 보낸다", async () => {
+    const off = { ...DEFAULTS, workspace_reuse: entry(false, true) };
+    const { api } = renderAt(PAGE, {
+      ...routes(() => off),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("남은 작업 디스크 그대로 쓰기");
+    const toggle = within(area).getByRole("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await user.click(toggle);
+    await user.click(saveButton());
+    await screen.findByText("작업 디스크 설정을 저장했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ workspace_reuse: true }]);
+  });
 
   test("새 작업 공간 보호는 0을 받고, 범위 밖은 보내지 않으며, 그 키만 보낸다", async () => {
     const { api } = renderAt(PAGE, {
