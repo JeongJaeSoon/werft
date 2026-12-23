@@ -387,13 +387,19 @@ if [ -n "$FROM_RELEASE" ]; then
   }
   # console <method> <path> [body]: as the signed-in first owner.
   console() {
-    curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
-      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"}
+    local answered
+    answered="$(curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
+      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"})" ||
+      { echo "$1 $2: ${answered}" >&2; return 1; }
+    printf '%s\n' "$answered"
   }
   agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
   [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
   console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
-  console POST "/v1/agents/${agent}/slack/notice/rollout" '{"rollout":"on"}' >/dev/null
+  # On is reached from shadow only.
+  for mode in shadow on; do
+    console POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
+  done
   runtime_pods() {
     k get pods -l app.kubernetes.io/component=conversation-runtime -o json |
       jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.spec.containers[0].image)"' | sort
@@ -422,6 +428,10 @@ if [ -n "$FROM_RELEASE" ]; then
         sleep 2
       done
       jq -c '{id, topic_id, not_started}' <<<"$sent" >>"$work/dm-sent.jsonl"
+      # A runtime Pod's log goes with it; it says why a turn it ran failed.
+      for pod in $(k get pods -l app.kubernetes.io/component=conversation-runtime -o name); do
+        [ -e "$work/runtime-${pod#pod/}.log" ] || kubectl -n "$NAMESPACE" logs -f "$pod" >"$work/runtime-${pod#pod/}.log" 2>/dev/null &
+      done
       sleep 3
     done
   }
@@ -524,9 +534,12 @@ if [ -n "$FROM_RELEASE" ]; then
      not_started: map(select(.not_started != null)) | length,
      ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add)}' "$work/dm-turns.jsonl")"
   echo "DM turns: ${tally}"
-  jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
-    and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null ||
+  if ! jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
+    and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null; then
+    grep -v '"decision":"reply"' "$work/dm-turns.jsonl" | head -5 || true
+    grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report\|serve_failed\|runner_failed' "$work"/runtime-*.log | head -10 || true
     fail "a DM sent during the upgrade was not answered exactly once: ${tally}"
+  fi
   pass
   exit 0
 fi
