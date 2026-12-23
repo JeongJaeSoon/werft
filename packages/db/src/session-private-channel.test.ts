@@ -814,6 +814,7 @@ describe("privateChannels for the whole owner", () => {
           externalSurfaceId: channelId,
           surfaceKind,
           mode: "on",
+          membership: "joined",
           ceilingActions: [],
           ceilingDisclosure: "summary",
           ...(revoked ? { revokedAt, status: "revoked" as const } : {}),
