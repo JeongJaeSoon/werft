@@ -248,11 +248,14 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
-  test("a look-around proposal's routine is named to a reader of its agent alone, whether or not what it says is withheld", async () => {
-    const routine = { id: crypto.randomUUID(), name: "advisories" };
+  test("a look-around proposal's routine and run are named to a reader of its agent alone, whether or not what it says is withheld", async () => {
+    const id = crypto.randomUUID();
+    const runId = crypto.randomUUID();
+    const kept = { id, name: "advisories", runId };
+    const routine = { id, name: "advisories", run_id: runId };
     const rows = [
-      { ...row(SEEN), routine },
-      { ...row(UNSEEN), routine },
+      { ...row(SEEN), routine: kept },
+      { ...row(UNSEEN), routine: kept },
     ];
     const listed = async (readable?: string) => {
       const { authorization } = policy(readable);

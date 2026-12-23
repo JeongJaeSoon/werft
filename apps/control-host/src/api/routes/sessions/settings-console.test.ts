@@ -139,6 +139,13 @@ const WRITES: ReadonlyArray<{
   },
   {
     method: "POST",
+    path: `${BASE}/connections/console/retry`,
+    service: "retryConnection",
+    status: 200,
+    args: ["console"],
+  },
+  {
+    method: "POST",
     path: `${BASE}/connections/console/models`,
     service: "setConnectionModels",
     body: { models: ["claude-sonnet-5"] },

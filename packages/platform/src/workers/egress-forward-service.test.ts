@@ -318,6 +318,25 @@ describe("the proxy's question about a destination", () => {
     });
   });
 
+  test("[보안] a refusal a block made is recorded as blocked, an unlisted one is not", async () => {
+    const reasons: unknown[] = [];
+    for (const found of [
+      { outcome: "unlisted", blocked: true },
+      { outcome: "unlisted" },
+    ] as const) {
+      const { answer } = service(found, {
+        async recordDenial({ reason }) {
+          reasons.push(reason);
+        },
+      });
+      expect(await answer()).toEqual({
+        kind: "answer",
+        answer: { decision: "deny", reason: "not_listed" },
+      });
+    }
+    expect(reasons).toEqual(["blocked", undefined]);
+  });
+
   test("[보안] a wildcard row alone is never read as public web read", async () => {
     const { answer } = service({
       outcome: "listed",

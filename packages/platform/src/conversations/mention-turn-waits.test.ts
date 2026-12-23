@@ -124,6 +124,7 @@ function pass(
           callInFlight: false,
           waitedOnProvider: false,
           callTooLarge: false,
+          providerRefused: false,
           waitedOut: false,
           ...options.attempt,
         }),
@@ -348,6 +349,22 @@ describe("endMentionTurns and a turn that waits for its place", () => {
     expect(calls).toContain(`tell too_large ${turn.turnId}`);
     expect(calls).not.toContain(`retry ${turn.turnId}`);
     expect(calls.filter((call) => call.startsWith("tell failed"))).toEqual([]);
+    expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
+  });
+
+  test("a first try whose provider refused the connection is told so at once and not tried again", async () => {
+    const turn = dueOf();
+    const { run, calls } = pass([turn], {
+      queued: { outcome: "failed", reason: "engine_failed" },
+      attempt: { attempt: 1, counted: 1, providerRefused: true },
+    });
+
+    const result = await run();
+
+    expect(calls.filter((call) => call.startsWith("tell"))).toEqual([
+      `tell provider_refused ${turn.turnId}`,
+    ]);
+    expect(calls).not.toContain(`retry ${turn.turnId}`);
     expect(result).toMatchObject({ retried: 0, gaveUp: 1, reset: 1 });
   });
 
