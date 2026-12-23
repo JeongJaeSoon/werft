@@ -281,7 +281,7 @@ describe("쓸 수 없는 초대", () => {
   });
 });
 
-describe("invitetoken", () => {
+describe("invite token", () => {
   const logged: string[] = [];
   const originals = { ...console };
   beforeEach(() => {
