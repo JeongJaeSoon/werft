@@ -207,7 +207,8 @@ export async function closeProgressLines(
     link === undefined
       ? sql``
       : sql`OR (o.session_id = ${link.sessionId}::uuid
-          AND o.session_link_id = ${link.id}::uuid)
+          AND o.session_link_id = ${link.id}::uuid AND o.progress_key IS NULL)
+        -- Of a message's updates, only the last: one close edits the post.
         OR o.id = (SELECT m.id FROM slack_outbox m
           JOIN session_links ml ON ml.id = ${link.id}::uuid
           WHERE m.installation_id = ml.installation_id

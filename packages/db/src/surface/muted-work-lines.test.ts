@@ -312,11 +312,13 @@ test("a muted link whose closed session ran a cut-off turn again twice closes", 
 
 test("muting edits the progress message into one saying its guidance stopped", async () => {
   await client.exec("UPDATE session_links SET report_mode = 'progress'");
-  await line({
-    kind: "progress",
-    key: `progress:${LINK}:1:running`,
-    status: "sent",
-  });
+  for (const step of ["running", "tool"]) {
+    await line({
+      kind: "progress",
+      key: `progress:${LINK}:1:${step}`,
+      status: "sent",
+    });
+  }
   await mute();
   const [claim, ...more] = await outbox().claim({
     limit: 10,
