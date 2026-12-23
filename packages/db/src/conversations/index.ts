@@ -33,6 +33,7 @@ export {
   conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
+  markConversationRecordsDeleted,
 } from "./conversation-store.ts";
 export {
   conversationRuntimeReport,

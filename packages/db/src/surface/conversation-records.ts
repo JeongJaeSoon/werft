@@ -13,6 +13,7 @@ import {
   leaveMentionThreadResets,
   lockSlackChannelMarks,
   lockSlackSourceMark,
+  markConversationRecordsDeleted,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -363,10 +364,7 @@ export async function deleteConversationRecords(
           if (engagements + summary.lines + buffered + turns + marked === 0) {
             return result;
           }
-          await tx.execute(sql`
-          UPDATE conversations
-          SET records_deleted_at = now(), records_deleted_by_user_id = ${admin}::uuid
-          WHERE id = ${conversation.id}::uuid`);
+          await markConversationRecordsDeleted(tx, conversation.id, admin);
           await insertUnlinkedReceipt(tx, {
             id: randomUUID(),
             ownerId: place.workspaceId,
