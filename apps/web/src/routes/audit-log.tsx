@@ -695,7 +695,17 @@ function AuditTable({
                   className={AUDIT_CELL}
                   data-label={column.action}
                 >
-                  <Line text={row.action} code={true} />
+                  {row.egress_block ? (
+                    <Line
+                      text={
+                        row.action === "remove_egress_destination"
+                          ? t("auditLog.action.removeBlock")
+                          : t("auditLog.action.addBlock")
+                      }
+                    />
+                  ) : (
+                    <Line text={row.action} code={true} />
+                  )}
                 </TableCell>
                 <TableCell
                   keepOnPhone

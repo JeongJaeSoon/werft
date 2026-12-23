@@ -6,10 +6,11 @@ import type {
 import {
   type EgressDestinationRecord,
   type EgressDestinationStore,
+  egressHostsOpening,
   type Principal,
   redirectHostOverlaps,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lockManager, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
@@ -20,7 +21,6 @@ import {
   egressBundles,
   installationConfig,
   providerConnections,
-  workspaceEgressDestinations,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
@@ -33,17 +33,6 @@ import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 /** Postgres's foreign key violation: the agent went between check and insert. */
 const FOREIGN_KEY_VIOLATION = "23503";
 
-/**
- * The transaction setting this store's removal sets before it takes the old
- * table's row: the old table's delete trigger reads it and leaves the other
- * bundles' entries for the address alone. The migration that made the
- * trigger names the same setting and value.
- */
-export const EGRESS_DELETE_SOURCE = {
-  setting: "werft.egress_delete_source",
-  bundleApi: "bundle_api",
-} as const;
-
 /** The bundle that holds the rows of the whole workspace or of one agent. */
 export const bundleNameOf = (agentId: string | null): string =>
   agentId === null ? "default" : `agent:${agentId}`;
@@ -52,9 +41,9 @@ type EntryInsert = typeof egressBundleEntries.$inferInsert;
 
 /**
  * Every entry is written through here. An allow may name methods and paths,
- * which the proxy holds each request to. No API takes a block yet, and the
- * console lists none, so a block naming one is refused: nobody could see or
- * remove it.
+ * which the proxy holds each request to. A block names the whole address: the
+ * API takes none narrowed and the console could not show one, so it is
+ * refused here too.
  */
 export async function insertEgressBundleEntries(
   tx: Database,
@@ -117,8 +106,8 @@ const rowColumns = {
   agentId: egressBundlePlaces.agentId,
   host: egressBundleEntries.host,
   port: egressBundleEntries.port,
-  // Every row read here is an allow, which the check gives a network.
-  network: sql<"public" | "private">`${egressBundleEntries.network}`,
+  kind: egressBundleEntries.kind,
+  network: egressBundleEntries.network,
   source: egressBundleEntries.source,
   methods: egressBundleEntries.methods,
   pathPatterns: egressBundleEntries.pathPatterns,
@@ -132,9 +121,6 @@ const rowColumns = {
  * and removes, and what a check that shuts more the more it counts reads.
  */
 const anyAllow = eq(egressBundleEntries.kind, "allow");
-
-const isPlain = (row: Pick<Row, "methods" | "pathPatterns">): boolean =>
-  row.methods === null && row.pathPatterns.length === 0;
 
 /** The entries with their places, as the console's rows. */
 const placedRows = (db: Database) =>
@@ -161,7 +147,8 @@ type Row = {
   agentId: string | null;
   host: string;
   port: number;
-  network: "public" | "private";
+  kind: "allow" | "block";
+  network: "public" | "private" | null;
   source: "console" | "env_import";
   methods: EgressEntryMethod[] | null;
   pathPatterns: string[];
@@ -176,6 +163,7 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
   agentId: row.agentId,
   host: row.host,
   port: row.port,
+  kind: row.kind,
   network: row.network,
   source: row.source,
   methods: row.methods,
@@ -191,9 +179,17 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
 const receiptResult = (
   row: Pick<
     Row,
-    "id" | "host" | "port" | "agentId" | "network" | "methods" | "pathPatterns"
+    | "id"
+    | "host"
+    | "port"
+    | "agentId"
+    | "kind"
+    | "network"
+    | "methods"
+    | "pathPatterns"
   >,
 ) => ({
+  ...(row.kind === "block" ? { kind: row.kind } : {}),
   destination_id: row.id,
   host: row.host,
   port: row.port,
@@ -286,6 +282,37 @@ export async function savedRedirectHosts(tx: Database): Promise<string[]> {
 }
 
 /**
+ * Whether a block shuts host:port for the whole workspace or, when one is
+ * named, for that agent: its own block or a wildcard's above it.
+ */
+export async function egressBlocked(
+  db: Database,
+  workspaceId: string,
+  agentId: string | null,
+  host: string,
+  port: number,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: egressBundleEntries.id })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
+        eq(egressBundleEntries.kind, "block"),
+        inArray(egressBundleEntries.host, egressHostsOpening(host)),
+        eq(egressBundleEntries.port, port),
+        placedFor(agentId?.toLowerCase() ?? null),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
  * The store's `add`, on `db` or inside a caller's transaction, so a caller
  * can close what asked for the address in the same commit. Its work runs in
  * a savepoint there: an agent deleted under the insert answers
@@ -313,7 +340,10 @@ export async function addEgressDestination(
       ) {
         return { outcome: "agent_not_found" as const };
       }
+      const kind = input.kind ?? "allow";
+      // A block shuts the address, so it never clashes with a download host.
       if (
+        kind === "allow" &&
         redirectHostOverlaps(await savedRedirectHosts(tx), [input]).length > 0
       ) {
         return { outcome: "packages_redirect_host" as const };
@@ -328,6 +358,7 @@ export async function addEgressDestination(
           workspaceId: ws,
           host: input.host,
           port: input.port,
+          kind,
           network: input.network,
           methods,
           pathPatterns,
@@ -338,7 +369,7 @@ export async function addEgressDestination(
       const [row] = await placedRows(tx).where(
         and(
           eq(egressBundleEntries.bundleId, bundleId),
-          anyAllow,
+          eq(egressBundleEntries.kind, kind),
           eq(egressBundleEntries.host, input.host),
           eq(egressBundleEntries.port, input.port),
           methods === null
@@ -372,12 +403,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
   const store: EgressDestinationStore = {
     async list(workspaceId) {
       const rows = await placedRows(db)
-        .where(
-          and(
-            eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
-            anyAllow,
-          ),
-        )
+        .where(eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()))
         // The whole workspace's first, then by agent, host and port.
         .orderBy(...rowOrder);
       return rows.map(recordOf);
@@ -388,13 +414,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
       const agent = agentId.toLowerCase();
       if (!(await unarchivedAgents(db, ws, [agent])).has(agent)) return null;
       const rows = await placedRows(db)
-        .where(
-          and(
-            eq(egressBundleEntries.workspaceId, ws),
-            anyAllow,
-            placedFor(agent),
-          ),
-        )
+        .where(and(eq(egressBundleEntries.workspaceId, ws), placedFor(agent)))
         .orderBy(...rowOrder);
       return rows.map(recordOf);
     },
@@ -412,7 +432,6 @@ export function createPostgresEgressDestinationStore(db: Database) {
             and(
               eq(egressBundleEntries.workspaceId, ws),
               eq(egressBundleEntries.id, input.id),
-              anyAllow,
             ),
           )
           .for("update", { of: egressBundleEntries });
@@ -420,28 +439,6 @@ export function createPostgresEgressDestinationStore(db: Database) {
         await tx
           .delete(egressBundleEntries)
           .where(eq(egressBundleEntries.id, row.id));
-        // An older image still running reads the old table: its row of the
-        // same place goes too. Named as this store's, so the old table's
-        // trigger leaves the other bundles' entries for the address. The
-        // old table holds whole addresses alone, so a row narrowed to
-        // methods or paths has none there, and the whole address's stays.
-        if (isPlain(row)) {
-          await tx.execute(
-            sql`SELECT set_config(${EGRESS_DELETE_SOURCE.setting}, ${EGRESS_DELETE_SOURCE.bundleApi}, true)`,
-          );
-          await tx
-            .delete(workspaceEgressDestinations)
-            .where(
-              and(
-                eq(workspaceEgressDestinations.workspaceId, ws),
-                row.agentId === null
-                  ? isNull(workspaceEgressDestinations.agentId)
-                  : eq(workspaceEgressDestinations.agentId, row.agentId),
-                eq(workspaceEgressDestinations.host, row.host),
-                eq(workspaceEgressDestinations.port, row.port),
-              ),
-            );
-        }
         await writeReceipt(
           tx,
           input.principal,

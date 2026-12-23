@@ -637,7 +637,7 @@ export async function endMentionTurns(deps: {
     const attempt = await deps.retries.attemptOf(turnId);
     if (attempt === null) return "none";
     const giveUp = async (
-      line: "failed" | "budget" | "too_large" | "expired",
+      line: "failed" | "budget" | "too_large" | "provider_refused" | "expired",
       triesUsed = false,
     ) => {
       // Before its line: a pass that fails after it writes the same again.
@@ -658,6 +658,7 @@ export async function endMentionTurns(deps: {
     if (ended.refusal === "budget") return giveUp("budget");
     // The next try's call would be as large.
     if (attempt.callTooLarge) return giveUp("too_large");
+    if (attempt.providerRefused) return giveUp("provider_refused");
     // No runtime all its wait: the next try would wait as long. Before
     // `wentOut`, so a line its thread was told while it waited, under
     // whatever key, never turns this into the failure line.

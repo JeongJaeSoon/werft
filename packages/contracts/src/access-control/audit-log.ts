@@ -125,6 +125,10 @@ export const auditEventSchema = z
         description:
           "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given.",
       }),
+    egress_block: z.literal(true).optional().meta({
+      description:
+        "Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.",
+    }),
     counted: z
       .object({
         count: z.number().int().positive(),
