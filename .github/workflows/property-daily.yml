@@ -37,11 +37,6 @@ jobs:
       - run: scripts/bun-install.sh --frozen-lockfile
       - run: scripts/bun-install.sh --frozen-lockfile
         working-directory: before
-      - name: The call through the proxy, before and after
-        run: |
-          mkdir -p bench-out
-          bun run scripts/seat-load/model-call-proxy-bench.ts --before "$PWD/before" --out bench-out/proxy.md
-          cat bench-out/proxy.md >>"$GITHUB_STEP_SUMMARY"
       - name: PostgreSQL with its own defaults
         run: |
           docker run --detach --name bench-postgres --shm-size 1g -p 5432:5432 \
@@ -58,6 +53,7 @@ jobs:
           EXTRA: ${{ inputs.seed }}
         run: |
           # shellcheck disable=SC2086
+          mkdir -p bench-out
           bun run scripts/seat-load/model-call-bench.ts --out bench-out $EXTRA
           cat bench-out/report.md >>"$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}

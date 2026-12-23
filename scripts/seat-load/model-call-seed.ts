@@ -171,20 +171,25 @@ export async function seedModelCalls(
   await query(
     `INSERT INTO model_calls (exchange_id, kind, workspace_id, agent_id, connection_id,
        session_id, conversation_id, attempt_id, turn_sequence, model, ended_as, http_status,
-       provider_request_id, provider_message_id, first_header_ms, duration_ms, ended_at)
+       provider_request_id, provider_message_id, input_tokens, output_tokens,
+       cache_creation_input_tokens, cache_read_input_tokens,
+       first_header_ms, duration_ms, ended_at)
      SELECT gen_random_uuid()::text, CASE WHEN talk THEN 'm2' ELSE 'session' END,
        m.workspace_id, CASE WHEN talk THEN c.agent_id ELSE m.agent_id END,
        'connection-' || m.agent_n % 5,
        CASE WHEN NOT talk THEN m.id END, CASE WHEN talk THEN c.id END,
        CASE WHEN NOT talk THEN m.attempt_id END,
        CASE WHEN NOT talk THEN 1 + call / 10 END,
-       'model-' || (m.agent_n + call) % 4, ended_as,
+       -- One call in ten is a smaller model's, as a subagent's is.
+       'model-' || (m.agent_n + CASE WHEN call % 10 = 9 THEN 1 ELSE 0 END) % 4, ended_as,
        CASE ended_as WHEN 'busy' THEN 529 WHEN 'error' THEN 500 WHEN 'unreached' THEN NULL
          WHEN 'unreported' THEN NULL ELSE 200 END,
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN 'req_' || replace(gen_random_uuid()::text, '-', '') END,
-       CASE WHEN ended_as IN ('succeeded', 'broken', 'stopped', 'cut')
+       CASE WHEN answered
          THEN 'msg_' || replace(gen_random_uuid()::text, '-', '') END,
+       CASE WHEN answered THEN 900 END, CASE WHEN answered THEN (800 * r2)::integer END,
+       CASE WHEN answered THEN 1500 END, CASE WHEN answered THEN (80000 * r2)::integer END,
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN (300 + exp(6 + 2 * r2))::integer END,
        CASE WHEN ended_as <> 'unreported' THEN (3000 + exp(7 + 4 * r2))::integer END,
@@ -197,6 +202,8 @@ export async function seedModelCalls(
          FROM generate_series(1, ${sessions}) n, generate_series(0, ${scale.calls - 1}) call) g
        JOIN seed_sessions s USING (n)
      ) m
+     CROSS JOIN LATERAL (
+       SELECT ended_as IN ('succeeded', 'broken', 'stopped', 'cut') AS answered) a
      LEFT JOIN seed_conversations c ON talk AND c.n = 1 + (m.n * 7 + call) % ${CHANNELS * 2}
      ORDER BY ended_at`,
     [workspace],

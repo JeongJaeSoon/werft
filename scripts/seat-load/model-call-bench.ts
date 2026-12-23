@@ -1,9 +1,9 @@
 /**
  * What the model call screen's reads and the write of a call's record cost on
  * a workspace with millions of calls, on one throwaway PostgreSQL. Two copies
- * of one seeded database are timed in turn: `bare` has the table with its
- * primary key alone, `indexed` the indexes of the schema. A third shape, an
- * hourly tally a session, is timed beside them for the counts it can answer.
+ * of one seeded database are timed: `bare` has the table with its primary key
+ * alone, `indexed` the indexes of the schema. The newest sixth of the calls
+ * goes in after the last vacuum, as many as autovacuum lets wait.
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/model-call-bench.ts --out <folder> \
  *     [--people 1000] [--calls 50] [--days 90] [--runs 15]
@@ -27,6 +27,7 @@ import {
   type ModelCallPeriod,
   type ModelCallReader,
   type ModelCallRow,
+  type ModelCallSort,
   modelCallHealth,
   modelCallPage,
   modelCallSummary,
@@ -72,23 +73,22 @@ type Side = {
   name: "bare" | "indexed";
   pool: Pool;
   db: Database;
-  /** The last statement sent, to explain it as it ran. */
-  last: { text: string; params: unknown[] };
+  /** The reads sent, to explain them as they ran. */
+  sent: { text: string; params: unknown[] }[];
 };
 
-function sideOf(name: Side["name"], url: string, options = ""): Side {
-  const pool = new Pool({ connectionString: url, max: 10, options });
-  const last: Side["last"] = { text: "", params: [] };
+function sideOf(name: Side["name"], url: string): Side {
+  const pool = new Pool({ connectionString: url, max: 10 });
+  const sent: Side["sent"] = [];
   const db = drizzle(pool, {
     schema,
     logger: {
       logQuery(text, params) {
-        if (/^\s*(WITH|SELECT)/i.test(text))
-          Object.assign(last, { text, params });
+        if (/^\s*(WITH|SELECT)/i.test(text)) sent.push({ text, params });
       },
     },
   }) as unknown as Database;
-  return { name, pool, db, last };
+  return { name, pool, db, sent };
 }
 
 const timed = async (work: () => Promise<unknown>) => {
@@ -115,29 +115,23 @@ async function explain(title: string, side: Side) {
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL jit = off");
-    const { rows } = await client.query(
-      `EXPLAIN (ANALYZE, BUFFERS) ${side.last.text}`,
-      side.last.params,
-    );
+    for (const [index, { text, params }] of side.sent.entries()) {
+      const { rows } = await client.query(
+        `EXPLAIN (ANALYZE, BUFFERS) ${text}`,
+        params,
+      );
+      plans.push(
+        `### ${title} · ${index + 1}`,
+        // A list of places runs to a megabyte.
+        ...rows.map((row) => String(row["QUERY PLAN"]).slice(0, 300)),
+        "",
+      );
+    }
     await client.query("ROLLBACK");
-    plans.push(
-      `### ${title}`,
-      ...rows.map((row) => String(row["QUERY PLAN"])),
-      "",
-    );
   } finally {
     client.release();
   }
 }
-
-/** The counts over the hourly tally, by the same places a reader may see. */
-const TALLY = `
-  CREATE TABLE model_call_hours AS
-  SELECT workspace_id, date_trunc('hour', ended_at) AS hour,
-    session_id, conversation_id, ended_as,
-    CASE WHEN ended_as = 'error' THEN http_status END AS http_status,
-    model, agent_id, connection_id, count(*)::integer AS calls
-  FROM model_calls GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9`;
 
 const base = await createTempDatabase({
   adminUrl,
@@ -195,9 +189,20 @@ try {
 
   const build = new Pool({ connectionString: indexed.url, max: 1 });
   for (const definition of indexes) await build.query(definition);
-  const tallySeconds = (await timed(() => build.query(TALLY))) / 1_000;
-  await build.query("CREATE INDEX ON model_call_hours (workspace_id, hour)");
-  await build.query("VACUUM ANALYZE");
+  await build.query("SET session_replication_role = replica");
+  await build.query("SET synchronous_commit = off");
+  await build.query(
+    `CREATE TEMP TABLE newest AS SELECT * FROM model_calls
+     ORDER BY ended_at DESC LIMIT (SELECT count(*) / 6 FROM model_calls)`,
+  );
+  await build.query(
+    "DELETE FROM model_calls WHERE exchange_id IN (SELECT exchange_id FROM newest)",
+  );
+  await build.query("VACUUM");
+  await build.query(
+    "INSERT INTO model_calls SELECT * FROM newest ORDER BY ended_at",
+  );
+  await build.query("ANALYZE");
   const size = async (sql: string, params: unknown[] = []) =>
     (await build.query(sql, params)).rows;
   say(
@@ -208,30 +213,24 @@ try {
     "| 것 | 줄 | 크기 |",
     "|---|---:|---:|",
   );
-  for (const table of [
-    "model_calls",
-    "model_call_hours",
-    "provider_usage",
-    "sessions",
-  ]) {
+  for (const table of ["model_calls", "provider_usage", "sessions"]) {
     const [row] = await size(
       `SELECT count(*)::text AS rows, pg_size_pretty(pg_table_size('${table}')) AS bytes FROM ${table}`,
     );
     say(`| ${table} | ${row?.rows} | ${row?.bytes} |`);
   }
   for (const row of await size(
-    "SELECT indexrelname AS name, pg_size_pretty(pg_relation_size(indexrelid)) AS bytes FROM pg_stat_user_indexes WHERE relname IN ('model_calls', 'model_call_hours') ORDER BY 1",
+    "SELECT indexrelname AS name, pg_size_pretty(pg_relation_size(indexrelid)) AS bytes FROM pg_stat_user_indexes WHERE relname = 'model_calls' ORDER BY 1",
   )) {
     say(`| 색인 ${row.name} | | ${row.bytes} |`);
   }
-  say(`합계 표를 한 번에 만드는 데 ${tallySeconds.toFixed(0)}초`, "");
+  say("");
   await build.end();
 
   const sides = [
     sideOf("bare", bare.url),
     sideOf("indexed", indexed.url),
   ] as const;
-  const roomy = sideOf("indexed", indexed.url, "-c work_mem=64MB");
   const [before, after] = sides;
   try {
     // Reads.
@@ -270,13 +269,17 @@ try {
       read: (side: Side) => Promise<unknown>,
       calls = "",
     ) => {
-      // Without an index each read is of the whole table: fewer runs tell it.
-      const [slow] = await inTurn([() => read(before)], Math.min(RUNS, 5));
+      // Without an index each read is of the whole table: its longest period
+      // tells of the others, and fewer runs do.
+      const [slow] = ["30일", "모든 때"].includes(where)
+        ? await inTurn([() => read(before)], Math.min(RUNS, 3))
+        : [];
       const [fast] = await inTurn([() => read(after)], RUNS);
+      after.sent.length = 0;
       await read(after);
       await explain(`${title} · ${where} · ${who}`, after);
       say(
-        `| ${title} | ${where} | ${who} | ${calls} | ${spread(slow ?? [])} | ${spread(fast ?? [])} |`,
+        `| ${title} | ${where} | ${who} | ${calls} | ${slow ? spread(slow) : "- | -"} | ${spread(fast ?? [])} |`,
       );
     };
     for (const { name, period, buckets } of periods) {
@@ -294,7 +297,7 @@ try {
         );
         const page = (
           side: Side,
-          sort: "recent" | "longest",
+          sort: ModelCallSort,
           filter: ModelCallFilter,
           from?: ModelCallRow,
         ) =>
@@ -325,6 +328,9 @@ try {
           );
           await compare("목록, 오래 걸린 순", name, who, (side) =>
             page(side, "longest", {}),
+          );
+          await compare("목록, 토큰이 많은 순", name, who, (side) =>
+            page(side, "most_tokens", {}),
           );
           let from: ModelCallRow | undefined;
           for (let nth = 0; nth < 20; nth += 1) {
@@ -369,82 +375,6 @@ try {
       );
     }
 
-    // Other shapes of the longest read.
-    say(
-      "",
-      "### 30일의 합계를 다른 방법으로",
-      "",
-      "| 방법 | 보는 사람 | p50 | p95 |",
-      "|---|---|---:|---:|",
-    );
-    for (const [name, one] of readers) {
-      const [plain, large] = await inTurn(
-        [after, roomy].map(
-          (side) => () =>
-            modelCallSummary(side.db, one, thirty.period, {}, thirty.buckets),
-        ),
-        RUNS,
-      );
-      say(`| 색인, work_mem 기본 | ${name} | ${spread(plain ?? [])} |`);
-      say(`| 색인, work_mem 64MB | ${name} | ${spread(large ?? [])} |`);
-      // The product's own statement, its cells read from the tally instead and
-      // the wait for the first response, which a tally has not, left out.
-      const { text, params } = roomy.last;
-      const waits = text.lastIndexOf("UNION ALL");
-      const tallied = text
-        .slice(0, waits)
-        .replace('FROM "model_calls" c', 'FROM "model_call_hours" c')
-        .replace("count(*) AS calls", "sum(c.calls) AS calls")
-        .replaceAll("c.ended_at", "c.hour");
-      const used = Math.max(
-        ...[...tallied.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])),
-      );
-      const rows = await inTurn(
-        [
-          async () => {
-            const client = await after.pool.connect();
-            try {
-              await client.query("BEGIN; SET LOCAL jit = off");
-              await client.query(tallied, params.slice(0, used));
-              await client.query("COMMIT");
-            } finally {
-              client.release();
-            }
-          },
-        ],
-        RUNS,
-      );
-      say(
-        `| 한 시간 합계 표, 첫 응답 없이 | ${name} | ${spread(rows[0] ?? [])} |`,
-      );
-      Object.assign(after.last, {
-        text: tallied,
-        params: params.slice(0, used),
-      });
-      await explain(`합계 표 · 30일 · ${name}`, after);
-    }
-    const tokens = await inTurn(
-      [
-        () =>
-          after.pool.query(
-            `SELECT width_bucket(extract(epoch FROM c.ended_at)::float8, $2::float8, $3::float8, 60) AS bucket,
-              sum(u.input_tokens), sum(u.output_tokens), sum(u.cache_read_input_tokens)
-            FROM model_calls c JOIN provider_usage u ON u.exchange_id = c.exchange_id
-            WHERE c.workspace_id = $1 AND c.ended_at >= to_timestamp($2::float8) AND c.ended_at < to_timestamp($3::float8)
-            GROUP BY 1`,
-            [
-              reader.workspaceId,
-              thirty.period.since.getTime() / 1_000,
-              until.getTime() / 1_000,
-            ],
-          ),
-      ],
-      Math.min(RUNS, 5),
-    );
-    say(
-      `| 토큰을 돈의 줄과 이어 더하기 | ${who} | ${spread(tokens[0] ?? [])} |`,
-    );
-
     // Writes: the product's own, against a call the money's rows hold.
     say(
       "",
@@ -470,6 +400,10 @@ try {
         streamError: null,
         providerRequestId: `req_${randomUUID()}`,
         providerMessageId: `msg_${randomUUID()}`,
+        inputTokens: 900,
+        outputTokens: 400,
+        cacheCreationInputTokens: 1_500,
+        cacheReadInputTokens: 40_000,
         firstHeaderMs: 900,
         durationMs: 9_000,
         endedAgoMs: 5,
@@ -509,7 +443,7 @@ try {
       );
     }
   } finally {
-    await Promise.all([...sides, roomy].map((side) => side.pool.end()));
+    await Promise.all(sides.map((side) => side.pool.end()));
   }
 } finally {
   await mkdir(out, { recursive: true });
