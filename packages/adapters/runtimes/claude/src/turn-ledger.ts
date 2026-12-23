@@ -51,6 +51,11 @@ export class TurnLedger {
   private readonly pending = new Set<string>();
   /** Tools whose permission callback is open, one entry per callback. */
   private readonly asking: string[] = [];
+  /**
+   * Those of them a subagent made. An answer that outlives the turn goes to
+   * the main thread, so none may park, whatever the engine lists as running.
+   */
+  private readonly askingInSubagent = new Set<string>();
   /** Every uuid that reached the engine on this run, settled or not. */
   private readonly sent = new Set<string>();
   private sessionId: string | undefined;
@@ -336,15 +341,21 @@ export class TurnLedger {
   }
 
   /** A permission callback opened; pair an admitted one with permissionSettled(). */
-  permissionStarting(toolUseId: string): ToolAdmission {
+  permissionStarting(toolUseId: string, agentId?: string): ToolAdmission {
     if (this.lease !== undefined) return leasedAdmission;
-    this.asking.push(toolUseId);
+    this.waits(toolUseId, agentId);
     return { allowed: true };
   }
 
   permissionSettled(toolUseId: string): void {
     const index = this.asking.indexOf(toolUseId);
     if (index !== -1) this.asking.splice(index, 1);
+    this.askingInSubagent.delete(toolUseId);
+  }
+
+  private waits(toolUseId: string, agentId: string | undefined): void {
+    this.asking.push(toolUseId);
+    if (agentId !== undefined) this.askingInSubagent.add(toolUseId);
   }
 
   /**
@@ -352,9 +363,9 @@ export class TurnLedger {
    * permissionSettled() it waits on them as a permission callback does,
    * its tool_use written and no result yet, and nothing of it runs.
    */
-  refusalWaiting(toolUseId: string): void {
+  refusalWaiting(toolUseId: string, agentId?: string): void {
     this.toolsInFlight.delete(toolUseId);
-    this.asking.push(toolUseId);
+    this.waits(toolUseId, agentId);
   }
 
   /**
@@ -374,7 +385,7 @@ export class TurnLedger {
       (id) => !this.asking.includes(id),
     );
     if (executing.length > 0) return { ok: false, reason: "tool_executing" };
-    if (this.backgroundTasks.length > 0) {
+    if (this.backgroundTasks.length > 0 || this.askingInSubagent.size > 0) {
       return { ok: false, reason: "tool_executing", background: true };
     }
     if (this.sessionId === undefined) {
@@ -454,6 +465,13 @@ export class TurnLedger {
         status: "rejected",
         reason: "tool_in_flight",
         detail: `${executing.length} tool call(s) still running`,
+      };
+    }
+    if (this.askingInSubagent.size > 0) {
+      return {
+        status: "rejected",
+        reason: "background_writer",
+        detail: "A subagent's call waits on a person",
       };
     }
     return this.readyOrBackground();

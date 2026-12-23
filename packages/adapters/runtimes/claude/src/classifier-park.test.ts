@@ -46,6 +46,7 @@ function gates(
     event: "PreToolUse" | "PermissionDenied",
     id: string,
     signal = new AbortController().signal,
+    extra: object = {},
   ) => {
     const callback = options.hooks?.[event]?.[0]?.hooks[0];
     if (callback === undefined) throw new Error(`${event} hook is required`);
@@ -56,6 +57,7 @@ function gates(
         tool_input: INPUT,
         tool_use_id: id,
         reason: "Looks risky",
+        ...extra,
       } as never,
       id,
       { signal },
@@ -174,6 +176,27 @@ describe("answers an input brings for its own turn", () => {
     await ask("toolu_1");
     ledger.observe(result);
     expect(await hook("PreToolUse", "toolu_2")).toEqual(refuses);
+  });
+});
+
+describe("a subagent's call that waits on a person", () => {
+  test("keeps the run from parking while it waits, refused or held; the main thread's does not", async () => {
+    const parkable: boolean[] = [];
+    const ledger = new TurnLedger("s1");
+    const { ask, hook } = gates(
+      { classifierApproval: true },
+      async () => {
+        parkable.push(ledger.parkable().ok);
+        return { behavior: "allow" };
+      },
+      ledger,
+    );
+    await hook("PermissionDenied", "toolu_1");
+    await hook("PermissionDenied", "toolu_2", undefined, { agent_id: "a1" });
+    await ask("toolu_3");
+    await ask("toolu_4", { agentID: "a1" });
+    expect(parkable).toEqual([true, false, true, false]);
+    expect(ledger.parkable().ok).toBe(true);
   });
 });
 
