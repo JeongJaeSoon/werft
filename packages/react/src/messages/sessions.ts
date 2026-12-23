@@ -346,6 +346,8 @@ export const sessionsKo = {
   "session.refused.SESSION_RESUMING": "다시 시작하는 중인 세션입니다.",
   "session.refused.SESSION_STOPPED": "종료된 세션입니다.",
   "session.refused.SESSION_CLOSED": "닫힌 세션입니다.",
+  "session.refused.requester_inactive":
+    "요청자가 비활성화되어 이 세션은 더 받지 않습니다.",
   "session.refused.RECOVERY_REQUIRED":
     "복구 결정이 필요한 세션이라 지금은 할 수 없습니다.",
 
@@ -842,6 +844,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.refused.SESSION_RESUMING": "The session is resuming.",
   "session.refused.SESSION_STOPPED": "The session is stopped.",
   "session.refused.SESSION_CLOSED": "The session is closed.",
+  "session.refused.requester_inactive":
+    "The requester has been disabled, so this session takes nothing more.",
   "session.refused.RECOVERY_REQUIRED":
     "The session needs a recovery decision first.",
 
@@ -1336,6 +1340,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.refused.SESSION_RESUMING": "再開中のセッションです。",
   "session.refused.SESSION_STOPPED": "終了したセッションです。",
   "session.refused.SESSION_CLOSED": "クローズ済みのセッションです。",
+  "session.refused.requester_inactive":
+    "依頼者が無効化されたため、このセッションはこれ以上受け付けません。",
   "session.refused.RECOVERY_REQUIRED":
     "復旧方法の決定が必要なセッションのため、現在は実行できません。",
 

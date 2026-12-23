@@ -4,7 +4,7 @@ import {
   bootstrapResponseSchema,
   createSessionResponseSchema,
   getReceiptResponseSchema,
-  listTakeoversResponseSchema,
+  listFrozenSessionsResponseSchema,
   SESSION_SCOPE_VALUES,
   type SessionScope,
   scopesForRole,
@@ -28,6 +28,7 @@ import {
   createInviteService,
   createMemberService,
   createSessionService,
+  createSessionShareService,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, sql } from "drizzle-orm";
@@ -55,6 +56,7 @@ import { registerInviteRoutes } from "./routes/access-control/invites.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
 const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
@@ -96,7 +98,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         const members = createMemberService({
           authorization,
           store: createPostgresMemberStore(db),
-          sessions: schema.createPostgresSessionShareStore(db),
+        });
+        const shares = createSessionShareService({
+          authorization,
+          store: schema.createPostgresSessionShareStore(db),
         });
         const invites = createInviteService({
           authorization,
@@ -107,6 +112,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
           keyStore: keys,
           routes: (router) => {
             registerSessionRoutes(router, service);
+            registerSessionShareRoutes(router, shares, service);
             registerReceiptRoutes(router, service);
             registerMemberRoutes(router, members, invites);
             registerInviteRoutes(router, invites, null);
@@ -268,12 +274,9 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: ALL,
       userId: ownerId,
     });
-    expect(
-      (await get("/v1/takeovers", bearer(personal.plaintext))).status,
-    ).toBe(403);
-    expect((await get("/v1/takeovers", { Cookie: ownerCookie })).status).toBe(
-      200,
-    );
+    const frozenList = "/v1/admin/frozen-sessions";
+    expect((await get(frozenList, bearer(personal.plaintext))).status).toBe(403);
+    expect((await get(frozenList, { Cookie: ownerCookie })).status).toBe(200);
   });
 
   async function managementRows() {
@@ -704,8 +707,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect((await write(asked.session_id)).status).toBe(202);
     expect((await write(alone.session_id)).status).toBe(404);
 
-    const listed = listTakeoversResponseSchema.parse(
-      await (await get("/v1/takeovers", { Cookie: ownerCookie })).json(),
+    const listed = listFrozenSessionsResponseSchema.parse(
+      await (
+        await get("/v1/admin/frozen-sessions", { Cookie: ownerCookie })
+      ).json(),
     );
     expect(listed.items.map((item) => item.session_id).sort()).toEqual(
       [...frozen].sort(),
@@ -715,56 +720,28 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     ).toBe(true);
   });
 
-  test("an admin's takeover leaves them on the receipt and as the requester", async () => {
-    const listed = listTakeoversResponseSchema.parse(
-      await (await get("/v1/takeovers", { Cookie: ownerCookie })).json(),
-    );
-    const sessionId = listed.items[0]?.session_id;
-    if (!sessionId) throw new Error("nothing awaiting takeover");
+  test("an admin terminates a frozen private session", async () => {
+    const list = async () =>
+      listFrozenSessionsResponseSchema.parse(
+        await (
+          await get("/v1/admin/frozen-sessions", { Cookie: ownerCookie })
+        ).json(),
+      ).items;
+    const before = await list();
+    const sessionId = before[0]?.session_id;
+    if (!sessionId) throw new Error("no frozen session");
 
-    const noCsrf = await app.request(`/v1/sessions/${sessionId}/takeover`, {
-      method: "POST",
-      headers: { Cookie: ownerCookie },
-    });
-    expect(noCsrf.status).toBe(403);
-
-    // A private session is outside the admin's share: a reason is asked for.
-    const taken = await app.request(`/v1/sessions/${sessionId}/takeover`, {
-      method: "POST",
-      headers: { ...asCookie(ownerCookie), "Content-Type": "application/json" },
-      body: JSON.stringify({ justification: "carrying on their work" }),
-    });
-    expect(taken.status).toBe(200);
-    const { receipt_id } = (await taken.json()) as { receipt_id: string };
-    const receipt = getReceiptResponseSchema.parse(
-      await (
-        await get(`/v1/receipts/${receipt_id}`, { Cookie: ownerCookie })
-      ).json(),
-    );
-    expect(receipt).toMatchObject({
-      operation: "takeover",
-      status: "succeeded",
-      actor: {
-        principal: { kind: "user", id: ownerId },
-        actor_user_id: ownerId,
-        agent_id: null,
+    const stopped = await post(
+      `/v1/admin/sessions/${sessionId}/terminate`,
+      {
+        expected_revision: (await sessionRow(sessionId)).revision,
+        justification: "their work ends here",
       },
-    });
-    const row = await sessionRow(sessionId);
-    expect(row.createdByUserId).toBe(ownerId);
-    expect(row.takeoverRequiredAt).toBeNull();
-
-    const accepted = await post(
-      `/v1/sessions/${sessionId}/messages`,
-      { message: "continue" },
       { ...asCookie(ownerCookie), "Idempotency-Key": crypto.randomUUID() },
     );
-    expect(accepted.status).toBe(202);
-    const again = await app.request(`/v1/sessions/${sessionId}/takeover`, {
-      method: "POST",
-      headers: asCookie(ownerCookie),
-    });
-    expect(again.status).toBe(409);
+    expect(stopped.status).toBe(202);
+    const row = await sessionRow(sessionId);
+    expect(row.createdByUserId).toBe(memberId);
   });
 
   test("enabling the member again brings back neither the old cookie nor the old key; a new login works", async () => {
@@ -788,10 +765,9 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       })
       .from(schema.receipts)
       .where(eq(schema.receipts.id, change.receipt_id ?? ""));
-    // The takeover above took one of the two; the other goes back to them.
     expect(receipt).toEqual({
       operation: "enable_member",
-      result: { reason: null, sessions_released: 1 },
+      result: { reason: null, sessions_released: 2 },
     });
     expect(
       await db.$count(

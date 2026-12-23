@@ -1,6 +1,5 @@
 import type { SessionStatus } from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
-import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 import type { ActingManager, MemberRecord } from "./identity-store.ts";
 

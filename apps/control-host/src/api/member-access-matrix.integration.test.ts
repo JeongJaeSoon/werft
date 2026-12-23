@@ -6,7 +6,6 @@ import {
   createPostgresDecisionLog,
   createPostgresInviteStore,
   createPostgresMemberStore,
-  createPostgresSessionShareStore,
   DatabaseIdentityStore,
   memberships,
   users,
@@ -98,9 +97,7 @@ integration("who may disable a member or suspend an account", () => {
           router,
           createMemberService({
             authorization,
-            store: createPostgresMemberStore(db),
-            sessions: createPostgresSessionShareStore(db),
-          }),
+            store: createPostgresMemberStore(db),          }),
           createInviteService({
             authorization,
             store: createPostgresInviteStore(db),

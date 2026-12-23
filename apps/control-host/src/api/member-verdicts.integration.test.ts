@@ -13,7 +13,6 @@ import {
   createPostgresDecisionLog,
   createPostgresInviteStore,
   createPostgresMemberStore,
-  createPostgresSessionShareStore,
   DatabaseIdentityStore,
   memberships,
   users,
@@ -106,9 +105,7 @@ integration("the member list offers what the writes accept", () => {
           router,
           createMemberService({
             authorization,
-            store: createPostgresMemberStore(db),
-            sessions: createPostgresSessionShareStore(db),
-          }),
+            store: createPostgresMemberStore(db),          }),
           invites,
         );
         registerInviteRoutes(router, invites, null);

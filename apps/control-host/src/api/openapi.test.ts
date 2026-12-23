@@ -64,7 +64,6 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "listMembers",
   "listSlackBindings",
   "listDepartedRequesterSessions",
-  "listTakeovers",
   "putSlackBinding",
   "approveSlackBinding",
   "rejectSlackBinding",
@@ -77,7 +76,6 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "setWebFetchPreflight",
   "slackLinkCallback",
   "startSlackLink",
-  "takeOverSession",
   "unlinkAccount",
   "updateAgent",
   "updateMember",
@@ -368,8 +366,8 @@ describe("OpenAPI document", () => {
       ["get", "/v1/admin/session-cleanups"],
       ["post", "/v1/admin/session-cleanups/{session_id}/restore"],
       ["post", "/v1/sessions/{id}/audit-read"],
-      ["get", "/v1/takeovers"],
-      ["post", "/v1/sessions/{id}/takeover"],
+      ["get", "/v1/admin/frozen-sessions"],
+      ["post", "/v1/admin/sessions/{id}/pull-requests/close"],
     ] as const) {
       expect(tagOf(method, path), `${method} ${path}`).toBe("Admin");
     }
@@ -575,7 +573,6 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/restart",
         "/v1/sessions/{id}/resume",
         "/v1/sessions/{id}/share",
-        "/v1/sessions/{id}/takeover",
         "/v1/sessions/{id}/terminate",
         "/v1/sessions/{id}/turns",
         "/v1/sessions/{id}/turns/{turn_id}",
@@ -614,7 +611,6 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/workspaces/{id}/primary-owner",
-        "/v1/takeovers",
         "/v1/agents/{id}/departed-requester-sessions",
         "/v1/task-proposals",
         "/v1/task-proposals/{proposal_id}/skip",

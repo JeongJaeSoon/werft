@@ -84,7 +84,7 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/admin/sessions":
     "session.admin_list: who made each session and its state, no title",
-  "/v1/takeovers":
+  "/v1/admin/frozen-sessions":
     "member.manage: a frozen private session waits for an admin, no title",
   "/v1/agents/{id}/memory/held": [
     [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],

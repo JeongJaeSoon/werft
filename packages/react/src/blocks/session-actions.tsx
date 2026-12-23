@@ -247,13 +247,17 @@ const SESSION_REFUSALS = [
 // Why the API refused an answer's text, from `error.details.reason_code`.
 const NOTE_REFUSALS = ["answer_too_long"] as const;
 
+function reasonCode({ details }: ApiError) {
+  return typeof details === "object" &&
+    details !== null &&
+    "reason_code" in details
+    ? details.reason_code
+    : undefined;
+}
+
 function noteRefusal(error: ApiError) {
   if (error.code !== "BAD_REQUEST") return undefined;
-  const { details } = error;
-  const reason =
-    typeof details === "object" && details !== null && "reason_code" in details
-      ? details.reason_code
-      : undefined;
+  const reason = reasonCode(error);
   return NOTE_REFUSALS.find((known) => known === reason);
 }
 
@@ -281,6 +285,8 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
     if (code) return t(`session.refused.${code}`);
     const note = noteRefusal(error);
     if (note) return t(`session.refused.note.${note}`);
+    if (error.code === "FORBIDDEN" && reasonCode(error) === "requester_inactive")
+      return t("session.refused.requester_inactive");
     return refusal?.(error) ?? t("session.command.refused");
   };
 }

@@ -421,7 +421,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     });
     await disable(async () => {}, w, randomUUID());
 
-    const viewer = { userId: idOf(w.admin), apiKeyId: null };
+    const viewer = { userId: idOf(w.admin), apiKeyId: null, agentIds: [] };
     const query = { agent_id: agentId, requester_departed: "true" as const };
     const reader = createPostgresSessionReader(db);
     const page = await reader.listSessions(

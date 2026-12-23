@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  adminClosePullRequestsRequestSchema,
   adminSessionExecutionRequestSchema,
   adminTerminateSessionRequestSchema,
   agentEmergencyStopRequestSchema,
@@ -23,7 +24,6 @@ import {
   reviewAchievementRequestSchema,
   revokeMemberApiKeyRequestSchema,
   setAccessRequestSchema,
-  takeOverSessionRequestSchema,
   terminateSessionRequestSchema,
   workspaceEmergencyStopRequestSchema,
 } from "@werft-ai/contracts";
@@ -154,9 +154,9 @@ const CASES: readonly Case[] = [
     body: { request_id: id(), kind: "permission", action: "deny" },
   },
   {
-    routes: ["POST /v1/sessions/{id}/takeover"],
+    routes: ["POST /v1/admin/sessions/{id}/pull-requests/close"],
     field: "justification",
-    schema: takeOverSessionRequestSchema,
+    schema: adminClosePullRequestsRequestSchema,
     body: {},
   },
   {

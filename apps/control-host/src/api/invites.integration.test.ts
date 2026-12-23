@@ -17,7 +17,6 @@ import {
   createPostgresInviteStore,
   createPostgresLoginSettingsStore,
   createPostgresMemberStore,
-  createPostgresSessionShareStore,
   DatabaseIdentityStore,
   invites,
   loginMethods,
@@ -106,9 +105,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
           router,
           createMemberService({
             authorization,
-            store: createPostgresMemberStore(db),
-            sessions: createPostgresSessionShareStore(db),
-          }),
+            store: createPostgresMemberStore(db),          }),
           inviteService,
         );
         registerLoginSettingsRoutes(

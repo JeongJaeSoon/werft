@@ -3,11 +3,8 @@ import {
   type ListMembersQuery,
   listDepartedRequesterSessionsResponseSchema,
   listMembersResponseSchema,
-  listTakeoversResponseSchema,
-  REQUEST_BODY_MAX_BYTES,
   scopesForRole,
   setAccessResponseSchema,
-  takeOverSessionResponseSchema,
   updateMemberResponseSchema,
 } from "@werft-ai/contracts";
 import {
@@ -50,6 +47,10 @@ const DEPARTED = "019a0000-0000-7000-8000-0000000000c1";
 const AGENT = "5e7f9a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
 const OWNER_USER = "019a0000-0000-7000-8000-0000000000a1";
 const RECEIPT = "4d6d1a3e-1f1c-4c3a-9f3e-2b1c1d1e1f10";
+const PULL_REQUEST = {
+  number: 7,
+  url: "https://example.invalid/pull/7",
+};
 
 const allowing: AuthorizationPolicy = {
   authorize: async () => ({
@@ -69,20 +70,20 @@ const outage = () =>
 function store(overrides: Partial<MemberStore> = {}): MemberStore {
   return {
     setAccess: async () => ({ outcome: "not_found" }),
-    listAwaitingTakeover: async () => ({
+    listFrozenSessions: async () => ({
       items: [
         {
           sessionId: SESSION,
           agentId: AGENT,
           departedUserId: DEPARTED,
-          status: "running",
+          status: "stopped",
           createdAt: new Date("2026-10-11T00:00:00.000Z"),
-          takeoverRequiredAt: new Date("2026-10-11T01:00:00.000Z"),
+          frozenAt: new Date("2026-10-11T01:00:00.000Z"),
+          openPullRequests: [PULL_REQUEST],
         },
       ],
       total: 1,
     }),
-    takeOver: async () => ({ outcome: "taken_over", receiptId: RECEIPT }),
     listDepartedRequesterSessions: async () => ({
       items: [
         {
@@ -170,7 +171,6 @@ function app(
   const service = createMemberService({
     authorization: options.authorization ?? allowing,
     store: memberStore,
-    sessions: { privateChannels: async () => [] },
   });
   const invites = createInviteService({
     authorization: options.authorization ?? allowing,
@@ -191,10 +191,8 @@ function app(
       : {
           listDepartedRequesterSessions: (caller, agentId) =>
             service.listDepartedRequesterSessions(asPerson(caller), agentId),
-          listTakeovers: (caller, query) =>
-            service.listTakeovers(asPerson(caller), query),
-          takeOverSession: (caller, id, justification) =>
-            service.takeOverSession(asPerson(caller), id, justification),
+          listFrozenSessions: (caller) =>
+            service.listFrozenSessions(asPerson(caller)),
           disableMember: (caller, id, reason) =>
             service.disableMember(asPerson(caller), id, reason),
           enableMember: (caller, id, reason) =>
@@ -213,69 +211,55 @@ const owner = { Authorization: bearerFor("owner-a") };
 // An API key, which the /v1 middleware turns away from a person's routes.
 const key = { Authorization: keyBearerFor("owner-a") };
 
-describe("GET /v1/takeovers", () => {
-  test("lists the workspace's sessions awaiting takeover", async () => {
-    const response = await app().request("/v1/takeovers", { headers: owner });
+describe("GET /v1/admin/frozen-sessions", () => {
+  const path = "/v1/admin/frozen-sessions";
+
+  test("frozen sessions list metadata only", async () => {
+    const response = await app().request(path, { headers: owner });
     expect(response.status).toBe(200);
-    expect(listTakeoversResponseSchema.parse(await response.json())).toEqual({
+    // The raw body: a field the schema would strip is one that leaked.
+    expect(await response.json()).toEqual({
       items: [
         {
           session_id: SESSION,
           agent_id: AGENT,
           departed_user_id: DEPARTED,
-          status: "running",
+          status: "stopped",
           created_at: "2026-10-11T00:00:00.000Z",
-          takeover_required_at: "2026-10-11T01:00:00.000Z",
+          frozen_at: "2026-10-11T01:00:00.000Z",
+          open_pull_requests: [PULL_REQUEST],
         },
       ],
       total: 1,
     });
   });
 
-  test("hands the agent filter to the store", async () => {
-    const filters: unknown[] = [];
-    const response = await app(
-      store({
-        listAwaitingTakeover: async (_workspace, _limit, filter) => {
-          filters.push(filter);
-          return { items: [], total: 0 };
-        },
-      }),
-    ).request(`/v1/takeovers?agent_id=${AGENT}&session_id=${SESSION}`, {
-      headers: owner,
-    });
-    expect(response.status).toBe(200);
-    expect(filters).toEqual([{ agentId: AGENT, sessionId: SESSION }]);
-  });
-
-  test("refuses an agent filter that is not an id", async () => {
-    const response = await app().request("/v1/takeovers?agent_id=nope", {
-      headers: owner,
-    });
-    expect(response.status).toBe(400);
-    expect((await errorOf(response)).code).toBe("BAD_REQUEST");
-  });
-
   test("refuses an API key whatever its scopes", async () => {
     const response = await app(store(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/takeovers", { headers: key });
+    }).request(path, { headers: key });
     expect(response.status).toBe(403);
     expect((await errorOf(response)).code).toBe("FORBIDDEN");
   });
 
   test("requires authentication", async () => {
-    const response = await app().request("/v1/takeovers");
-    expect(response.status).toBe(401);
+    expect((await app().request(path)).status).toBe(401);
   });
 
   test("maps a storage outage to 503", async () => {
-    const response = await app(store({ listAwaitingTakeover: outage })).request(
-      "/v1/takeovers",
-      { headers: owner },
-    );
+    const response = await app(
+      store({ listFrozenSessions: outage }),
+    ).request(path, { headers: owner });
     expect(response.status).toBe(503);
+  });
+
+  test("nothing takes a frozen session over", async () => {
+    const response = await app().request(`/v1/sessions/${SESSION}/takeover`, {
+      method: "POST",
+      headers: owner,
+    });
+    expect(response.status).toBe(404);
   });
 });
 
@@ -292,7 +276,6 @@ describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
         },
       }),
       store: store(),
-      sessions: { privateChannels: async () => [] },
     });
     return createApiApp({
       registerRoutes: (router) =>
@@ -337,145 +320,6 @@ describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
       store({ listDepartedRequesterSessions: async () => null }),
     ).request(path, { headers: owner });
     expect(response.status).toBe(404);
-  });
-});
-
-describe("POST /v1/sessions/{id}/takeover", () => {
-  const post = (
-    api: ReturnType<typeof app>,
-    id = SESSION,
-    headers: Record<string, string> = owner,
-  ) => api.request(`/v1/sessions/${id}/takeover`, { method: "POST", headers });
-
-  test("the person taking over becomes the requester", async () => {
-    let renamed: string | undefined;
-    const response = await post(
-      app(
-        store({
-          takeOver: async (input) => {
-            renamed = input.newRequesterId;
-            return { outcome: "taken_over", receiptId: RECEIPT };
-          },
-        }),
-      ),
-    );
-    expect(response.status).toBe(200);
-    expect(takeOverSessionResponseSchema.parse(await response.json())).toEqual({
-      receipt_id: RECEIPT,
-      receipt_status: "succeeded",
-    });
-    expect(renamed).toBe(OWNER_USER);
-  });
-
-  test("a reason rides on the decision and reaches the store", async () => {
-    let decided: unknown;
-    let stored: unknown;
-    const response = await app(
-      store({
-        takeOver: async (input) => {
-          stored = input.justification;
-          return { outcome: "taken_over", receiptId: RECEIPT };
-        },
-      }),
-      {
-        authorization: {
-          authorize: async (request) => {
-            decided = request.subject.justification;
-            return allowing.authorize(request);
-          },
-        },
-      },
-    ).request(`/v1/sessions/${SESSION}/takeover`, {
-      method: "POST",
-      headers: { ...owner, "Content-Type": "application/json" },
-      body: JSON.stringify({ justification: " left the company " }),
-    });
-    expect(response.status).toBe(200);
-    expect(decided).toBe("left the company");
-    expect(stored).toBe("left the company");
-  });
-
-  test("a body, when sent, is checked", async () => {
-    const send = (body: string) =>
-      app().request(`/v1/sessions/${SESSION}/takeover`, {
-        method: "POST",
-        headers: { ...owner, "Content-Type": "application/json" },
-        body,
-      });
-    expect((await send(JSON.stringify({ justification: "" }))).status).toBe(
-      400,
-    );
-    expect((await send("{")).status).toBe(400);
-    // Postgres would not keep either as sent.
-    for (const justification of ["a\u0000b", "a\ud800b"]) {
-      expect((await send(JSON.stringify({ justification }))).status).toBe(400);
-    }
-    expect(
-      (
-        await send(
-          JSON.stringify({
-            justification: "x",
-            pad: "x".repeat(REQUEST_BODY_MAX_BYTES),
-          }),
-        )
-      ).status,
-    ).toBe(413);
-  });
-
-  test("an API key cannot take a session over", async () => {
-    const response = await post(
-      app(store(), {
-        authorization: createAuthorizationPolicy(),
-        person: false,
-      }),
-      SESSION,
-      key,
-    );
-    expect(response.status).toBe(403);
-  });
-
-  test("a caller with nobody behind it never reaches the store", async () => {
-    let reached = false;
-    const response = await post(
-      app(
-        store({
-          takeOver: async () => {
-            reached = true;
-            return { outcome: "taken_over", receiptId: RECEIPT };
-          },
-        }),
-        { person: false },
-      ),
-      SESSION,
-      key,
-    );
-    expect(response.status).toBe(403);
-    expect(reached).toBe(false);
-  });
-
-  test("requires authentication", async () => {
-    expect((await post(app(), SESSION, {})).status).toBe(401);
-  });
-
-  test("a missing session and a malformed id are both not found", async () => {
-    const missing = await post(
-      app(store({ takeOver: async () => ({ outcome: "not_found" }) })),
-    );
-    expect(missing.status).toBe(404);
-    expect((await post(app(), "not-a-uuid")).status).toBe(404);
-  });
-
-  test("a session not awaiting takeover is stale", async () => {
-    const response = await post(
-      app(store({ takeOver: async () => ({ outcome: "not_awaiting" }) })),
-    );
-    expect(response.status).toBe(409);
-    expect((await errorOf(response)).code).toBe("REQUEST_STALE");
-  });
-
-  test("maps a storage outage to 503", async () => {
-    const response = await post(app(store({ takeOver: outage })));
-    expect(response.status).toBe(503);
   });
 });
 

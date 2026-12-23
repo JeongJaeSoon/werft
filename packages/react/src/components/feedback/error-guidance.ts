@@ -56,8 +56,6 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   LOGIN_LINK_REQUIRED:
     "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
-  TAKEOVER_REQUIRED:
-    "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
   MEMORY_REVISION_CURRENT:
@@ -215,8 +213,6 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
   LOGIN_LINK_REQUIRED:
     "This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in My account > Sign-in methods. If you can't log in that way, ask an admin.",
-  TAKEOVER_REQUIRED:
-    "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
   MEMORY_REVISION_CURRENT:
@@ -394,8 +390,6 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
     "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、アカウント > ログイン方法で連携してください。その方法でログインできない場合は、管理者に依頼してください。",
-  TAKEOVER_REQUIRED:
-    "依頼者が離れたため、管理者が引き継ぐまで止まります — ワークスペースの管理者に引き継ぎを依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
   MEMORY_REVISION_CURRENT:

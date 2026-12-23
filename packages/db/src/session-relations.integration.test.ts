@@ -16,7 +16,6 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
-  createPostgresMemberStore,
   createPostgresSessionReader,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -640,10 +639,6 @@ integration("who started a session on PostgreSQL", () => {
         status: "idle",
         createdByUserId: row.createdBy,
         createdAt: new Date(at),
-        // bob left; the takeover below hands these to alice.
-        ...(row.createdBy === bob && row.firstTurnBy === bob
-          ? { takeoverRequiredAt: new Date(at) }
-          : {}),
       });
       if (row.firstTurnBy !== undefined) {
         await db.insert(turns).values({
@@ -663,9 +658,10 @@ integration("who started a session on PostgreSQL", () => {
         });
       }
     };
-    await session("handedOver", { createdBy: bob, firstTurnBy: bob });
+    // bob started these; a takeover, since removed, left alice their requester.
+    await session("handedOver", { createdBy: alice, firstTurnBy: bob });
     await session("handedOverPrivate", {
-      createdBy: bob,
+      createdBy: alice,
       firstTurnBy: bob,
       private: true,
     });
@@ -675,24 +671,6 @@ integration("who started a session on PostgreSQL", () => {
       firstTurnBy: null,
     });
     await session("noTurn", { createdBy: bob });
-    const members = createPostgresMemberStore(db);
-    for (const name of ["handedOver", "handedOverPrivate"]) {
-      const taken = await members.takeOver({
-        principal: {
-          ownerId: workspaceId,
-          actor: {
-            principal: { kind: "user", id: alice },
-            userId: alice,
-            workspaceId,
-            apiKeyId: null,
-          },
-        },
-        workspaceId,
-        sessionId: ids[name] ?? "",
-        newRequesterId: alice,
-      });
-      if (taken.outcome !== "taken_over") throw new Error(taken.outcome);
-    }
   }, 60_000);
 
   afterAll(async () => {
