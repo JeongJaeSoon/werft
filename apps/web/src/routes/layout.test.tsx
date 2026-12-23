@@ -39,7 +39,23 @@ const waiting = (id: string) => ({
   updated_at: AT,
 });
 const FIRST = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
-const SECOND = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+const AGENT_COUNTS = "GET /v1/agents/counts";
+const ownerlessAgents = (ownerless: number) => () =>
+  json(200, {
+    counts: {
+      all: ownerless,
+      administered: 0,
+      active: ownerless,
+      draft: 0,
+      inactive: 0,
+      ownerless,
+      slack_installed: 0,
+    },
+  });
+/** The agents row with its badge, as it is heard. */
+const agentsRow = (ownerless: number) => ({
+  name: `에이전트 관리 관리자가 없는 에이전트 ${ownerless}개`,
+});
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
@@ -215,20 +231,11 @@ describe("app shell", () => {
   test("the sidebar foot is the person's row alone: no bell, the avatar shows", async () => {
     renderAt("/", {
       ...signedIn,
-      [WAITING_SESSIONS]: () =>
-        json(200, { items: [waiting(FIRST)], next_cursor: null }),
+      [AGENT_COUNTS]: ownerlessAgents(1),
     });
-    // The sessions item's badge carries the count the bell used to.
-    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
+    // What waits is on the row it is about, not on a bell.
+    await screen.findByRole("link", agentsRow(1));
     const sidebar = appSidebar();
-    expect(
-      within(sidebar)
-        .getAllByRole("link")
-        .filter((link) => link.getAttribute("href") === "/sessions"),
-    ).toHaveLength(1);
-    expect(
-      within(sidebar).queryByRole("link", { name: "답변 대기 1개" }),
-    ).toBeNull();
     const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
     expect(region.querySelector('[data-slot="avatar"]')).not.toBeNull();
     expect(region.parentElement?.dataset.slot).toBe("app-nav-foot");
@@ -612,58 +619,70 @@ describe("app shell", () => {
     expect(contentColumn()?.className).not.toContain("max-w-");
   });
 
-  test("the sessions item counts the sessions waiting for an answer", async () => {
-    const { api } = renderAt("/", {
-      ...signedIn,
-      [WAITING_SESSIONS]: () =>
-        json(200, {
-          items: [waiting(FIRST), waiting(SECOND)],
-          next_cursor: null,
-        }),
-    });
-    const link = await screen.findByRole("link", {
-      name: "세션 관리 답변 대기 2개",
-    });
-    expect(link.getAttribute("href")).toBe("/sessions");
-    expect(
-      api.calls.some(
-        (call) =>
-          call.path === "/v1/sessions" && call.search === "?status=needs_input",
-      ),
-    ).toBe(true);
-  });
+  // Skill versions and address requests, as the settings pages count them.
+  const settingsWaiting = {
+    "GET /v1/workspace/skills": () =>
+      json(200, { items: [{ pending_count: 2 }] }),
+    "GET /v1/workspace/egress-allow-requests": () =>
+      json(200, { items: [], next_cursor: null, open_count: 1 }),
+  };
 
-  test("the badge reads again when the core's waiting key goes stale", async () => {
-    let answered = 0;
-    const { services } = renderAt("/", {
-      ...signedIn,
-      [WAITING_SESSIONS]: () =>
-        json(200, {
-          items: answered++ === 0 ? [waiting(FIRST)] : [],
-          next_cursor: null,
-        }),
-    });
-    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
-    // What a session's status event invalidates.
-    await services.queryClient.invalidateQueries({
-      queryKey: keys.waitingSessions,
-      exact: true,
+  test("an admin's badges count what only an admin can settle, and never another's session waiting for an answer", async () => {
+    renderAt(
+      "/",
+      {
+        ...signedIn,
+        ...settingsWaiting,
+        [AGENT_COUNTS]: ownerlessAgents(2),
+        [WAITING_SESSIONS]: () =>
+          json(200, { items: [waiting(FIRST)], next_cursor: null }),
+      },
+      "ko",
+      "warn",
+    );
+    const agents = await screen.findByRole("link", agentsRow(2));
+    expect(agents.getAttribute("href")).toBe("/agents");
+    const settings = await screen.findByRole("link", {
+      name: /^워크스페이스 설정 .*열린 주소 요청 1개$/,
     });
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "세션 관리" })).toBeDefined(),
+      expect(
+        settings.querySelector("[data-slot=item-count]")?.textContent,
+      ).toBe("3"),
+    );
+    expect(screen.getByRole("link", { name: "세션 관리" }).textContent).toBe(
+      "세션 관리",
     );
   });
 
-  test("a first page with more behind it reads as at least that many", async () => {
-    renderAt("/", {
-      ...signedIn,
-      [WAITING_SESSIONS]: () =>
-        json(200, { items: [waiting(FIRST)], next_cursor: "next-1" }),
+  // The counts answer a member who may list agents, so the row has to know
+  // that the member cannot act on what they say.
+  test("[보안] a member's rows have no badge, and ask for none", async () => {
+    const { api } = renderAt(
+      "/sessions",
+      {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        ...settingsWaiting,
+        [AGENT_COUNTS]: ownerlessAgents(2),
+      },
+      "ko",
+      "warn",
+    );
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await within(nav).findByRole("link", { name: "에이전트 관리" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    const link = await screen.findByRole("link", {
-      name: "세션 관리 답변 대기 1개 이상",
-    });
-    expect(link.textContent).toContain("1+");
+    expect(nav.querySelectorAll("[data-slot=item-count]")).toHaveLength(0);
+    expect(
+      api.calls.filter((call) =>
+        [
+          "/v1/agents/counts",
+          "/v1/workspace/skills",
+          "/v1/workspace/egress-allow-requests",
+        ].includes(call.path),
+      ),
+    ).toHaveLength(0);
   });
 
   test("retry on the shell's error screen asks who is signed in again", async () => {
@@ -685,13 +704,20 @@ describe("app shell", () => {
     ).toHaveLength(2);
   });
 
-  test("nothing waiting, or a list that failed, shows no badge", async () => {
-    renderAt("/", {
+  test("a count that fails to read again takes its badge away", async () => {
+    let answer = ownerlessAgents(1);
+    const { services } = renderAt("/", {
       ...signedIn,
-      [WAITING_SESSIONS]: () => json(500, { error: { code: "INTERNAL" } }),
+      [AGENT_COUNTS]: () => answer(),
     });
-    const link = await screen.findByRole("link", { name: "세션 관리" });
-    expect(link.textContent).toBe("세션 관리");
+    await screen.findByRole("link", agentsRow(1));
+    answer = () => json(500, { error: { code: "INTERNAL" } });
+    await services.queryClient.invalidateQueries({
+      queryKey: keys.agentCounts,
+    });
+    expect(
+      (await screen.findByRole("link", { name: "에이전트 관리" })).textContent,
+    ).toBe("에이전트 관리");
   });
 
   test("the account menu holds personal settings, linked accounts, language, theme, keys and logout", async () => {
@@ -1082,12 +1108,9 @@ describe("folding the sidebar", () => {
     localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
     renderAt("/", {
       ...signedIn,
-      [WAITING_SESSIONS]: () =>
-        json(200, { items: [waiting(FIRST)], next_cursor: null }),
+      [AGENT_COUNTS]: ownerlessAgents(1),
     });
-    const sessions = await screen.findByRole("link", {
-      name: "세션 관리 답변 대기 1개",
-    });
+    const agents = await screen.findByRole("link", agentsRow(1));
     const sidebar = appSidebar();
     expect(sidebar.dataset.collapsed).toBe("true");
     const nav = within(sidebar).getByRole("navigation", { name: "주요 메뉴" });
@@ -1104,17 +1127,14 @@ describe("folding the sidebar", () => {
       "avatar",
     );
     // The foot is the avatar's row alone: no bell for what waits. The
-    // sessions row says it, as a small count on its icon.
+    // agents row says it, as a small count on its icon.
     expect(region.parentElement?.children).toHaveLength(1);
     expect(
       within(region.parentElement as HTMLElement).queryAllByRole("link"),
     ).toHaveLength(0);
-    expect(
-      within(sidebar).queryByRole("link", { name: "답변 대기 1개" }),
-    ).toBeNull();
-    expect(
-      sessions.querySelector('[data-slot="item-count"]')?.textContent,
-    ).toBe("1");
+    expect(agents.querySelector('[data-slot="item-count"]')?.textContent).toBe(
+      "1",
+    );
     expect(nav.querySelectorAll("[aria-expanded]")).toHaveLength(0);
   });
 });
@@ -1555,7 +1575,8 @@ describe("focus after a page change", () => {
 describe("who the cache belongs to", () => {
   const MATE_ID = "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b";
   const mate = () => {
-    const base = memberMe();
+    // An admin too: a member's sidebar has no badge a leftover could show.
+    const base = me();
     return {
       ...base,
       principal: { ...base.principal, id: MATE_ID },
@@ -1584,9 +1605,9 @@ describe("who the cache belongs to", () => {
   test("every key a screen caches leads with who is signed in and the workspace", async () => {
     const { history, services } = renderAt("/", {
       ...signedIn,
-      [WAITING_SESSIONS]: ownerWaiting,
+      [AGENT_COUNTS]: ownerlessAgents(1),
     });
-    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
+    await screen.findByRole("link", agentsRow(1));
     // Unrouted reads fail, but their keys are cached all the same.
     for (const path of [
       "/sessions",
@@ -1615,10 +1636,12 @@ describe("who the cache belongs to", () => {
     const { services } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, who === "owner" ? me() : mate()),
       // Mate's own count never arrives, so only a leftover could show one.
-      [WAITING_SESSIONS]: () =>
-        who === "owner" ? ownerWaiting() : new Promise<Response>(() => {}),
+      [AGENT_COUNTS]: () =>
+        who === "owner"
+          ? ownerlessAgents(1)()
+          : new Promise<Response>(() => {}),
     });
-    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
+    await screen.findByRole("link", agentsRow(1));
     who = "mate";
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
     await screen.findByRole("button", { name: /^Mate · / });
@@ -1627,9 +1650,7 @@ describe("who the cache belongs to", () => {
       expect(cached.length).toBeGreaterThan(0);
       for (const key of cached) expect(key[0]).toEqual(MATE_SCOPE);
     });
-    expect(
-      screen.queryByRole("link", { name: "세션 관리 답변 대기 1개" }),
-    ).toBeNull();
+    expect(screen.queryByRole("link", agentsRow(1))).toBeNull();
   });
 
   test("a list that keeps its rows while it reloads drops the last person's rows when someone else signs in", async () => {
@@ -1660,12 +1681,9 @@ describe("who the cache belongs to", () => {
         who = null;
         return new Response(null, { status: 204 });
       },
-      [WAITING_SESSIONS]: () =>
-        who === "owner"
-          ? ownerWaiting()
-          : json(200, { items: [], next_cursor: null }),
+      [AGENT_COUNTS]: () => ownerlessAgents(who === "owner" ? 1 : 0)(),
     });
-    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
+    await screen.findByRole("link", agentsRow(1));
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "Owner · 어드민" }));
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -1675,16 +1693,12 @@ describe("who the cache belongs to", () => {
     await history.push("/");
     await screen.findByRole("button", { name: /^Mate · / });
     await screen.findByRole("heading", { name: "현황" });
-    const waitingReads = api.calls.filter(
-      (call) =>
-        call.path === "/v1/sessions" && call.search === "?status=needs_input",
-    );
-    expect(waitingReads.length).toBe(2);
+    expect(
+      api.calls.filter((call) => call.path === "/v1/agents/counts"),
+    ).toHaveLength(2);
     const cached = scopedKeys(services);
     expect(cached.length).toBeGreaterThan(0);
     for (const key of cached) expect(key[0]).toEqual(MATE_SCOPE);
-    expect(
-      screen.queryByRole("link", { name: "세션 관리 답변 대기 1개" }),
-    ).toBeNull();
+    expect(screen.queryByRole("link", agentsRow(1))).toBeNull();
   });
 });
