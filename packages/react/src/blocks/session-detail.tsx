@@ -703,7 +703,7 @@ export function SessionDetail({
                     initials={avatarInitials(detail.agent.name)}
                   />
                 ) : null}
-                {title}
+                <span data-page-name="">{title}</span>
               </span>
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-normal text-control">
                 {finished ? (

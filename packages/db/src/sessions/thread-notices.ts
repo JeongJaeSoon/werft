@@ -1,6 +1,8 @@
 import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
+  type ReplacedBase,
+  type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   type UserLocale,
@@ -149,6 +151,26 @@ export type SessionThreadNotices = {
   enqueueSeatStopNotices(
     tx: Database,
     input: { sessionId: string; attemptId: string },
+  ): Promise<number>;
+  enqueueCheckpointStashNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      stashLeftOut: StashLeftOut;
+    },
+  ): Promise<number>;
+  enqueueWorkspaceReplacedNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      replacedBase: ReplacedBase;
+    },
+  ): Promise<number>;
+  enqueueRemoteBaseRefusedNotices(
+    tx: Database,
+    input: { sessionId: string; checkpointRevision: number },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

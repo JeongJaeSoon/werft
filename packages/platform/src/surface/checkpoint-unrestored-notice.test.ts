@@ -1,14 +1,54 @@
 import { expect, test } from "bun:test";
 import {
+  checkpointStashNoticeText,
   checkpointUnrestoredNoticeText,
+  remoteBaseRefusedNoticeText,
   seatStopNoticeText,
   unrestoredPathsList,
+  workspaceReplacedNoticeText,
 } from "./checkpoint-unrestored-notice.ts";
 
 test("says background work stopped in each language, English where none is set", () => {
   expect(seatStopNoticeText("ko")).toBe("배경 작업을 멈췄어요.");
   expect(seatStopNoticeText("ja")).toBe("バックグラウンド作業を停止しました。");
   expect(seatStopNoticeText(null)).toBe(seatStopNoticeText("en"));
+});
+
+test("says what a merge onto a replaced base left, only the counts there are, in each language", () => {
+  const none = {
+    conflicts: 0,
+    kept: 0,
+    staged: 0,
+    commits: 0,
+    branches: 0,
+    stashes: 0,
+  };
+  expect(workspaceReplacedNoticeText("en", none)).toBe(
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. The earlier checkpoint is kept.",
+  );
+  expect(
+    workspaceReplacedNoticeText(null, {
+      conflicts: 1,
+      kept: 2,
+      staged: 3,
+      commits: 4,
+      branches: 5,
+      stashes: 6,
+    }),
+  ).toBe(
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts are marked in the files (1). Files kept as the branch has them: 2. Where the session had its own version, it is beside them as `.recovered`. Files whose staged content is kept beside them as `.staged`: 3. Commits not pushed, now uncommitted changes: 4. Other branches whose commits were not carried: 5. Stash entries not carried: 6. The earlier checkpoint is kept.",
+  );
+  for (const locale of ["ko", "ja"] as const) {
+    expect(
+      workspaceReplacedNoticeText(locale, { ...none, staged: 7 }),
+    ).toContain("`.staged`");
+  }
+});
+
+test("says the repository refused and how to go on, in each language", () => {
+  expect(remoteBaseRefusedNoticeText("ko")).toContain("'복원 다시 시도'");
+  expect(remoteBaseRefusedNoticeText("ja")).toContain("「復元を再試行」");
+  expect(remoteBaseRefusedNoticeText(null)).toContain("Retry the restore");
 });
 
 test("names the paths and how many more were left out, in each language", () => {
@@ -41,6 +81,33 @@ test("with no name to show, says only how many files, in each language", () => {
   expect(
     checkpointUnrestoredNoticeText("en", { paths: [], count: 1 }),
   ).toContain(": 1 file with a name that cannot be shown.");
+});
+
+test("tells the stash entries left out with each reason that applies, in each language", () => {
+  const left = { ignored: 1, overLimit: 0, skipped: 2 };
+  expect(checkpointStashNoticeText("ko", left)).toBe(
+    "싣지 못한 stash가 3개 있어서 되살리지 못했어요: .gitignore로 빠지는 파일이 든 stash 1개, git이 받지 않은 stash 2개. 필요하면 다시 만들어야 해요. 에이전트에게도 같은 내용을 알렸어요.",
+  );
+  expect(checkpointStashNoticeText("ja", left)).toBe(
+    "戻せなかった stash が 3 件あります: .gitignore で除外されるファイルを含むもの 1 件、git が受け付けなかったもの 2 件。必要なら作り直してください。エージェントにも同じ内容を伝えました。",
+  );
+  expect(checkpointStashNoticeText("en", left)).toBe(
+    "3 stash entries could not be brought back: 1 with files .gitignore leaves out, 2 refused by git. Make them again if they are needed. The agent was told the same.",
+  );
+  expect(checkpointStashNoticeText(null, left)).toBe(
+    checkpointStashNoticeText("en", left),
+  );
+});
+
+test("names the size limit as a reason of its own, and one entry in the singular", () => {
+  expect(
+    checkpointStashNoticeText("en", { ignored: 0, overLimit: 1, skipped: 0 }),
+  ).toBe(
+    "1 stash entry could not be brought back: 1 left out to keep the checkpoint under its size limit. Make them again if they are needed. The agent was told the same.",
+  );
+  expect(
+    checkpointStashNoticeText("ko", { ignored: 0, overLimit: 4, skipped: 0 }),
+  ).toContain("체크포인트 크기 한도를 넘어서 뺀 stash 4개");
 });
 
 test("says nothing of more when every path is named", () => {

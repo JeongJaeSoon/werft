@@ -1,6 +1,10 @@
 import {
+  type ReplacedBase,
   type SessionAttention,
+  type StashLeftOut,
+  WORKSPACE_BASE_MISSING_SUBTYPE,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+  WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
 import { launchRetryDelayMs } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
@@ -9,6 +13,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  checkpoints,
   events,
   receipts,
   sessions,
@@ -39,6 +44,8 @@ export const RESTORE_FAILURE_LIMIT = 3;
  * (`isUnsupportedFeaturesReason`), which keeps the worker's reason.
  */
 export const INCOMPATIBLE_CHECKPOINT_REASON = "incompatible_checkpoint";
+/** What a worker releases with when its repository refused the base fetch. */
+const REMOTE_BASE_REFUSED_REASON = "remote_base_refused";
 
 /**
  * Only a retracted worker image restores the checkpoint: it waits for an
@@ -189,6 +196,37 @@ export async function recordStartupFailure(
     now,
   });
   return "recovery_required";
+}
+
+/**
+ * Tells the thread why a session stopped, when it was its repository refusing
+ * the fetch its checkpoint needs; once per checkpoint.
+ */
+export async function noticeIfRefused(
+  tx: Database,
+  notices: SessionThreadNotices,
+  sessionId: string,
+  outcome: string | null,
+): Promise<void> {
+  if (outcome !== "recovery_required") return;
+  const [session] = await tx
+    .select({
+      reason: sessions.restoreFailureReason,
+      revision: sessions.checkpointRevision,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (
+    session?.reason !== REMOTE_BASE_REFUSED_REASON ||
+    session.revision === null
+  ) {
+    return;
+  }
+  await notices.enqueueRemoteBaseRefusedNotices(tx, {
+    sessionId,
+    checkpointRevision: session.revision,
+  });
 }
 
 /**
@@ -345,25 +383,103 @@ export function startupFailedAttention(
 }
 
 /**
- * The timeline line and the thread notice for paths a restore left out,
- * once per revision brought back: a ready report sent again, or another
- * attempt restoring the same checkpoint, finds the line already there.
+ * The timeline lines and thread notices for what a restore left out: the
+ * paths .gitignore kept from the checkpoint, and the stash entries it did
+ * not carry. Each once per revision brought back: a ready report sent
+ * again, or another attempt restoring the same checkpoint, finds the line
+ * already there.
  */
-export async function recordUnrestoredPaths(
+export async function recordRestoreLeftOut(
   tx: Database,
   notices: SessionThreadNotices,
   input: {
     sessionId: string;
     attemptId: string;
-    restoredRevision: number;
-    unrestored: { paths: readonly string[]; count: number };
+    /** Null for a workspace brought back alone, which may still be merged. */
+    restoredRevision: number | null;
+    unrestoredPaths?: { paths: readonly string[]; count: number } | undefined;
+    stashLeftOut?: StashLeftOut | undefined;
+    replacedBase?: (ReplacedBase & { revision: number }) | undefined;
     now: Date;
   },
 ): Promise<void> {
-  const unrestored = {
-    paths: [...input.unrestored.paths],
-    count: Math.max(input.unrestored.count, input.unrestored.paths.length),
-  };
+  const { sessionId } = input;
+  const restoredRevision =
+    input.restoredRevision ?? input.replacedBase?.revision;
+  if (restoredRevision === undefined) return;
+  const at = { ...input, restoredRevision };
+  if (input.replacedBase !== undefined) {
+    const { revision, ...replacedBase } = input.replacedBase;
+    await recordOncePerRevision(
+      tx,
+      WORKSPACE_BASE_MISSING_SUBTYPE,
+      { ...input, restoredRevision: revision },
+      replacedBase,
+    );
+    // The merged files may be edited away: the checkpoint they came from is
+    // kept from collection.
+    await tx
+      .update(checkpoints)
+      .set({ contextRetiredAt: input.now })
+      .where(
+        and(
+          eq(checkpoints.sessionId, sessionId),
+          eq(checkpoints.revision, revision),
+          isNull(checkpoints.contextRetiredAt),
+        ),
+      );
+    await notices.enqueueWorkspaceReplacedNotices(tx, {
+      sessionId,
+      restoredRevision: revision,
+      replacedBase,
+    });
+  }
+  if (input.unrestoredPaths !== undefined && input.unrestoredPaths.count > 0) {
+    const unrestored = {
+      paths: [...input.unrestoredPaths.paths],
+      count: Math.max(
+        input.unrestoredPaths.count,
+        input.unrestoredPaths.paths.length,
+      ),
+    };
+    await recordOncePerRevision(
+      tx,
+      WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+      at,
+      unrestored,
+    );
+    await notices.enqueueCheckpointUnrestoredNotices(tx, {
+      sessionId,
+      restoredRevision,
+      unrestored,
+    });
+  }
+  const left = input.stashLeftOut;
+  if (left !== undefined && left.ignored + left.overLimit + left.skipped > 0) {
+    await recordOncePerRevision(tx, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE, at, {
+      ignored: left.ignored,
+      over_limit: left.overLimit,
+      skipped: left.skipped,
+    });
+    await notices.enqueueCheckpointStashNotices(tx, {
+      sessionId,
+      restoredRevision,
+      stashLeftOut: left,
+    });
+  }
+}
+
+async function recordOncePerRevision(
+  tx: Database,
+  subtype: string,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    restoredRevision: number;
+    now: Date;
+  },
+  fields: Record<string, unknown>,
+): Promise<void> {
   const [told] = await tx
     .select({ id: events.id })
     .from(events)
@@ -371,32 +487,26 @@ export async function recordUnrestoredPaths(
       and(
         eq(events.sessionId, input.sessionId),
         eq(events.type, "system"),
-        sql`${events.payload}->>'subtype' = ${WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE}`,
+        sql`${events.payload}->>'subtype' = ${subtype}`,
         sql`${events.payload}->>'restored_revision' = ${String(input.restoredRevision)}`,
       ),
     )
     .limit(1);
-  if (told === undefined) {
-    // The attempt goes in the payload, as with a fallback: the event's own
-    // attempt column numbers the worker's sourced stream.
-    await recordEvent(tx, {
-      sessionId: input.sessionId,
-      type: "system",
-      payload: {
-        type: "system",
-        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-        attempt_id: input.attemptId,
-        restored_revision: input.restoredRevision,
-        ...unrestored,
-      },
-      turnRowId: null,
-      now: input.now,
-    });
-  }
-  await notices.enqueueCheckpointUnrestoredNotices(tx, {
+  if (told !== undefined) return;
+  // The attempt goes in the payload, as with a fallback: the event's own
+  // attempt column numbers the worker's sourced stream.
+  await recordEvent(tx, {
     sessionId: input.sessionId,
-    restoredRevision: input.restoredRevision,
-    unrestored,
+    type: "system",
+    payload: {
+      type: "system",
+      subtype,
+      attempt_id: input.attemptId,
+      restored_revision: input.restoredRevision,
+      ...fields,
+    },
+    turnRowId: null,
+    now: input.now,
   });
 }
 

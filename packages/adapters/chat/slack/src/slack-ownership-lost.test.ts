@@ -275,6 +275,8 @@ test("a cut-off turn run again by itself is told in one line, with nothing to pr
   expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.cutTurnRetrying);
   expect(row?.body.blocks).toBeUndefined();
   expect(row?.body.mention_user_ids).toBeUndefined();
+  // A progress line, which a muted thread is not sent.
+  expect(row?.body.progress_only).toBe(true);
 });
 
 test.each([

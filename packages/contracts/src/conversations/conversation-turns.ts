@@ -105,6 +105,12 @@ export const conversationTurnItemSchema = z
     started_at: timestampSchema,
     ended_at: timestampSchema.nullable(),
     state: z.enum(LISTED_CONVERSATION_TURN_STATE_VALUES),
+    /**
+     * Of a `running` turn: its mention is tried again after a failed try, or
+     * still waits long after it came in. Told here though a muted thread is
+     * not. Null otherwise; absent from an older server.
+     */
+    waiting: z.enum(["retrying", "late"]).nullable().optional(),
     /** The limit that ended a `no_decision` turn, and who held it there. */
     limit: z
       .object({

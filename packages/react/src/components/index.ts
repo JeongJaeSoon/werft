@@ -185,6 +185,7 @@ export {
   type UsageTotalsCardProps,
 } from "./operations/usage-totals.tsx";
 export {
+  CostLine,
   UsageTrendCard,
   type UsageTrendCardProps,
   type UsageTrendKind,

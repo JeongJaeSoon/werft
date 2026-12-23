@@ -51,6 +51,7 @@ export function classifyAddress(address: string): AddressClass | null {
 //   OVHcloud https://docs.ovhcloud.com/en/guides/public-cloud/containers-orchestration/managed-kubernetes/known-limits
 //   Tencent https://www.tencentcloud.com/document/product/213/4934
 //   Exoscale https://community.exoscale.com/product/compute/instances/how-to/cloud-init-user-data/
+//   Azure WireServer https://learn.microsoft.com/en-us/azure/virtual-network/what-is-ip-address-168-63-129-16
 const METADATA_IPV4 = new Set([
   "169.254.169.254", // AWS, GCP, Azure, Oracle, DigitalOcean, Hetzner, OpenStack, Akamai, IBM, OVHcloud
   "169.254.170.2", // AWS ECS task credentials
@@ -58,6 +59,7 @@ const METADATA_IPV4 = new Set([
   "100.100.100.200", // Alibaba, otherwise carrier-grade NAT
   "192.0.0.192", // Oracle Compute Classic
   "169.254.42.42", // Scaleway
+  "168.63.129.16", // Azure WireServer, in a public range
 ]);
 
 // Every group written out, as `fullIpv6` spells the bytes.

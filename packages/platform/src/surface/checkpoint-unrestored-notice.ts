@@ -1,4 +1,9 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  type ReplacedBase,
+  type StashLeftOut,
+  type UserLocale,
+} from "@werft-ai/contracts";
 
 /**
  * One post per checkpoint brought back: another attempt that restores the
@@ -84,5 +89,170 @@ export function checkpointUnrestoredNoticeText(
 ): string {
   return COPY[locale ?? DEFAULT_USER_LOCALE](
     unrestoredPathsList(locale, unrestored),
+  );
+}
+
+/** One post per checkpoint brought back, as for the paths it left out. */
+export function checkpointStashDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  restoredRevision: number,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-stash-unrestored:${workspaceId}:${sessionId}:${restoredRevision}:${sessionLinkId}`;
+}
+
+const STASH_REASONS: Record<
+  UserLocale,
+  { [reason in keyof StashLeftOut]: (count: number) => string }
+> = {
+  ko: {
+    ignored: (count) => `.gitignore로 빠지는 파일이 든 stash ${count}개`,
+    overLimit: (count) => `체크포인트 크기 한도를 넘어서 뺀 stash ${count}개`,
+    skipped: (count) => `git이 받지 않은 stash ${count}개`,
+  },
+  ja: {
+    ignored: (count) => `.gitignore で除外されるファイルを含むもの ${count} 件`,
+    overLimit: (count) =>
+      `チェックポイントのサイズ上限のため外したもの ${count} 件`,
+    skipped: (count) => `git が受け付けなかったもの ${count} 件`,
+  },
+  en: {
+    ignored: (count) => `${count} with files .gitignore leaves out`,
+    overLimit: (count) =>
+      `${count} left out to keep the checkpoint under its size limit`,
+    skipped: (count) => `${count} refused by git`,
+  },
+};
+
+const STASH_COPY: Record<
+  UserLocale,
+  (total: number, reasons: string) => string
+> = {
+  ko: (total, reasons) =>
+    `싣지 못한 stash가 ${total}개 있어서 되살리지 못했어요: ${reasons}. 필요하면 다시 만들어야 해요. 에이전트에게도 같은 내용을 알렸어요.`,
+  ja: (total, reasons) =>
+    `戻せなかった stash が ${total} 件あります: ${reasons}。必要なら作り直してください。エージェントにも同じ内容を伝えました。`,
+  en: (total, reasons) =>
+    `${total === 1 ? "1 stash entry" : `${total} stash entries`} could not be brought back: ${reasons}. Make them again if they are needed. The agent was told the same.`,
+};
+
+/** One post per checkpoint merged onto a new base. */
+export function workspaceReplacedDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  restoredRevision: number,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-base-missing:${workspaceId}:${sessionId}:${restoredRevision}:${sessionLinkId}`;
+}
+
+const REPLACED_COPY: Record<
+  UserLocale,
+  {
+    merged: string;
+    left: Record<keyof ReplacedBase, (count: number) => string>;
+    kept: string;
+  }
+> = {
+  ko: {
+    merged:
+      "이 세션이 시작한 커밋이 저장소에서 사라져서, 브랜치의 지금 코드에 바꾼 것을 합쳤어요.",
+    left: {
+      conflicts: (n) => `겹친 ${n}곳은 파일에 충돌 표시를 해 두었어요.`,
+      kept: (n) =>
+        `파일 ${n}개는 브랜치의 것을 두었어요. 전에 바꾼 내용이 있으면 옆의 \`.recovered\` 파일에 있어요.`,
+      staged: (n) =>
+        `staged에만 있던 내용이 든 파일 ${n}개는 옆의 \`.staged\` 파일에 두었어요.`,
+      commits: (n) =>
+        `push하지 않았던 커밋 ${n}개는 커밋하지 않은 변경이 됐어요.`,
+      branches: (n) => `다른 브랜치 ${n}개의 커밋은 옮기지 않았어요.`,
+      stashes: (n) => `stash ${n}개는 옮기지 않았어요.`,
+    },
+    kept: "전의 체크포인트는 남겨 두었어요.",
+  },
+  ja: {
+    merged:
+      "このセッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。",
+    left: {
+      conflicts: (n) => `重なった ${n} か所はファイルに競合の印を残しました。`,
+      kept: (n) =>
+        `${n} 件のファイルはブランチの内容のままです。以前の変更があれば、隣の \`.recovered\` ファイルにあります。`,
+      staged: (n) =>
+        `ステージにだけあった内容は、${n} 件のファイルの隣の \`.staged\` ファイルに置きました。`,
+      commits: (n) =>
+        `push していなかったコミット ${n} 件は、未コミットの変更になりました。`,
+      branches: (n) => `他のブランチ ${n} 件のコミットは移していません。`,
+      stashes: (n) => `stash ${n} 件は移していません。`,
+    },
+    kept: "以前のチェックポイントは残しています。",
+  },
+  en: {
+    merged:
+      "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now.",
+    left: {
+      conflicts: (n) => `Conflicts are marked in the files (${n}).`,
+      kept: (n) =>
+        `Files kept as the branch has them: ${n}. Where the session had its own version, it is beside them as \`.recovered\`.`,
+      staged: (n) =>
+        `Files whose staged content is kept beside them as \`.staged\`: ${n}.`,
+      commits: (n) => `Commits not pushed, now uncommitted changes: ${n}.`,
+      branches: (n) => `Other branches whose commits were not carried: ${n}.`,
+      stashes: (n) => `Stash entries not carried: ${n}.`,
+    },
+    kept: "The earlier checkpoint is kept.",
+  },
+};
+
+export function workspaceReplacedNoticeText(
+  locale: UserLocale | null | undefined,
+  replaced: ReplacedBase,
+): string {
+  const copy = REPLACED_COPY[locale ?? DEFAULT_USER_LOCALE];
+  return [
+    copy.merged,
+    ...(
+      ["conflicts", "kept", "staged", "commits", "branches", "stashes"] as const
+    ).flatMap((key) =>
+      replaced[key] > 0 ? [copy.left[key](replaced[key])] : [],
+    ),
+    copy.kept,
+  ].join(" ");
+}
+
+/** One post per checkpoint the repository would not give the base of. */
+export function remoteBaseRefusedDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  checkpointRevision: number,
+  sessionLinkId: string,
+): string {
+  return `remote-base-refused:${workspaceId}:${sessionId}:${checkpointRevision}:${sessionLinkId}`;
+}
+
+const REFUSED_COPY: Record<UserLocale, string> = {
+  ko: "저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 체크포인트에 그대로 있어요. 접근 권한을 되돌린 뒤 '복원 다시 시도'를 눌러 주세요.",
+  ja: "リポジトリにアクセスできないため、セッションを続けられません。変更したファイルはチェックポイントに残っています。アクセス権を戻してから「復元を再試行」を押してください。",
+  en: "The session cannot go on because its repository cannot be reached. The changed files are still in the checkpoint. Give the access back, then choose Retry the restore.",
+};
+
+export function remoteBaseRefusedNoticeText(
+  locale: UserLocale | null | undefined,
+): string {
+  return REFUSED_COPY[locale ?? DEFAULT_USER_LOCALE];
+}
+
+/** The stash entries a restore did not bring back, each reason with its count. */
+export function checkpointStashNoticeText(
+  locale: UserLocale | null | undefined,
+  left: StashLeftOut,
+): string {
+  const where = locale ?? DEFAULT_USER_LOCALE;
+  const reasons = (["ignored", "overLimit", "skipped"] as const)
+    .filter((reason) => left[reason] > 0)
+    .map((reason) => STASH_REASONS[where][reason](left[reason]));
+  return STASH_COPY[where](
+    left.ignored + left.overLimit + left.skipped,
+    reasons.join(where === "ja" ? "、" : ", "),
   );
 }

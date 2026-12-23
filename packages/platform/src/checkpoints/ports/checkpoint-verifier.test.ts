@@ -70,6 +70,7 @@ describe("serviceCheckpointVerifier", () => {
           root: { parts: [part("a", 10), part("b", 5)] },
           subagents: { "agent-1": { parts: [part("c", 7)] } },
         },
+        workspace: {},
       } as unknown as CheckpointManifest,
     };
     // The total the session detail judges TRANSCRIPT_LIMIT on.
@@ -88,6 +89,7 @@ describe("serviceCheckpointVerifier", () => {
       status: "verified",
       manifest: {
         transcripts: { root: { parts: [] }, subagents: {} },
+        workspace: {},
         outputs: [
           { ...part("s/checkpoints/1/att_1/outputs/aa", 100), path: "out/a" },
           { ...part("s/checkpoints/1/att_1/outputs/aa", 100), path: "out/b" },
@@ -140,6 +142,32 @@ describe("serviceCheckpointVerifier", () => {
     );
   });
 
+  test("carries a remote base's first commit to the pointer row, and none for a manifest without one", async () => {
+    const commits = ["a".repeat(40), "b".repeat(40)];
+    const verdictOf = async (remoteBase?: { commits: string[] }) =>
+      serviceCheckpointVerifier({
+        async verifyAttemptManifest() {
+          return {
+            status: "verified",
+            manifest: {
+              transcripts: { root: { parts: [] }, subagents: {} },
+              workspace: { remoteBase },
+            } as unknown as CheckpointManifest,
+          };
+        },
+      }).verify({
+        fence,
+        turnId: "1",
+        checkpoint,
+        at: new Date("2026-12-21T00:00:00Z"),
+      });
+
+    expect(await verdictOf({ commits })).toMatchObject({
+      remoteBaseCommit: commits[0],
+    });
+    expect(await verdictOf()).not.toHaveProperty("remoteBaseCommit");
+  });
+
   test("carries the manifest's runtime fingerprint to the pointer row", async () => {
     const runtime = {
       cliVersion: "2.1.270",
@@ -154,6 +182,7 @@ describe("serviceCheckpointVerifier", () => {
           manifest: {
             runtime,
             transcripts: { root: { parts: [] }, subagents: {} },
+            workspace: {},
           } as unknown as CheckpointManifest,
         };
       },

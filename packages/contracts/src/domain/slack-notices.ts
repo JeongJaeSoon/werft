@@ -163,11 +163,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   statusAnswering: "지금 답을 만들고 있어요.",
   statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
   statusMuted: "이 스레드는 음소거돼 있어요.",
+  statusLate: "답이 늦어지고 있어요.",
   statusNoRead: "이 작업의 상태를 볼 수 없어요.",
+  // What a progress line or message already out is edited into as its thread
+  // is muted: the work goes on, only its guidance stops.
+  mentionMuted:
+    "음소거해서 진행 안내를 멈췄어요. 지금 상태는 !status로 볼 수 있어요.",
   // `!mute` / `!unmute`: the first two said in the thread, the rest to the
   // writer alone.
   muteOn:
-    "이 스레드에는 글을 올리지 않을게요. 글은 계속 읽고 일도 계속하며, 결과는 웹에 남겨요. 다시 올리게 하려면 저를 멘션해서 요청하거나 `!unmute`라고 써 주세요.",
+    "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 답이 필요할 때만 알려요.",
   muteOff: "다시 답할게요.",
   muteAlready: "이미 조용히 있어요.",
   unmuteAlready: "지금도 답하고 있어요.",
@@ -310,6 +315,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Slack could not tell whether the place is shared, or who asked.
   workspaceToolsUnconfirmed:
     "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // Under a turn's answer, once: the addresses the egress refused in it
+  // (egressDeniedText).
+  egressDenied:
+    "막힌 주소: {hosts}. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+  egressDeniedMore: "{hosts} 외 {count}곳",
+  // Instead of egressDenied where someone outside the company may read it.
+  egressDeniedWithheld:
+    "막힌 주소가 있습니다. 워크스페이스 어드민에게 물어보세요.",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -595,9 +608,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusAnswering: "今、答えを作っています。",
     statusWaitingTurn: "順番を待っています（{count}秒目）。",
     statusMuted: "このスレッドはミュートされています。",
+    statusLate: "回答が遅れています。",
     statusNoRead: "この作業の状態は見られません。",
+    mentionMuted:
+      "ミュートしたため、進み具合のお知らせを止めました。今の状態は !status で確認できます。",
     muteOn:
-      "このスレッドには投稿しません。メッセージは引き続き読み、作業も続け、結果はWebに残します。また投稿させるには、私をメンションして依頼するか、`!unmute`と書いてください。",
+      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
     muteOff: "また答えます。",
     muteAlready: "すでに静かにしています。",
     unmuteAlready: "今も答えています。",
@@ -690,6 +706,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
+    egressDenied:
+      "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
+    egressDeniedMore: "{hosts} ほか{count}件",
+    egressDeniedWithheld:
+      "ブロックされた宛先があります。ワークスペースの管理者に確認してください。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -930,9 +951,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusAnswering: "Writing an answer now.",
     statusWaitingTurn: "Waiting for my turn ({count}s so far).",
     statusMuted: "This thread is muted.",
+    statusLate: "The answer is running late.",
     statusNoRead: "You can't see the status of this task.",
+    mentionMuted:
+      "Progress updates are off because this thread is muted. Use !status to see where things stand.",
     muteOn:
-      "I won't post in this thread. I'll keep reading and working, and results stay on the web. To have me post here again, mention me with a request or write `!unmute`.",
+      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
     muteOff: "I'll answer here again.",
     muteAlready: "I'm already quiet here.",
     unmuteAlready: "I'm already answering here.",
@@ -1024,6 +1048,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
+    egressDenied:
+      "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
+    egressDeniedMore: "{hosts} and {count} more",
+    egressDeniedWithheld: "Some addresses were blocked. Ask a workspace admin.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:
@@ -1264,6 +1292,38 @@ export function slackNoticeText(
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
   return text;
+}
+
+/** How many refused addresses a turn's line names before it counts the rest. */
+export const EGRESS_DENIED_NAMED = 5;
+
+/**
+ * The line under a turn's answer naming the addresses the egress refused in
+ * it, with the agent's page where an admin asks for them when there is one.
+ * Each address is code, so Slack makes no link of a host the session chose.
+ */
+export function egressDeniedText(
+  locale: UserLocale,
+  addresses: readonly { host: string; port: number }[],
+  link?: string,
+): string {
+  const copy = SLACK_NOTICE_MESSAGES[locale];
+  const named = addresses
+    .slice(0, EGRESS_DENIED_NAMED)
+    .map(
+      ({ host, port }) =>
+        `\`${host.includes(":") ? `[${host}]` : host}:${port}\``,
+    )
+    .join(", ");
+  const rest = addresses.length - EGRESS_DENIED_NAMED;
+  const hosts =
+    rest > 0
+      ? copy.egressDeniedMore
+          .replace("{hosts}", () => named)
+          .replace("{count}", String(rest))
+      : named;
+  const line = copy.egressDenied.replace("{hosts}", () => hosts);
+  return link === undefined ? line : `${line}\n${link}`;
 }
 
 /**
