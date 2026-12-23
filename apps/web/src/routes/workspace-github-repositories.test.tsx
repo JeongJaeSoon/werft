@@ -13,7 +13,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
 
 const PATH = "/settings/workspace/integrations/github";
 const BASE = `/v1/workspaces/${WORKSPACE_ID}`;
@@ -415,7 +415,12 @@ describe("GitHub 연결 › 저장소 시트", () => {
     const input = within(dialog).getByLabelText("기본 브랜치");
     await user.clear(input);
     await user.type(input, "develop");
-    await user.dblClick(within(dialog).getByRole("button", { name: "저장" }));
+    // Both clicks in one tick, before the busy state can reach the button.
+    const button = within(dialog).getByRole("button", { name: "저장" });
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
+    // A second request would reach the fake API a few ticks later.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 
