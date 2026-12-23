@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   mkdirSync,
@@ -9,6 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  DOCKER_START_SCRIPT,
+  dockerPodShape,
+} from "../packages/adapters/execution/kubernetes/src/docker-pod-shape.ts";
+import { testConfig } from "../packages/adapters/execution/kubernetes/src/testing/index.ts";
 
 // deploy/kind's scripts with a fake up.sh, kind and kubectl: how a run that
 // fails ends, without a cluster.
@@ -215,6 +221,102 @@ test("smoke.sh's last step runs the highest level's checks under the stand-in cl
   expect(step.indexOf("isolation_verdict")).toBeLessThan(
     step.indexOf("isolation_runtime"),
   );
+});
+
+/**
+ * lib.sh's docker_rules on the scheduler's docker session Pod, over a kubectl
+ * whose API server admits `admit` (that very Pod, or every one) and refuses
+ * the rest as `refusedBy` says.
+ */
+function dockerRules(admit: "the Pod" | "every Pod", refusedBy: string) {
+  const startScript = readFileSync(DOCKER_START_SCRIPT, "utf8");
+  const hash = createHash("sha256").update(startScript).digest("hex");
+  const shape = dockerPodShape(
+    {
+      ...testConfig("agents", "prod"),
+      docker: {
+        cpus: 1,
+        diskBytes: 8 * 1024 ** 3,
+        image: `docker@sha256:${"d".repeat(64)}`,
+        memoryBytes: 2 * 1024 ** 3,
+        namespace: "agents-docker",
+        policyDigest: "e".repeat(64),
+        startConfigMap: `werft-docker-start-${hash.slice(0, 16)}`,
+        storageClass: null,
+      },
+      vmRuntimeClassName: "kata-qemu",
+    },
+    {
+      image: `worker@sha256:${"c".repeat(64)}`,
+      proxyAddress: "10.96.0.9",
+      startScript,
+    },
+  ) as { items: { kind: string }[] };
+  const pod = JSON.stringify(shape.items.find((i) => i.kind === "Pod"));
+  writeFileSync(join(dir, "pod.json"), pod);
+  fake(
+    "bin/kubectl",
+    `input="$(jq -cS . -)"
+if [ "${admit}" = "every Pod" ] || [ "$input" = "$(jq -cS . "${join(dir, "pod.json")}")" ]; then echo pod/x; exit 0; fi
+echo "The pods \\"x\\" is forbidden: ValidatingAdmissionPolicy '${refusedBy}' with binding '${refusedBy}' denied request" >&2
+exit 1`,
+  );
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      'set -euo pipefail; . "$1"; kind_suite t; step docker-rules; docker_rules "$2" werft-docker-pods-',
+      "bash",
+      join(kindDir, "lib.sh"),
+      pod,
+    ],
+    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+test("docker_rules passes when the docker session Pod is admitted and each copy that breaks a rule is refused by the docker policy", () => {
+  const { code, out, err } = dockerRules(
+    "the Pod",
+    "werft-docker-pods-0123456789",
+  );
+  expect(err).toBe("");
+  expect(code).toBe(0);
+  expect(out.split("\n").filter((l) => l.startsWith("refused: "))).toEqual(
+    [
+      "another ConfigMap",
+      "another command",
+      "no command",
+      "args",
+      "a writable script mount",
+      "part of the script mounted",
+      "a mount over the script",
+      "an exec probe",
+      "an env the rules do not name",
+      "docker env from a ConfigMap",
+      "a named docker env from elsewhere",
+      "worker env from a ConfigMap",
+      "another DOCKER_HOST",
+      "another image",
+    ].map((what) => `refused: ${what}`),
+  );
+});
+
+test("docker_rules fails when a copy that breaks a rule is admitted, or refused by something else", () => {
+  const admitted = dockerRules("every Pod", "werft-docker-pods-0123456789");
+  expect(admitted.err).toContain(
+    "FAIL docker-rules: a docker Pod with another ConfigMap is admitted",
+  );
+  expect(admitted.code).toBe(1);
+  const elsewhere = dockerRules("the Pod", "pod-security");
+  expect(elsewhere.err).toContain(
+    "FAIL docker-rules: a docker Pod with another ConfigMap is refused, but not by werft-docker-pods-",
+  );
+  expect(elsewhere.code).toBe(1);
 });
 
 test("runtimes.sh compares each gVisor bundle with a pinned sha512 and stops before it unpacks a bundle that differs", () => {

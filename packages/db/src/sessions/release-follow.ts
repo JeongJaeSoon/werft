@@ -14,7 +14,6 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
-  lockUnboundRefs,
   type SessionStarts,
   sessionStartsNow,
 } from "../access-control/index.ts";
@@ -108,29 +107,6 @@ export type FollowHost = {
    */
   releaseMovedOnly?: boolean;
 };
-
-/**
- * The pin a release that moved gives the session, with why it cannot be
- * applied in place of it.
- */
-async function releasePlaced(
-  tx: Database,
-  session: SessionRow,
-  active: ActiveRelease & { id: string; workspaceId: string },
-  runnable: ClaimCatalog,
-): Promise<{ pin: SessionSpecPin; model: string } | ReleaseUnappliedReason> {
-  const placed = pinOnActive(session, active, runnable);
-  if (typeof placed === "string") return placed;
-  // The names the session itself holds, on the active release's card: what a
-  // message to the session is refused for.
-  const unbound = await lockUnboundRefs(tx, {
-    workspaceId: active.workspaceId,
-    releaseId: active.id,
-    sessionId: session.id,
-  });
-  if (unbound.length > 0) return "credential_unbound";
-  return placed;
-}
 
 /** `github_policy_start` but its revision: a save of the same settings moves nothing. */
 const githubStartApart = (start: unknown): string =>
@@ -242,7 +218,7 @@ export async function followActiveRelease(
 
   // The pin stays while the release does: only the skills and starts move.
   const placed = releaseMoved
-    ? await releasePlaced(tx, session, active, host.runnable)
+    ? pinOnActive(session, active, host.runnable)
     : null;
   // A pin the release gives runs the engine the session runs (`pinOnActive`).
   const skills =

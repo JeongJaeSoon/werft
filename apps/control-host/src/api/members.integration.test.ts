@@ -83,7 +83,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         const authorization = createAuthorizationPolicy({
           identity: createDatabaseIdentityReader(db),
           agents: schema.createDatabaseAgentAuthority(db),
-          credentials: schema.createPostgresCredentialBindingStore(db),
           sessions: schema.createPostgresSessionShareStore(db),
           decisions: createPostgresDecisionLog(db),
         });

@@ -607,12 +607,15 @@ function AddDestination({
           value={block ? "block" : "allow"}
           onValueChange={(value) => setBlock(value === "block")}
         >
-          {(["allow", "block"] as const).map((kind) => (
+          {(
+            [
+              ["allow", "networkAccess.block.kind.allow"],
+              ["block", "networkAccess.block.kind.block"],
+            ] as const
+          ).map(([kind, label]) => (
             <Field key={kind} orientation="horizontal">
               <RadioGroupItem value={kind} />
-              <FieldLabel className="font-normal">
-                {t(`networkAccess.block.kind.${kind}`)}
-              </FieldLabel>
+              <FieldLabel className="font-normal">{t(label)}</FieldLabel>
             </Field>
           ))}
         </RadioGroup>

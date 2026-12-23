@@ -98,7 +98,7 @@ export function repositoryHandover(
     deliveries.push({ repositoryId, commit, moment, environmentHash: hash });
   }
 
-  const line = environmentLine(commands);
+  const line = environmentLine(commands, destination.kind === "attachment");
   if (line) {
     instructions.push(
       "These commands come from .werft/config.yaml. Apply the usual shell permissions and approval rules.",

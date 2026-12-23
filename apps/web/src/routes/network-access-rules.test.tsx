@@ -536,8 +536,8 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: "막힌 주소" }));
-    const rows = await screen.findByRole("list", { name: "막힌 주소" });
+    await user.click(await screen.findByRole("tab", { name: "막힌 기록" }));
+    const rows = await screen.findByRole("list", { name: "막힌 기록" });
     expect(rows.textContent).toContain(
       "까닭: 허용한 메서드가 아님, websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음)",
     );
@@ -570,9 +570,9 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
       "warn",
     );
     const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: "막힌 주소" }));
+    await user.click(await screen.findByRole("tab", { name: "막힌 기록" }));
     const rows = within(
-      await screen.findByRole("list", { name: "막힌 주소" }),
+      await screen.findByRole("list", { name: "막힌 기록" }),
     ).getAllByRole("listitem");
     expect(rows[0]?.textContent).not.toContain("까닭");
     expect(rows[0]?.textContent).not.toContain("git 받기");
@@ -603,7 +603,7 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
           next_cursor: null,
         }),
     });
-    const refused = await screen.findByRole("list", { name: "막힌 주소" });
+    const refused = await screen.findByRole("list", { name: "막힌 기록" });
     await waitFor(() => expect(refused.textContent).toContain(GIT_FETCH));
     expect(refused.textContent).toContain("막힌 메서드: POST");
     const allowed = await screen.findByRole("list", { name: "허용 주소" });

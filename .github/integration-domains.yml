@@ -473,6 +473,7 @@ domains:
       - tests/agent-cleanup.test.ts
       - tests/ci-images.test.ts
       - tests/ci-static-checks.test.ts
+      - tests/docker-slot.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/kata-docker-check.test.ts
@@ -531,6 +532,7 @@ domains:
       - tests/integration-jobs.
       - tests/seat-load.
       - tests/kata-docker-check.
+      - tests/docker-slot.
       - tests/kind-smoke.
       - tests/kind-measure.
       - tests/local-sh.

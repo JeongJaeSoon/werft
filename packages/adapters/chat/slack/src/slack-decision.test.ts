@@ -110,7 +110,6 @@ const deps = () => ({
   authorization: createAuthorizationPolicy({
     identity,
     slackGuests: { enabled: async () => guestsEnabled },
-    credentials: { unboundRefs: async () => [] },
     sessions: {
       async visibleTo(_ownerId, sessionId, viewer) {
         return sessionId !== PRIVATE_SESSION || viewer.userId === userId(1);

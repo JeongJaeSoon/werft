@@ -27,3 +27,23 @@ export async function sessionAgentsMd(
   );
   return row?.agents_md ?? null;
 }
+
+/**
+ * The agent instructions of the agent's active release, never a draft's; ""
+ * when it holds none, or the agent has none active in the workspace.
+ */
+export async function activeAgentsMd(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<string> {
+  const [row] = rowsOf<{ agents_md: string | null }>(
+    await db.execute(sql`
+      SELECT v.card ->> 'agents_md' AS agents_md
+      FROM ${agents} a
+      JOIN ${agentReleases} r ON r.id = a.active_release_id
+      JOIN ${agentVersions} v ON v.id = r.version_id
+      WHERE a.id = ${agentId} AND a.workspace_id = ${workspaceId}`),
+  );
+  return row?.agents_md ?? "";
+}

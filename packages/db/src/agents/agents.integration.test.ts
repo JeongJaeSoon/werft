@@ -30,7 +30,6 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
-import { createPostgresCredentialBindingStore } from "../access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -44,7 +43,6 @@ import {
   agents,
   agentVersions,
   attempts,
-  credentialBindings,
   memberships,
   memberTeamMembers,
   memberTeams,
@@ -152,7 +150,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog,
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
   }
@@ -663,49 +660,17 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     }
   });
 
-  test("a page's summaries say what reading each agent, its admins and bindings one by one says", async () => {
+  test("a page's summaries say what reading each agent and its admins one by one says", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");
-    const userId = owner.actor?.userId ?? "";
     const agentsService = service();
 
-    // A draft with a newer draft, asking for two names, one bound live.
+    // A draft with a newer draft.
     const longest = `${"a".repeat(299)}😀b`;
-    const draft = await newAgent(agentsService, owner, {
-      ...cardWith("v1"),
-      capabilities: {
-        ...cardWith("v1").capabilities,
-        credential_refs: ["github", "slack"],
-      },
-    });
+    const draft = await newAgent(agentsService, owner, cardWith("v1"));
     await agentsService.updateAgent(owner, draft.agent.id, {
-      card: {
-        ...cardWith(longest),
-        capabilities: {
-          ...cardWith(longest).capabilities,
-          credential_refs: ["github", "slack"],
-        },
-      },
+      card: cardWith(longest),
     });
-    await db.insert(credentialBindings).values([
-      {
-        id: randomUUID(),
-        workspaceId,
-        credentialRef: "github",
-        target: "agent",
-        targetId: draft.agent.id,
-        boundBy: userId,
-      },
-      {
-        id: randomUUID(),
-        workspaceId,
-        credentialRef: "slack",
-        target: "agent",
-        targetId: draft.agent.id,
-        boundBy: userId,
-        revokedAt: new Date(),
-      },
-    ]);
     // Its creator administers it already; a team is added.
     const teamId = randomUUID();
     await db
@@ -749,12 +714,10 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
           role: "재무 분석가",
           instructions: "a".repeat(299),
           mcp_servers: [],
-          credential_refs: ["github", "slack"],
         },
         connection_id: null,
         release_label: null,
         release_model: null,
-        bound_credential_refs: ["github"],
         admins: ["admin", "재무팀"],
         needs_input_count: 0,
         running_count: 0,
@@ -772,12 +735,10 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
           role: "재무 분석가",
           instructions: "v1",
           mcp_servers: [],
-          credential_refs: [],
         },
         connection_id: TEST_CONNECTION_ID,
         release_label: release.release.label,
         release_model: release.release.runtime_config_snapshot.model as string,
-        bound_credential_refs: [],
         admins: ["admin"],
         needs_input_count: 0,
         running_count: 0,
@@ -1370,7 +1331,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       installedIsolation: () => ({ standard: true, highest: true }),
       runtimes: TEST_RUNTIMES,
     });
@@ -1464,7 +1424,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       installedIsolation: () => ({ standard: true, highest: false }),
       runtimes: TEST_RUNTIMES,
     });

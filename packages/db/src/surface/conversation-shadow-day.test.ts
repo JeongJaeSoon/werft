@@ -25,6 +25,7 @@ import {
   agentIdentities,
   agents,
   conversationRuntimeReports,
+  conversationRuntimeTokens,
   deletedSources,
   slackApps,
   slackInstallations,
@@ -107,13 +108,27 @@ describe("a new agent's shadow day", () => {
     };
   };
 
-  /** The install's one report: a conversation runtime asked a turn, or none ever did. */
-  async function runtime(reported: boolean) {
+  /**
+   * The install's one report: a conversation runtime asked a turn, or none
+   * ever did; and whether one is there when a pass looks.
+   */
+  async function runtime(reported: boolean, there = reported) {
     await db.delete(conversationRuntimeReports);
+    await db.delete(conversationRuntimeTokens);
     if (reported) {
       await db
         .insert(conversationRuntimeReports)
         .values({ turnsAtOnce: 1, reportedAt: INVITED_AT });
+    }
+    if (there) {
+      await db.insert(conversationRuntimeTokens).values({
+        id: randomUUID(),
+        seat: "seat",
+        tokenHash: Buffer.from(randomUUID()),
+        origin: "env",
+        // Ahead of every time a pass here runs at, so it never goes stale.
+        reportedAt: new Date("2030-01-01T00:00:00.000Z"),
+      });
     }
   }
 
@@ -590,6 +605,16 @@ describe("a new agent's shadow day", () => {
     expect(await w.receipts()).toEqual([
       { by: "shadow_day", before: "off", after: "shadow", actor: null },
     ]);
+    await runtime(true);
+    expect(await endShadowDays(db, DAY_OVER, 1_000)).toBeGreaterThanOrEqual(1);
+    expect((await w.agent())?.rollout).toBe("on");
+  });
+
+  test("a runtime that asked once and is not there now: a day past its end turns nothing on until one is back", async () => {
+    const w = await listening();
+    await runtime(true, false);
+    expect(await endShadowDays(db, DAY_OVER, 1_000)).toBe(0);
+    expect((await w.agent())?.rollout).toBe("shadow");
     await runtime(true);
     expect(await endShadowDays(db, DAY_OVER, 1_000)).toBeGreaterThanOrEqual(1);
     expect((await w.agent())?.rollout).toBe("on");
