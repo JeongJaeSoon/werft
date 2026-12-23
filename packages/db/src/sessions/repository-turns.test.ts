@@ -1,16 +1,20 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   GITHUB_CEILING_DEFAULT,
+  parseWorkspaceId,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_RAN_LONG_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
+import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createApiConnection } from "../extensions/api-connections/api-connections.ts";
 import { createPostgresWorkerPendingStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
@@ -33,6 +37,7 @@ import {
   releaseAgent,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import { claimRepositoryEnvironment } from "./repository-commands.ts";
 import { parkDueRequests } from "./timed-park.ts";
 
 // What a claim, a turn's delivery and its end do with a repository's
@@ -315,18 +320,73 @@ test("a look-around turn between two of a person's does not hand the commands ag
 test("a session a person starts from a suggestion has the commands and values", async () => {
   const { sessionId } = await sessionWithConfig();
   await lookAroundCause(sessionId, 2);
-  const { claimed, input } = await firstTurn(sessionId);
+  await keyedConnection(sessionId);
+  const { worker, claimed, input } = await firstTurn(sessionId);
   expect(claimed.session_environment).toHaveLength(1);
   expect(input.message).toContain("prepare-the-app");
+  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  const again = await claimRepositoryEnvironment(
+    db,
+    worker.scope,
+    true,
+    true,
+    secretKey,
+  );
+  expect(again.session_environment?.map((entry) => entry.source)).toEqual([
+    "repository_file",
+    "api_connection",
+  ]);
 });
+
+/** A keyed workspace connection of the session's workspace. */
+async function keyedConnection(sessionId: string) {
+  const [session] = await db
+    .select({ workspaceId: schema.sessions.workspaceId })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const workspaceId = parseWorkspaceId(session?.workspaceId ?? "");
+  const id = crypto.randomUUID();
+  await db.transaction(async (tx) => {
+    await createApiConnection(tx, {
+      id,
+      workspaceId,
+      agentId: null,
+      opensHosts: true,
+      name: "Service",
+      methods: null,
+      pathPatterns: [],
+      createdByUserId: null,
+      hosts: [{ host: "api.example.invalid", port: 443 }],
+      fields: [
+        {
+          fieldNo: 1,
+          envName: "SERVICE_KEY",
+          placement: "bearer",
+          paramName: null,
+          fakePrefix: "",
+          fakeLength: null,
+        },
+      ],
+    });
+  });
+  await db
+    .insert(schema.apiConnectionKeys)
+    .values({ connectionId: id, workspaceId, subject: "workspace" });
+}
 
 test("a look-around turn gets no command and no value, and counts no silent run", async () => {
   const { sessionId } = await sessionWithConfig();
   await lookAroundCause(sessionId);
+  await keyedConnection(sessionId);
   const { gateway, worker, claimed, input, finish } =
     await firstTurn(sessionId);
   expect(claimed.session_environment).toBeUndefined();
   expect(input.message).toBe("first input");
+  // Nor an API connection's stand-in, with a key to make one from.
+  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  expect(
+    await claimRepositoryEnvironment(db, worker.scope, true, true, secretKey),
+  ).toEqual({});
   await finish(input.turn_id);
   expect(await deliveries()).toEqual([]);
   // A person who steps in gets them, the values as text: this worker's engine
