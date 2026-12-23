@@ -157,7 +157,6 @@ async function onNewWorker(
     .where(
       and(
         eq(turns.sessionId, turn.sessionId),
-        ne(turns.id, turn.id),
         isNotNull(turns.deliveryStartedAt),
         turn.deliveryStartedAt === null
           ? undefined
