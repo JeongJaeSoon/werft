@@ -16,8 +16,9 @@ data:
   squid.conf: |
     http_port 3128
     http_port 3129
-    # Docker Hub hands out its layers from CloudFront, Cloudflare or this bucket.
-    acl allowed dstdomain .docker.io .docker.com .cloudflarestorage.com docker-images-prod.s3.dualstack.us-east-1.amazonaws.com example.com
+    # Docker Hub hands out its layers from CloudFront, Cloudflare or this bucket;
+    # deb.debian.org gives N12 a large download over plain HTTP.
+    acl allowed dstdomain .docker.io .docker.com .cloudflarestorage.com docker-images-prod.s3.dualstack.us-east-1.amazonaws.com example.com deb.debian.org
     acl SSL_ports port 443
     acl CONNECT method CONNECT
     http_access deny CONNECT !SSL_ports

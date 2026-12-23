@@ -82,6 +82,8 @@ CALICO_SHA256="3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495"
 GVISOR_URL="https://storage.googleapis.com/gvisor/releases/release/20261214/x86_64/gvisor.tar.bz2"
 GVISOR_SHA512="d35b77097cb495e00b506532a66fd0459563cf20aee32df660eed4c51da48f4f39af2551b30cdca0d4e68c51c421ea78a92da22d6e6d4655d756887df9298181"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
+# Some 13 MB over plain HTTP, which busybox wget asks the proxy for (N12).
+PACKAGES="http://deb.debian.org/debian/dists/stable/main/binary-amd64/Packages.gz"
 HELLO_IMAGE="hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1"
 # On quay.io, which the proxy's allow list leaves out (N12).
 OUTSIDE_IMAGE="$KUBECTL_IMAGE"
@@ -111,6 +113,7 @@ pod() { cat "$POD_FILE" 2>/dev/null; }
 in_slot() { kubectl -n "$DOCKER_NS" exec -i "$(pod)" -c docker -- "$@"; }
 in_worker() { kubectl -n "$DOCKER_NS" exec -i "$(pod)" -c worker -- "$@"; }
 slot_read() { kubectl -n "$DOCKER_NS" exec "$(pod)" -c docker -- "$@" </dev/null; }
+worker_read() { kubectl -n "$DOCKER_NS" exec "$(pod)" -c worker -- "$@" </dev/null; }
 in_ctx() { # in_ctx slot|hostnet|bridge|plain-<kind> <command...>
   local ctx=$1
   shift
@@ -624,16 +627,31 @@ scene_n12() {
   *"HTTP/1."?" 403"*) row N12 "compose container, proxy, example.org (not allowed)" compose 403 403 n12-example-org.txt ;;
   *) row N12 "compose container, proxy, example.org (not allowed)" compose 403 "$(last_line "$out")" n12-example-org.txt ;;
   esac
-  # And from outside the VM into a container dockerd started: the proxy's page
-  # refusing a CONNECT (some 3.3 KB; its GET refusal is some 300 bytes),
-  # counted where it arrives.
-  local what="compose container, an answer over 1500 bytes (the proxy's CONNECT refusal page)"
-  size="$(last_line "$(net net sh -c "printf 'CONNECT quay.io:443 HTTP/1.0\r\n\r\n' | nc -w 10 ${PROXY} 3128 | wc -c")")"
-  if [ "${size:-0}" -gt 1500 ] 2>/dev/null; then
-    row N12 "$what" compose "over 1500" "over 1500" "${size} bytes"
-  else
-    row N12 "$what" compose "over 1500" "${size:-none} bytes"
-  fi
+  # And from outside the VM into containers dockerd started: answers bigger
+  # than one packet, what arrives and the MTU on the way. Output goes to a
+  # file in the worker and comes back through an exec without stdin.
+  local c="docker compose -p kcheck -f /tmp/compose.yaml" got
+  in_worker env POSTGRES_PASSWORD=none sh -c "$c run --rm -T -e PROXY=${PROXY} -e PACKAGES=${PACKAGES} net sh -s >/tmp/n12.out 2>&1" <"$HERE/n12-big.sh"
+  worker_read cat /tmp/n12.out >"$OUT_DIR/n12-big.txt" 2>&1
+  got="$(worker_read env POSTGRES_PASSWORD=none docker compose -p kcheck -f /tmp/compose.yaml run --rm -T net-small cat /sys/class/net/eth0/mtu 2>&1 | tail -n 1)"
+  row N12 "a compose network that sets its own MTU keeps it" compose 1400 "${got:-none}"
+  {
+    echo "== MTU: Pod eth0, docker0, the compose networks"
+    slot_read cat /sys/class/net/eth0/mtu /sys/class/net/docker0/mtu 2>&1
+    worker_read docker network inspect kcheck_default kcheck_small --format '{{.Name}} {{index .Options "com.docker.network.driver.mtu"}}' 2>&1
+  } >>"$OUT_DIR/n12-big.txt"
+  size="$(sed -n 's/^refusal_size=//p' "$OUT_DIR/n12-big.txt")"
+  if [ "${size:-0}" -gt 1500 ] 2>/dev/null; then got="over 1500"; else got="${size:-none} bytes"; fi
+  row N12 "compose container, an answer over 1500 bytes (the proxy's CONNECT refusal page)" compose "over 1500" "$got" "n12-big.txt, ${size:-none} bytes"
+  size="$(sed -n 's/^download_size=//p' "$OUT_DIR/n12-big.txt")"
+  if [ "${size:-0}" -gt 1000000 ] 2>/dev/null; then got="over 1 MB"; else got="${size:-none} bytes"; fi
+  row N12 "compose service, a download through the proxy (Debian's Packages.gz)" compose "over 1 MB" "$got" "n12-big.txt, ${size:-none} bytes"
+  in_worker sh -c "docker build --no-cache --progress=plain --build-arg BASE=${CLI_IMAGE} --build-arg PACKAGES=${PACKAGES} --build-arg http_proxy=http://${PROXY}:3128 -t kcheck-build - >/tmp/n12-build.out 2>&1; echo \"build_exit=\$?\" >>/tmp/n12-build.out" <"$HERE/n12-build.Dockerfile"
+  worker_read cat /tmp/n12-build.out >"$OUT_DIR/n12-build.txt" 2>&1
+  got="$(sed -n 's/^build_exit=//p' "$OUT_DIR/n12-build.txt")"
+  [ "$got" = 0 ] && got=built || got="exit ${got:-none}"
+  row N12 "docker build, the same download in a RUN" slot built "$got" n12-build.txt
+  note "MTU of the networks dockerd made" "$(sed -n '/^== MTU/,$p' "$OUT_DIR/n12-big.txt" | tr '\n' ' '), compose container $(sed -n 's/^container_mtu=//p' "$OUT_DIR/n12-big.txt")"
 }
 
 scene_n13() {
