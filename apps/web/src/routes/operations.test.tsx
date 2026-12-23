@@ -300,26 +300,6 @@ const PEOPLE = {
   totals: { call_count: 3, cost_usd: "0.050000", cost_complete: true },
 };
 
-const OUTCOMES = {
-  scope: "installation",
-  period: PEOPLE.period,
-  refreshed_at: "2026-10-25T00:00:00.000Z",
-  session_count: 435,
-  cost_usd: "1045.500000",
-  cost_complete: true,
-  token_count: 38_160_000,
-  sessions_with_pr: 9,
-  sessions_with_merged_pr: 6,
-  pr_count: 11,
-  merged_pr_count: 7,
-  closed_pr_count: 2,
-  cost_of_merged_sessions_usd: "120.000000",
-  // Not cost_usd / merged_pr_count: the screen shows the API's figure.
-  cost_per_merged_pr_usd: "17.140000",
-  conversation_cost_usd: "0.000000",
-  conversation_cost_complete: true,
-};
-
 const MEMBER_LIMITS = {
   scope: "me",
   refreshed_at: "2026-10-24T12:40:00.000Z",
@@ -348,7 +328,6 @@ const usageRoutes = {
   "GET /v1/usage/seat-time": () => json(200, SEAT_TIME),
   "GET /v1/usage/summary": () => json(200, SUMMARY),
   "GET /v1/usage/people": () => json(200, PEOPLE),
-  "GET /v1/usage/outcomes": () => json(200, OUTCOMES),
   "GET /v1/sessions/counts": () => json(200, COUNTS),
   "GET /v1/usage/tools": () => json(200, TOOLS),
   ...Object.fromEntries(
@@ -931,7 +910,6 @@ describe("사용량", () => {
       "/v1/usage/breakdown",
       "/v1/usage/breakdown",
       "/v1/usage/breakdown",
-      "/v1/usage/outcomes",
       "/v1/usage/people",
       "/v1/usage/seat-time",
       "/v1/usage/series",
@@ -955,11 +933,6 @@ describe("사용량", () => {
     ).toBe(
       "?scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z",
     );
-    expect(
-      usage.find((call) => call.path === "/v1/usage/outcomes")?.search,
-    ).toBe(
-      "?scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z",
-    );
     expect(usage.find((call) => call.path === "/v1/usage/people")?.search).toBe(
       "?since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z",
     );
@@ -974,7 +947,7 @@ describe("사용량", () => {
     ).toEqual(["agent 11", "agent null", "model null"]);
   });
 
-  test("쿼리 키: 사용량 탭은 series·breakdown·outcomes·people·summary를 이 꼴로 캐시한다", async () => {
+  test("쿼리 키: 사용량 탭은 series·breakdown·people·summary·seat-time을 이 꼴로 캐시한다", async () => {
     setSystemTime(NOW);
     const { services } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -987,7 +960,6 @@ describe("사용량", () => {
         services,
         "usage-series",
         "usage-breakdown",
-        "usage-outcomes",
         "usage-people",
         "usage-summary",
         "usage-seat-time",
@@ -1005,7 +977,6 @@ describe("사용량", () => {
           "agent",
           { limit: 11, q: null },
         ],
-        ["usage-outcomes", "installation", ...PERIOD],
         ["usage-people", ...PERIOD, null],
         ["usage-summary", "installation", ...PERIOD, undefined],
         ["usage-seat-time", ...PERIOD],
@@ -1092,7 +1063,6 @@ describe("사용량", () => {
       "split",
       "tokenMix",
       "initiator",
-      "outcomes",
       "review",
       "seatLevels",
       "seatTeams",
@@ -1110,98 +1080,6 @@ describe("사용량", () => {
       expect(screen.getByRole("table", { name }).classList).toContain(
         "sr-only",
       );
-  });
-
-  test("사용량 탭: 성과당 비용은 /v1/usage/outcomes의 병합된 PR 수와 하나당 비용이고, 병합된 PR이 없으면 빈 상태다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations/usage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-    });
-    const table = await screen.findByRole("table", { name: "성과당 비용" });
-    await within(table).findByText("$17.14");
-    const row = within(table).getByText("병합된 PR").closest("[role=row]");
-    expect(
-      [...(row?.querySelectorAll("[role=cell]") ?? [])].map(
-        (cell) => cell.textContent,
-      ),
-    ).toEqual(["병합된 PR", "7", "$17.14"]);
-    // OUTCOMES is an api from before file changes: no line under the row.
-    expect(within(table).queryByText(/파일 추가|기록 없음/)).toBeNull();
-    expect(
-      screen.getByText(
-        "나눈 비용은 작업 세션 435개 $1,045.50, 그 세션을 연 대화 $0.00입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
-      ),
-    ).toBeTruthy();
-  });
-
-  test("사용량 탭: 병합된 PR 줄 아래에 파일 변경 종류와 기록 없는 PR 수가 나오고, 그 필드가 없는 옛 api에서는 줄만 빠진다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations/usage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-      "GET /v1/usage/outcomes": () =>
-        json(200, {
-          ...OUTCOMES,
-          merged_pr_file_changes: {
-            added: 12,
-            modified: 30,
-            removed: 4,
-            recorded_pr_count: 6,
-          },
-        }),
-    });
-    const table = await screen.findByRole("table", { name: "성과당 비용" });
-    expect(
-      await within(table).findByText(
-        "파일 추가 12 · 수정 30 · 삭제 4 · 기록 없음 1건",
-      ),
-    ).toBeTruthy();
-  });
-
-  test("사용량 탭: 기간에 병합된 PR이 없으면 성과당 비용 자리에 빈 상태를 보인다", async () => {
-    setSystemTime(NOW);
-    renderAt("/operations/usage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-      "GET /v1/usage/outcomes": () =>
-        json(200, {
-          ...OUTCOMES,
-          sessions_with_merged_pr: 0,
-          merged_pr_count: 0,
-          cost_of_merged_sessions_usd: "0",
-          cost_per_merged_pr_usd: null,
-        }),
-    });
-    expect(
-      await screen.findByText("이 기간에 시작한 세션이 병합한 PR이 없습니다."),
-    ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "성과당 비용" })).toBeTruthy();
-    expect(screen.queryByRole("table", { name: "성과당 비용" })).toBeNull();
-  });
-
-  test("사용량 탭: 성과를 못 읽으면 그 자리에만 실패와 다시 시도가 나오고 다른 표는 남는다", async () => {
-    setSystemTime(NOW);
-    let fail = true;
-    renderAt("/operations/usage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/limits": () => json(200, LIMITS),
-      ...usageRoutes,
-      "GET /v1/usage/outcomes": () =>
-        fail ? apiError(500, "internal", "boom") : json(200, OUTCOMES),
-    });
-    const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.getByRole("heading", { name: "성과당 비용" })).toBeTruthy();
-    expect(
-      screen.getByRole("table", { name: "에이전트 나눠 보기" }),
-    ).toBeTruthy();
-    fail = false;
-    await (await setupUser()).click(retry);
-    const table = await screen.findByRole("table", { name: "성과당 비용" });
-    await within(table).findByText("$17.14");
   });
 
   test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 이름에 '보고 안 된 비용 있음'이 붙는다", async () => {
@@ -1683,9 +1561,8 @@ describe("사용량", () => {
     expect(await alice()).toEqual(["Alice", "$0.05", "50%"]);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    // The new period's two series (days and auto), three breakdowns (models,
-    // agents, the breakdown card's) and outcomes have answered; its people
-    // not.
+    // The new period's two series (days and auto) and three breakdowns
+    // (models, agents, the breakdown card's) have answered; its people not.
     await waitFor(() =>
       expect(
         api.calls.filter(
@@ -1697,7 +1574,7 @@ describe("사용량", () => {
             call.path.startsWith("/v1/usage/") &&
             call.search.includes("2026-10-18"),
         ),
-      ).toHaveLength(6),
+      ).toHaveLength(5),
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
@@ -2027,33 +1904,22 @@ describe("사용량", () => {
     ).toBe(true);
   });
 
-  test("사용량 탭: 나눠 보기 표와 성과당 비용 표는 시안의 table·table-head·table-row 표식을 단다", async () => {
+  test("사용량 탭: 나눠 보기 표는 시안의 table·table-head·table-row 표식을 단다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
-    const tables = await waitFor(() => {
-      const found = [
-        ...document.querySelectorAll(
-          "[data-card=split] [data-slot=table], [data-card=outcomes] [data-slot=table]",
-        ),
-      ];
-      expect(
-        found.map((table) => table.getAttribute("aria-label")).sort(),
-      ).toEqual(["성과당 비용", "에이전트 나눠 보기"]);
-      return found;
+    const table = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
     });
+    expect(table.getAttribute("data-slot")).toBe("table");
     await waitFor(() => {
-      for (const table of tables) {
+      for (const slot of ["table-head", "table-row"])
         expect(
-          table.querySelectorAll("[data-slot=table-head]").length,
+          table.querySelectorAll(`[data-slot=${slot}]`).length,
         ).toBeGreaterThan(0);
-        expect(
-          table.querySelectorAll("[data-slot=table-row]").length,
-        ).toBeGreaterThan(0);
-      }
     });
   });
 
@@ -2695,7 +2561,6 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
         new Set([
           "/v1/usage/series",
           "/v1/usage/breakdown",
-          "/v1/usage/outcomes",
           "/v1/usage/people",
           "/v1/usage/summary",
           "/v1/usage/seat-time",
@@ -2711,7 +2576,7 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
           call.query.get("agent_id") === null
         ),
     );
-    expect(cardReads.length).toBeGreaterThanOrEqual(7);
+    expect(cardReads.length).toBeGreaterThanOrEqual(6);
     for (const call of cardReads) {
       expect([call.path, call.query.get("team_id")]).toEqual([
         call.path,

@@ -15,7 +15,6 @@ import type {
   MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
-  UsageOutcomesResponse,
   UsagePeopleResponse,
   UsageSeriesQuery,
   UsageSeriesResponse,
@@ -50,7 +49,6 @@ import {
   UsageFilters,
   UsageGrid,
   UsageInitiatorSplit,
-  UsageOutcomes,
   type UsagePeriod,
   type UsagePickOption,
   UsageReadAt,
@@ -207,33 +205,6 @@ function usageBreakdownQuery(
           },
         }),
       ) as Promise<UsageBreakdownResponse>,
-    retry: false,
-  });
-}
-
-/** The period's session cost against the outcomes those sessions reached. */
-function usageOutcomesQuery(
-  client: ApiClient,
-  scope: UsageSummaryScope,
-  since: string,
-  until: string,
-  narrow: UsageNarrow = {},
-) {
-  return queryOptions({
-    queryKey: scopedKey(
-      client,
-      "usage-outcomes",
-      scope,
-      since,
-      until,
-      ...narrowKey(narrow),
-    ),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/usage/outcomes", {
-          params: { query: { scope, since, until, ...narrowQuery(narrow) } },
-        }),
-      ) as Promise<UsageOutcomesResponse>,
     retry: false,
   });
 }
@@ -518,7 +489,6 @@ type UsageSet = {
     readonly find: string | undefined;
     readonly all: boolean;
   };
-  readonly outcomes: Answer<UsageOutcomesResponse>;
   /** Absent when the reader may not see each person's share. */
   readonly people: Answer<UsagePeopleResponse> | undefined;
 };
@@ -596,11 +566,6 @@ export function OperationsUsageScreen() {
   // The split's every name, for how many the cost trend's rest holds; by
   // agent or model the same answer as above.
   const names = useQuery(breakdown(split));
-  const outcomes = useQuery({
-    ...usageOutcomesQuery(client, filters.scope, since, until, narrow),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
   // Each person's share of the person part: the workspace's readers, on the
   // installation scope its figures are.
   const seesPeople =
@@ -622,8 +587,8 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, cost, names, models, agents, splits, outcomes, people]
-    : [series, cost, names, models, agents, splits, outcomes];
+    ? [series, cost, names, models, agents, splits, people]
+    : [series, cost, names, models, agents, splits];
   const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id} ${split}`;
   const answered =
     !picks.settling &&
@@ -650,7 +615,6 @@ export function OperationsUsageScreen() {
         find,
         all,
       },
-      outcomes: { data: outcomes.data, error: outcomes.error },
       people: seesPeople
         ? { data: people.data, error: people.error }
         : undefined,
@@ -838,19 +802,6 @@ export function OperationsUsageScreen() {
                     : null}
                 </div>
               )}
-            </UsageCell>
-            <UsageCell span={6}>
-              <UsageOutcomes
-                data={shown?.outcomes.error ? undefined : shown?.outcomes.data}
-                error={
-                  shown?.outcomes.error ? (
-                    <LoadFailure
-                      error={shown.outcomes.error}
-                      onRetry={() => void outcomes.refetch()}
-                    />
-                  ) : undefined
-                }
-              />
             </UsageCell>
             {filters.scope === "me" ? (
               ownLimits

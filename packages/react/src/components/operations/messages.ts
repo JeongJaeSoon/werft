@@ -670,7 +670,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ko,
       usageOutcomes: {
-        title: "성과당 비용",
+        title: "병합된 PR당 비용",
         description:
           "이 기간에 시작한 작업 세션의 비용에 그 세션을 연 대화 비용을 더해, 그 세션들이 낸 성과 수로 나눕니다",
         outcome: "성과",
@@ -920,7 +920,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ja,
       usageOutcomes: {
-        title: "成果あたりのコスト",
+        title: "マージされたPRあたりのコスト",
         description:
           "この期間に始まった作業セッションのコストに、それを開いた会話のコストを足し、そのセッションが出した成果の数で割ります",
         outcome: "成果",
@@ -1173,7 +1173,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.en,
       usageOutcomes: {
-        title: "Cost per outcome",
+        title: "Cost per merged pull request",
         description:
           "The cost of the task sessions started in this period and of the conversations that opened them, divided by the outcomes those sessions reached",
         outcome: "Outcome",

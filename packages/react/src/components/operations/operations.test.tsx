@@ -1107,7 +1107,7 @@ describe("UsageCostTable", () => {
     expect(mixedSession?.[2]).toBe("$0.40+ 단가 미상 2건");
   });
 
-  test("성과당 비용: 병합된 PR 수와 하나당 비용은 API 값 그대로, 병합된 PR이 없으면 빈 상태다", () => {
+  test("병합된 PR당 비용:병합된 PR 수와 하나당 비용은 API 값 그대로, 병합된 PR이 없으면 빈 상태다", () => {
     const outcomes = {
       scope: "installation" as const,
       period: {
@@ -1145,7 +1145,7 @@ describe("UsageCostTable", () => {
           ),
         );
     const view = withPlatform(<UsageOutcomes data={outcomes} />);
-    expect(view.getByRole("table", { name: "성과당 비용" })).toBeTruthy();
+    expect(view.getByRole("table", { name: "병합된 PR당 비용" })).toBeTruthy();
     expect(rows(view)).toEqual([
       ["성과", "수", "하나당 비용"],
       ["병합된 PR파일 추가 2 · 수정 5 · 삭제 1", "3", "$2.50"],
@@ -1210,7 +1210,7 @@ describe("UsageCostTable", () => {
     const loading = withPlatform(<UsageOutcomes data={undefined} />);
     expect(
       loading
-        .getByRole("table", { name: "성과당 비용" })
+        .getByRole("table", { name: "병합된 PR당 비용" })
         .getAttribute("aria-busy"),
     ).toBe("true");
     expect(
@@ -1226,7 +1226,7 @@ describe("UsageCostTable", () => {
     en.unmount();
   });
 
-  test("성과당 비용: 병합된 PR 줄 아래 변경 종류, 기록 없는 PR 수, 전부 기록 없음, 그 필드가 없는 옛 api", () => {
+  test("병합된 PR당 비용:병합된 PR 줄 아래 변경 종류, 기록 없는 PR 수, 전부 기록 없음, 그 필드가 없는 옛 api", () => {
     const outcomes = {
       scope: "installation" as const,
       period: {
@@ -1305,7 +1305,7 @@ describe("UsageCostTable", () => {
     expect(cells).toEqual(["병합된 PR", "3", "$2.50"]);
     older.unmount();
   });
-  test("성과당 비용: 세션이 없고 미리보기 세션이 연 PR만 있으면 하나당 비용은 —이고, 세 언어 문구가 미리보기를 포함한다고 말한다", () => {
+  test("병합된 PR당 비용:세션이 없고 미리보기 세션이 연 PR만 있으면 하나당 비용은 —이고, 세 언어 문구가 미리보기를 포함한다고 말한다", () => {
     const previewOnly = {
       scope: "installation" as const,
       period: {
