@@ -351,11 +351,26 @@ function BudgetRow({
     <TableRow>
       <TableCell
         summary={[
-          `${usd(spent)} / ${usd(limit)}`,
-          ...(percent === null ? [] : [`${percent}%`]),
-          ...(date === null ? [] : [t("agentBudgets.runsOut.short", { date })]),
-          ...(agent.team ? [team] : []),
-        ].join(" · ")}
+          [
+            `${usd(spent)} / ${usd(limit)}`,
+            percent === null ? null : `${percent}%`,
+          ],
+          split
+            ? [
+                `${t("budgetSpend.billed")} ${usd(billed ?? spent - converted)}`,
+                `${t("budgetSpend.converted")} ${usd(converted)}`,
+              ]
+            : [],
+          [
+            date === null ? null : t("agentBudgets.runsOut.short", { date }),
+            agent.team?.name,
+          ],
+        ].map((line, at) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the lines never move
+          <span key={at} className="block truncate">
+            {line.filter(Boolean).join(" · ")}
+          </span>
+        ))}
       >
         <Link
           to="/agents/$id"

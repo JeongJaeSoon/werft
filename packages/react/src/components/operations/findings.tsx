@@ -31,7 +31,7 @@ export function Findings({
   return (
     <div
       data-slot="findings"
-      className="grid grid-cols-1 gap-4 sm:grid-cols-3 max-sm:gap-2"
+      className="grid grid-cols-2 gap-4 sm:grid-cols-3 max-sm:gap-2 max-sm:[&>:last-child]:col-span-2"
     >
       {KINDS.map((kind) => {
         const finding = data?.findings.find((row) => row.kind === kind);

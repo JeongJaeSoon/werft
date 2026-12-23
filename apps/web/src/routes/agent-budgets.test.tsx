@@ -129,23 +129,29 @@ describe("에이전트 예산 탭", () => {
     ).toContain("$235.00");
   });
 
-  test("휴대폰의 한 줄에는 쓴 돈과 예산, 쓴 정도, 다 쓰는 날, 팀이 있다", async () => {
+  test("휴대폰의 이름 아래에는 쓴 돈과 예산, 환산한 비용, 다 쓰는 날과 팀이 줄마다 있다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/agent-budgets": () =>
         page([
-          row("빨리 쓰는 이", 100, 60),
+          row("빨리 쓰는 이", 100, 60, { converted: 20, inWorkspace: true }),
           row("새 이", 0, 0, { team: null }),
         ]),
     });
     const budgets = await table();
     const summaries = [
       ...budgets.querySelectorAll('[data-slot="table-summary"]'),
-    ].map((summary) => summary.textContent);
+    ].map((summary) =>
+      [...summary.children].map((line) => line.textContent).filter(Boolean),
+    );
     expect(summaries).toEqual([
-      "$0.00 / $0.00",
-      "$60.00 / $100.00 · 60% · 다 쓰는 날 12월 27일 · 플랫폼",
+      ["$0.00 / $0.00", "청구된 비용 $0.00 · 환산한 비용 $0.00"],
+      [
+        "$60.00 / $100.00 · 60%",
+        "청구된 비용 $40.00 · 환산한 비용 $20.00",
+        "다 쓰는 날 12월 27일 · 플랫폼",
+      ],
     ]);
   });
 

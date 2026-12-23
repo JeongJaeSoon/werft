@@ -331,7 +331,7 @@ export function AgentsNowCard({
               <TableHead scope="col" variant="numeric">
                 {messages.idle}
               </TableHead>
-              <TableHead scope="col" ratio={1}>
+              <TableHead scope="col" ratio={1} className="text-right">
                 {messages.inLine}
               </TableHead>
             </TableRow>
@@ -382,7 +382,7 @@ export function AgentsNowCard({
                     <TableCell variant="numeric">
                       {count(sessions?.idle)}
                     </TableCell>
-                    <TableCell className="tabular-nums">
+                    <TableCell className="text-right tabular-nums">
                       {lines.length === 0
                         ? "0"
                         : lines.map((wait) => (

@@ -126,7 +126,7 @@ export function ToolTable({
                       >
                         <button
                           type="button"
-                          className="max-w-full cursor-pointer truncate rounded-sm font-mono text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+                          className="max-w-full cursor-pointer truncate rounded-sm font-mono text-link hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
                           onClick={() => onOpen(tool.name)}
                         >
                           {tool.name}

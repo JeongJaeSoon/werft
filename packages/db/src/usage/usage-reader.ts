@@ -66,6 +66,7 @@ import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import { agentCostsOf } from "./agent-costs.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
 import { readCostliestSessions } from "./costliest-sessions.ts";
+import { executeWithoutJit } from "./execute-without-jit.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -206,17 +207,6 @@ function talkOf(row: TalkColumns): UsageConversationCostRecord {
       agentUsd: row.talk_agent_usd,
     },
   };
-}
-
-// On a 90-day installation JIT spent longer compiling than the aggregate ran,
-// so it is off for that one transaction. Measured by
-// packages/db/bench/usage-reads.ts, deleted in 06c9dc351 (see 06c9dc351^).
-async function executeWithoutJit<Row>(db: Database, query: SQL) {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SET LOCAL jit = off`);
-    const rows = rowsOf<Row>(await tx.execute(query));
-    return rows;
-  });
 }
 
 type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;

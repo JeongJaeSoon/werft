@@ -16,7 +16,7 @@ import {
   users,
 } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { executeWithoutJit } from "./execute-without-jit.ts";
 import { incomplete, ran, runSeconds } from "./session-figures.ts";
 import { periodBounds, startedBy } from "./usage-filter.ts";
 
@@ -30,7 +30,7 @@ export async function readCostliestSessions(
   ...[filter, options]: Parameters<UsageReader["usageSessions"]>
 ): ReturnType<UsageReader["usageSessions"]> {
   const { since, until } = periodBounds(options.period);
-  const rows = rowsOf<{
+  const rows = await executeWithoutJit<{
     read_at: Date | string;
     until: Date | string;
     // Null on the one row of a period with nothing to list.
@@ -46,7 +46,8 @@ export async function readCostliestSessions(
     provider_tokens: number | string;
     run_seconds: number | string;
   }>(
-    await db.execute(sql`
+    db,
+    sql`
       WITH costliest AS (
         SELECT ${sessions.id} AS id
         FROM ${sessions}
@@ -88,7 +89,7 @@ export async function readCostliestSessions(
         LEFT JOIN ${agents} a ON a.id = r.agent_id
         LEFT JOIN ${users} u ON u.id = ${sessionStarter}
       ) AS listed ON TRUE
-      ORDER BY listed.cost DESC, listed.session_id`),
+      ORDER BY listed.cost DESC, listed.session_id`,
   );
   const [first] = rows;
   if (!first) throw new Error("usage sessions read returned no row");

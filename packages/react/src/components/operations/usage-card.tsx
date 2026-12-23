@@ -73,6 +73,9 @@ export function UsageCard({
       aria-labelledby={titleId}
       className={cn(
         "flex min-w-0 flex-1 flex-col gap-2 rounded-card border bg-card py-4 text-card-foreground",
+        // A table's first column starts under the title. A stacked phone row
+        // has no cell padding, so its table takes the inset.
+        "[--werft-table-padding-x:var(--werft-space-4)] max-md:[&_[data-stack]]:px-4",
         className,
       )}
     >

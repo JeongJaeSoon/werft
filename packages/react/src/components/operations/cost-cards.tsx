@@ -199,8 +199,7 @@ export function CostliestSessionsCard({
                         {renderLink({
                           to: "session",
                           id: session.session_id,
-                          className:
-                            "text-foreground no-underline hover:underline",
+                          className: "text-link no-underline hover:underline",
                           children:
                             session.title ?? shortSessionId(session.session_id),
                         })}

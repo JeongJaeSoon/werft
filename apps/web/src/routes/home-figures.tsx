@@ -223,7 +223,8 @@ function Stat({
   readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
 }) {
   return (
-    <li className="grid min-w-0">
+    // Two to a row, a last one alone takes the row.
+    <li className="grid min-w-0 @max-3xl:last:odd:col-span-2">
       {cloneElement(
         link,
         {

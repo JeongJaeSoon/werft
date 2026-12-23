@@ -377,7 +377,11 @@ function format(
     count: (n) => nf.format(n),
     duration,
     elapsed: (ms) =>
-      ms >= 60000 ? duration(ms / 1000) : seconds((ms / 1000).toFixed(1)),
+      ms >= 60000
+        ? duration(ms / 1000)
+        : ms > 0 && ms < 1000
+          ? `${Math.round(ms)}ms`
+          : seconds((ms / 1000).toFixed(1)),
     percent: (a, b) => `${(b ? (100 * a) / b : 0).toFixed(1)}%`,
     // An api from before a figure existed answers without it: no "$NaN".
     usd: (amount) =>

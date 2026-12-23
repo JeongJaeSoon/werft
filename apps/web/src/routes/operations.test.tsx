@@ -590,7 +590,7 @@ describe("사용량", () => {
     expect(toolCallReads()).toEqual([]);
 
     const { user, detail } = await openTool("Bash");
-    expect(within(detail).getByText("셸 명령")).toBeTruthy();
+    expect(within(detail).getByText("셸 명령을 실행합니다")).toBeTruthy();
     const items = await within(detail).findAllByRole("listitem");
     // The reader's zone, Asia/Seoul in tests.
     expect(
