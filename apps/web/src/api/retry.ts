@@ -29,6 +29,18 @@ export function retriedByClient(error: unknown): boolean {
   return error instanceof ApiError && GATEWAY_STATUSES.has(error.status);
 }
 
+// Who the caller is and what they may see do not change by asking again.
+const REFUSALS = new Set(["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"]);
+
+/**
+ * Whether a query that retries should ask again: react-query's default three
+ * times, none for a refusal or for what the client already retried.
+ */
+export function worthAsking(failures: number, error: unknown): boolean {
+  if (error instanceof ApiError && REFUSALS.has(error.code)) return false;
+  return !retriedByClient(error) && failures < 3;
+}
+
 /**
  * A fetch that asks again when a GET or HEAD meets a gateway status or a
  * dropped connection. A write is asked again only when it carries an
