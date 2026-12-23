@@ -8,7 +8,7 @@ export const nextInputStops = {
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
   // Stop the background work, capture, and go; stay when the capture fails. A
-  // person waits for the slot, unless `stop_background_for` says otherwise.
+  // turn waits for the slot, unless `stop_background_for` says otherwise.
   stop_background: z.literal(true).optional(),
   // A value this worker does not know changes only the words of the stop.
   stop_background_for: z

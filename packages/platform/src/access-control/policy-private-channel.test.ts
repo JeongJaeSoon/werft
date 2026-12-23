@@ -105,6 +105,9 @@ const agents: AgentAuthority = {
       ? { allowed: false, basis: "managing_team", teamId: null }
       : { allowed: true, basis: "public", teamId: null };
   },
+  async usableAgents(_workspaceId, person) {
+    return person.userId === USERS.outsider ? [] : [AGENT];
+  },
 };
 
 // `asked`: the inline checks, which may ask Slack. `cachedAsked`: the
@@ -416,8 +419,14 @@ describe("a decision from Slack", () => {
         viewers,
       },
     );
-    expect(viewers.map((viewer) => viewer.privateChannels)).toEqual([
-      [CONVERSATION],
+    expect(viewers).toEqual([
+      {
+        userId: USERS.nonmember,
+        apiKeyId: null,
+        keyAgentId: null,
+        agentIds: [AGENT],
+        privateChannels: [CONVERSATION],
+      },
     ]);
     expect(asked).toEqual([]);
   });
@@ -443,27 +452,26 @@ describe("a decision from Slack", () => {
 });
 
 describe("the private channels a read across sessions takes", () => {
-  test("are those whose member may use the agent; a key has none", async () => {
+  test("are those whose member may use the agent, beside the agents they may use; a key has no channel", async () => {
     const of = (caller: Caller, identity: IdentityReader) =>
       policyFor(identity).privateChannelsOf?.(caller.subject, WORKSPACE);
     const none = {
       conversationIds: [],
+      agentIds: [AGENT],
       pending: false,
       pendingConversationIds: [],
     };
     expect(await of(person("member"), plain)).toEqual({
+      ...none,
       conversationIds: [CONVERSATION],
-      pending: false,
-      pendingConversationIds: [],
     });
-    for (const who of [
-      "nonmember",
-      "requester",
-      "owner",
-      "outsider",
-    ] as const) {
+    for (const who of ["nonmember", "requester", "owner"] as const) {
       expect(await of(person(who), plain)).toEqual(none);
     }
+    expect(await of(person("outsider"), plain)).toEqual({
+      ...none,
+      agentIds: [],
+    });
     expect(await of(KEYS.personal.caller, KEYS.personal.identity)).toEqual(
       none,
     );
@@ -483,6 +491,7 @@ describe("the private channels a read across sessions takes", () => {
       ),
     ).toEqual({
       conversationIds: [],
+      agentIds: [AGENT],
       pending: true,
       pendingConversationIds: [CONVERSATION],
     });
@@ -511,6 +520,7 @@ describe("the private channels a read across sessions takes", () => {
     }).privateChannelsOf?.(caller.subject, WORKSPACE);
     expect(seen).toEqual({
       conversationIds: [],
+      agentIds: [],
       pending: false,
       pendingConversationIds: [],
     });

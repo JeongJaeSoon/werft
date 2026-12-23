@@ -42,11 +42,13 @@ The first upgrade from a bundle to a checkout (or a LocalStack definition change
 
 When protocol or [pre-upgrade gate](#실행-전-게이트) fields change, apply `scripts/test-ops.sh upgrade` across three release inputs sharing the same `source_commit` and settings digest.
 
-1. Update only `control_host` while keeping current `egress_proxy` and `worker` digests (stop `conversation-runtime` first if enabled). Wait until every API instance reports ready on the new version via `/readyz`.
+1. Update only `control_host` while keeping current `egress_proxy` and `worker` digests. Do not stop `conversation-runtime`. Wait until every API instance reports ready on the new version via `/readyz`.
 2. Update `egress_proxy` while keeping the current `worker` digest.
-3. Update `worker` to the final target digest, then restart `conversation-runtime` on the new worker image.
+3. Update `worker` to the final target digest. `upgrade` moves `conversation-runtime` to the new worker image last, one container at a time. With two or more, another runtime answers during the replacement; with one, answers to mentions and DMs are late until the new container is up.
 
 Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields. Upgraded all at once with `compose up`, the `egress-proxy` can come back up before the api, and outgoing requests can get `503` for a short while in between. Upgrading in the order above avoids this.
+
+Compose runs a single `egress-proxy`, and worker heartbeats go through it. A stopping proxy therefore waits only 3 seconds for the calls under way: a longer pause would cost a worker its lease and fail its turn. Calls still open after 3 seconds are cut, and the log records how many. The engine retries a cut model call, but a git command that was running can fail. A cut model call has no actual usage recorded and its reserved amount stays, so its cost can differ from what was billed (see [budget reservations of unknown end](/run-server/self-hosting/reference/storage)). This applies from when the proxy being stopped is v0.6.17 or later.
 
 ### 3. Upgrade and affected sessions [#3-upgrade와-영향-세션]
 

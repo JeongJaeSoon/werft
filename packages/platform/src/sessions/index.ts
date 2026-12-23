@@ -25,4 +25,4 @@ export {
   type SessionService,
   selfApproval,
 } from "./session-service.ts";
-export { pendingField, viewerFor } from "./session-viewer.ts";
+export { viewerFor, viewerOf } from "./session-viewer.ts";

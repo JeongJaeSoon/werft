@@ -102,14 +102,23 @@ function check(
   const receiverBranches = branches(receiver);
   if (receiverBranches) {
     let best: string[] | undefined;
+    let bestApart = true;
     for (const branch of receiverBranches) {
       const found: string[] = [];
       check(sender, branch, path, found);
       if (found.length === 0) {
         return;
       }
-      if (best === undefined || found.length < best.length) {
+      // A branch for some other shape (`null`, another tag) refuses in few
+      // words, and would hide what the sender's own branch refuses.
+      const other = apart(sender, branch);
+      if (
+        best === undefined ||
+        (bestApart && !other) ||
+        (bestApart === other && found.length < best.length)
+      ) {
         best = found;
+        bestApart = other;
       }
     }
     out.push(
@@ -192,6 +201,26 @@ function branches(schema: Node): JsonSchema[] | undefined {
   return union.map((branch) =>
     isNode(branch) ? { ...beside, ...branch } : branch,
   );
+}
+
+// No value is both: their types do not meet, or a property of each is a
+// literal the other's is not.
+function apart(sender: JsonSchema, receiver: JsonSchema): boolean {
+  if (!isNode(sender) || !isNode(receiver)) return false;
+  const sent = types(sender);
+  const taken = types(receiver);
+  if (sent && taken && !sent.some((type) => taken.includes(type))) return true;
+  const sentProperties = (sender.properties ?? {}) as Record<string, Node>;
+  const takenProperties = (receiver.properties ?? {}) as Record<string, Node>;
+  return Object.entries(sentProperties).some(([key, property]) => {
+    const one = literals(property);
+    const other = takenProperties[key] && literals(takenProperties[key]);
+    return (
+      one !== undefined &&
+      other !== undefined &&
+      !one.some((value) => other.includes(value))
+    );
+  });
 }
 
 function typeParts(schema: Node): JsonSchema[] | undefined {

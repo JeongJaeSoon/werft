@@ -62,9 +62,13 @@ export interface AgentRun {
    * Has the engine stop the shell commands it runs in the background, so it
    * answers none of them: one the host kills behind its back reads to the
    * engine as finished. Processes no engine task holds are the host's to end.
-   * `subagents` stops those too, which no process shows; how many were told.
+   * With `only`, just those whose command it accepts.
    */
-  stopBackgroundTasks?(which: { subagents: boolean }): Promise<number>;
+  stopShellTasks?(only?: (command: string) => boolean): Promise<void>;
+  /** Stops the subagents, which no process shows; answers how many were told. */
+  stopSubagents?(): Promise<number>;
+  /** The live background tasks; `command` is its shell's, or null for none. */
+  backgroundTasks?(): readonly { id: string; command: string | null }[];
   /**
    * Present on a run whose descriptor offers `approval_park`. A run without
    * it cannot be cut where it waits on a person; the host reads that as

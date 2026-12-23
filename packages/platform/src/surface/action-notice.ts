@@ -40,15 +40,15 @@ type ExplainedPushReason =
 const PUSH_WHY: Record<UserLocale, Record<ExplainedPushReason, string>> = {
   ko: {
     workflows_off:
-      'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 관리자에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
+      'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 어드민에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
     workflows_ceiling_off:
       'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 이 상한은 워크스페이스 어드민만 바꿀 수 있으니 그분들에게 요청하세요.',
     workflows_both_off:
       'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 파일 수정과 CI 결과 보기"를 둘 다 켜야 해요. 워크스페이스 어드민에게 상한부터 켜 달라고 요청하세요.',
     workflows_permission_missing:
-      "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요해요. 워크스페이스 관리자에게 요청하세요.",
+      "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요해요. 워크스페이스 어드민에게 요청하세요.",
     workflows_refused:
-      "workflow 파일을 push하려면 Workflows 권한이 필요해요. 워크스페이스 관리자에게 에이전트 GitHub 설정과 GitHub App 권한을 확인해 달라고 요청하세요.",
+      "workflow 파일을 push하려면 Workflows 권한이 필요해요. 워크스페이스 어드민에게 에이전트 GitHub 설정과 GitHub App 권한을 확인해 달라고 요청하세요.",
     default_branch:
       "기본 브랜치에는 바로 push하지 않아요. 에이전트에게 작업 브랜치로 push하고 PR을 열어 달라고 요청하세요.",
     non_fast_forward:

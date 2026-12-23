@@ -220,6 +220,7 @@ describe("a person's reason survives the tool answer", () => {
           actor: stored.requested_by,
           readsOnly: false,
           requesterRefusal: null,
+          turnId: null,
         }),
         recordRequesterRefusal: async () => {},
         runningTurn: async () => null,

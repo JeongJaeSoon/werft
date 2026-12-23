@@ -76,6 +76,10 @@ export {
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
+export type {
+  OutsideStop,
+  OutsideStopParticipation,
+} from "./outside-stop.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export {
@@ -105,6 +109,7 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
+export { leaveToPurge, purgeSessionAgain } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,

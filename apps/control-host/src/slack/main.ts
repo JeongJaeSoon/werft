@@ -30,6 +30,7 @@ import {
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
   createPostgresLinkedAccountStore,
+  createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
@@ -116,7 +117,10 @@ import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
-import { wireAuthorization } from "../wiring/authorization.ts";
+import {
+  wireAuthorization,
+  wireLinkedSlackKinds,
+} from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
@@ -170,6 +174,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import { slackLinkedKindFill } from "./linked-kinds.ts";
 import {
   slackPublishDms,
   slackPublishNoticeStep,
@@ -483,6 +488,7 @@ export function slackSessionHandler(deps: {
     sessions,
     stops: createSessionStop({
       authorization,
+      fromThread: true,
       stops: createPostgresSessionStops(db),
       interrupts:
         deps.interrupts ??
@@ -580,7 +586,7 @@ type TaskRequester = Pick<
 > & {
   thread: Pick<
     PendingConversationTask["thread"],
-    "appId" | "teamId" | "channelId" | "threadTs"
+    "appId" | "teamId" | "channelId" | "threadTs" | "messageTs"
   >;
 };
 
@@ -618,7 +624,11 @@ export async function tellSlackRequester(
     const sent = await deps.slack.postEphemeral(token, {
       channelId: task.thread.channelId,
       userId: slackUserId,
-      threadTs: task.thread.threadTs,
+      // Asked in the channel itself: nobody has opened its thread yet.
+      threadTs:
+        task.thread.threadTs === task.thread.messageTs
+          ? ""
+          : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
         { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
         task.thread.channelId,
@@ -850,6 +860,7 @@ export function slackMentionTurnEndings(deps: {
   now?: () => Date;
   statuses?: MentionTurnStatusStore;
   tasks: Parameters<typeof endMentionTurns>[0]["tasks"];
+  consoleOrigin?: string | null;
 }) {
   const { db } = deps;
   const statuses = deps.statuses ?? createPostgresMentionTurnStatuses(db);
@@ -864,6 +875,7 @@ export function slackMentionTurnEndings(deps: {
     db,
     deps.secretKey,
     deps.now,
+    deps.consoleOrigin,
   );
   const mentionTurns = createMentionConversationTurns({
     calls,
@@ -1053,6 +1065,7 @@ export async function main(
     );
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
+      consoleOrigin,
       db,
       secretKey,
       catalog,
@@ -1161,6 +1174,18 @@ export async function main(
         })({ limit: settings.batchSize }),
       logger,
     );
+    await slackLinkedKindFill({
+      accounts: createPostgresLinkedSlackAccountStore(db),
+      kinds: wireLinkedSlackKinds({
+        db,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        appStore: createPostgresSlackAppStore(db, secretKey),
+        secrets: () => createPostgresSecretStore(db, secretKey),
+        logger,
+      }),
+      logger,
+    });
     // Before the outbox, so a line a changed channel writes goes out now.
     await slackChannelKindCheckStep(
       slackChannelKindCheck({

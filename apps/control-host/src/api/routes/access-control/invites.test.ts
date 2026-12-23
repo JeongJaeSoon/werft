@@ -256,14 +256,14 @@ describe("POST /v1/invites", () => {
     expect(response.status).toBe(201);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const body = createInviteResponseSchema.parse(await response.json());
-    expect(body.accept_path).toBe(`/invite/${body.invite_token}`);
+    expect(body.accept_path).toBe(`/invite#token=${body.invite_token}`);
     expect(body.accept_url).toBe(
-      `https://console.example.com/invite/${body.invite_token}`,
+      `https://console.example.com/invite#token=${body.invite_token}`,
     );
     expect(logLines.length).toBeGreaterThan(0);
     const logged = logLines.join("\n");
     expect(logged).not.toContain(body.invite_token.slice(4));
-    expect(logged).not.toContain("/invite/");
+    expect(logged).not.toContain("#token=");
   });
 
   test("without CONSOLE_ORIGIN gives the path alone", async () => {
@@ -273,7 +273,7 @@ describe("POST /v1/invites", () => {
     });
     expect(response.status).toBe(201);
     const body = createInviteResponseSchema.parse(await response.json());
-    expect(body.accept_path).toBe(`/invite/${body.invite_token}`);
+    expect(body.accept_path).toBe(`/invite#token=${body.invite_token}`);
     expect(body.accept_url).toBeNull();
   });
 

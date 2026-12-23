@@ -101,7 +101,7 @@ describe("Claude SDK run", () => {
     expect(carried).toEqual([input]);
   });
 
-  test("stops each live shell task, and the subagents when asked, one the engine refuses not holding the others", async () => {
+  test("stops each live shell task, or each subagent, one the engine refuses not holding the others", async () => {
     let asked: string[] = [];
     const ledger = new TurnLedger("s1");
     ledger.observe({
@@ -111,6 +111,7 @@ describe("Claude SDK run", () => {
       tasks: [
         { task_id: "ended", task_type: "local_bash" },
         { task_id: "live", task_type: "local_bash" },
+        { task_id: "ended helper", task_type: "local_agent" },
         { task_id: "helper", task_type: "local_agent" },
       ],
     });
@@ -120,18 +121,18 @@ describe("Claude SDK run", () => {
       {
         stopTask: async (id: string) => {
           asked.push(id);
-          if (id === "ended") throw new Error("no such task");
+          if (id.startsWith("ended")) throw new Error("no such task");
         },
       } as never,
       new AbortController(),
       ResumedHistory.empty(),
       ledger,
     );
-    expect(await run.stopBackgroundTasks({ subagents: false })).toBe(0);
+    await run.stopShellTasks();
     expect(asked).toEqual(["ended", "live"]);
     asked = [];
-    expect(await run.stopBackgroundTasks({ subagents: true })).toBe(1);
-    expect(asked).toEqual(["ended", "live", "helper"]);
+    expect(await run.stopSubagents()).toBe(2);
+    expect(asked).toEqual(["ended helper", "helper"]);
   });
 
   test("labels the init's tools with the relays' descriptions, read on init only", async () => {

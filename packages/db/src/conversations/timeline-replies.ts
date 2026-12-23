@@ -1,8 +1,8 @@
-import type { TimelineEvent, TimelineWindow } from "@werft-ai/platform";
+import type { TimelineEvent, TimelineStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   administersAsLiveMember,
-  channelKindOf,
+  conversationSeenBy,
 } from "../access-control/index.ts";
 import { agentNamesOf } from "../agents/index.ts";
 import {
@@ -22,13 +22,14 @@ export const conversationIsDm = (conversationId: SQL): SQL =>
 type ReplyRow = { id: string; at_text: string; agent_id: string };
 
 /**
- * Conversation turns that replied, newest first, in public channels only:
- * a DM's and a private channel's are left out for every reader, admins too,
- * and a channel no binding names as public counts as private.
+ * Conversation turns that replied, newest first, in the public channels the
+ * viewer sees: no DM and no private channel is asked for, so theirs are left
+ * out for every reader, admins too, and a channel no binding names as public
+ * counts as private.
  */
 export async function timelineReplies(
   db: Database,
-  window: TimelineWindow & { userId: string; everyAgent: boolean },
+  window: Parameters<TimelineStore["conversationReplies"]>[0],
 ): Promise<TimelineEvent[]> {
   if (window.outcome !== null) return [];
   const cursor =
@@ -43,8 +44,7 @@ export async function timelineReplies(
       WHERE ct.workspace_id = ${window.workspaceId}::uuid
         AND ct.decision = 'reply'
         AND ${timelineBound({ ...window, cursor }, "conversation_replied", at, sql`ct.id::text`)}
-        AND c.kind = 'channel'
-        AND ${channelKindOf(sql`c`)} = 'public_channel'
+        AND ${conversationSeenBy({ ...window.viewer, userId: null, presentIn: [] }, sql`c`)}
         ${window.agentId === null ? sql`` : sql`AND ct.agent_id = ${window.agentId}::uuid`}
         ${window.everyAgent ? sql`` : sql`AND ${administersAsLiveMember(db, window.workspaceId, window.userId, sql`ct.agent_id`)}`}
       ORDER BY ct.ended_at DESC, ct.id::text COLLATE "C" DESC

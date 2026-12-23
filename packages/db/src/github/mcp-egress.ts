@@ -263,6 +263,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           agentId: session.agentId,
         }),
         requesterRefusal: attemptRequesterRefusal(asked, { connecting: false }),
+        turnId,
       };
     },
 
@@ -324,8 +325,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
     },
 
     async recordRequesterRefusal(input) {
-      const { sessionId, attemptId, tool, reason } = input;
-      const turnId = await runningTurnId(db, { sessionId, attemptId });
+      const { sessionId, attemptId, tool, reason, turnId } = input;
       await recordMcpRefusal(db, {
         id: uuidV5(
           JSON.stringify([attemptId, GITHUB_MCP_SERVER, tool, reason, turnId]),
@@ -338,9 +338,17 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         actor: input.actor,
         result: {
           attempt_id: attemptId,
+          agent_id: input.agentId,
           server_id: GITHUB_MCP_SERVER,
           tool,
           reason,
+          ...(turnId === null
+            ? {}
+            : await routineOfTurn(db, {
+                sessionId,
+                agentId: input.agentId,
+                turn: { sequence: Number(turnId) },
+              })),
         },
         message: input.message,
       });

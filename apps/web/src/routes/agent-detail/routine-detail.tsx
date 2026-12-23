@@ -16,7 +16,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
-import { agentQuery } from "@werft-ai/core";
+import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -50,6 +50,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -575,19 +576,22 @@ function OpenProposals({
   const pages = useInfiniteQuery({
     // Under the agent's, so a [Start] anywhere on it reads these again.
     queryKey: [...proposalsKey(client, agentId), routineId],
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/task-proposals", {
-          params: {
-            query: {
-              routine_id: routineId,
-              ...(pageParam ? { cursor: pageParam } : {}),
+    queryFn: async ({ pageParam }) =>
+      shownOnly(
+        await unwrap(
+          client.GET("/v1/task-proposals", {
+            params: {
+              query: {
+                routine_id: routineId,
+                ...(pageParam ? { cursor: pageParam } : {}),
+              },
             },
-          },
-        }),
+          }),
+        ),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: readOnceMore(),
     retry: false,
   });
   const [pressed, setPressed] = useState<readonly OpenProposal[]>([]);
@@ -673,11 +677,7 @@ function ProposalRow({
       <RowLines>
         <span className="flex min-w-0 items-start gap-2 font-medium">
           <Badge>{t("agent.routines.proposals.kind")}</Badge>
-          <span className="min-w-0 wrap-anywhere">
-            {proposal.withheld
-              ? t("agent.conversations.withheld")
-              : proposal.title}
-          </span>
+          <span className="min-w-0 wrap-anywhere">{proposal.title}</span>
         </span>
         <Text variant="meta">
           <TableTime value={proposal.opened_at} locale={locale} /> ·{" "}
@@ -694,14 +694,12 @@ function ProposalRow({
         </p>
       ) : null}
       <div className="flex flex-wrap items-start gap-2">
-        {proposal.withheld ? null : (
-          <ProposalStart
-            agentId={agentId}
-            proposalId={proposal.id}
-            open={open}
-            onPressed={onPressed}
-          />
-        )}
+        <ProposalStart
+          agentId={agentId}
+          proposalId={proposal.id}
+          open={open}
+          onPressed={onPressed}
+        />
         {open ? (
           <Button
             type="button"

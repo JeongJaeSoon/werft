@@ -42,7 +42,6 @@ function turnRow(
 ): StoredConversationTurnDetail & { sessionIds: string[] } {
   return {
     conversationId: CONVERSATION,
-    closed: true,
     item: {
       id: conversationTurnIdSchema.parse(randomUUID()),
       started_at: "2026-12-07T05:00:00.000Z",
@@ -181,7 +180,7 @@ function world(slackTextHidden = false, recordFails = false, ownThreads = 0) {
   const read = (
     id: string,
     role: WorkspaceRole,
-    reason: Partial<typeof REASON> = REASON,
+    reason: Partial<typeof REASON> & { cursor?: string } = REASON,
   ) =>
     service.auditReadConversation(
       callerFor(
@@ -281,6 +280,17 @@ describe("the primary owner's audit read of a conversation", () => {
     expect([reads, slackReads]).toEqual([[], []]);
   });
 
+  test("a later page is judged and recorded again", async () => {
+    const { read, reads, recorded } = world();
+    const later = { ...REASON, cursor: "next" };
+    await expect(read(PERSON, "member", later)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(reads).toEqual([]);
+    await read(OWNER, "admin", later);
+    expect(recorded.map((row) => row.outcome)).toEqual(["deny", "allow"]);
+  });
+
   test("a refused audit read reads nothing, Slack's included", async () => {
     const { read, reads, slackReads, recorded } = world();
     const refused = [
@@ -288,6 +298,14 @@ describe("the primary owner's audit read of a conversation", () => {
       () => read(PERSON, "member"),
       ...Object.keys(REASON).map(
         (left) => () => read(OWNER, "admin", { ...REASON, [left]: undefined }),
+      ),
+      // Zero-width, direction and line characters show nothing.
+      ...["justification", "justification_reference"].map(
+        (field) => () =>
+          read(OWNER, "admin", {
+            ...REASON,
+            [field]: "\u200b\u2060\u00ad\u202e\n",
+          }),
       ),
     ];
     for (const attempt of refused) {

@@ -3680,8 +3680,22 @@
     {
       "idx": 700,
       "version": "7",
-      "when": 1798043551441,
-      "tag": "0700_attempt_stop_asked_turn",
+      "when": 1798035905892,
+      "tag": "0700_restored_deletions",
+      "breakpoints": true
+    },
+    {
+      "idx": 701,
+      "version": "7",
+      "when": 1798050683450,
+      "tag": "0701_user_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 702,
+      "version": "7",
+      "when": 1798063250767,
+      "tag": "0702_attempt_stop_asked_turn",
       "breakpoints": true
     }
   ]

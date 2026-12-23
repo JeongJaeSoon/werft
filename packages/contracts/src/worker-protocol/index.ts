@@ -733,10 +733,9 @@ export const nextInputResponseSchema = z.object({
       input_id: z.string().min(1),
       message: z.string().min(1),
       delivery_started_at: timestampSchema,
-      // The co-author this turn's commits name: the turn's requester, not the
-      // session's starter. Absent from a control host that predates it (the
-      // claim's value stands); null when the requester has no linked GitHub
-      // account or there is no requester.
+      // The co-author of this turn's commits: its requester, not the session's
+      // starter. Absent from an older control host (the claim's value stands);
+      // null with no requester, or one with no linked GitHub account.
       co_author: z
         .object({ name: trailerValueSchema, email: trailerValueSchema })
         .strict()
@@ -780,6 +779,7 @@ export const nextInputResponseSchema = z.object({
     .nullable(),
   lease_expires_at: timestampSchema,
   ...nextInputStops,
+  start_commands: z.array(z.string()).optional(), // `start` lines a resume runs
 });
 
 // The worker's view of its transcript mirror, reported with each heartbeat.

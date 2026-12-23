@@ -22,6 +22,7 @@ import type {
 } from "./ports/conversation-access.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
 import type { PermissionReader } from "./ports/permission-store.ts";
+import { AuthorizationUndecidedError } from "./service-errors.ts";
 
 // One row per permission: conversation.view, conversation.post,
 // session.submit (unchanged, see policy-shares.test.ts), task.spawn,
@@ -109,6 +110,24 @@ function access(overrides: Partial<ConversationAccess> = {}) {
     async placeOf(_workspaceId, id) {
       reads.push("place");
       return PLACES[id] ?? null;
+    },
+    async privatePlaces(_workspaceId, agentIds) {
+      return Object.entries(PLACES).flatMap(([conversationId, place]) =>
+        place.kind === "channel" &&
+        place.private &&
+        agentIds.includes(place.agentId)
+          ? [
+              {
+                conversationId,
+                agentId: place.agentId,
+                channelId: place.channelId,
+              },
+            ]
+          : [],
+      );
+    },
+    async publicPlaces() {
+      throw new Error("only a guest's public channels are asked about");
     },
     async slackLinked(_workspaceId, _agentId, userId) {
       reads.push("link");
@@ -328,6 +347,122 @@ describe("conversation.view", () => {
 
   test("a conversation that is not there is not found", async () => {
     await table("conversation.view", [["member", MISSING, "not_found"]]);
+  });
+});
+
+describe("the viewer of a read across conversations", () => {
+  const seenBy = (
+    subject: AuthorizationSubject,
+    options: {
+      answer?: "pending" | "unconfirmed";
+      storageUnavailable?: boolean;
+      ownerScope?: string;
+      identity?: IdentityReader;
+    } = {},
+  ) =>
+    createAuthorizationPolicy({
+      identity: options.identity ?? plain,
+      logger: {
+        warn: (message) => {
+          throw new Error(message);
+        },
+      },
+      agents,
+      conversations: access(
+        options.storageUnavailable
+          ? { privatePlaces: () => Promise.reject(new Error("store down")) }
+          : {},
+      ).port,
+      channelMembers: {
+        isMember: async () => {
+          throw new Error("a list never asks Slack while it is waited for");
+        },
+        membership: async () => "unconfirmed",
+        // The one list both of the decision's questions come from.
+        cachedMembership: async ({ userId }) =>
+          LINKED.has(userId) && IN_PRIVATE.has(userId)
+            ? (options.answer ?? "member")
+            : "not_member",
+        answerMembership: async () => "unconfirmed",
+      },
+      storageUnavailable: () => options.storageUnavailable === true,
+    }).conversationViewerOf(subject, options.ownerScope ?? WORKSPACE, [
+      AGENT,
+      PRIVATE_AGENT,
+    ]);
+  const NOBODY = { userId: null, agentIds: [], presentIn: [] };
+
+  test("gives each person just the conversations conversation.view does", async () => {
+    for (const who of Object.keys(USERS) as Who[]) {
+      const viewer = await seenBy(userSubject(who));
+      const listed: string[] = [];
+      const viewed: string[] = [];
+      for (const [id, place] of Object.entries(PLACES)) {
+        const seen =
+          place.kind === "dm"
+            ? place.personUserId === viewer.userId
+            : place.private
+              ? viewer.presentIn.includes(id)
+              : viewer.agentIds.includes(place.agentId);
+        if (seen) listed.push(id);
+        if ((await reason(who, "conversation.view", id)) === "ok") {
+          viewed.push(id);
+        }
+      }
+      expect({ who, listed }).toEqual({ who, listed: viewed });
+    }
+  });
+
+  test("a private channel whose members are not confirmed is left out, as one the person is not in is", async () => {
+    for (const answer of ["pending", "unconfirmed"] as const) {
+      expect(await seenBy(userSubject("member"), { answer })).toEqual({
+        userId: USERS.member,
+        agentIds: [AGENT],
+        presentIn: [],
+      });
+    }
+  });
+
+  test("a person who is disabled is given none, decided and not failed", async () => {
+    expect(
+      await seenBy(userSubject("member"), {
+        identity: { reread: async () => ({ status: "disabled" }) },
+      }),
+    ).toEqual(NOBODY);
+  });
+
+  test("a key, an agent, another workspace and a Slack event are given none", async () => {
+    expect(
+      await seenBy({
+        ...userSubject("member"),
+        agent: { agent_id: AGENT, release_id: "release-1" },
+      }),
+    ).toEqual(NOBODY);
+    const key: Principal = {
+      kind: "api_key",
+      id: USERS.owner,
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole("admin")],
+    };
+    expect(await seenBy({ principal: key, surface: { kind: "api" } })).toEqual(
+      NOBODY,
+    );
+    expect(
+      await seenBy(userSubject("member"), { ownerScope: PRIVATE_AGENT }),
+    ).toEqual(NOBODY);
+    expect(
+      await seenBy({
+        ...userSubject("member"),
+        surface: { kind: "slack", agent_id: AGENT },
+      }),
+    ).toEqual(NOBODY);
+  });
+
+  test("a store that cannot be read is an error, not an empty list", async () => {
+    await expect(
+      seenBy(userSubject("member"), { storageUnavailable: true }),
+    ).rejects.toBeInstanceOf(AuthorizationUndecidedError);
   });
 });
 

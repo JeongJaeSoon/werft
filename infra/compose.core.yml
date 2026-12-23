@@ -259,6 +259,12 @@ services:
     # Every worker's only way out: one that dies comes back as the same
     # container, still on the worker networks it was on.
     restart: unless-stopped
+    # A stopping proxy lets the calls under way finish. Here it is the only
+    # one, so nothing answers until it has gone: a worker that cannot
+    # heartbeat for about 20s loses its turn, so it waits 3s and no longer.
+    command: ["bun", "run", "src/main.ts", "--drain-seconds", "3"]
+    # The wait and, with an API that does not answer, up to 12s of reports.
+    stop_grace_period: 20s
     # The proxy solves its request body rooms from this memory at start
     # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
     # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB).
@@ -835,6 +841,12 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      # In a restored database the API deletes again what was deleted since
+      # the backup, before it answers ready: unsent messages of it too. Not
+      # required, as the slack profile alone has no api.
+      api:
+        condition: service_healthy
+        required: false
 
 networks:
   # Worker networks are not declared here: the scheduler creates one per

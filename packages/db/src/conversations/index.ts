@@ -36,6 +36,7 @@ export {
   conversationKindOf,
   createPostgresConversationStore,
   markConversationRecordsDeleted,
+  markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
 export {
@@ -102,6 +103,7 @@ export {
   lockBindingAgents,
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
+export { offered } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";

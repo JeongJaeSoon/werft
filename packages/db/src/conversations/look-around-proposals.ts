@@ -369,6 +369,10 @@ export const lookAroundPlace = sql`(
     AND c.team_id = i.team_id AND c.channel_id = r.channel_id
   WHERE rr.id = p.routine_run_id)`;
 
+/** What the channel reads of a look-around's draft: never how its task ends. */
+export const offered = (draft: ConversationTaskDraft) =>
+  draft.offer ?? draft.goal;
+
 /**
  * A look-around proposal as a press of its card's [Start] reads it. Null
  * where `lookAroundPlace` has no row.
@@ -431,6 +435,7 @@ export async function lookAroundStartable(
       withdrawnReason: row.withdrawn_reason,
     },
     draft: row.draft,
+    offered: offered(row.draft),
     state: row.state,
     startedByUserId: row.started_by_user_id,
     startedSessionId: row.started_session_id,

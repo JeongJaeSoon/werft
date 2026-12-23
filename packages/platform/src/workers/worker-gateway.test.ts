@@ -561,6 +561,33 @@ describe("WorkerGateway", () => {
     expect(slept).toEqual([]);
   });
 
+  test("nextInput tells the start lines of the session's repositories", async () => {
+    const tell = async (starts: string[]) => {
+      const instance = createWorkerGateway({
+        work: work({
+          startCommands: async () => starts,
+          async nextInputAtomic(input) {
+            return {
+              outcome: "ok",
+              input: null,
+              leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+            };
+          },
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+      return instance.nextInput(principal, { ...scope });
+    };
+
+    expect((await tell(["bun dev"])).start_commands).toEqual(["bun dev"]);
+    expect(await tell([])).not.toHaveProperty("start_commands");
+  });
+
   test("nextInput stops waiting once stopWaiting aborts and answers with no input", async () => {
     const stop = new AbortController();
     let calls = 0;
