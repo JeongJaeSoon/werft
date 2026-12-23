@@ -15,7 +15,9 @@ export type EgressDestinationRecord = {
   agentId: string | null;
   host: string;
   port: number;
-  network: EgressDestinationNetwork;
+  kind: "allow" | "block";
+  /** Null for a block. */
+  network: EgressDestinationNetwork | null;
   source: EgressDestinationSource;
   /** Null: every method. */
   methods: EgressEntryMethod[] | null;
@@ -53,7 +55,9 @@ export type EgressDestinationStore = {
       agentId: string | null;
       host: string;
       port: number;
-      network: EgressDestinationNetwork;
+      /** Left out: an allow. A block has no network, method or path. */
+      kind?: "block";
+      network: EgressDestinationNetwork | null;
       /** Left out: every method and every path. */
       methods?: EgressEntryMethod[] | null;
       pathPatterns?: string[];
@@ -68,6 +72,16 @@ export type EgressDestinationStore = {
     /** A package download host saved since the address was judged. */
     | { outcome: "packages_redirect_host" }
   >;
+  /**
+   * Whether a block shuts host:port for the whole workspace or, when one is
+   * named, for that agent: its own block or a wildcard's above it.
+   */
+  blocked(
+    workspaceId: string,
+    agentId: string | null,
+    host: string,
+    port: number,
+  ): Promise<boolean>;
   remove(
     input: EgressDestinationChange & { id: EgressDestinationId },
   ): Promise<{ outcome: "removed" | "not_found" | "actor_inactive" }>;

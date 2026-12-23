@@ -18,8 +18,8 @@ export type EgressForwardFinding =
   | { outcome: "invalid_token" }
   /** The attempt ended, lost its lease, or no longer holds its session. */
   | { outcome: "stale" }
-  /** No row for the session's agent or its workspace. */
-  | { outcome: "unlisted" }
+  /** No allow for the session's agent or its workspace, or `blocked`: an admin's block row shuts it. */
+  | { outcome: "unlisted"; blocked?: true }
   | {
       outcome: "listed";
       workspaceId: string;

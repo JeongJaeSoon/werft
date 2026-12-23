@@ -88,6 +88,12 @@ const REFUSALS = {
       "not_denied",
       "This agent has no recorded refusal of this address. Once the agent is refused it again, its admins can ask for it",
     ),
+  address_blocked: () =>
+    refused(
+      "REVISION_CONFLICT",
+      "address_blocked",
+      "A block row shuts this address, and a block wins over every allow. A workspace admin removes the block first",
+    ),
   requesters_archived: () =>
     refused(
       "REVISION_CONFLICT",

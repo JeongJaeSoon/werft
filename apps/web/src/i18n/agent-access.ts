@@ -13,10 +13,10 @@ export const agentAccessKo = {
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
   "agentEgress.private": "사설 주소",
-  "agentEgress.denied.title": "막힌 주소",
+  "agentEgress.denied.title": "막힌 기록",
   "agentEgress.denied.description":
     "허용 주소에 없거나 허용한 메서드·경로 밖이라 이 에이전트의 세션에서 막힌 주소입니다. turn 수는 기록된 막힌 turn 수입니다. 같은 실행 시도에서 같은 주소가 5초 안에 다시 막히면 한 번만 기록됩니다. 주소와 포트, 막힌 까닭, 풀어 본 요청의 메서드만 남고 경로는 남지 않습니다. 필요한 주소는 워크스페이스 관리자에게 허용을 요청할 수 있습니다.",
-  "agentEgress.denied.empty": "막힌 주소가 없습니다.",
+  "agentEgress.denied.empty": "막힌 기록이 없습니다.",
   "agentEgress.denied.summary":
     "turn {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
   "agentEgress.state.open": "요청함",
@@ -72,10 +72,10 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
   "agentEgress.private": "Private address",
-  "agentEgress.denied.title": "Refused addresses",
+  "agentEgress.denied.title": "Refusal log",
   "agentEgress.denied.description":
     "Addresses this agent's sessions were refused because they are not allowed or the request was outside the allowed methods and paths. The turn count is the number of recorded turns. When the same attempt is refused the same address again within 5 seconds, it is recorded once. Only the host and port, why it was refused and the method of a request that was read are kept, never the path. You can ask the workspace admins to allow an address the agent needs.",
-  "agentEgress.denied.empty": "No address was refused.",
+  "agentEgress.denied.empty": "No refusal is recorded.",
   "agentEgress.denied.summary":
     "Refused in {count} turns · first {first} · last {last}",
   "agentEgress.state.open": "Requested",
@@ -132,10 +132,10 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.scope.workspace": "ワークスペース全体",
   "agentEgress.scope.agent": "このエージェントのみ",
   "agentEgress.private": "プライベートアドレス",
-  "agentEgress.denied.title": "拒否されたアドレス",
+  "agentEgress.denied.title": "拒否の記録",
   "agentEgress.denied.description":
     "許可されていない、または許可したメソッド・パスの外にあるため、このエージェントのセッションで拒否されたアドレスです。ターン数は記録されたターンの数です。同じ実行の試行で同じアドレスが 5 秒以内にもう一度拒否された場合、記録は 1 回だけです。残るのはホストとポート、拒否の理由、検査したリクエストのメソッドだけでパスは残りません。必要なアドレスは、ワークスペースの管理者に許可を申請できます。",
-  "agentEgress.denied.empty": "拒否されたアドレスはありません。",
+  "agentEgress.denied.empty": "拒否の記録はありません。",
   "agentEgress.denied.summary":
     "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
   "agentEgress.state.open": "申請済み",

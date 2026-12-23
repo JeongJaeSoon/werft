@@ -7,11 +7,12 @@ import type {
 import {
   type EgressDestinationRecord,
   type EgressDestinationStore,
+  egressHostsOpening,
   MANAGEMENT_ROLES,
   type Principal,
   redirectHostOverlaps,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lockedRole, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
@@ -110,8 +111,8 @@ const rowColumns = {
   agentId: egressBundlePlaces.agentId,
   host: egressBundleEntries.host,
   port: egressBundleEntries.port,
-  // Every row read here is an allow, which the check gives a network.
-  network: sql<"public" | "private">`${egressBundleEntries.network}`,
+  kind: egressBundleEntries.kind,
+  network: egressBundleEntries.network,
   source: egressBundleEntries.source,
   methods: egressBundleEntries.methods,
   pathPatterns: egressBundleEntries.pathPatterns,
@@ -151,7 +152,8 @@ type Row = {
   agentId: string | null;
   host: string;
   port: number;
-  network: "public" | "private";
+  kind: "allow" | "block";
+  network: "public" | "private" | null;
   source: "console" | "env_import";
   methods: EgressEntryMethod[] | null;
   pathPatterns: string[];
@@ -166,6 +168,7 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
   agentId: row.agentId,
   host: row.host,
   port: row.port,
+  kind: row.kind,
   network: row.network,
   source: row.source,
   methods: row.methods,
@@ -181,9 +184,17 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
 const receiptResult = (
   row: Pick<
     Row,
-    "id" | "host" | "port" | "agentId" | "network" | "methods" | "pathPatterns"
+    | "id"
+    | "host"
+    | "port"
+    | "agentId"
+    | "kind"
+    | "network"
+    | "methods"
+    | "pathPatterns"
   >,
 ) => ({
+  ...(row.kind === "block" ? { kind: row.kind } : {}),
   destination_id: row.id,
   host: row.host,
   port: row.port,
@@ -285,6 +296,34 @@ export async function savedRedirectHosts(tx: Database): Promise<string[]> {
   return Array.isArray(row?.value) ? (row.value as string[]) : [];
 }
 
+/** `EgressDestinationStore.blocked`, on `db` or inside a caller's transaction. */
+export async function egressBlocked(
+  db: Database,
+  workspaceId: string,
+  agentId: string | null,
+  host: string,
+  port: number,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: egressBundleEntries.id })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
+        eq(egressBundleEntries.kind, "block"),
+        inArray(egressBundleEntries.host, egressHostsOpening(host)),
+        eq(egressBundleEntries.port, port),
+        placedFor(agentId?.toLowerCase() ?? null),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /**
  * The store's `add`, on `db` or inside a caller's transaction, so a caller
  * can close what asked for the address in the same commit. Its work runs in
@@ -313,7 +352,10 @@ export async function addEgressDestination(
       ) {
         return { outcome: "agent_not_found" as const };
       }
+      const kind = input.kind ?? "allow";
+      // A block shuts the address, so it never clashes with a download host.
       if (
+        kind === "allow" &&
         redirectHostOverlaps(await savedRedirectHosts(tx), [input]).length > 0
       ) {
         return { outcome: "packages_redirect_host" as const };
@@ -328,6 +370,7 @@ export async function addEgressDestination(
           workspaceId: ws,
           host: input.host,
           port: input.port,
+          kind,
           network: input.network,
           methods,
           pathPatterns,
@@ -338,7 +381,7 @@ export async function addEgressDestination(
       const [row] = await placedRows(tx).where(
         and(
           eq(egressBundleEntries.bundleId, bundleId),
-          anyAllow,
+          eq(egressBundleEntries.kind, kind),
           eq(egressBundleEntries.host, input.host),
           eq(egressBundleEntries.port, input.port),
           methods === null
@@ -372,12 +415,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
   const store: EgressDestinationStore = {
     async list(workspaceId) {
       const rows = await placedRows(db)
-        .where(
-          and(
-            eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
-            anyAllow,
-          ),
-        )
+        .where(eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()))
         // The whole workspace's first, then by agent, host and port.
         .orderBy(...rowOrder);
       return rows.map(recordOf);
@@ -388,18 +426,15 @@ export function createPostgresEgressDestinationStore(db: Database) {
       const agent = agentId.toLowerCase();
       if (!(await unarchivedAgents(db, ws, [agent])).has(agent)) return null;
       const rows = await placedRows(db)
-        .where(
-          and(
-            eq(egressBundleEntries.workspaceId, ws),
-            anyAllow,
-            placedFor(agent),
-          ),
-        )
+        .where(and(eq(egressBundleEntries.workspaceId, ws), placedFor(agent)))
         .orderBy(...rowOrder);
       return rows.map(recordOf);
     },
 
     add: (input) => addEgressDestination(db, input),
+
+    blocked: (workspaceId, agentId, host, port) =>
+      egressBlocked(db, workspaceId, agentId, host, port),
 
     remove(input) {
       const ws = input.workspaceId.toLowerCase();
@@ -412,7 +447,6 @@ export function createPostgresEgressDestinationStore(db: Database) {
             and(
               eq(egressBundleEntries.workspaceId, ws),
               eq(egressBundleEntries.id, input.id),
-              anyAllow,
             ),
           )
           .for("update", { of: egressBundleEntries });

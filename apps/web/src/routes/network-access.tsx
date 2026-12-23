@@ -21,11 +21,15 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
   formatTimestamp,
   Input,
   NativeSelect,
   NativeSelectOption,
   Page,
+  RadioGroup,
+  RadioGroupItem,
   RowAction,
   RowLines,
   RowList,
@@ -38,7 +42,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -57,6 +61,7 @@ import {
 import { AddressRequests } from "./network-access-requests.tsx";
 import {
   DenialLines,
+  blockedOver,
   IpNarrowedWarning,
   NEW_ENTRY_RULES,
   narrowsNothing,
@@ -98,6 +103,7 @@ type AddBody = {
   readonly host: string;
   readonly port: number;
   readonly agent_id?: string;
+  readonly kind?: "block";
   readonly acknowledge_private?: true;
   readonly methods?: EgressEntryMethod[];
   readonly path_patterns?: string[];
@@ -216,6 +222,7 @@ function NetworkAccess() {
         <TabsContent value="allowed">
           <div className="flex flex-col gap-[var(--werft-space-block)]">
             <Text variant="sub">{t("networkAccess.otherPaths")}</Text>
+            <Text variant="sub">{t("networkAccess.block.scope")}</Text>
             <OutcomeLine outcome={outcome} live />
             <WorkspacePublicWebRead onOutcome={setOutcome} />
             <PendingRows
@@ -269,6 +276,10 @@ function NetworkAccess() {
                               destination.agent_id)
                         }
                         unnarrowed={narrowsNothing(destination, items, false)}
+                        overridden={
+                          destination.kind !== "block" &&
+                          blockedOver(destination, items)
+                        }
                         onOutcome={setOutcome}
                       />
                     ))}
@@ -305,12 +316,15 @@ function DestinationRow({
   destination,
   agentName,
   unnarrowed,
+  overridden,
   onOutcome,
 }: {
   readonly destination: EgressDestination;
   /** Null: the whole workspace. */
   readonly agentName: string | null;
   readonly unnarrowed: boolean;
+  /** An allow row a block shuts. */
+  readonly overridden: boolean;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t, locale } = useI18n();
@@ -349,6 +363,12 @@ function DestinationRow({
               ? t("networkAccess.scope.workspace")
               : t("networkAccess.scope.agent", { name: agentName })}
           </Badge>
+          {destination.kind === "block" ? (
+            <Badge variant="red">{t("networkAccess.block.badge")}</Badge>
+          ) : null}
+          {overridden ? (
+            <Badge variant="amber">{t("networkAccess.block.overrides")}</Badge>
+          ) : null}
           {destination.network === "private" ? (
             <Badge variant="amber">{t("networkAccess.private")}</Badge>
           ) : null}
@@ -364,10 +384,16 @@ function DestinationRow({
             at: formatTimestamp(destination.created_at, locale),
           })}
         </Text>
-        <RulesLine row={destination} unnarrowed={unnarrowed} />
+        {destination.kind === "block" ? null : (
+          <RulesLine row={destination} unnarrowed={unnarrowed} />
+        )}
         {destination.notice === "credential_route" ? (
           <Text as="span" variant="meta">
-            {t("networkAccess.notice.credentialRoute")}
+            {t(
+              destination.kind === "block"
+                ? "networkAccess.block.credentialRoute"
+                : "networkAccess.notice.credentialRoute",
+            )}
           </Text>
         ) : null}
       </RowLines>
@@ -488,6 +514,8 @@ function AddDestination({
   const [error, setError] = useState<string | null>(null);
   const [host, setHost] = useState("");
   const [port, setPort] = useState(String(DEFAULT_PORT));
+  const [block, setBlock] = useState(false);
+  const kindId = useId();
   const [rules, setRules] = useState(NEW_ENTRY_RULES);
   const [noMethod, setNoMethod] = useState(false);
   // The body the server last answered as private; sent again only once the
@@ -503,9 +531,15 @@ function AddDestination({
       onDone: (answer) => {
         setPrivateAsk(null);
         onOpenChange(false);
+        const address = addressOf(answer);
         onOutcome({
           kind: "notice",
-          text: t("networkAccess.added", { address: addressOf(answer) }),
+          text:
+            answer.kind !== "block"
+              ? t("networkAccess.added", { address })
+              : answer.notice === "credential_route"
+                ? `${t("networkAccess.block.added", { address })} ${t("networkAccess.block.credentialRoute")}`
+                : t("networkAccess.block.added", { address }),
         });
       },
       onRefused: (text, refusal) => {
@@ -536,6 +570,7 @@ function AddDestination({
           setHost("");
           setPort(String(DEFAULT_PORT));
           setRules(NEW_ENTRY_RULES);
+          setBlock(false);
         }
         onOpenChange(next);
       }}
@@ -548,7 +583,7 @@ function AddDestination({
       pendingLabel={t("networkAccess.form.pending")}
       onSubmit={(form) => {
         setError(null);
-        const narrowed = rulesBody(rules);
+        const narrowed = block ? {} : rulesBody(rules);
         setNoMethod(narrowed === null);
         if (narrowed === null) return;
         const agentId = String(form.get("agent_id") ?? "");
@@ -556,10 +591,30 @@ function AddDestination({
           host: String(form.get("host") ?? "").trim(),
           port: portNumber,
           ...(agentId === "" ? {} : { agent_id: agentId }),
+          ...(block ? { kind: "block" as const } : {}),
           ...narrowed,
         });
       }}
     >
+      <FieldSet>
+        <FieldLegend id={kindId} variant="label">
+          {t("networkAccess.block.kind")}
+        </FieldLegend>
+        <RadioGroup
+          aria-labelledby={kindId}
+          value={block ? "block" : "allow"}
+          onValueChange={(value) => setBlock(value === "block")}
+        >
+          {(["allow", "block"] as const).map((kind) => (
+            <Field key={kind} orientation="horizontal">
+              <RadioGroupItem value={kind} />
+              <FieldLabel className="font-normal">
+                {t(`networkAccess.block.kind.${kind}`)}
+              </FieldLabel>
+            </Field>
+          ))}
+        </RadioGroup>
+      </FieldSet>
       <Field>
         <FieldLabel>{t("networkAccess.form.host")}</FieldLabel>
         <Input
@@ -587,7 +642,7 @@ function AddDestination({
         />
         <FieldDescription>{t("networkAccess.form.portHint")}</FieldDescription>
       </Field>
-      {PLAINTEXT_PORTS.has(portNumber) ? (
+      {!block && PLAINTEXT_PORTS.has(portNumber) ? (
         <Alert variant="amber">
           <AlertDescription>{t("networkAccess.plaintext")}</AlertDescription>
         </Alert>
@@ -605,16 +660,20 @@ function AddDestination({
           ))}
         </NativeSelect>
       </Field>
-      <RulesFields
-        draft={rules}
-        onChange={(draft) => {
-          setNoMethod(false);
-          setRules(draft);
-        }}
-        paths
-        invalid={noMethod}
-      />
-      <IpNarrowedWarning host={host} draft={rules} />
+      {block ? null : (
+        <>
+          <RulesFields
+            draft={rules}
+            onChange={(draft) => {
+              setNoMethod(false);
+              setRules(draft);
+            }}
+            paths
+            invalid={noMethod}
+          />
+          <IpNarrowedWarning host={host} draft={rules} />
+        </>
+      )}
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

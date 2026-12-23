@@ -23,6 +23,7 @@ import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
 import {
+  blockedOver,
   DenialLines,
   narrowsNothing,
   RulesLine,
@@ -116,14 +117,25 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                         : "agentEgress.scope.agent",
                     )}
                   </Badge>
+                  {row.kind === "block" ? (
+                    <Badge variant="red">
+                      {t("networkAccess.block.badge")}
+                    </Badge>
+                  ) : blockedOver(row, items) ? (
+                    <Badge variant="amber">
+                      {t("networkAccess.block.overrides")}
+                    </Badge>
+                  ) : null}
                   {row.network === "private" ? (
                     <Badge variant="amber">{t("agentEgress.private")}</Badge>
                   ) : null}
                 </div>
-                <RulesLine
-                  row={row}
-                  unnarrowed={narrowsNothing(row, items, true)}
-                />
+                {row.kind === "block" ? null : (
+                  <RulesLine
+                    row={row}
+                    unnarrowed={narrowsNothing(row, items, true)}
+                  />
+                )}
               </RowLines>
             </RowListItem>
           ))}
@@ -202,7 +214,13 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                 <DenialLines line={line} />
               </RowLines>
               {/* Allowing the model's host opens no web search. */}
-              {onlyWebSearch(line.reasons) ? null : (
+              {onlyWebSearch(line.reasons) ? null : line.reasons?.includes(
+                  "blocked",
+                ) ? (
+                <Text as="span" variant="meta">
+                  {t("networkAccess.block.noRequest")}
+                </Text>
+              ) : (
                 <AskToAllow
                   agentId={agentId}
                   host={line.host}
