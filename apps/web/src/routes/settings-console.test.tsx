@@ -1334,7 +1334,8 @@ describe("모델 연결", () => {
       expect(said).toContain(
         "프로바이더가 console-key 연결의 키를 거절하고 있습니다.",
       );
-      expect(said).toContain("처음 거절된 때는 3시간 전");
+      expect(said).toContain("둘러보기, 루틴, 성과 판정)을 멈췄습니다");
+      expect(said).toMatch(/3시간 전.*부터 거절되고 있습니다\./);
       expect(said).not.toContain("claude-sonnet-5");
       await user.click(retry);
       await screen.findByText(
@@ -1356,7 +1357,8 @@ describe("모델 연결", () => {
       expect(said).toContain(
         "프로바이더가 console-key 연결에서 이 모델을 거절하고 있습니다: claude-haiku-5, claude-sonnet-5",
       );
-      expect(said).toContain("처음 거절된 때는 3시간 전");
+      expect(said).toContain("이 모델을 쓰는 것만 멈췄습니다");
+      expect(said).toMatch(/3시간 전.*부터 거절되고 있습니다\./);
     });
 
     test("a disabled connection, one with none and one an older server says nothing of show no line", async () => {

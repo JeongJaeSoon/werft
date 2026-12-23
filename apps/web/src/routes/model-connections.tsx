@@ -289,7 +289,9 @@ function ConnectionRefusals({
           {withNodes((vars) => t("settings.connections.refused.since", vars), {
             since: <RelativeTime value={since} locale={locale} />,
           })}{" "}
-          {t("settings.connections.refused.stopped")}
+          {key === undefined
+            ? t("settings.connections.refused.stoppedModels")
+            : t("settings.connections.refused.stopped")}
         </Text>
         <AlertActions>
           <Button

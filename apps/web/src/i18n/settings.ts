@@ -53,9 +53,11 @@ export const settingsKo = {
     "프로바이더가 {id} 연결의 키를 거절하고 있습니다.",
   "settings.connections.refused.models":
     "프로바이더가 {id} 연결에서 이 모델을 거절하고 있습니다: {models}",
-  "settings.connections.refused.since": "처음 거절된 때는 {since}입니다.",
+  "settings.connections.refused.since": "{since}부터 거절되고 있습니다.",
   "settings.connections.refused.stopped":
-    "에이전트가 스스로 하는 모델 호출(대화 요약, 끼어들기, 둘러보기, 루틴, 성과 판정)을 멈췄습니다. 사람이 부른 호출은 그대로 보냅니다. 키를 바꾸거나, 프로바이더 쪽에서 고친 뒤 다시 시도하세요.",
+    "에이전트가 스스로 하는 모델 호출(대화 요약, 끼어들기, 둘러보기, 루틴, 성과 판정)을 멈췄습니다. 사람이 부른 호출은 그대로 보냅니다. 새 키를 저장하면 바로 풀립니다. 키는 그대로 두고 프로바이더에서 고쳤다면 [다시 시도]를 누르세요.",
+  "settings.connections.refused.stoppedModels":
+    "에이전트가 스스로 하는 호출 가운데 이 모델을 쓰는 것만 멈췄습니다. 다른 모델은 그대로 씁니다. 프로바이더에서 이 키가 이 모델을 쓸 수 있는지 확인하고, 고친 뒤 [다시 시도]를 누르세요.",
   "settings.connections.refused.retryFor": "{id} 다시 시도",
   "settings.connections.refused.done":
     "{id}의 멈춤을 풀었습니다. 다음 호출이 또 거절되면 다시 멈춥니다.",
@@ -290,7 +292,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "The provider is refusing these models on connection {id}: {models}",
   "settings.connections.refused.since": "First refused {since}.",
   "settings.connections.refused.stopped":
-    "Model calls agents make on their own (conversation summaries, interjections, look-arounds, routines, achievement judgments) are stopped. Calls people ask for still go out. Replace the key, or fix it at the provider and then retry.",
+    "Model calls agents make on their own (conversation summaries, interjections, look-arounds, routines, achievement judgments) are stopped. Calls people ask for still go out. Saving a new key ends this at once. If you keep the key and fixed it at the provider, choose [Try again].",
+  "settings.connections.refused.stoppedModels":
+    "Only the calls agents make on their own with these models are stopped. Other models are used as before. Check at the provider whether this key may use these models, and once that is fixed, choose [Try again].",
   "settings.connections.refused.retryFor": "Retry {id}",
   "settings.connections.refused.done":
     "{id} is no longer stopped. If the next call is refused too, it stops again.",
@@ -525,9 +529,11 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "プロバイダーが接続 {id} のキーを拒否しています。",
   "settings.connections.refused.models":
     "プロバイダーが接続 {id} で次のモデルを拒否しています: {models}",
-  "settings.connections.refused.since": "最初に拒否されたのは{since}です。",
+  "settings.connections.refused.since": "{since}から拒否されています。",
   "settings.connections.refused.stopped":
-    "エージェントが自分から行うモデル呼び出し（会話の要約、会話への参加、見回り、ルーティン、成果の判定）を止めました。人が頼んだ呼び出しはそのまま送ります。キーを変更するか、プロバイダー側で直してから再試行してください。",
+    "エージェントが自分から行うモデル呼び出し（会話の要約、会話への参加、見回り、ルーティン、成果の判定）を止めました。人が頼んだ呼び出しはそのまま送ります。新しいキーを保存するとすぐに解除されます。キーはそのままでプロバイダー側で直した場合は、[再試行]を押してください。",
+  "settings.connections.refused.stoppedModels":
+    "エージェントが自分から行う呼び出しのうち、このモデルを使うものだけを止めました。ほかのモデルはそのまま使います。このキーでこのモデルを使えるかをプロバイダー側で確認し、直してから[再試行]を押してください。",
   "settings.connections.refused.retryFor": "{id} を再試行",
   "settings.connections.refused.done":
     "{id} の停止を解除しました。次の呼び出しも拒否されると、再び止まります。",
