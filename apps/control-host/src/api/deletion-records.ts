@@ -1,4 +1,8 @@
-import { applyDeletionRecords, type Database } from "@werft-ai/db";
+import {
+  applyDeletionRecords,
+  type Database,
+  deletionRecordNotWritten,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   DELETION_RECORDS_PREFIX,
@@ -8,9 +12,16 @@ import {
 } from "@werft-ai/platform";
 import type { CheckpointObjectStore } from "@werft-ai/runtime-core";
 import {
+  createCheckpointObjectStore,
+  createStorageS3Client,
   isObjectStoreRefusal,
   isObjectStoreUnreachable,
+  S3_REQUEST_BOUNDS,
 } from "@werft-ai/storage";
+import {
+  type CheckpointStorageEnvironment,
+  checkpointStorageConfigFromEnv,
+} from "./checkpoints.ts";
 import type { StartupWait } from "./startup-wait.ts";
 
 /**
@@ -47,17 +58,16 @@ export function deletionRecordStore(
           }),
         ]);
         if (stored.outcome !== "conflict") return "stored";
-        logger.warn(
-          "Another object is stored under a deletion record's key, so the deletion was refused",
-          { key },
-        );
+        logger.warn("Another object is stored under a deletion record's key", {
+          key,
+        });
         return "refused";
       } catch (error) {
         const refused = isObjectStoreRefusal(error);
         logger.warn(
           refused
-            ? "The object store refused a deletion record, so the deletion was refused"
-            : "It is not known whether the object store has a deletion record, so the deletion was not made; the next start makes it if the record is there",
+            ? "The object store refused a deletion record"
+            : "It is not known whether the object store has a deletion record",
           { key, ...(error instanceof Error ? { error } : {}) },
         );
         if (refused) return "refused";
@@ -78,6 +88,47 @@ export function deletionRecordStore(
 }
 
 /**
+ * Runs `work` with the deletion records of a job or a command, which are in
+ * the bucket the API writes to. Settings that name no bucket fail each write,
+ * and so the deletions alone: the job's other work goes on.
+ */
+export async function withDeletionRecords<T>(
+  environment: CheckpointStorageEnvironment,
+  logger: Pick<StructuredLogger, "warn">,
+  work: (records: DeletionRecords) => Promise<T>,
+): Promise<T> {
+  let config: ReturnType<typeof checkpointStorageConfigFromEnv>;
+  try {
+    config = checkpointStorageConfigFromEnv(environment);
+  } catch (error) {
+    const unusable = () => Promise.reject(error);
+    return work({ write: unusable, list: unusable, read: unusable });
+  }
+  if (config === "disabled") return work("disabled");
+  const client = createStorageS3Client(
+    { s3: config },
+    S3_REQUEST_BOUNDS,
+    (message, fields) => logger.warn(message, fields),
+  );
+  try {
+    return await work(
+      deletionRecordStore(
+        createCheckpointObjectStore({ bucket: config.bucket, client }),
+        logger,
+      ),
+    );
+  } finally {
+    client.destroy();
+  }
+}
+
+/** A purge's failure, as its job logs it. */
+export const purgeFailure = (purge: string, error: unknown) =>
+  deletionRecordNotWritten(error)
+    ? `${purge} stopped until its next run: a deletion record could not be written, so what is left stays past its day`
+    : `${purge} failed`;
+
+/**
  * The deletion records for this API, once every deletion they hold that the
  * database lacks is carried out again: a database restored from an older
  * backup has back what was deleted since. Runs before the API takes a
@@ -93,7 +144,7 @@ export async function deletionRecordsAtStart(deps: {
   const { db, logger, objects } = deps;
   if (objects === undefined) {
     logger.warn(
-      "The object store is disabled, so deletions of agent memory leave no record: restoring a backup brings back memory deleted after it",
+      "The object store is disabled, so deletions leave no record: restoring a backup brings back what was deleted after it",
       {},
     );
     return "disabled";
@@ -113,7 +164,7 @@ export async function deletionRecordsAtStart(deps: {
   );
   if (applied > 0) {
     logger.warn(
-      "Deletions of agent memory that this database did not have were carried out again, as after a restore from an older backup",
+      "Deletions that this database did not have were carried out again, as after a restore from an older backup",
       { records: applied },
     );
   }
