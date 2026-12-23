@@ -101,12 +101,7 @@ const installationTable = () =>
   screen.findByRole("table", {
     name: "GitHub App을 설치한 조직과 개인 계정",
   });
-const cellsOf = (row: HTMLElement) =>
-  Array.from(row.children).filter((cell) =>
-    ["columnheader", "cell", "rowheader"].includes(
-      cell.getAttribute("role") ?? "",
-    ),
-  );
+const cellsOf = (row: HTMLElement) => Array.from(row.children);
 
 /** Every link destination visible now, menus included only while open. */
 const hrefs = () =>
@@ -161,18 +156,17 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
   test("좁은 폭에서 접히는 칸의 내용은 이름 칸 안에 들어 있다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const table = await installationTable();
-    expect(table.getAttribute("data-narrow-at")).toBe("760");
     const [header, first] = within(table).getAllByRole("row") as HTMLElement[];
     const kept = (row: HTMLElement | undefined) =>
       cellsOf(row as HTMLElement).filter(
-        (cell) => !cell.hasAttribute("data-hide-narrow"),
+        (cell) => !cell.classList.contains("max-md:hidden"),
       );
     // Name, status, menu stay; the rest folds into the name.
     expect(kept(header)).toHaveLength(3);
     expect(kept(first)).toHaveLength(3);
     const name = within(first as HTMLElement).getByRole("rowheader");
     const moved = Array.from(
-      name.querySelectorAll("[class*='min-width:761px']"),
+      name.querySelectorAll("[class~='md:hidden']"),
       (line) => line.textContent,
     );
     expect(moved).toEqual([

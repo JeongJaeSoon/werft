@@ -757,16 +757,10 @@ describe("설정 › 감사 기록", () => {
       "요청",
     ]);
     const [, call, other] = within(grid).getAllByRole("row");
-    // What each cell shows, without the label a narrow card puts before it.
     const cells = (line: HTMLElement | undefined) =>
       within(line as HTMLElement)
         .getAllByRole("cell")
-        .map((cell) =>
-          [...cell.children]
-            .filter((part) => part.getAttribute("aria-hidden") !== "true")
-            .map((part) => part.textContent)
-            .join(""),
-        );
+        .map((cell) => cell.textContent);
     await waitFor(() => expect(cells(call)[1]).toBe("배포 지기"));
     expect(cells(call).slice(4, 7)).toEqual(["linear", "create_issue", "접수"]);
     expect(cells(other).slice(4, 6)).toEqual(["", ""]);
@@ -776,10 +770,7 @@ describe("설정 › 감사 기록", () => {
       within(line as HTMLElement)
         .getAllByRole("cell")
         .slice(4, 6)
-        .map(
-          (cell) =>
-            cell.querySelector("[aria-hidden=true]")?.textContent ?? null,
-        );
+        .map((cell) => cell.dataset.label ?? null);
     expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
     expect(cardLabels(other)).toEqual([null, null]);
   });

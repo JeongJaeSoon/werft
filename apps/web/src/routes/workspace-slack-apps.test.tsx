@@ -133,17 +133,14 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     ).toBe(`/agents/${AGENT_ID}?tab=slack`);
 
     // A narrow table drops the agent and time columns; the app cell says them.
-    expect(table.dataset.narrowAt).toBe("640");
     expect(
       within(table)
         .getAllByRole("columnheader")
-        .filter((head) => head.dataset.hideNarrow === "true")
+        .filter((head) => head.classList.contains("max-md:hidden"))
         .map((head) => head.textContent),
     ).toEqual(["에이전트", "갱신"]);
     const [appCell] = installed.getAllByRole("cell");
-    const narrow = [...(appCell?.querySelectorAll("span") ?? [])].find((line) =>
-      line.className.includes("[@container(max-width:640px)]:block"),
-    );
+    const narrow = appCell?.querySelector("[class~='md:hidden']");
     expect(narrow?.textContent).toStartWith("Release Notes · ");
     expect(narrow?.querySelector("time")?.getAttribute("datetime")).toBe(
       "2026-10-23T12:48:00.000Z",
