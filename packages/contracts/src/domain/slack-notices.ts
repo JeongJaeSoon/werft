@@ -257,6 +257,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // To whoever asked for an open task, once: its channel became shared.
+  taskChannelShared:
+    "이 채널을 다른 조직과 공유했거나 초대 중이에요. 이 작업은 공유 전에 읽은 내용을 알고 있어요. 그 내용 없이 하려면 새 작업으로 시작하세요.",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -615,6 +618,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
       "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
+    taskChannelShared:
+      "このチャンネルは他の組織と共有中、または招待中です。この作業は、共有前に読んだ内容を知っています。その内容なしで進めるには、新しい作業を始めてください。",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
@@ -924,6 +929,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
       "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
+    taskChannelShared:
+      "This channel is shared with another organization or has a pending invitation to one. This task still knows what it read before that. To go on without it, start a new task.",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:

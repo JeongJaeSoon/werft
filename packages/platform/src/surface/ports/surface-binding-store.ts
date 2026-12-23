@@ -489,7 +489,8 @@ export interface SurfaceBindingStore {
    * share at an equal time passes, so a retried channel_shared runs again; an
    * unshare at an equal time does not undo a share. Shared, the channel's
    * held posts are removed in the same transaction, and no post of it is held
-   * until an answer says otherwise. What the binding holds then: this answer,
+   * until an answer says otherwise; newly so, whoever asked for each task open
+   * there is told, once a task. What the binding holds then: this answer,
    * or a newer one it kept; null with no live binding.
    */
   recordExternalShared(

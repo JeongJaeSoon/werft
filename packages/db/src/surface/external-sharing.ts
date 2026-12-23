@@ -7,6 +7,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
+import { enqueueSharedChannelNotices } from "./shared-channel-notices.ts";
 
 /** What was heard of who shares a channel, on its live Slack binding. */
 export function externalSharingRecords(db: Database): SurfaceExternalShares {
@@ -22,6 +23,11 @@ export function externalSharingRecords(db: Database): SurfaceExternalShares {
       if (!UUID.test(agentId)) return null;
       return db.transaction(async (tx) => {
         if (shared) await lockAgentsForTally(tx, sql`${agentId}::uuid`);
+        const [before] = await tx
+          .select({ shared: surfaceBindings.externalShared })
+          .from(surfaceBindings)
+          .where(live(agentId, channelId))
+          .for("update");
         const written = await tx
           .update(surfaceBindings)
           .set({ externalShared: shared, externalSharedAt: at })
@@ -40,6 +46,9 @@ export function externalSharingRecords(db: Database): SurfaceExternalShares {
           .returning({ id: surfaceBindings.id });
         if (shared && written.length > 0) {
           await dropUnlistenedBuffer(tx, { agentId, channelId });
+          if (before?.shared === false) {
+            await enqueueSharedChannelNotices(tx, { agentId, channelId });
+          }
         }
         const [held] = await tx
           .select({ shared: surfaceBindings.externalShared })

@@ -393,10 +393,16 @@ describe("the thread's task a By The Way turn reads", () => {
     await reply(here, 2, "not posted yet", "pending");
     await reply(here, 3, "of a turn not asked for");
     await reply(elsewhere, 1, "posted elsewhere");
-    const posted = (turnIds: string[]) =>
-      store().postedReplies({ turn: turnIn(ts), sessionId: id, turnIds });
+    const posted = (turnIds: string[], channelId = CHANNEL) =>
+      store().postedReplies({
+        turn: turnIn(ts, { thread: { teamId: TEAM, channelId, ts } }),
+        sessionId: id,
+        turnIds,
+      });
     expect(await posted(["1", "2"])).toEqual(["posted here"]);
     expect(await posted([])).toEqual([]);
+    // The same time in another channel is another thread.
+    expect(await posted(["1"], "C0OTHER")).toEqual([]);
   });
 
   test("a By The Way turn reads its thread's task and last steps through the session reader", async () => {
