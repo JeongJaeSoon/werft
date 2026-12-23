@@ -248,11 +248,8 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
-import {
-  finishTurnRepositoryCommands,
-  withRepositoryInstructions,
-  withSessionEnvironment,
-} from "./repository-commands.ts";
+import * as repo from "./repository-commands.ts";
+import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
@@ -1844,7 +1841,7 @@ export function createPostgresWorkerUnitOfWork(
           return {
             outcome: "replayed",
             binding: withLaunchRuntime(
-              await withSessionEnvironment(
+              await repo.withSessionEnvironment(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
@@ -2046,7 +2043,7 @@ export function createPostgresWorkerUnitOfWork(
         return {
           outcome: "claimed",
           binding: withLaunchRuntime(
-            await withSessionEnvironment(
+            await repo.withSessionEnvironment(
               tx,
               input,
               { ...binding, claimedAt },
@@ -2168,7 +2165,7 @@ export function createPostgresWorkerUnitOfWork(
     ): Promise<ProviderUsageResult> {
       return db.transaction((tx) => recordProviderUsageIn(tx, input));
     },
-
+    startCommands: (id) => repo.sessionStartCommands(db, id),
     nextInputAtomic(input: NextInputInput): Promise<NextInputResult> {
       const { fence, now } = input;
       return db.transaction(async (tx) => {
@@ -2359,7 +2356,7 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: await withRepositoryInstructions(
+            message: await repo.withRepositoryInstructions(
               tx,
               fence,
               turn,
