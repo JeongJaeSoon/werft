@@ -71,7 +71,6 @@ export function Button({
   size,
   asChild = false,
   repeatable = false,
-  onClickCapture,
   ...props
 }: ButtonProps): JSX.Element {
   const Comp = asChild ? Slot : "button";
@@ -80,12 +79,8 @@ export function Button({
       data-slot="button"
       data-size={size ?? undefined}
       className={cn(buttonVariants({ variant, size, className }))}
+      onClickCapture={repeatable ? undefined : dropRepeatClick}
       {...props}
-      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
-        // A link drawn as a button keeps the browser's own handling.
-        if (!repeatable && !asChild) dropRepeatClick(event);
-        if (!event.isPropagationStopped()) onClickCapture?.(event);
-      }}
       // A `…Trigger asChild` overrides data-slot; this mark survives it, so
       // an inactive table row can still find its actions (styles.css).
       data-werft-button=""
