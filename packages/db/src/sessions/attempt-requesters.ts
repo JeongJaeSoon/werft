@@ -53,6 +53,24 @@ function turnRequesterKindOf(
 const outside = (kind: TurnRequesterKind) =>
   kind === "guest" || kind === "external" || kind === "unknown";
 
+/**
+ * Whether a turn runs with nobody there who chose to go on: the agent's own,
+ * or one that carries another on whoever asked for that one. A person's answer
+ * to what the other waited for is such a choice, and is stored as theirs.
+ */
+function wentOnByItself(
+  turn: Pick<
+    typeof turns.$inferSelect,
+    "requesterKind" | "requesterAuth" | "sentByPerson"
+  >,
+): boolean {
+  const auth = turn.requesterAuth as { carried_from?: unknown } | null;
+  return (
+    turn.requesterKind === "agent" ||
+    (auth?.carried_from != null && !turn.sentByPerson)
+  );
+}
+
 const ROOTED = sql.join(
   [...ROOTED_REQUESTER_METHODS].map((method) => sql`${method}`),
   sql`, `,
@@ -103,10 +121,9 @@ export async function carryingOnNeedsPerson(
  * (`cutOffInput`) counts that turn, whose own input it was given and not what
  * was put before it.
  *
- * While the attempt is on a turn of the agent's, or between turns after one,
- * every turn the session ran before it counts as well (`session_outside`): no
- * person is there who chose to go on. The next person's turn is judged on its
- * attempt alone again.
+ * While the attempt is on a turn that went on by itself, or between turns after
+ * one, every turn the session ran before it counts as well (`session_outside`).
+ * The next person's turn is judged on its attempt alone again.
  */
 export async function attemptRequestersOf(
   db: Database,
@@ -163,6 +180,7 @@ export async function attemptRequestersOf(
       attemptId: turns.attemptId,
       requesterKind: turns.requesterKind,
       requesterAuth: turns.requesterAuth,
+      sentByPerson: turns.sentByPerson,
     })
     .from(turns)
     .where(and(eq(turns.sessionId, input.sessionId), counted))
@@ -175,7 +193,7 @@ export async function attemptRequestersOf(
     if (rows.some((turn) => outside(turnRequesterKindOf(turn)))) {
       return "outside";
     }
-    return latest.requesterKind === "agent" &&
+    return wentOnByItself(latest) &&
       (await outsiderAskedBefore(db, input.sessionId, latest.sequence))
       ? "session_outside"
       : "inside";

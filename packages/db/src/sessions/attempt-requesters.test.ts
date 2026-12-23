@@ -528,7 +528,47 @@ describe("a turn that goes on from another", () => {
     });
   }
 
-  test("of another session, or later than itself, counts its own requester alone", async () => {
+  // As its message and its requester's record leave it: an answer to what it
+  // waited for is stored as sent by a person, anything else is not.
+  const WENT_ON = [
+    ["a member's", () => person("member")],
+    ["a routine's", () => ({ ...routines(), requesterAuth: {} })],
+    ["a turn a wait woke", () => woken(person("member"))],
+  ] as const;
+  for (const [name, asked] of WENT_ON) {
+    test(`${name} that went on by itself counts every turn the session ran before`, async () => {
+      const before = async (kind?: string) => {
+        await turn(1, { attemptId: randomUUID(), ...person(kind) });
+        await turn(2, { attemptId: earlier, ...asked() });
+        await turn(3, {
+          status: "running",
+          ...from(asked(), 2, "boundary_stop"),
+        });
+        const running = (await read()).attemptRequesters;
+        await turn(3, from(asked(), 2, "boundary_stop"));
+        expect((await read()).attemptRequesters).toBe(running);
+        return running;
+      };
+      expect(await before("guest")).toBe("session_outside");
+      expect(await before("external")).toBe("session_outside");
+      expect(await before()).toBe("session_outside");
+      expect(await before("member")).toBe("inside");
+    });
+  }
+
+  test("a person's answer that let it go on, or their next turn, is judged on its attempt alone", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, { attemptId: earlier, ...person("member") });
+    const wentOn = from(person("member"), 2, "continuation");
+    await turn(3, { status: "running", ...wentOn, sentByPerson: true });
+    expect((await read()).attemptRequesters).toBe("inside");
+    await turn(3, { ...wentOn, sentByPerson: false });
+    expect((await read()).attemptRequesters).toBe("session_outside");
+    await turn(4, { status: "running", ...person("member") });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("of another session, or later than itself, does not count as given that one's input", async () => {
     await turn(1, { attemptId: earlier, ...person("guest") });
     await turn(3, { attemptId: earlier, ...person("guest") });
     const elsewhere = { session_id: randomUUID() };
@@ -537,7 +577,8 @@ describe("a turn that goes on from another", () => {
       from(person("member"), 3, "continuation"),
     ]) {
       await turn(2, { status: "running", ...set });
-      expect((await read()).attemptRequesters).toBe("inside");
+      // The session's first turn counts as an earlier one, no more.
+      expect((await read()).attemptRequesters).toBe("session_outside");
     }
     const here = { session_id: world.sessionId };
     await turn(2, {
