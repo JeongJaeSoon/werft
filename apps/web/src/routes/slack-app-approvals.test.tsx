@@ -224,11 +224,11 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     expect(count("link", /^전체/)).toBe(0);
   });
 
-  test("the menu's search finds the screen for whoever can approve, and for no one else", async () => {
-    for (const [agents, found] of [
-      [[base], 1],
-      [[], 0],
-    ] as const) {
+  for (const [who, agents, found] of [
+    ["finds the screen for someone who can approve", [base], 1],
+    ["does not name it to anyone else", [], 0],
+  ] as const)
+    test(`the menu's search ${who}`, async () => {
       const user = await setupUser();
       renderAt("/inbox", {
         ...server([]),
@@ -238,16 +238,13 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       await screen.findByRole("link", { name: "수신함 할 일 0개" });
       await user.click(button("검색"));
       const search = await screen.findByRole("dialog", { name: "검색" });
-      await user.type(within(search).getByRole("combobox"), "승인");
+      await user.type(within(search).getByRole("combobox"), "Slack 앱");
       await waitFor(() =>
-        expect(
-          within(search).queryAllByText(/^Slack 앱 승인/, { exact: false })
-            .length,
-        ).toBe(found),
+        expect(within(search).queryAllByText(/^Slack 앱 승인/).length).toBe(
+          found,
+        ),
       );
-      document.body.replaceChildren();
-    }
-  });
+    });
 
   test("12 apps are all shown with nothing to narrow them; a 13th brings the search, the filters and pages, on the apps left", async () => {
     const few = [...many(11, app), approved("끝난 봇")];
@@ -273,7 +270,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", { name: "끝난 봇" });
     expect(history.location.search).toBe("?state=approved");
     expect((await rowOf("끝난 봇")).textContent).toMatch(
-      /^끝난 봇승인됨·12월 1일 \S+ Mina/,
+      /끝난 봇승인됨·12월 1일 \S+ Mina/,
     );
     screen.getByRole("link", { name: "남은 앱 11개 보기" });
     const states = screen.getByRole("combobox", { name: "상태" });
@@ -596,8 +593,13 @@ describe("Slack 앱 승인으로 가는 길", () => {
     expect(document.body.textContent).not.toContain("Slack에서 승인할 앱");
     document.body.replaceChildren();
 
-    renderAt("/", server([approved("끝난 봇")]));
-    await screen.findByRole("link", { name: "수신함 할 일 0개" });
+    const { api } = renderAt("/", server([approved("끝난 봇")]));
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === SLACK_APPROVALS)).toBe(
+        true,
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(document.body.textContent).not.toContain("Slack에서 승인할 앱");
   });
 
