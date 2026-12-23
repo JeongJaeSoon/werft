@@ -86,7 +86,7 @@ async function sessionRoutine(
     const { id, name, scheduleText } = shown;
     return { routine_source: { id, name, schedule_text: scheduleText } };
   }
-  if (shown === null || "withheld" in shown) return { routine_source: shown };
+  if (shown === null || shown.withheld) return { routine_source: shown };
   // An older web reads no third shape in `routine_source`.
   return { routine_source: { withheld: true }, routine_deleted: true };
 }
