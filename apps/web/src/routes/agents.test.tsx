@@ -3480,7 +3480,7 @@ describe("게시 전 에이전트", () => {
     expect(
       within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
     ).toBeNull();
-    const rows = [...tab.querySelectorAll("[role=row][data-active]")];
+    const rows = [...tab.querySelectorAll("tr[data-active]")];
     expect(rows.map((row) => row.getAttribute("data-active"))).toEqual([
       "false",
       "true",
@@ -3496,7 +3496,7 @@ describe("게시 전 에이전트", () => {
     ).toBeDefined();
     expect(tab.textContent).not.toMatch(/버전|v\d|이 설정 쓰기|쓴 적 없음/);
     const actions = (row: Element | undefined) =>
-      within(row?.querySelector("[role=cell]:last-child") as HTMLElement)
+      within(row?.querySelector("td:last-child") as HTMLElement)
         .queryAllByRole("button")
         .map((button) => button.textContent);
     expect(actions(rows[0])).toEqual(["이 설정으로 되돌리기"]);
