@@ -309,13 +309,17 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구입니다. 새로고침하세요.",
   "agentMcpConnection.title": "에이전트 계정",
-  "agentMcpConnection.unused":
-    "아직 호출에 쓰이지 않습니다. 이 에이전트의 호출은 워크스페이스 연결로 나갑니다.",
+  "agentMcpConnection.use":
+    "에이전트 계정을 켠 채널, DM, 나만 보거나 관리 팀만 보는 웹 세션의 호출은 누가 시켰든 이 계정으로 나갑니다. 나머지는 워크스페이스 연결로 나갑니다.",
+  "agentMcpConnection.notTaken":
+    "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 어드민이 서버 설정에서 정합니다.",
   "agentMcpConnection.connectedBy": "{name}이(가) 연결함",
-  "agentMcpConnection.connect": "에이전트 계정 연결",
-  "agentMcpConnection.reconnect": "에이전트 계정 다시 연결",
-  "agentMcpConnection.connectFor": "{name}에 에이전트 계정 연결",
-  "agentMcpConnection.reconnectFor": "{name}에 에이전트 계정 다시 연결",
+  "agentMcpConnection.signIn": "내 계정으로 로그인",
+  "agentMcpConnection.signInFor": "{name}의 에이전트 계정을 내 계정으로 로그인",
+  "agentMcpConnection.signInTitle":
+    "{name}의 에이전트 계정을 내 계정으로 연결할까요?",
+  "agentMcpConnection.signInConsequence":
+    "에이전트 계정을 쓰는 모든 호출이 내 계정으로 나갑니다. 상대 서비스에는 내가 한 일로 남습니다. 에이전트용 계정이 따로 있으면 그 계정의 token을 넣으세요.",
   "agentMcpConnection.token": "에이전트 token 넣기",
   "agentMcpConnection.tokenFor": "{name}에 에이전트 token 넣기",
   "agentMcpConnection.tokenTitle": "{name}의 에이전트 token",
@@ -648,13 +652,18 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.tool_unknown":
     "That tool is not in the server's tool list. Reload.",
   "agentMcpConnection.title": "Agent's own account",
-  "agentMcpConnection.unused":
-    "Not used for calls yet. This agent's calls go out with the workspace connection.",
+  "agentMcpConnection.use":
+    "Calls from channels with the agent account on, DMs, and web sessions only you or the managing team sees go out on this account, whoever asked. The rest use the workspace connection.",
+  "agentMcpConnection.notTaken":
+    "This server does not take an agent account. A workspace admin decides that in the server's settings.",
   "agentMcpConnection.connectedBy": "Connected by {name}",
-  "agentMcpConnection.connect": "Connect agent account",
-  "agentMcpConnection.reconnect": "Reconnect agent account",
-  "agentMcpConnection.connectFor": "Connect an agent account to {name}",
-  "agentMcpConnection.reconnectFor": "Reconnect the agent account of {name}",
+  "agentMcpConnection.signIn": "Sign in as me",
+  "agentMcpConnection.signInFor":
+    "Sign in as me for the agent account of {name}",
+  "agentMcpConnection.signInTitle":
+    "Connect the agent account of {name} with your own account?",
+  "agentMcpConnection.signInConsequence":
+    "Every call that uses the agent account goes out as you, and the service records it as your doing. If the agent has an account of its own, put in that account's token instead.",
   "agentMcpConnection.token": "Put in agent token",
   "agentMcpConnection.tokenFor": "Put in an agent token for {name}",
   "agentMcpConnection.tokenTitle": "Agent token for {name}",
@@ -990,14 +999,18 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールです。再読み込みしてください。",
   "agentMcpConnection.title": "エージェントのアカウント",
-  "agentMcpConnection.unused":
-    "まだ呼び出しには使われません。このエージェントの呼び出しはワークスペースの接続で送られます。",
+  "agentMcpConnection.use":
+    "エージェントのアカウントをオンにしたチャンネル、DM、自分だけまたは管理チームだけが見る Web セッションの呼び出しは、誰が頼んでもこのアカウントで送られます。それ以外はワークスペースの接続を使います。",
+  "agentMcpConnection.notTaken":
+    "このサーバーはエージェントのアカウントを受け付けません。ワークスペースのアドミンがサーバーの設定で決めます。",
   "agentMcpConnection.connectedBy": "{name} が接続",
-  "agentMcpConnection.connect": "エージェントのアカウントを接続",
-  "agentMcpConnection.reconnect": "エージェントのアカウントを再接続",
-  "agentMcpConnection.connectFor": "{name} にエージェントのアカウントを接続",
-  "agentMcpConnection.reconnectFor":
-    "{name} のエージェントのアカウントを再接続",
+  "agentMcpConnection.signIn": "自分のアカウントでログイン",
+  "agentMcpConnection.signInFor":
+    "{name} のエージェントのアカウントに自分のアカウントでログイン",
+  "agentMcpConnection.signInTitle":
+    "{name} のエージェントのアカウントを自分のアカウントで接続しますか?",
+  "agentMcpConnection.signInConsequence":
+    "エージェントのアカウントを使うすべての呼び出しが自分のアカウントで送られ、相手のサービスには自分の操作として残ります。エージェント用のアカウントがある場合は、そのアカウントの token を入れてください。",
   "agentMcpConnection.token": "エージェントの token を入れる",
   "agentMcpConnection.tokenFor": "{name} にエージェントの token を入れる",
   "agentMcpConnection.tokenTitle": "{name} のエージェントの token",

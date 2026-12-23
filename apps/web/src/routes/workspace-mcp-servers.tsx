@@ -50,6 +50,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import { markMcpSignIn } from "./mcp-sign-in-mark.ts";
 import { FormDialog } from "./settings-entries.tsx";
 import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
@@ -62,52 +63,6 @@ declare module "@tanstack/react-router" {
 
 export const workspaceMcpServersKey = (client: ApiClient) =>
   scopedKey(client, "workspace-mcp-servers");
-
-/**
- * Whose sign-in the browser left for, when not the workspace's. Every
- * subject's sign-in comes back to the one callback page, the address the
- * server's client is registered for; this tab's mark tells it where to post.
- */
-export type McpSignInSubject = { readonly kind: "agent"; readonly id: string };
-
-const signInMarkKey = (serverId: string) =>
-  `werft.mcpSignIn.${serverId.toLowerCase()}`;
-
-export function markMcpSignIn(
-  serverId: string,
-  subject: McpSignInSubject | null,
-): void {
-  try {
-    if (subject === null) sessionStorage.removeItem(signInMarkKey(serverId));
-    else
-      sessionStorage.setItem(signInMarkKey(serverId), JSON.stringify(subject));
-  } catch {
-    // Storage refused: the callback treats the sign-in as the workspace's.
-  }
-}
-
-/** The mark `markMcpSignIn` left for this server, or null. */
-export function mcpSignInOf(serverId: string): McpSignInSubject | null {
-  try {
-    const raw = sessionStorage.getItem(signInMarkKey(serverId));
-    if (raw === null) return null;
-    const value: unknown = JSON.parse(raw);
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      "kind" in value &&
-      value.kind === "agent" &&
-      "id" in value &&
-      typeof value.id === "string" &&
-      /^[0-9a-f-]{36}$/i.test(value.id)
-    ) {
-      return { kind: "agent", id: value.id };
-    }
-  } catch {
-    // Unreadable: the workspace's.
-  }
-  return null;
-}
 
 export function workspaceMcpServersQuery(client: ApiClient) {
   return queryOptions({
@@ -313,16 +268,15 @@ function ServerRow({
   const [held, leaveFor] = useLeave();
   const start = useMutation<void, ApiError>({
     mutationFn: () =>
-      leaveFor(
-        async () =>
-          (
-            await unwrap(
-              client.POST("/v1/workspace/mcp-servers/{id}/oauth/start", {
-                params: { path: { id: server.id } },
-              }),
-            )
-          ).authorization_url,
-      ),
+      leaveFor(async () => {
+        const { authorization_url } = await unwrap(
+          client.POST("/v1/workspace/mcp-servers/{id}/oauth/start", {
+            params: { path: { id: server.id } },
+          }),
+        );
+        markMcpSignIn(server.id, null);
+        return authorization_url;
+      }),
     onError: (error) => refused(workspaceMcpRefusal(t, error, role)),
   });
   const refresh = useServerWrite(
@@ -620,7 +574,6 @@ function ServerRow({
                   )}
                   onClick={() => {
                     onOutcome(null);
-                    markMcpSignIn(server.id, null);
                     start.mutate(undefined);
                   }}
                 >
