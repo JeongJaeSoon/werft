@@ -397,6 +397,8 @@ if [ -n "$FROM_RELEASE" ]; then
       { echo "$1 $2: ${answered}" >&2; return 1; }
     printf '%s\n' "$answered"
   }
+  # A forward to a Pod replaced since it was opened answers nothing.
+  open_api
   agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
   [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
   console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
