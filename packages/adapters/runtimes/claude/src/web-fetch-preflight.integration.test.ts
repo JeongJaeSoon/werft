@@ -14,7 +14,7 @@ import type { ClaudeRuntimeConfig } from "./config.ts";
 import { InputStream } from "./run.ts";
 import {
   buildSdkOptions,
-  WEB_FETCH_PREFLIGHT_REASON,
+  WEB_FETCH_PREFLIGHT_NOTE,
   writeEngineSettings,
 } from "./runtime.ts";
 
@@ -193,13 +193,13 @@ describe("the WebFetch host check against the pinned engine", () => {
         "Unable to verify if domain 127.0.0.1 is safe to fetch",
       ),
     });
-    expect(seen.after).toContain(WEB_FETCH_PREFLIGHT_REASON);
+    expect(seen.after).toContain(WEB_FETCH_PREFLIGHT_NOTE);
   }, 60_000);
 
   test("off: WebFetch dials its target without asking Anthropic", async () => {
     const seen = await run(true);
     expect(seen.outside).toEqual([]);
     expect(seen.fetched).toBeGreaterThan(0);
-    expect(seen.after).not.toContain(WEB_FETCH_PREFLIGHT_REASON);
+    expect(seen.after).not.toContain(WEB_FETCH_PREFLIGHT_NOTE);
   }, 60_000);
 });

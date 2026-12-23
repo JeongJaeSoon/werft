@@ -71,6 +71,7 @@ import {
   agentReleaseReaders,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
+  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createInterruptService,
@@ -119,6 +120,7 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
   SLACK_REACTION_SCOPE,
@@ -703,6 +705,38 @@ export function slackConversationTasks(deps: {
   };
 }
 
+/** Whether another organization shares an agent's channel now. */
+function slackSharingNow(deps: {
+  db: Database;
+  secretKey: SecretKey;
+  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
+}) {
+  const { db, secretKey, slack } = deps;
+  return channelSharingNow({
+    sharing: createSlackChannelSharingReader({
+      apps: createPostgresSlackAppStore(db, secretKey),
+      secrets: createPostgresSecretStore(db, secretKey),
+      slack,
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+  });
+}
+
+/** The same of an outbox row's channel, from its live binding's last word. */
+export function slackOutboxSharing(
+  deps: Parameters<typeof slackSharingNow>[0],
+): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
+  const sharingNow = slackSharingNow(deps);
+  const bindings = createPostgresSurfaceBindingStore(deps.db);
+  return async ({ workspaceId, agentId, installationId, channelId }) =>
+    sharingNow({
+      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
+      workspaceId,
+      agentId,
+      channelId,
+    });
+}
+
 /**
  * The pass's step that opens routines' runs and reads the open ones for
  * their end. A run waits its turn in its thread's conversation line behind
@@ -730,6 +764,14 @@ export function slackRoutineRuns(deps: {
     sessions,
     conversations: createPostgresConversationStore(db),
   });
+  const botApi = createSlackBotApi(
+    slackApiOptions({
+      ...deps,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+    }),
+  );
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
+  const bindings = createPostgresSurfaceBindingStore(db);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -741,9 +783,9 @@ export function slackRoutineRuns(deps: {
     placeOf: routineRunPlaces({
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
-      bindings: createPostgresSurfaceBindingStore(db),
+      bindings,
       places: createPostgresJudgmentBufferStore(db),
-      apps: createPostgresSlackAppStore(db, deps.secretKey),
+      apps,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
@@ -751,6 +793,11 @@ export function slackRoutineRuns(deps: {
         authorization,
       }),
       budgets: createPostgresAgentBudgetStore(db),
+      sharingOf: slackSharingNow({
+        db,
+        secretKey: deps.secretKey,
+        slack: botApi,
+      }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
@@ -760,12 +807,7 @@ export function slackRoutineRuns(deps: {
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      botApi: createSlackBotApi(
-        slackApiOptions({
-          ...deps,
-          apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-        }),
-      ),
+      botApi,
     }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
@@ -1152,6 +1194,7 @@ export async function main(
           delivery: tracedSlackDelivery(tracer, delivery),
           bindings: createPostgresSurfaceBindingStore(db),
           members,
+          sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
           logger,
           consoleOrigin,
           deadline,

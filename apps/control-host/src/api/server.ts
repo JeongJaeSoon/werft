@@ -867,16 +867,15 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
-const agentSettings = agentSettingRoutes(
-  {
-    db,
-    authorization,
-    agents: agentStore,
-    routineThreads: slackThreads,
-    channelMembers: slackChannelMembers,
-  },
+const agentSettings = agentSettingRoutes({
+  db,
+  authorization,
+  agents: agentStore,
+  routineThreads: slackThreads,
+  channelMembers: slackChannelMembers,
+  channelSharing: slackChannelKinds,
   logger,
-);
+});
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
   agents: agentStore,
@@ -2152,6 +2151,7 @@ const auth = {
 };
 const slackPresses = wireSlackPresses({
   ...proposalStarts,
+  sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   db,

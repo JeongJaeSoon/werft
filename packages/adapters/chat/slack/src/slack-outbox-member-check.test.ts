@@ -183,6 +183,7 @@ async function drain(
       consoleOrigin: "https://console.example",
     }),
     ...(withMembers ? { members: t.members } : {}),
+    sharingOf: async () => null,
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin: "https://console.example",
     batchSize: 10,
