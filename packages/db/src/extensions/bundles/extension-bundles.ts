@@ -37,11 +37,17 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
-import { lockAgentToChange } from "../../agents/index.ts";
+import {
+  agentsByUse,
+  agentsNamedTo,
+  lockAgentToChange,
+  usingAgent,
+} from "../../agents/index.ts";
 import { UUID } from "../../control-shared.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
+  agents,
   extensionAttachments,
   extensionBundles,
   skillGitSources,
@@ -1560,6 +1566,22 @@ export function createPostgresExtensionBundleStore(
 
     repositorySkills(workspaceId) {
       return repositorySkills(db, workspaceId);
+    },
+
+    async agentsUsing(workspaceId, userId) {
+      return agentsByUse(
+        await db
+          .select({ use: extensionAttachments.name, agent: usingAgent })
+          .from(extensionAttachments)
+          .innerJoin(agents, eq(agents.id, extensionAttachments.agentId))
+          .where(
+            and(
+              eq(extensionAttachments.mode, "required"),
+              agentsNamedTo(db, workspaceId, userId),
+            ),
+          )
+          .orderBy(asc(agents.name), asc(agents.id)),
+      );
     },
   };
 }

@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
-  AgentListItem,
   SettingsConnection,
   SettingsModelBilling,
 } from "@werft-ai/contracts";
@@ -19,7 +17,6 @@ import {
   FieldError,
   FieldLabel,
   Input,
-  Link,
   SettingsSection,
   Table,
   TableBody,
@@ -33,6 +30,7 @@ import {
 import { useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
 import type { Outcome } from "../components/outcome.tsx";
+import { AgentNames } from "../components/using-agents.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
@@ -48,9 +46,6 @@ import { FormDialog, useSettingsWrite } from "./settings-entries.tsx";
 
 /** The section's id: an agent's budget links to it. */
 export const UNPRICED_SECTION = "unpriced-models";
-
-/** How many agents a row names before it counts the rest. */
-const NAMED_AGENTS = 2;
 
 const RATE_LABEL: Record<RatePart, MessageKey> = {
   input: "settings.prices.input",
@@ -119,7 +114,7 @@ export function UnpricedModels({
                 {t("settings.models.connection")}
               </TableHead>
               <TableHead scope="col" ratio={1}>
-                {t("settings.unpriced.agents")}
+                {t("usingAgents.title")}
               </TableHead>
               <TableHead scope="col" ratio={0} variant="actions">
                 <span className="sr-only">{t("settings.column.actions")}</span>
@@ -129,7 +124,7 @@ export function UnpricedModels({
           <TableBody>
             {rows.map((row) => {
               const usedBy = (
-                <UsedBy
+                <AgentNames
                   agents={agents.data?.items.filter(
                     ({ summary }) =>
                       summary?.release_model === row.entry.model &&
@@ -188,39 +183,6 @@ export function UnpricedModels({
         onOutcome={onOutcome}
       />
     </SettingsSection>
-  );
-}
-
-/** Undefined while the agents are not read: nothing is claimed about them. */
-function UsedBy({
-  agents,
-}: {
-  readonly agents: readonly AgentListItem[] | undefined;
-}) {
-  const { t } = useI18n();
-  if (agents === undefined) return null;
-  if (agents.length === 0)
-    return (
-      <Text as="span" variant="meta">
-        {t("settings.unpriced.noAgents")}
-      </Text>
-    );
-  const more = agents.length - NAMED_AGENTS;
-  return (
-    <span className="flex min-w-0 flex-wrap gap-x-2">
-      {agents.slice(0, NAMED_AGENTS).map((agent) => (
-        <Link key={agent.id} asChild>
-          <RouterLink to="/agents/$id" params={{ id: agent.id }}>
-            {agent.name}
-          </RouterLink>
-        </Link>
-      ))}
-      {more > 0 ? (
-        <Text as="span" variant="meta">
-          {t("settings.unpriced.moreAgents", { count: more })}
-        </Text>
-      ) : null}
-    </span>
   );
 }
 

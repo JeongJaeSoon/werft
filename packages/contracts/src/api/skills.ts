@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
   receiptIdSchema,
   sha256HexSchema,
@@ -288,6 +289,10 @@ export const skillSchema = z
     workspace_attachment: skillWorkspaceAttachmentSchema.nullable(),
     /** An agent created from now on starts with the skill attached. */
     default_install: z.boolean(),
+    agents: z.array(usingAgentSchema).optional().meta({
+      description:
+        "The agents the skill is attached to that the caller can see, by name. A `workspace_attachment` that is `required` gives the skill to every agent, and is not repeated here. Absent from an older server.",
+    }),
   })
   .strict();
 export type Skill = z.infer<typeof skillSchema>;

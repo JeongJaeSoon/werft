@@ -11,11 +11,13 @@ import {
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { lockManager } from "../../access-control/index.ts";
+import { agentsByUse, agentsNamedTo, usingAgent } from "../../agents/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
+  agents,
   agentWorkspaceMcpServers,
   agentWorkspaceMcpServersOff,
   agentWorkspaceMcpServerTools,
@@ -320,6 +322,41 @@ export function createPostgresWorkspaceMcpStore(
 
   return {
     list: (workspaceId) => readRecords(db, workspaceId, null, SUBJECT),
+
+    // On for every agent of the workspace but those turned off.
+    async agentsUsing(workspaceId, userId) {
+      return agentsByUse(
+        await db
+          .select({ use: workspaceMcpServers.id, agent: usingAgent })
+          .from(workspaceMcpServers)
+          .innerJoin(
+            agents,
+            eq(agents.workspaceId, workspaceMcpServers.workspaceId),
+          )
+          .where(
+            and(
+              notDeleted(workspaceMcpServers),
+              agentsNamedTo(db, workspaceId, userId),
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(agentWorkspaceMcpServersOff)
+                  .where(
+                    and(
+                      eq(agentWorkspaceMcpServersOff.agentId, agents.id),
+                      eq(
+                        agentWorkspaceMcpServersOff.serverId,
+                        workspaceMcpServers.id,
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .orderBy(asc(agents.name), asc(agents.id)),
+      );
+    },
+
     get: (workspaceId, serverId) =>
       readRecord(db, workspaceId, serverId, SUBJECT),
 

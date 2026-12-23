@@ -345,8 +345,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         kind: "workspace",
         id: caller.ownerId,
       });
-      const records = await store.list(caller.ownerId);
-      return { items: records.map(view) };
+      const reader = consoleUserOf(caller);
+      const [records, using] = await Promise.all([
+        store.list(caller.ownerId),
+        reader && store.agentsUsing(caller.ownerId, reader.id),
+      ]);
+      return {
+        items: records.map((record) => ({
+          ...view(record),
+          agents: using?.get(record.id) ?? [],
+        })),
+      };
     },
 
     async discover(

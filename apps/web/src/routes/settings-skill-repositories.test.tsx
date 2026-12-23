@@ -4221,6 +4221,59 @@ describe("쓰는 곳", () => {
     );
   });
 
+  test.each([
+    [
+      "두 스킬을 쓰는 에이전트를 한 번만",
+      [["리뷰 도우미", "배포 지기"], ["배포 지기"]],
+      "쓸 수 없게 되는 에이전트: 리뷰 도우미, 배포 지기",
+    ],
+    ["없으면 없다고", [[], []], "쓸 수 없게 되는 에이전트가 없습니다."],
+    ["이름을 주지 않는 서버면 아무것도", [undefined, undefined], null],
+  ] as const)(
+    "제거 대화상자가 스킬을 잃는 에이전트를 말한다: %s",
+    async (_case, names, said) => {
+      const idOf = (name: string) =>
+        `5f0c2b1a-0000-4000-8000-00000000000${name === "배포 지기" ? 1 : 2}`;
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => json(200, detail([on(1, "pdf"), on(2, "docx")])),
+        "GET /v1/workspace/skills": () =>
+          json(200, {
+            items: ["pdf", "docx"].map((name, i) => {
+              const using = names[i];
+              return {
+                ...librarySkill(name, skillId(i + 1)),
+                git: {
+                  connection_id: skillId(8),
+                  installation_id: 42,
+                  access: "installation",
+                  repository_id: 7,
+                  repository: "anthropics/skills",
+                  path: name,
+                  ref: "main",
+                  skill_repository_id: REPOSITORY_ID,
+                  last_check: null,
+                },
+                ...(using && {
+                  agents: using.map((agent) => ({
+                    id: idOf(agent),
+                    name: agent,
+                  })),
+                }),
+              };
+            }),
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "저장소 제거" }),
+      );
+      const text = (await dialog()).textContent ?? "";
+      if (said === null) expect(text).not.toContain("쓸 수 없게 되는 에이전트");
+      else expect(text).toContain(said);
+    },
+  );
+
   test("지정한 에이전트가 있는 스킬은 켜기 전에 묻고, 취소하면 보내지 않으며, 없는 스킬은 묻지 않고 켠다", async () => {
     let skills = [skill(1, "pdf"), skill(2, "docx")];
     const { api } = renderAt(PAGE, {
