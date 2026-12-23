@@ -91,6 +91,7 @@ function wait(over: Partial<Wait> = {}): Watch & { type: "wait" } {
         kind: "pr_checks",
         repository: "hanbit/payments",
         pull_request_number: 491,
+        branch: null,
         url: PULL_URL,
       },
       asked_by: { kind: "user", user_id: USER_ID },
@@ -116,6 +117,7 @@ const event = (over: Partial<WaitEvent>): WaitEvent => ({
   checks: null,
   review: null,
   merged: null,
+  push_failure: null,
   ...over,
 });
 const FAILED = { failed_count: 1, failed: ["integration"] };
@@ -319,6 +321,59 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const { details } = await opened();
     expect(details.textContent).toContain("이어서 일할 리뷰가 없어 끝냈고");
   });
+
+  test.each([
+    [
+      "while it is being opened",
+      {},
+      "PR을 여는 중 · CI가 끝나면",
+      "12월 21일까지 소식이 없으면",
+    ],
+    [
+      "once its time ran out",
+      { state: "ended", end_reason: "expired", ended_at: SET_AT },
+      "열리지 않은 PR · CI가 끝나면",
+      "12월 21일까지 PR이 열리지 않아 그만 기다렸고",
+    ],
+    [
+      "once the turn pushing it broke off",
+      { state: "ended", end_reason: "push_cancelled", ended_at: SET_AT },
+      "12월 14일 · PR을 올리지 못함",
+      "PR을 올리던 턴이 끝까지 돌지 못해",
+    ],
+  ] as const)(
+    "a pull request with no number yet, %s, is named by its repository and branch with no link",
+    async (_when, over, inRow, below) => {
+      const { target } = wait().wait;
+      renderAt(
+        TAB,
+        adminRoutes(() =>
+          page([
+            wait({
+              ...over,
+              target: target && {
+                ...target,
+                pull_request_number: null,
+                branch: "agent/x",
+                url: null,
+              },
+              events: [event({ push_failure: "head_moved" })],
+            }),
+          ]),
+        ),
+      );
+      const { row, details } = await opened();
+      expect(row.textContent).toContain(inRow);
+      expect(details.textContent).toContain(below);
+      expect(details.textContent).toContain("hanbit/payments · agent/x");
+      expect(details.textContent).toContain(
+        "WerftPR을 올리지 못함 (head_moved)",
+      );
+      expect(
+        within(details).queryAllByRole("link", { name: /hanbit/ }),
+      ).toEqual([]);
+    },
+  );
 
   test("what came in reads what it was and what became of it, a conversation to open only where it went on", async () => {
     const review = (state: string) => ({ author: "mona", state });

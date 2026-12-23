@@ -158,6 +158,43 @@ function wokenAnswer(text: string): ScriptedStep[] {
 
 const iso = (at: number) => new Date(at).toISOString();
 
+describe("an idle worker beside a wait of its session", () => {
+  const ONE_TURN: ScriptedStep[] = [
+    { type: "await-input" },
+    { type: "emit", message: resultMessage(SESSION_ID, 1) },
+    { type: "await-input" },
+  ];
+  const inAnHour = () => iso(Date.now() + 3_600_000);
+
+  /** A worker whose one turn ended, held far past its idle time of 60 ms. */
+  async function held() {
+    const { gateway, host } = harness(ONE_TURN);
+    gateway.holdUntil = inAnHour();
+    gateway.enqueue("fix it, then wait for CI");
+    let ended = false;
+    const loop = host.runLoop().finally(() => {
+      ended = true;
+    });
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+    await Bun.sleep(300);
+    expect(ended).toBe(false);
+    return { gateway, loop };
+  }
+
+  test("stays past its idle time while the wait is open, and goes once it is not", async () => {
+    const { gateway, loop } = await held();
+    gateway.holdUntil = undefined;
+    expect((await loop).outcome).toBe("idle");
+  });
+
+  test("goes at once when a session waits for its seat, though the wait is still open", async () => {
+    const { gateway, loop } = await held();
+    gateway.askBackgroundStop();
+    expect((await loop).outcome).toBe("idle");
+    expect(gateway.holdUntil).toBeDefined();
+  });
+});
+
 describe("WorkerHost wakeup notices", () => {
   test("a wakeup that fires is told set, then fired right before the answer it woke, and nothing at the idle exit", async () => {
     const at = Date.now() - 1_000;

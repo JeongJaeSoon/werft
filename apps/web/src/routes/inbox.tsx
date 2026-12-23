@@ -613,13 +613,24 @@ function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
     onSettled: () =>
       queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
   });
+  const number = wait.pull_request_number;
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
-        {knownCodeLabel(t, "inbox.stopped", wait.reason, {
-          repository: wait.repository,
-          number: wait.pull_request_number,
-        })}
+        {knownCodeLabel(
+          t,
+          "inbox.stopped",
+          number === null && wait.reason === "expired"
+            ? "not_opened"
+            : wait.reason,
+          {
+            repository: wait.repository,
+            pr:
+              number === null
+                ? t("inbox.stopped.newPr")
+                : t("inbox.stopped.pr", { number }),
+          },
+        )}
       </p>
       <div>
         <Button asChild size="sm">

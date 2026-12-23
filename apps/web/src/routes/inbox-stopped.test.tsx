@@ -35,8 +35,10 @@ const detail = async () => {
 beforeEach(() => setSystemTime(new Date("2026-12-07T09:00:00.000Z")));
 afterEach(() => setSystemTime());
 
-test.each([
+test.each<[string, string, (number | null)?]>([
   ["same_failure", "hanbit/payments PR #491에서 같은 실패가 세 번 이어져"],
+  ["same_failure", "hanbit/payments 새 PR에서 같은 실패가 세 번", null],
+  ["expired", "hanbit/payments에서 PR이 열리지 않아 그만 기다립니다", null],
   ["budget", "에이전트 관리자에게 월 예산을 올려 달라고 하세요."],
   ["expired", "끝나는 날이 지나 hanbit/payments PR #491 일을"],
   [
@@ -46,14 +48,14 @@ test.each([
   ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
 ])(
   "work that stopped for %s is a line of its own kind, and says why",
-  async (reason, words) => {
+  async (reason, words, pull_request_number = 491) => {
     renderAt("/inbox", {
       "GET /v1/auth/me": () => json(200, me()),
       [LIST]: () =>
         json(200, {
           items: [],
           more: false,
-          stopped_waits: [stopped({ reason })],
+          stopped_waits: [stopped({ reason, pull_request_number })],
         }),
     });
     const panel = await detail();

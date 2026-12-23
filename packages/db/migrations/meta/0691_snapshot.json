@@ -1,5 +1,5 @@
 {
-  "id": "a5e5ddf2-aef1-4083-b1a2-c86ef4c8c430",
+  "id": "9014c948-250a-494e-86fb-a7f83e184c46",
   "prevId": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
   "version": "7",
   "dialect": "postgresql",
@@ -15442,7 +15442,7 @@
       "checkConstraints": {
         "inbound_events_source_check": {
           "name": "inbound_events_source_check",
-          "value": "\"inbound_events\".\"source\" IN ('github_read','slack')"
+          "value": "\"inbound_events\".\"source\" IN ('github_read','slack','werft_push')"
         },
         "inbound_events_kind_check": {
           "name": "inbound_events_kind_check",
@@ -34796,6 +34796,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "push_intent_id": {
+          "name": "push_intent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "push_branch": {
+          "name": "push_branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slack_thread_key": {
           "name": "slack_thread_key",
           "type": "text",
@@ -34940,6 +34952,40 @@
           ],
           "isUnique": true,
           "where": "\"agent_waits\".\"state\" <> 'ended' AND \"agent_waits\".\"repository_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_waits_open_push_uniq": {
+          "name": "agent_waits_open_push_uniq",
+          "columns": [
+            {
+              "expression": "coalesce(\"session_id\", \"topic_id\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "repository_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "push_branch",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agent_waits\".\"state\" <> 'ended' AND \"agent_waits\".\"repository_id\" IS NOT NULL AND \"agent_waits\".\"pull_request_number\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -35129,7 +35175,7 @@
         },
         "agent_waits_end_reason_check": {
           "name": "agent_waits_end_reason_check",
-          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone')"
+          "value": "\"agent_waits\".\"end_reason\" IS NULL OR \"agent_waits\".\"end_reason\" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone')"
         },
         "agent_waits_place_check": {
           "name": "agent_waits_place_check",
@@ -35137,7 +35183,11 @@
         },
         "agent_waits_target_check": {
           "name": "agent_waits_target_check",
-          "value": "CASE\n        WHEN \"agent_waits\".\"target_kind\" IN ('pr_checks', 'pr_review', 'pr_merged')\n          THEN \"agent_waits\".\"repository_id\" IS NOT NULL AND char_length(\"agent_waits\".\"repository_id\") BETWEEN 1 AND 256\n            AND \"agent_waits\".\"pull_request_number\" IS NOT NULL AND \"agent_waits\".\"pull_request_number\" > 0\n            AND \"agent_waits\".\"slack_thread_key\" IS NULL\n        WHEN \"agent_waits\".\"target_kind\" = 'slack_reply'\n          THEN \"agent_waits\".\"slack_thread_key\" IS NOT NULL AND char_length(\"agent_waits\".\"slack_thread_key\") BETWEEN 1 AND 256\n            AND \"agent_waits\".\"repository_id\" IS NULL AND \"agent_waits\".\"pull_request_number\" IS NULL\n      END"
+          "value": "CASE\n        WHEN \"agent_waits\".\"target_kind\" IN ('pr_checks', 'pr_review', 'pr_merged')\n          THEN \"agent_waits\".\"repository_id\" IS NOT NULL AND char_length(\"agent_waits\".\"repository_id\") BETWEEN 1 AND 256\n            AND coalesce(\"agent_waits\".\"pull_request_number\" > 0, \"agent_waits\".\"push_intent_id\" IS NOT NULL)\n            AND \"agent_waits\".\"slack_thread_key\" IS NULL\n        WHEN \"agent_waits\".\"target_kind\" = 'slack_reply'\n          THEN \"agent_waits\".\"slack_thread_key\" IS NOT NULL AND char_length(\"agent_waits\".\"slack_thread_key\") BETWEEN 1 AND 256\n            AND \"agent_waits\".\"repository_id\" IS NULL AND \"agent_waits\".\"pull_request_number\" IS NULL\n      END"
+        },
+        "agent_waits_push_check": {
+          "name": "agent_waits_push_check",
+          "value": "(\"agent_waits\".\"push_intent_id\" IS NULL) = (\"agent_waits\".\"push_branch\" IS NULL)\n        AND (\"agent_waits\".\"push_branch\" IS NULL OR char_length(\"agent_waits\".\"push_branch\") BETWEEN 1 AND 256)\n        AND (\"agent_waits\".\"push_intent_id\" IS NULL OR (\"agent_waits\".\"session_id\" IS NOT NULL AND \"agent_waits\".\"repository_id\" IS NOT NULL))"
         },
         "agent_waits_baseline_check": {
           "name": "agent_waits_baseline_check",

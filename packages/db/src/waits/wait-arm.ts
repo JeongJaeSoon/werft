@@ -9,10 +9,12 @@ import {
   agentWorkBudget,
   expiresAtOnArm,
   type WaitArmRefusal,
+  type WaitArmRequest,
   type WaitArmStore,
   waitExpired,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { pushOnItsWayTo, sessionPushOf } from "../action/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -76,6 +78,41 @@ async function askerOf(
   return routine?.madeBy ? { kind: "user", id: routine.madeBy } : null;
 }
 
+/**
+ * What names the pull request beside its repository: its number or the push
+ * that opens it, and for checks the session's push still on its way to its
+ * branch, whose failure the wait must hear of.
+ */
+async function pushOf(
+  tx: Database,
+  sessionId: string,
+  target: WaitArmRequest["target"],
+  { headBranch }: WaitArmRequest["reading"],
+) {
+  if ("pushIntentId" in target) {
+    const { pushIntentId: intentId } = target;
+    const push = await sessionPushOf(tx, { sessionId, intentId });
+    if (push === null) throw new Error("the push is not the session's");
+    return {
+      pullRequestNumber: null,
+      push: { intentId, branch: push.branch },
+    };
+  }
+  const { repositoryId, pullRequestNumber } = target;
+  const intentId =
+    headBranch === undefined
+      ? null
+      : await pushOnItsWayTo(tx, {
+          sessionId,
+          repositoryId,
+          branch: headBranch,
+        });
+  return {
+    pullRequestNumber,
+    push: intentId && headBranch ? { intentId, branch: headBranch } : null,
+  };
+}
+
 export function createPostgresWaitArmStore(
   db: Database,
   parts: WaitArmParts,
@@ -132,6 +169,8 @@ export function createPostgresWaitArmStore(
           byWokenTurn,
         });
         if (waitExpired(now, expiresAt)) return refused("past_end");
+        const { kind, repositoryId } = target;
+        const push = await pushOf(tx, call.sessionId, target, reading);
         const armed = await armWait(tx, {
           id,
           workspaceId,
@@ -140,7 +179,7 @@ export function createPostgresWaitArmStore(
             sessionId: call.sessionId as SessionId,
             armedTurnSequence: turn.sequence,
           },
-          target,
+          target: { kind, repositoryId, ...push },
           baseline: reading.baseline,
           note,
           askedBy,
@@ -160,21 +199,38 @@ export function createPostgresWaitArmStore(
         return { outcome: "armed", expiresAt: armed.expiresAt };
       }),
 
-    takeBack: (call, { kind, pullRequestNumber, repositoryName }) =>
+    pushOf: (call, intentId) =>
+      sessionPushOf(db, { sessionId: call.sessionId, intentId }),
+
+    takeBack: (call, target) =>
       db.transaction(async (tx) => {
         const agent = await lockedAgentOf(tx, call.sessionId);
         if (agent === undefined) return 0;
         const { workspaceId } = agent;
+        let onIt: SQL;
+        if ("pushIntentId" in target) {
+          const push = await sessionPushOf(tx, {
+            sessionId: call.sessionId,
+            intentId: target.pushIntentId,
+          });
+          if (push === null) return 0;
+          onIt = sql`w.repository_id = ${push.repositoryId}
+            AND (w.push_branch = ${push.branch}
+              OR w.pull_request_number = ${push.pullRequestNumber}::integer)`;
+        } else {
+          const { pullRequestNumber, repositoryName } = target;
+          onIt = sql`w.pull_request_number = ${pullRequestNumber}
+            AND (${repositoryName}::text IS NULL
+              OR lower(r.owner || '/' || r.name) = ${repositoryName})`;
+        }
         const open = rowsOf<{ id: WaitId }>(
           await tx.execute(sql`
             SELECT w.id FROM agent_waits w
             LEFT JOIN catalog_repositories r ON r.id = w.repository_id
             WHERE w.workspace_id = ${workspaceId}::uuid
               AND w.session_id = ${call.sessionId}::uuid
-              AND w.state <> 'ended' AND w.target_kind = ${kind}
-              AND w.pull_request_number = ${pullRequestNumber}
-              AND (${repositoryName}::text IS NULL
-                OR lower(r.owner || '/' || r.name) = ${repositoryName})`),
+              AND w.state <> 'ended' AND w.target_kind = ${target.kind}
+              AND ${onIt}`),
         );
         const now = await dbNow(tx);
         for (const { id } of open) {

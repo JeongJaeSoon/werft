@@ -39,7 +39,6 @@ type ListedRow = WaitRow & {
   session_id: SessionId;
   target_kind: Exclude<WaitTargetKind, "slack_reply">;
   repository_id: string;
-  pull_request_number: number;
   at: string;
   cursor_at: string;
   repository: string | null;
@@ -107,8 +106,9 @@ async function listedOf(
         kind: row.target_kind,
         repository: row.repository ?? row.repository_id,
         pullRequestNumber: row.pull_request_number,
+        branch: row.push_branch,
         url:
-          row.repository_url === null
+          row.repository_url === null || row.pull_request_number === null
             ? null
             : `${row.repository_url.replace(/\.git$/, "")}/pull/${row.pull_request_number}`,
       },

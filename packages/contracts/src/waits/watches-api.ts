@@ -51,6 +51,8 @@ export const waitEventSchema = z
       .nullable(),
     /** For `pr_merged`: false when it was closed unmerged. */
     merged: z.boolean().nullable(),
+    /** Why the push it waited on did not go through; null for any other. */
+    push_failure: z.string().nullable(),
   })
   .strict();
 
@@ -69,7 +71,10 @@ export const waitItemSchema = z
         kind: z.enum(WAIT_TARGET_KIND_VALUES),
         /** `owner/name`. */
         repository: z.string(),
-        pull_request_number: z.number().int().positive(),
+        /** Null while the session's own pull request is still to be opened. */
+        pull_request_number: z.number().int().positive().nullable(),
+        /** The branch of the push it waits on; null where it waits on none. */
+        branch: z.string().nullable(),
         url: z.url().nullable(),
       })
       .strict(),

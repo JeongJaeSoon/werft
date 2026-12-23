@@ -4,7 +4,8 @@ import type { WaitHeldReason, WaitTargetKind } from "../waits/wait-words.ts";
 /** The wait a line is about: a pull request's, and until when it waits. */
 export type WaitNoticeSubject = {
   kind: Exclude<WaitTargetKind, "slack_reply">;
-  pullRequestNumber: number;
+  /** Null while the session's own pull request is still to be opened. */
+  pullRequestNumber: number | null;
   expiresAt: Date;
 };
 
@@ -12,14 +13,15 @@ export type WaitNoticeSubject = {
  * A line Werft posts about a wait in the thread it was armed in: `armed`,
  * which carries [Turn off]; `held`, it stopped; `resumed`, the budget it was
  * held for opened; `expired`, its end date passed, `while` it still waited,
- * was held for the budget, or had something it had not carried on from; and
- * `asker_gone`, the person it was for may no longer give the agent work.
+ * for its pull request to open or for what comes after, was held for the
+ * budget, or had something it had not carried on from; and `asker_gone`, the
+ * person it was for may no longer give the agent work.
  */
 export type WaitNotice =
   | { is: "armed" }
   | { is: "held"; reason: WaitHeldReason }
   | { is: "resumed"; heldAt: Date; now: Date }
-  | { is: "expired"; while: "waiting" | "unfinished" }
+  | { is: "expired"; while: "waiting" | "not_opened" | "unfinished" }
   | { is: "expired"; while: "budget"; heldAt: Date }
   | { is: "asker_gone" };
 
@@ -40,7 +42,14 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       armed: ByTarget;
       held: Readonly<Record<WaitHeldReason, string>>;
       resumed: string;
-      expired: { waiting: ByTarget; budget: string; unfinished: string };
+      /** A pull request with no number yet, where the others name one. */
+      newPullRequest: string;
+      expired: {
+        waiting: ByTarget;
+        not_opened: string;
+        budget: string;
+        unfinished: string;
+      };
       askerGone: string;
       turnOff: string;
       /** What the presser of [Turn off] alone is told. */
@@ -50,38 +59,38 @@ export const SLACK_WAIT_MESSAGES: Readonly<
 > = {
   ko: {
     armed: {
-      pr_checks:
-        "PR #{number}의 CI가 끝나면 이어서 할게요. {until}까지 기다려요.",
-      pr_review:
-        "PR #{number}의 리뷰가 오면 이어서 할게요. {until}까지 기다려요.",
-      pr_merged:
-        "PR #{number}의 머지가 끝나면 이어서 할게요. {until}까지 기다려요.",
+      pr_checks: "{pr}의 CI가 끝나면 이어서 할게요. {until}까지 기다려요.",
+      pr_review: "{pr}의 리뷰가 오면 이어서 할게요. {until}까지 기다려요.",
+      pr_merged: "{pr}의 머지가 끝나면 이어서 할게요. {until}까지 기다려요.",
     },
     held: {
       same_failure:
-        "같은 실패가 세 번 이어져 PR #{number} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
+        "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
       budget:
-        "이번 달 에이전트 예산이 부족해 PR #{number} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요.",
+        "이번 달 에이전트 예산이 부족해 {pr} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 에이전트 관리자에게 월 예산을 올려 달라고 해 주세요.",
       work_stopped:
-        "작업이 멈춰 있어 PR #{number} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
+        "작업이 멈춰 있어 {pr} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
     },
+    newPullRequest: "새 PR",
     resumed: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
     expired: {
       waiting: {
         pr_checks:
-          "{until}까지 PR #{number}의 CI가 끝나지 않아서 그만 기다려요. 더 기다리려면 말해 주세요.",
+          "{until}까지 {pr}의 CI가 끝나지 않아서 그만 기다려요. 더 기다리려면 말해 주세요.",
         pr_review:
-          "{until}까지 PR #{number}의 리뷰가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
+          "{until}까지 {pr}의 리뷰가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
         pr_merged:
-          "{until}까지 PR #{number}의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
+          "{until}까지 {pr}의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
       },
+      not_opened:
+        "{until}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.",
       budget:
-        "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 PR #{number} 일을 그만 기다려요. 이어 가려면 에이전트 관리자에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
+        "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 에이전트 관리자에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
       unfinished:
-        "{until} 끝나는 날이 지나 PR #{number} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
+        "{until} 끝나는 날이 지나 {pr} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
     },
     askerGone:
-      "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 PR #{number} 일을 이어서 하지 않아요.",
+      "요청한 사람이 이제 이 에이전트에 일을 맡길 수 없어 {pr} 일을 이어서 하지 않아요.",
     turnOff: "끄기",
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
@@ -95,39 +104,39 @@ export const SLACK_WAIT_MESSAGES: Readonly<
   },
   ja: {
     armed: {
-      pr_checks:
-        "PR #{number} の CI が終わったら続けます。{until} まで待ちます。",
-      pr_review:
-        "PR #{number} のレビューが届いたら続けます。{until} まで待ちます。",
-      pr_merged:
-        "PR #{number} のマージが終わったら続けます。{until} まで待ちます。",
+      pr_checks: "{pr} の CI が終わったら続けます。{until} まで待ちます。",
+      pr_review: "{pr} のレビューが届いたら続けます。{until} まで待ちます。",
+      pr_merged: "{pr} のマージが終わったら続けます。{until} まで待ちます。",
     },
     held: {
       same_failure:
-        "同じ失敗が3回続いたため、PR #{number} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
+        "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
       budget:
-        "今月のエージェント予算が足りないため、PR #{number} の対応を止めました。予算が使えるようになれば、{until} まで続けます。エージェントの管理者に月間予算を上げてもらってください。",
+        "今月のエージェント予算が足りないため、{pr} の対応を止めました。予算が使えるようになれば、{until} まで続けます。エージェントの管理者に月間予算を上げてもらってください。",
       work_stopped:
-        "タスクが止まっているため、PR #{number} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
+        "タスクが止まっているため、{pr} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
     },
+    newPullRequest: "新しい PR",
     resumed:
       "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
     expired: {
       waiting: {
         pr_checks:
-          "{until} までに PR #{number} の CI が終わらなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
+          "{until} までに {pr} の CI が終わらなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
         pr_review:
-          "{until} までに PR #{number} のレビューがなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
+          "{until} までに {pr} のレビューがなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
         pr_merged:
-          "{until} までに PR #{number} がマージされなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
+          "{until} までに {pr} がマージされなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       },
+      not_opened:
+        "{until} までに PR が作成されなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       budget:
-        "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、PR #{number} を待つのをやめます。続ける場合は、エージェントの管理者に月間予算を上げてもらってから知らせてください。",
+        "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、エージェントの管理者に月間予算を上げてもらってから知らせてください。",
       unfinished:
-        "{until} の期限を過ぎたため、PR #{number} の対応を続けません。続ける場合は知らせてください。",
+        "{until} の期限を過ぎたため、{pr} の対応を続けません。続ける場合は知らせてください。",
     },
     askerGone:
-      "依頼した人がこのエージェントに仕事を頼めなくなったため、PR #{number} の対応を続けません。",
+      "依頼した人がこのエージェントに仕事を頼めなくなったため、{pr} の対応を続けません。",
     turnOff: "オフにする",
     told: {
       turned_off: "オフにしました。もう待ちません",
@@ -143,38 +152,40 @@ export const SLACK_WAIT_MESSAGES: Readonly<
   en: {
     armed: {
       pr_checks:
-        "I'll carry on once CI finishes on PR #{number}. I'll wait until {until}.",
+        "I'll carry on once CI finishes on {pr}. I'll wait until {until}.",
       pr_review:
-        "I'll carry on once PR #{number} gets a review. I'll wait until {until}.",
-      pr_merged:
-        "I'll carry on once PR #{number} is merged. I'll wait until {until}.",
+        "I'll carry on once {pr} gets a review. I'll wait until {until}.",
+      pr_merged: "I'll carry on once {pr} is merged. I'll wait until {until}.",
     },
     held: {
       same_failure:
-        "The same failure came three times in a row, so work on PR #{number} has stopped. Write in this thread and it carries on, until {until}.",
+        "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
       budget:
-        "The agent's budget for this month ran short, so work on PR #{number} has stopped. It carries on if the budget opens again before {until}. Ask the agent's admin to raise its monthly budget.",
+        "The agent's budget for this month ran short, so work on {pr} has stopped. It carries on if the budget opens again before {until}. Ask the agent's admin to raise its monthly budget.",
       work_stopped:
-        "The task is stopped, so work on PR #{number} could not carry on. It does once the task goes on again, until {until}.",
+        "The task is stopped, so work on {pr} could not carry on. It does once the task goes on again, until {until}.",
     },
+    newPullRequest: "the new PR",
     resumed:
       "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
     expired: {
       waiting: {
         pr_checks:
-          "CI did not finish on PR #{number} by {until}, so I've stopped waiting. Tell me if I should wait longer.",
+          "CI did not finish on {pr} by {until}, so I've stopped waiting. Tell me if I should wait longer.",
         pr_review:
-          "PR #{number} got no review by {until}, so I've stopped waiting. Tell me if I should wait longer.",
+          "{pr} got no review by {until}, so I've stopped waiting. Tell me if I should wait longer.",
         pr_merged:
-          "PR #{number} was not merged by {until}, so I've stopped waiting. Tell me if I should wait longer.",
+          "{pr} was not merged by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       },
+      not_opened:
+        "The pull request was not opened by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       budget:
-        "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on PR #{number}. If you still need it, ask the agent's admin to raise its monthly budget, then tell me to carry on.",
+        "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask the agent's admin to raise its monthly budget, then tell me to carry on.",
       unfinished:
-        "The end date, {until}, has passed, so work on PR #{number} won't carry on. Tell me to carry on if you still need it.",
+        "The end date, {until}, has passed, so work on {pr} won't carry on. Tell me to carry on if you still need it.",
     },
     askerGone:
-      "The person who asked can no longer give this agent work, so work on PR #{number} won't carry on.",
+      "The person who asked can no longer give this agent work, so work on {pr} won't carry on.",
     turnOff: "Turn off",
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
@@ -228,7 +239,12 @@ export function waitNoticeText(
     text = text.replaceAll("{held}", slackDate(notice.heldAt));
   }
   if ("now" in notice) text = text.replaceAll("{now}", slackDate(notice.now));
+  const { pullRequestNumber: number } = subject;
+  const pr =
+    number === null
+      ? SLACK_WAIT_MESSAGES[locale].newPullRequest
+      : `PR #${number}`;
   return text
-    .replaceAll("{number}", String(subject.pullRequestNumber))
+    .replaceAll("{pr}", pr)
     .replaceAll("{until}", slackDate(subject.expiresAt));
 }

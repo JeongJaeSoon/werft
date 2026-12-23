@@ -1,5 +1,9 @@
 import type { WaitId } from "@werft-ai/contracts";
-import type { WaitGitHubReader, WaitReading } from "../wait-github-read.ts";
+import type { SessionPush } from "../../action/ports/push-intents.ts";
+import type {
+  PullRequestWaitTarget,
+  WaitReading,
+} from "../wait-github-read.ts";
 
 /** The session and attempt a tool call's grant names. */
 export type WaitCall = { sessionId: string; attemptId: string };
@@ -7,10 +11,12 @@ export type WaitCall = { sessionId: string; attemptId: string };
 /** What a session waits for, as `readToArm` found it. */
 export type WaitArmRequest = {
   id: WaitId;
-  target: Omit<Parameters<WaitGitHubReader["read"]>[0], "sessionId">;
+  /** By its number, or by the session's push that is to open it. */
+  target: Pick<PullRequestWaitTarget, "kind" | "repositoryId"> &
+    ({ pullRequestNumber: number } | { pushIntentId: string });
   reading: Pick<
     Extract<WaitReading, { kind: "not_yet" }>,
-    "againInMs" | "baseline"
+    "againInMs" | "baseline" | "headBranch"
   >;
   note: string;
   /** The end date asked for; null for the one a wait gets by itself. */
@@ -40,17 +46,18 @@ export type WaitArmOutcome =
  */
 export interface WaitArmStore {
   arm(call: WaitCall, request: WaitArmRequest): Promise<WaitArmOutcome>;
+  /** The session's own push of that id, or null, as for one there is not. */
+  pushOf(call: WaitCall, pushIntentId: string): Promise<SessionPush | null>;
   /**
    * Ends the session's own open waits of the kind on the pull request, in the
-   * repository named, or in any when none is. How many it ended.
+   * repository named (`owner/name` in lowercase) or in any when none is; or
+   * on the one a push of the session is to open. How many it ended.
    */
   takeBack(
     call: WaitCall,
-    target: {
-      kind: WaitArmRequest["target"]["kind"];
-      pullRequestNumber: number;
-      /** `owner/name` in lowercase. */
-      repositoryName: string | null;
-    },
+    target: { kind: PullRequestWaitTarget["kind"] } & (
+      | { pullRequestNumber: number; repositoryName: string | null }
+      | { pushIntentId: string }
+    ),
   ): Promise<number>;
 }

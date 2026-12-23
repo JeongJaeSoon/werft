@@ -39,6 +39,7 @@ const ITEM: WaitItem = {
     kind: "pr_checks",
     repository: "acme/api",
     pull_request_number: 491,
+    branch: null,
     url: null,
   },
   asked_by: { kind: "slack_user" },

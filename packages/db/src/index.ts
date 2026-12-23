@@ -118,6 +118,7 @@ export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
+export { branchPushesOf } from "./action/push-request-reads.ts";
 export * from "./action/push-requests.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";

@@ -221,6 +221,8 @@ An agent can wait for these three things only.
 | Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
 | Merge | The pull request is merged or closed |
 
+An agent can also wait for a pull request it opens in the same turn. The push goes out and the pull request opens after the turn ends, so the console shows **Opening a PR** until it has a number. When the agent pushes a new commit to an open pull request, it waits for that commit's CI. If the push fails or the pull request cannot be opened, the agent gets the reason and carries on from there.
+
 To set a wait:
 
 - The turn must come from a person or a routine. A turn sent with an agent API key or by a Slack bot cannot set one.
@@ -237,6 +239,7 @@ A turn that carries the work on runs with the permissions of the person who firs
 | The agent's budget for this month ran short | An admin raises the monthly budget, or the next month starts |
 | The end date passed. It is seven days unless you name another | Ask again |
 | The person who asked can no longer give this agent work | Someone who can asks again |
+| The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |
 
 Nothing carries on while the workspace is under an emergency stop or the agent is stopped. Once the stop is lifted, the server looks at what happened in the meantime and carries on from there.

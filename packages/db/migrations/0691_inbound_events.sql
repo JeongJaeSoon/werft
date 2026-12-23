@@ -2,7 +2,8 @@
 -- What came in from outside for an agent, and what became of it. A new table
 -- that references no other, so adding it locks nothing in use.
 -- `agent_waits` gains the turn that armed a session's wait, when the person
--- who asked last opened its stop, and one more way to end. Both columns are
+-- who asked last opened its stop, the session's push it waits on while its
+-- pull request has no number yet, and two more ways to end. The columns are
 -- nullable with no default, so no row is rewritten.
 -- Each CHECK is added NOT VALID, dropped first in the same statement so no
 -- write lands between, then validated in a statement of its own, so no scan
@@ -30,7 +31,7 @@ CREATE TABLE IF NOT EXISTS "inbound_events" (
 	"resend_of" uuid,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
-	CONSTRAINT "inbound_events_source_check" CHECK ("inbound_events"."source" IN ('github_read','slack')),
+	CONSTRAINT "inbound_events_source_check" CHECK ("inbound_events"."source" IN ('github_read','slack','werft_push')),
 	CONSTRAINT "inbound_events_kind_check" CHECK ("inbound_events"."kind" IN ('pr_checks','pr_review','pr_merged','slack_reply')),
 	CONSTRAINT "inbound_events_state_check" CHECK ("inbound_events"."state" IN ('received','delivered','dropped','failed')),
 	CONSTRAINT "inbound_events_target_check" CHECK ("inbound_events"."target_kind" IN ('wait','none')
@@ -75,7 +76,25 @@ CREATE TRIGGER "inbound_events_settle_once" BEFORE UPDATE ON "inbound_events"
   FOR EACH ROW EXECUTE FUNCTION "inbound_events_settle_once"();--> statement-breakpoint
 ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "armed_turn_sequence" integer;--> statement-breakpoint
 ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "asker_seen_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_end_reason_check", ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','place_gone','asker_gone')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "push_intent_id" uuid;--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "push_branch" text;--> statement-breakpoint
+DROP INDEX CONCURRENTLY IF EXISTS "agent_waits_open_push_uniq";--> statement-breakpoint
+CREATE UNIQUE INDEX CONCURRENTLY "agent_waits_open_push_uniq" ON "agent_waits" USING btree (coalesce("session_id", "topic_id"),"target_kind","repository_id","push_branch") WHERE "agent_waits"."state" <> 'ended' AND "agent_waits"."repository_id" IS NOT NULL AND "agent_waits"."pull_request_number" IS NULL;--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_push_check", ADD CONSTRAINT "agent_waits_push_check" CHECK (("agent_waits"."push_intent_id" IS NULL) = ("agent_waits"."push_branch" IS NULL)
+        AND ("agent_waits"."push_branch" IS NULL OR char_length("agent_waits"."push_branch") BETWEEN 1 AND 256)
+        AND ("agent_waits"."push_intent_id" IS NULL OR ("agent_waits"."session_id" IS NOT NULL AND "agent_waits"."repository_id" IS NOT NULL))) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_push_check";--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_target_check", ADD CONSTRAINT "agent_waits_target_check" CHECK (CASE
+        WHEN "agent_waits"."target_kind" IN ('pr_checks', 'pr_review', 'pr_merged')
+          THEN "agent_waits"."repository_id" IS NOT NULL AND char_length("agent_waits"."repository_id") BETWEEN 1 AND 256
+            AND coalesce("agent_waits"."pull_request_number" > 0, "agent_waits"."push_intent_id" IS NOT NULL)
+            AND "agent_waits"."slack_thread_key" IS NULL
+        WHEN "agent_waits"."target_kind" = 'slack_reply'
+          THEN "agent_waits"."slack_thread_key" IS NOT NULL AND char_length("agent_waits"."slack_thread_key") BETWEEN 1 AND 256
+            AND "agent_waits"."repository_id" IS NULL AND "agent_waits"."pull_request_number" IS NULL
+      END) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_target_check";--> statement-breakpoint
+ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_end_reason_check", ADD CONSTRAINT "agent_waits_end_reason_check" CHECK ("agent_waits"."end_reason" IS NULL OR "agent_waits"."end_reason" IN ('done','expired','cancelled_by_person','cancelled_by_agent','push_cancelled','place_gone','asker_gone')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "agent_waits" VALIDATE CONSTRAINT "agent_waits_end_reason_check";--> statement-breakpoint
 ALTER TABLE "agent_waits" DROP CONSTRAINT IF EXISTS "agent_waits_place_check", ADD CONSTRAINT "agent_waits_place_check" CHECK (("agent_waits"."session_id" IS NULL) = ("agent_waits"."armed_turn_sequence" IS NULL)
         AND ("agent_waits"."topic_id" IS NULL) = ("agent_waits"."armed_turn_id" IS NULL)

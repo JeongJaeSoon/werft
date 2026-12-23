@@ -53,6 +53,7 @@ const END_LABEL = {
   expired: "waits.end.expired",
   cancelled_by_person: "waits.end.cancelled_by_person",
   cancelled_by_agent: "waits.end.cancelled_by_agent",
+  push_cancelled: "waits.end.push_cancelled",
   place_gone: "waits.end.place_gone",
   asker_gone: "waits.end.asker_gone",
 } as const satisfies Record<NonNullable<Wait["end_reason"]>, MessageKey>;
@@ -86,6 +87,7 @@ const NEXT_LABEL = {
   budget: "waits.next.budget",
   work_stopped: "waits.next.work_stopped",
   done: "waits.next.done",
+  push_cancelled: "waits.next.push_cancelled",
   place_gone: "waits.next.place_gone",
   asker_gone: "waits.next.asker_gone",
 } as const satisfies Record<string, MessageKey>;
@@ -105,12 +107,15 @@ export function dayOf(value: string, locale: Locale): string {
   }).format(new Date(value));
 }
 
-/** "PR #491 · CI가 끝나면". */
-export function waitTitle(t: Translate, { target }: Wait): string {
-  return t("waits.title", {
-    number: target.pull_request_number,
-    what: t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown"),
-  });
+/** "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no number. */
+export function waitTitle(t: Translate, { state, target }: Wait): string {
+  const what = t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown");
+  const number = target.pull_request_number;
+  if (number !== null) return t("waits.title", { number, what });
+  return t(
+    state === "waiting" ? "waits.title.opening" : "waits.title.notOpened",
+    { what },
+  );
 }
 
 /** The row's name, a button that opens the details below it. */
@@ -179,6 +184,11 @@ export function WaitWhen({ wait }: { readonly wait: Wait }) {
 
 function EventWhat({ event }: { readonly event: WaitEvent }) {
   const { t } = useI18n();
+  if (event.push_failure !== null) {
+    return withNodes((vars) => t("waits.event.pushFailed", vars), {
+      code: <Code className="wrap-anywhere">{event.push_failure}</Code>,
+    });
+  }
   if (event.checks) {
     const { failed_count: count, failed } = event.checks;
     return count === 0
@@ -212,15 +222,20 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
   return why ? `${result} · ${t(why)}` : result;
 }
 
+function expiredKey(target: Wait["target"]): MessageKey {
+  if (target.pull_request_number === null) return "waits.next.notOpened";
+  return target.kind === "pr_review"
+    ? "waits.next.expiredReview"
+    : "waits.next.expired";
+}
+
 function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
   const reason = wait.end_reason ?? wait.held_reason;
   const key =
     wait.state === "waiting" || wait.state === "waking"
       ? (`waits.next.${wait.state}` as const)
       : reason === "expired"
-        ? wait.target.kind === "pr_review"
-          ? "waits.next.expiredReview"
-          : "waits.next.expired"
+        ? expiredKey(wait.target)
         : reason && labelOf(NEXT_LABEL, reason);
   return key && t(key, { date: dayOf(wait.expires_at, locale) });
 }
@@ -244,7 +259,10 @@ export function WaitDetails({
   const { t, locale } = useI18n();
   const { target } = wait;
   const next = nextOf(t, locale, wait);
-  const name = `${target.repository} #${target.pull_request_number}`;
+  const name =
+    target.pull_request_number === null
+      ? `${target.repository} · ${target.branch}`
+      : `${target.repository} #${target.pull_request_number}`;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 py-2">
       <div className="flex min-w-0 flex-col gap-2">
@@ -320,7 +338,9 @@ export function WaitDetails({
                   locale={locale}
                   className="text-subtle-foreground"
                 />
-                <span className="text-subtle-foreground">GitHub</span>
+                <span className="text-subtle-foreground">
+                  {event.push_failure === null ? "GitHub" : "Werft"}
+                </span>
                 <span className="min-w-0 wrap-anywhere">
                   <EventWhat event={event} />
                 </span>

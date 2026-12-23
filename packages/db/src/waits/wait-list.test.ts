@@ -16,6 +16,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentWaits,
+  catalogRepositories,
   channelContexts,
   conversations,
   receipts,
@@ -266,7 +267,18 @@ describe("the waits a scope lists", () => {
       { state: "dropped", reason: "superseded", now: await dbNow(db) },
     );
     const second = await recordEvent(id, "b");
-    const [listed] = await page();
+    // Another wait's event stays with that wait.
+    const other = await waitSession(db, world);
+    const theirs = await armedWait(db, { ...world, sessionId: other });
+    await recordEvent(theirs, "c");
+    const [listed] = await page({ sessionId: world.sessionId });
+    const events = (await page()).map(({ row }) => [row.id, row.events.length]);
+    expect(new Map(events as [WaitId, number][])).toEqual(
+      new Map([
+        [id, 2],
+        [theirs, 1],
+      ]),
+    );
     expect(listed?.row).toMatchObject({
       id,
       sessionId: world.sessionId,
@@ -285,6 +297,38 @@ describe("the waits a scope lists", () => {
       first.id,
       second.id,
     ]);
+  });
+});
+
+test("a pull request not opened yet is shown by its branch, with no number and no link", async () => {
+  await db.insert(catalogRepositories).values({
+    id: "acme/api",
+    owner: "Acme",
+    name: "api",
+    branch: "main",
+    url: "https://github.com/acme/api.git",
+    source: "seed",
+  });
+  const push = { intentId: randomUUID(), branch: "agent/x" };
+  const { kind, repositoryId } = target(1);
+  const shown = async () => (await page())[0]?.row.target;
+  const id = await armedWait(db, world, {
+    target: { kind, repositoryId, pullRequestNumber: null, push },
+  });
+  const repository = { kind, repository: "Acme/api", branch: "agent/x" };
+  expect(await shown()).toEqual({
+    ...repository,
+    pullRequestNumber: null,
+    url: null,
+  });
+  await db
+    .update(agentWaits)
+    .set({ pullRequestNumber: 7 })
+    .where(eq(agentWaits.id, id));
+  expect(await shown()).toEqual({
+    ...repository,
+    pullRequestNumber: 7,
+    url: "https://github.com/acme/api/pull/7",
   });
 });
 

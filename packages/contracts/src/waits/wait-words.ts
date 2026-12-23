@@ -47,6 +47,8 @@ export const WAIT_END_REASON_VALUES = [
   "expired",
   "cancelled_by_person",
   "cancelled_by_agent",
+  // The turn that asked for its push did not complete, so nothing was pushed.
+  "push_cancelled",
   // Its session closed.
   "place_gone",
   // The person who asked can no longer use the agent or reach the session.
@@ -62,8 +64,15 @@ export type WaitStopReason =
 // The inbound event box: one row for each thing from outside on its way to
 // becoming an agent's turn, kept as the record of what moved the agent.
 
-/** Where an inbound event came from: GitHub as the server read it, or Slack. */
-export const INBOUND_SOURCE_VALUES = ["github_read", "slack"] as const;
+/**
+ * Where an inbound event came from: GitHub as the server read it, Slack, or
+ * Werft itself, whose push for the session did not go through.
+ */
+export const INBOUND_SOURCE_VALUES = [
+  "github_read",
+  "slack",
+  "werft_push",
+] as const;
 export type InboundSource = (typeof INBOUND_SOURCE_VALUES)[number];
 
 /** What happened: the same words as what a wait waits for. */

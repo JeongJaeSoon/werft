@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   agentDeleted,
+  branchPushesOf,
   COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
@@ -1682,6 +1683,7 @@ const outcomeRefresher = createOutcomeRefresher({
 const waitReader = createWaitGitHubReader({
   gate: github,
   quota: sessionOutcomes,
+  branchPushes: (target) => branchPushesOf(db, target),
 });
 const waitReadPass = createWaitReadPass({
   store: createPostgresWaitReadStore(db),

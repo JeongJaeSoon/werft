@@ -221,6 +221,8 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 | 리뷰 | 저장소에 쓰기 권한이 있는 사람이 새 리뷰를 남겼을 때. 봇의 리뷰는 세지 않는다 |
 | 머지 | pull request가 머지되거나 닫혔을 때 |
 
+같은 턴에서 올리는 pull request도 기다릴 수 있다. push와 pull request 열기는 턴이 끝난 뒤에 나가므로, 번호가 생기기 전까지 콘솔에는 **PR을 여는 중**으로 나온다. 이미 열린 pull request에 새 커밋을 올렸으면 그 커밋의 CI를 기다린다. push나 pull request 열기가 실패하면 에이전트가 까닭을 받아 이어 간다.
+
 기다리기를 걸려면 다음이 필요하다.
 
 - 사람이나 routine이 시킨 턴이어야 한다. 에이전트 API 키나 Slack bot이 시킨 턴에서는 걸 수 없다.
@@ -237,6 +239,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 | 에이전트의 이번 달 예산이 모자란다 | admin이 월 예산을 올리거나 다음 달이 된다 |
 | 끝나는 날이 지났다. 따로 말하지 않으면 7일이다 | 다시 시킨다 |
 | 시킨 사람이 이 에이전트에 일을 맡길 권한을 잃었다 | 권한이 있는 사람이 다시 시킨다 |
+| 커밋을 올리던 턴이 멈추거나 실패해 push가 취소됐다 | 다시 시킨다 |
 | 사람이 **끄기**를 눌렀다 | 다시 시킨다 |
 
 워크스페이스 긴급 정지나 에이전트 정지 중에는 이어 가지 않는다. 정지를 풀면 그사이 일어난 일을 보고 이어 간다.

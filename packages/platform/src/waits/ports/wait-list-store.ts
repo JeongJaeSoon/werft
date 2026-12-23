@@ -28,7 +28,10 @@ export type WaitListed = {
     kind: PullRequestWaitKind;
     /** `owner/name`, or the catalog's id once the repository left it. */
     repository: string;
-    pullRequestNumber: number;
+    /** Null while the push that opens it is on its way. */
+    pullRequestNumber: number | null;
+    /** The branch of the session's push it waits on; null for none. */
+    branch: string | null;
     url: string | null;
   };
   askedBy: { kind: "user" | "slack_user"; id: string };
@@ -64,7 +67,8 @@ export type StoppedWait = {
   reason: WaitStopReason;
   /** `owner/name`, or the catalog's id once the repository left it. */
   repository: string;
-  pullRequestNumber: number;
+  /** Null where its pull request was never opened. */
+  pullRequestNumber: number | null;
   stoppedAt: Date;
 };
 

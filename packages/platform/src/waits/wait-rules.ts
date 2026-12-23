@@ -8,6 +8,7 @@ import type {
   WaitState,
   WaitTargetKind,
 } from "@werft-ai/contracts";
+import type { SessionPush } from "../action/ports/push-intents.ts";
 import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
@@ -79,9 +80,42 @@ export function ciFailureShape(failedChecks: readonly string[]): string {
   return shapeHash(["checks", ...[...new Set(failedChecks)].sort()]);
 }
 
+/** The shape of a push that did not go through: why, as its code. */
+export function pushFailureShape(code: string): string {
+  return shapeHash(["push", code]);
+}
+
 /** The shape of a woken turn that itself ended in failure: its reason. */
 export function turnFailureShape(terminalReason: string): string {
   return shapeHash(["turn", terminalReason]);
+}
+
+/** How often a push a wait hangs on is looked at: in the database, not GitHub. */
+export const WAIT_PUSH_LOOK_EVERY_MS = 15_000;
+
+/**
+ * What a wait does while it hangs on a push of its session: `later`, it is on
+ * its way or its pull request is; `read`, GitHub can be read; `failed`, the
+ * agent hears why; `end`, its turn was stopped or broke off, and no turn may
+ * start by itself after that. `number` is the wait's own, null while it has
+ * none.
+ */
+export function pushStands(
+  number: number | null,
+  push: SessionPush,
+):
+  | { next: "later" }
+  | { next: "read"; pullRequestNumber: number }
+  | { next: "failed"; code: string }
+  | { next: "end" } {
+  if (push.turnCut) return { next: "end" };
+  const known = number ?? push.pullRequestNumber;
+  const code =
+    push.failure ?? (known === null ? push.pullRequestFailure : null);
+  if (code !== null) return { next: "failed", code };
+  return known !== null && push.pushed
+    ? { next: "read", pullRequestNumber: known }
+    : { next: "later" };
 }
 
 /** What came of what the wait waited for, as far as failures go. */
@@ -96,16 +130,17 @@ export type WaitOutcomeSeen =
 
 /**
  * What an inbound event of `kind` says as far as failures go, from its facts:
- * failed checks carry their shape there (`failure_shape`).
+ * failed checks, and a push that did not go through, carry their shape there
+ * (`failure_shape`).
  */
 export function outcomeSeenIn(
   kind: InboundKind,
   facts: Readonly<Record<string, unknown>>,
 ): WaitOutcomeSeen {
-  if (kind !== "pr_checks") return { kind: "happened" };
-  return typeof facts.failure_shape === "string"
-    ? { kind: "failed", shape: facts.failure_shape }
-    : { kind: "passed" };
+  if (typeof facts.failure_shape === "string") {
+    return { kind: "failed", shape: facts.failure_shape };
+  }
+  return { kind: kind === "pr_checks" ? "passed" : "happened" };
 }
 
 export function nextFailureShapes(
@@ -285,6 +320,8 @@ export type InboundSeen =
         | { kind: "pr_review"; reviewId: string }
         | { kind: "pr_merged"; pullRequestNumber: number };
     }
+  /** The push the wait waits on first did not go through. */
+  | { source: "werft_push"; armNumber: number; pushIntentId: string }
   | { source: "slack"; appId: string; eventId: string };
 
 /**
@@ -297,6 +334,9 @@ export type InboundSeen =
 export function inboundDedupeKey(event: InboundSeen): string {
   if (event.source === "slack") {
     return JSON.stringify(["slack", event.appId, event.eventId]);
+  }
+  if (event.source === "werft_push") {
+    return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);
   }
   const { seen } = event;
   const what =

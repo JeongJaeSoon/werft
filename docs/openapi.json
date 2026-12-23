@@ -14762,9 +14762,16 @@
                   "type": "string"
                 },
                 "pull_request_number": {
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "stopped_at": {
                   "type": "string",
@@ -62528,6 +62535,7 @@
                                 "expired",
                                 "cancelled_by_person",
                                 "cancelled_by_agent",
+                                "push_cancelled",
                                 "place_gone",
                                 "asker_gone"
                               ]
@@ -62553,9 +62561,22 @@
                               "type": "string"
                             },
                             "pull_request_number": {
-                              "type": "integer",
-                              "exclusiveMinimum": 0,
-                              "maximum": 9007199254740991
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "branch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "url": {
                               "anyOf": [
@@ -62573,6 +62594,7 @@
                             "kind",
                             "repository",
                             "pull_request_number",
+                            "branch",
                             "url"
                           ],
                           "additionalProperties": false
@@ -62807,6 +62829,12 @@
                                   "boolean",
                                   "null"
                                 ]
+                              },
+                              "push_failure": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
@@ -62818,7 +62846,8 @@
                               "turn_id",
                               "checks",
                               "review",
-                              "merged"
+                              "merged",
+                              "push_failure"
                             ],
                             "additionalProperties": false
                           }
@@ -62937,6 +62966,7 @@
                       "expired",
                       "cancelled_by_person",
                       "cancelled_by_agent",
+                      "push_cancelled",
                       "place_gone",
                       "asker_gone"
                     ]
@@ -62962,9 +62992,22 @@
                     "type": "string"
                   },
                   "pull_request_number": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "branch": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "url": {
                     "anyOf": [
@@ -62982,6 +63025,7 @@
                   "kind",
                   "repository",
                   "pull_request_number",
+                  "branch",
                   "url"
                 ],
                 "additionalProperties": false
@@ -63216,6 +63260,12 @@
                         "boolean",
                         "null"
                       ]
+                    },
+                    "push_failure": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -63227,7 +63277,8 @@
                     "turn_id",
                     "checks",
                     "review",
-                    "merged"
+                    "merged",
+                    "push_failure"
                   ],
                   "additionalProperties": false
                 }

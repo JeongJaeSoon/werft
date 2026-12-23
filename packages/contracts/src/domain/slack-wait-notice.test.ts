@@ -93,7 +93,23 @@ test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
   expect(waitNoticeText("ko", subject, notice)).toBe(text);
   for (const locale of USER_LOCALE_VALUES) {
     expect(waitNoticeText(locale, subject, notice)).not.toMatch(
-      /\{(number|until|held|now)\}/,
+      /\{(pr|until|held|now)\}/,
     );
   }
+});
+
+test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {
+  const subject = {
+    kind: "pr_checks" as const,
+    pullRequestNumber: null,
+    expiresAt: day("2026-10-10"),
+  };
+  expect(waitNoticeText("ko", subject, { is: "armed" })).toBe(
+    `새 PR의 CI가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+  );
+  expect(
+    waitNoticeText("ko", subject, { is: "expired", while: "not_opened" }),
+  ).toBe(
+    `${UNTIL}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.`,
+  );
 });

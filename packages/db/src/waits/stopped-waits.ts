@@ -17,7 +17,7 @@ type StoppedRow = {
   agent_name: string | null;
   reason: WaitStopReason;
   repository: string;
-  pull_request_number: number;
+  pull_request_number: number | null;
   stopped_at: Date | string;
 };
 
@@ -57,7 +57,8 @@ export function createPostgresStoppedWaitStore(
               SELECT 1 FROM agent_waits n
               WHERE n.session_id = w.session_id
                 AND n.repository_id = w.repository_id
-                AND n.pull_request_number = w.pull_request_number
+                AND (n.pull_request_number = w.pull_request_number
+                  OR n.push_branch = w.push_branch)
                 AND n.created_at > w.created_at))
           ORDER BY ${STOPPED_AT}, w.id LIMIT ${limit}`),
       );

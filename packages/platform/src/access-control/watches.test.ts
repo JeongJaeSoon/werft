@@ -111,6 +111,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
       kind: "pr_checks",
       repository: "acme/api",
       pullRequestNumber: 491,
+      branch: null,
       url: "https://github.com/acme/api/pull/491",
     },
     askedBy: { kind: "user", id: ASKER },
@@ -321,11 +322,20 @@ describe("what a person sees watched", () => {
         }),
         event({ kind: "pr_merged", facts: { merged: false } }),
         event({ state: "failed", reason: "turn_refused" }),
+        ...(["pr_checks", "pr_review", "pr_merged"] as const).map((kind) =>
+          event({ kind, facts: { push_failure: "head_moved" } }),
+        ),
       ],
     });
     const { watches } = service([at("1", row)]);
     const { items } = await watches.list(person(ADMIN), QUERY);
-    const none = { checks: null, review: null, merged: null };
+    const none = {
+      checks: null,
+      review: null,
+      merged: null,
+      push_failure: null,
+    };
+    const pushFailed = { ...none, push_failure: "head_moved" };
     expect(items[0]?.type === "wait" && items[0].wait.events).toMatchObject([
       {
         ...none,
@@ -342,6 +352,9 @@ describe("what a person sees watched", () => {
       },
       { ...none, merged: false },
       { state: "failed", drop_reason: null },
+      pushFailed,
+      pushFailed,
+      pushFailed,
     ]);
   });
 });

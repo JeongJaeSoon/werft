@@ -43,6 +43,9 @@ function eventItem({
   turn,
   receivedAt,
 }: InboundEvent): WaitEventItem {
+  const pushFailure = facts.push_failure as string | undefined;
+  // Of a push that did not go through, nothing was read on GitHub.
+  const seen = pushFailure === undefined ? kind : null;
   return {
     id,
     kind,
@@ -51,21 +54,22 @@ function eventItem({
     drop_reason:
       state === "dropped" ? (reason as WaitEventItem["drop_reason"]) : null,
     turn_id: turn !== null && "sequence" in turn ? String(turn.sequence) : null,
+    push_failure: pushFailure ?? null,
     checks:
-      kind === "pr_checks"
+      seen === "pr_checks"
         ? {
             failed_count: Number(facts.failed_count ?? 0),
             failed: (facts.failed as string[] | undefined) ?? [],
           }
         : null,
     review:
-      kind === "pr_review"
+      seen === "pr_review"
         ? {
             author: (facts.author as string | null | undefined) ?? null,
             state: String(facts.review_state),
           }
         : null,
-    merged: kind === "pr_merged" ? facts.merged === true : null,
+    merged: seen === "pr_merged" ? facts.merged === true : null,
   };
 }
 
@@ -82,6 +86,7 @@ function waitItem(wait: WaitListed): WaitItem {
       kind: target.kind,
       repository: target.repository,
       pull_request_number: target.pullRequestNumber,
+      branch: target.branch,
       url: target.url,
     },
     asked_by:

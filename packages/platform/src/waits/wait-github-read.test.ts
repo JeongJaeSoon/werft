@@ -54,6 +54,9 @@ function world() {
     >(),
     reviewPages: [[]] as GitHubPullRequestReview[][],
     permissions: {} as Record<string, GitHubRepositoryPermission>,
+    pushes: [] as { branch: string; onItsWay: boolean; replaced: string[] }[],
+    /** How much GitHub had been asked when they were read. */
+    askedBeforePushes: 0,
     share: 1000,
     fail: null as Error | null,
     refuse: null as Error | null,
@@ -69,7 +72,9 @@ function world() {
   const api = {
     getPullRequest: async () => {
       called("pull");
-      return { pullRequest: { headSha: state.headSha, ...state.pull } };
+      return {
+        pullRequest: { head: "fix", headSha: state.headSha, ...state.pull },
+      };
     },
     getCommitCi: async (commit: string) => {
       called("ci");
@@ -118,6 +123,10 @@ function world() {
         noted.push(note);
       },
     },
+    branchPushes: async () => {
+      state.askedBeforePushes = asked.length;
+      return state.pushes;
+    },
     now: () => NOW,
   });
   const target = (kind: PullRequestWaitKind) => ({
@@ -144,6 +153,7 @@ describe("a wait on a pull request's checks", () => {
         againInMs: MINUTE,
         baseline: {},
         ignored: [],
+        headBranch: "fix",
       });
     }
   });
@@ -210,6 +220,36 @@ describe("a wait on a pull request's checks", () => {
     expect(await reader.read(target("pr_checks"), {})).toMatchObject({
       kind: "not_yet",
     });
+  });
+
+  test("the failed checks of a commit the session pushed past are not the end, neither as it arms nor after", async () => {
+    const { state, reader, target, asked } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: [run("unit", "completed", "failure")],
+    });
+    const checks = target("pr_checks");
+    const seen = async () => [
+      (await reader.readToArm({ ...checks, repository: {} })).answer.kind,
+      (await reader.read(checks, {})).kind,
+    ];
+    const push = { branch: "fix", onItsWay: false, replaced: [sha()] };
+    // Asked for in this turn, so GitHub still shows the commit before it.
+    state.pushes = [{ ...push, onItsWay: true }];
+    expect(await seen()).toEqual(["not_yet", "not_yet"]);
+    // Pushed, and GitHub has not moved the pull request's head yet.
+    state.pushes = [{ ...push, replaced: [state.headSha] }];
+    expect(await seen()).toEqual(["not_yet", "not_yet"]);
+    // Its own last commit, or a person's after it.
+    state.pushes = [
+      push,
+      { branch: "another", onItsWay: true, replaced: [state.headSha] },
+    ];
+    expect(await seen()).toEqual(["happened", "happened"]);
+    // Read after the pull request, a push that ends in between goes unseen.
+    asked.length = 0;
+    await reader.read(checks, {});
+    expect(asked).toEqual(["pull", "ci"]);
+    expect(state.askedBeforePushes).toBe(0);
   });
 
   test("many long names leave the facts well under what a row may take, and the count and shape whole", async () => {
@@ -446,14 +486,11 @@ describe("what a read passes and spends", () => {
 });
 
 describe("reading to arm a wait", () => {
-  const arming = (
-    kind: PullRequestWaitKind,
-    repositoryName: string | null = null,
-  ) => ({
+  const arming = (kind: PullRequestWaitKind, repositoryName?: string) => ({
     sessionId: randomUUID() as SessionId,
     pullRequestNumber: 7,
     kind,
-    repositoryName,
+    repository: repositoryName === undefined ? {} : { repositoryName },
   });
 
   test("a review is waited for from the newest there is, whoever left it", async () => {
@@ -517,5 +554,25 @@ describe("reading to arm a wait", () => {
     const refused = new GitHubGateError("feature_off", null);
     state.refuse = refused;
     await expect(reader.readToArm(arming("pr_checks"))).rejects.toBe(refused);
+  });
+
+  test("with no pull request to read yet, the gate still judges the reads there will be", async () => {
+    const { state, reader, works, asked } = world();
+    const sessionId = randomUUID() as SessionId;
+    const judged = async (kind: PullRequestWaitKind) => {
+      works.length = 0;
+      await reader.judgeReads({ sessionId, repositoryId: "web", kind });
+      return works.map(({ purpose }) => purpose);
+    };
+    expect(await judged("pr_checks")).toEqual([
+      "actions_read",
+      "pull_request_read",
+    ]);
+    expect(await judged("pr_review")).toEqual(["pull_request_read"]);
+    expect(works[0]).toMatchObject({ sessionId, repositoryId: "web" });
+    expect(asked).toEqual([]);
+    const refused = new GitHubGateError("feature_off", null);
+    state.refuse = refused;
+    await expect(judged("pr_checks")).rejects.toBe(refused);
   });
 });

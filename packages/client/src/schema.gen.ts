@@ -11091,7 +11091,7 @@ export interface components {
                 agent_name: string | null;
                 reason: string;
                 repository: string;
-                pull_request_number: number;
+                pull_request_number: number | null;
                 /** Format: date-time */
                 stopped_at: string;
             }[];
@@ -20412,12 +20412,13 @@ export interface components {
                     /** @enum {string} */
                     state: "waiting" | "waking" | "held" | "ended";
                     held_reason: ("same_failure" | "budget" | "work_stopped") | null;
-                    end_reason: ("done" | "expired" | "cancelled_by_person" | "cancelled_by_agent" | "place_gone" | "asker_gone") | null;
+                    end_reason: ("done" | "expired" | "cancelled_by_person" | "cancelled_by_agent" | "push_cancelled" | "place_gone" | "asker_gone") | null;
                     target: {
                         /** @enum {string} */
                         kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
                         repository: string;
-                        pull_request_number: number;
+                        pull_request_number: number | null;
+                        branch: string | null;
                         url: string | null;
                     };
                     asked_by: {
@@ -20463,6 +20464,7 @@ export interface components {
                             state: string;
                         } | null;
                         merged: boolean | null;
+                        push_failure: string | null;
                     }[];
                 };
             })[];
@@ -20481,12 +20483,13 @@ export interface components {
                 /** @enum {string} */
                 state: "waiting" | "waking" | "held" | "ended";
                 held_reason: ("same_failure" | "budget" | "work_stopped") | null;
-                end_reason: ("done" | "expired" | "cancelled_by_person" | "cancelled_by_agent" | "place_gone" | "asker_gone") | null;
+                end_reason: ("done" | "expired" | "cancelled_by_person" | "cancelled_by_agent" | "push_cancelled" | "place_gone" | "asker_gone") | null;
                 target: {
                     /** @enum {string} */
                     kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
                     repository: string;
-                    pull_request_number: number;
+                    pull_request_number: number | null;
+                    branch: string | null;
                     url: string | null;
                 };
                 asked_by: {
@@ -20532,6 +20535,7 @@ export interface components {
                         state: string;
                     } | null;
                     merged: boolean | null;
+                    push_failure: string | null;
                 }[];
             };
             receipt_id: string | null;

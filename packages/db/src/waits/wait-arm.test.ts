@@ -22,8 +22,10 @@ import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
+  askedPush,
   checksSeen,
   endTurn,
+  requestedPush,
   setWaitBudget,
   type WaitWorld,
   waitDue,
@@ -249,6 +251,108 @@ describe("arming", () => {
     expect(await onlyWait()).toMatchObject({
       askedByKind: "user",
       askedById: maker,
+    });
+  });
+});
+
+describe("arming on a push of the session", () => {
+  const byPush = (
+    pushIntentId: string,
+    kind: WaitArmRequest["target"]["kind"] = "pr_checks",
+  ) => request(1, { target: { kind, repositoryId: "acme/api", pushIntentId } });
+
+  test("one row stands for a kind on its branch while there is no number: a later push takes the earlier's place", async () => {
+    const { sessionId } = world;
+    const call = await running();
+    const first = await askedPush(db, sessionId);
+    await store().arm(call, byPush(first.intentId));
+    const armed = await onlyWait();
+    expect(armed).toMatchObject({
+      pullRequestNumber: null,
+      pushIntentId: first.intentId,
+      pushBranch: first.branch,
+      repositoryId: "acme/api",
+    });
+    await endTurn(db, sessionId, 1, "completed");
+    await sendInput(db, world.asker, sessionId, "push it again");
+    const again = await running();
+    const second = await askedPush(db, sessionId, { turn: 2 });
+    await store().arm(again, byPush(second.intentId));
+    expect(await onlyWait()).toMatchObject({
+      id: armed.id,
+      pushIntentId: second.intentId,
+    });
+
+    const elsewhere = await askedPush(db, sessionId, {
+      turn: 2,
+      branch: `agent/${sessionId}-docs`,
+    });
+    await store().arm(again, byPush(elsewhere.intentId));
+    await store().arm(again, byPush(second.intentId, "pr_review"));
+    expect(await rows()).toHaveLength(3);
+  });
+
+  test("the store finds no push of another session, and arms and takes back nothing by it", async () => {
+    const other = await waitSession(db, world);
+    const theirs = await askedPush(db, other);
+    const theirCall = await running({}, other);
+    await store().arm(theirCall, byPush(theirs.intentId));
+    const call = await running();
+    expect(await store().pushOf(call, theirs.intentId)).toBeNull();
+    expect(await store().pushOf(theirCall, theirs.intentId)).toMatchObject({
+      branch: theirs.branch,
+    });
+    await expect(store().arm(call, byPush(theirs.intentId))).rejects.toThrow();
+    const back = { kind: "pr_checks", pushIntentId: theirs.intentId } as const;
+    expect(await store().takeBack(call, back)).toBe(0);
+    expect((await onlyWait()).state).toBe("waiting");
+    expect(await store().takeBack(theirCall, back)).toBe(1);
+  });
+
+  test("taken back by the push once it has a number too", async () => {
+    const call = await running();
+    const push = await askedPush(db, world.sessionId);
+    await requestedPush(db, push, {
+      state: "pushed",
+      prState: "opened",
+      prVerifiedNumber: 412,
+    });
+    const byNumber = request(412);
+    byNumber.target = { ...byNumber.target, repositoryId: "acme/api" };
+    await store().arm(call, byNumber);
+    await store().arm(call, request(500));
+    const back = {
+      kind: "pr_checks",
+      pushIntentId: push.intentId,
+    } as const;
+    expect(await store().takeBack(call, back)).toBe(1);
+    const open = (await rows()).filter(({ state }) => state !== "ended");
+    expect(open.map((wait) => wait.pullRequestNumber)).toEqual([500]);
+  });
+
+  test("checks waited on by number keep the push still on its way to that branch, and armed again without one drop it", async () => {
+    const call = await running();
+    const push = await askedPush(db, world.sessionId);
+    const onHead = (headBranch: string) =>
+      request(412, {
+        target: {
+          kind: "pr_checks",
+          repositoryId: "acme/api",
+          pullRequestNumber: 412,
+        },
+        reading: { againInMs: 60_000, baseline: {}, headBranch },
+      });
+    await store().arm(call, onHead(push.branch));
+    expect(await onlyWait()).toMatchObject({
+      pullRequestNumber: 412,
+      pushIntentId: push.intentId,
+      pushBranch: push.branch,
+    });
+    await store().arm(call, onHead("someone-elses"));
+    expect(await onlyWait()).toMatchObject({
+      pullRequestNumber: 412,
+      pushIntentId: null,
+      pushBranch: null,
     });
   });
 });

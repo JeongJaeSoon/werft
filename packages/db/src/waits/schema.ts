@@ -60,7 +60,12 @@ export const agentWaits = pgTable(
     armedTurnId: uuid("armed_turn_id").$type<ConversationTurnId>(),
     targetKind: text("target_kind").$type<WaitTargetKind>().notNull(),
     repositoryId: text("repository_id"),
+    // Null until the pull request the session's push opens has a number.
     pullRequestNumber: integer("pull_request_number"),
+    // The session's own push it waits on first, and the branch it goes to.
+    // No foreign key: a session's cleanup takes both rows.
+    pushIntentId: uuid("push_intent_id"),
+    pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),
     baseline: jsonb().$type<Record<string, number>>().notNull().default({}),
     note: text(),
@@ -119,6 +124,17 @@ export const agentWaits = pgTable(
       .where(
         sql`${table.state} <> 'ended' AND ${table.repositoryId} IS NOT NULL`,
       ),
+    // The one above takes rows with no number yet as all different.
+    uniqueIndex("agent_waits_open_push_uniq")
+      .on(
+        sql`coalesce(${table.sessionId}, ${table.topicId})`,
+        table.targetKind,
+        table.repositoryId,
+        table.pushBranch,
+      )
+      .where(
+        sql`${table.state} <> 'ended' AND ${table.repositoryId} IS NOT NULL AND ${table.pullRequestNumber} IS NULL`,
+      ),
     uniqueIndex("agent_waits_open_thread_uniq")
       .on(
         sql`coalesce(${table.sessionId}, ${table.topicId})`,
@@ -165,12 +181,18 @@ export const agentWaits = pgTable(
       sql`CASE
         WHEN ${table.targetKind} IN ('pr_checks', 'pr_review', 'pr_merged')
           THEN ${table.repositoryId} IS NOT NULL AND char_length(${table.repositoryId}) BETWEEN 1 AND 256
-            AND ${table.pullRequestNumber} IS NOT NULL AND ${table.pullRequestNumber} > 0
+            AND coalesce(${table.pullRequestNumber} > 0, ${table.pushIntentId} IS NOT NULL)
             AND ${table.slackThreadKey} IS NULL
         WHEN ${table.targetKind} = 'slack_reply'
           THEN ${table.slackThreadKey} IS NOT NULL AND char_length(${table.slackThreadKey}) BETWEEN 1 AND 256
             AND ${table.repositoryId} IS NULL AND ${table.pullRequestNumber} IS NULL
       END`,
+    ),
+    check(
+      "agent_waits_push_check",
+      sql`(${table.pushIntentId} IS NULL) = (${table.pushBranch} IS NULL)
+        AND (${table.pushBranch} IS NULL OR char_length(${table.pushBranch}) BETWEEN 1 AND 256)
+        AND (${table.pushIntentId} IS NULL OR (${table.sessionId} IS NOT NULL AND ${table.repositoryId} IS NOT NULL))`,
     ),
     check(
       "agent_waits_baseline_check",

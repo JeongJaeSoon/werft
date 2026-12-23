@@ -19,7 +19,13 @@ import * as schema from "../schema.ts";
 import { sessionLinks, sessionShares, sessions } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { armedWait, type WaitWorld, waitWorld } from "../testing/waits.ts";
+import { sendInput } from "../testing/sessions.ts";
+import {
+  armedWait,
+  askedPush,
+  type WaitWorld,
+  waitWorld,
+} from "../testing/waits.ts";
 import { moveWait } from "./wait-store.ts";
 
 /** The stops a person's inbox lists: of waits no Slack thread tells them of. */
@@ -189,4 +195,34 @@ test("a held one that goes on, and an ended one armed again on the same pull req
   }
   // The one held is open still and waits for a person, whatever else is armed.
   expect(await ids()).toEqual([failing]);
+});
+
+test("one whose pull request never opened is listed with no number, until its branch is waited on again", async () => {
+  const waitOnPush = async (branch?: string) => {
+    const push = await askedPush(db, world.sessionId, { branch });
+    return armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: null,
+        push,
+      },
+    });
+  };
+  const late = await waitOnPush();
+  await end(late, "expired", 10);
+  expect(await listOf()).toMatchObject([{ id: late, pullRequestNumber: null }]);
+  await waitOnPush(`agent/${world.sessionId}-docs`);
+  expect(await ids()).toEqual([late]);
+  await sendInput(db, world.asker, world.sessionId, "push it again");
+  const { branch } = await askedPush(db, world.sessionId, { turn: 2 });
+  await armedWait(db, world, {
+    target: {
+      kind: "pr_review",
+      repositoryId: "acme/api",
+      pullRequestNumber: 7,
+      push: { intentId: randomUUID(), branch },
+    },
+  });
+  expect(await ids()).toEqual([]);
 });

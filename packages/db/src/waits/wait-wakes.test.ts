@@ -28,8 +28,11 @@ import { idOf } from "../testing/people.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
+  askedPush,
   checksSeen,
   endTurn,
+  pushNotMade,
+  requestedPush,
   setWaitBudget,
   turnsOf,
   type WaitWorld,
@@ -38,7 +41,7 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
-import { getWait } from "./wait-store.ts";
+import { getWait, type SessionWait } from "./wait-store.ts";
 
 /**
  * A wait armed in a session, from the read of GitHub that is due to the turn
@@ -350,6 +353,207 @@ describe("what a read leaves", () => {
     expect(await inMs(id)).toBeGreaterThan(290_000);
     expect((await waitOf(id)).baseline).toEqual({ review_id: 7 });
     expect(await eventsOf(id)).toEqual([]);
+  });
+});
+
+describe("a wait on a push of its session", () => {
+  type Push = Awaited<ReturnType<typeof askedPush>>;
+  const on = (
+    { intentId, branch }: Push,
+    pullRequestNumber: number | null = null,
+    overrides: Partial<Parameters<typeof armedWait>[2]> = {},
+  ) =>
+    armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber,
+        push: { intentId, branch },
+      } as SessionWait["target"],
+      ...overrides,
+    });
+  /** What the pass is to read of the wait, one of a push recorded at once. */
+  async function look(id: WaitId) {
+    await waitDue(db, id);
+    const due = (await claim()).find((wait) => wait.id === id);
+    if (due?.look.at === "push") {
+      await createPostgresWaitReadStore(db).record(due, due.look.reading);
+    }
+    return due?.look;
+  }
+  const opened = (push: Push, prVerifiedNumber: number) =>
+    requestedPush(db, push, {
+      state: "pushed",
+      prState: "opened",
+      prVerifiedNumber,
+    });
+
+  test("pushed, reserved and waited on in one turn: once open it has its number, and its failed checks wake one turn", async () => {
+    const push = await askedPush(db, world.sessionId);
+    const id = await on(push);
+    const { expiresAt } = await waitOf(id);
+    expect((await look(id))?.at).toBe("push");
+    const { nextCheckAt } = await waitOf(id);
+    const inMs = Number(nextCheckAt) - Number(await dbNow(db));
+    expect(inMs).toBeGreaterThan(5_000);
+    expect(inMs).toBeLessThanOrEqual(15_000);
+    expect(await wake()).toEqual(NOTHING);
+
+    await opened(push, 9);
+    expect(await look(id)).toEqual({
+      at: "github",
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: 9,
+      },
+      baseline: {},
+    });
+    expect(await waitOf(id)).toMatchObject({
+      target: { pullRequestNumber: 9 },
+      expiresAt,
+    });
+    await read(id, checksSeen(["lint"]));
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect((await lastTurn()).message).toContain("lint");
+    expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+  });
+
+  test("a push that fails wakes one turn that is told why, and the same reason three times holds it", async () => {
+    const fail = async (push: Push) =>
+      requestedPush(db, push, {
+        state: "failed",
+        pushError: { refusal: "head_moved" },
+      });
+    let push = await askedPush(db, world.sessionId);
+    const id = await on(push);
+    for (const turn of [2, 3]) {
+      await fail(push);
+      await look(id);
+      expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+      expect(await wake()).toEqual(NOTHING);
+      const woken = await lastTurn();
+      expect(woken.sequence).toBe(turn);
+      expect(woken.message).toContain('"push_failure":"head_moved"');
+      push = await askedPush(db, world.sessionId, { turn });
+      const place = { sessionId: world.sessionId, armedTurnSequence: turn };
+      expect(await on(push, null, { byWokenTurn: true, place })).toBe(id);
+      await endLastTurn("completed");
+    }
+    await fail(push);
+    await look(id);
+    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
+    expect((await waitOf(id)).heldReason).toBe("same_failure");
+  });
+
+  test("a pull request that will not open wakes it as well, and held for the budget it goes on with the same event", async () => {
+    const push = await askedPush(db, world.sessionId);
+    const id = await on(push);
+    await requestedPush(db, push, { state: "pushed", prState: "failed" });
+    await setWaitBudget(db, world, null);
+    await look(id);
+    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
+    await raiseBudget(world);
+    await wake();
+    await look(id);
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect(await eventsOf(id)).toEqual(["delivered"]);
+  });
+
+  test("the turn that pushes stopped by a person or broken off ends it, and no turn starts by itself", async () => {
+    for (const number of [null, 412]) {
+      for (const status of ["interrupted", "failed"] as const) {
+        world = { ...world, sessionId: await waitSession(db, world) };
+        const push = await askedPush(db, world.sessionId);
+        const id = await on(push, number);
+        await endLastTurn(status);
+        await pushNotMade(
+          db,
+          push,
+          "cancelled",
+          "turn_ended_without_checkpoint",
+        );
+        expect(await look(id)).toBeUndefined();
+        expect((await waitOf(id)).endReason).toBe("push_cancelled");
+        expect(await wake()).toEqual(NOTHING);
+        expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+      }
+    }
+  });
+
+  test("a turn that completed with nothing to push from wakes it", async () => {
+    const push = await askedPush(db, world.sessionId);
+    const id = await on(push);
+    await pushNotMade(db, push, "cancelled", "turn_ended_without_checkpoint");
+    await look(id);
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+  });
+
+  test("on an open pull request, a failed push is told as that: the old commit's checks are not read", async () => {
+    const push = await askedPush(db, world.sessionId);
+    const id = await on(push, 412);
+    expect(await look(id)).toMatchObject({ at: "push" });
+    await requestedPush(db, push, { state: "failed" });
+    expect(await look(id)).toMatchObject({
+      at: "push",
+      reading: { kind: "push_failed", facts: { pull_request_number: 412 } },
+    });
+    await wake();
+    const { message } = await lastTurn();
+    expect(message).toContain("did not go through");
+    expect(message).not.toContain("checks finished");
+  });
+
+  test.each([
+    ["the one on the push", 2, 1],
+    ["the one on the number", 1, 2],
+  ])(
+    "two waits that come to one pull request: %s, armed later, stays, and the pass goes on",
+    async (_, pushTurn, numberTurn) => {
+      await sendInput(db, world.asker, world.sessionId, "go on");
+      await endLastTurn("completed");
+      const armedIn = (armedTurnSequence: number) => ({
+        place: { sessionId: world.sessionId, armedTurnSequence },
+      });
+      const push = await askedPush(db, world.sessionId);
+      const byPush = await on(push, null, armedIn(pushTurn));
+      const byNumber = await armedWait(db, world, armedIn(numberTurn));
+      const other = await armedWait(db, {
+        ...world,
+        sessionId: await waitSession(db, world),
+      });
+      await read(byNumber);
+      await opened(push, 412);
+      await waitDue(db, byPush);
+      await waitDue(db, other);
+      const pushStays = pushTurn > numberTurn;
+      expect((await claim()).map(({ id }) => id).sort()).toEqual(
+        (pushStays ? [byPush, other] : [other]).sort(),
+      );
+      const [stays, ends] = pushStays ? [byPush, byNumber] : [byNumber, byPush];
+      expect(await waitOf(stays)).toMatchObject({
+        state: "waiting",
+        target: { pullRequestNumber: 412 },
+      });
+      expect(await waitOf(ends)).toMatchObject({
+        state: "ended",
+        endReason: "cancelled_by_agent",
+        toldAt: null,
+      });
+      expect(await eventsOf(byNumber)).toEqual([
+        pushStays ? "superseded" : "received",
+      ]);
+    },
+  );
+
+  test("its session closing first ends it", async () => {
+    const id = await on(await askedPush(db, world.sessionId));
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, world.sessionId));
+    expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
+    expect((await waitOf(id)).endReason).toBe("place_gone");
   });
 });
 

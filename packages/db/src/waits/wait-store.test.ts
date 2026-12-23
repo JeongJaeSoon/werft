@@ -139,6 +139,7 @@ describe("agent waits", () => {
           kind: "pr_checks",
           repositoryId: "acme/api",
           pullRequestNumber: 412,
+          push: null,
         },
         baseline: { last_review: 7 },
         note: "fix what the checks say",
@@ -640,8 +641,13 @@ describe("agent waits", () => {
     const insert = (overrides: Record<string, unknown> = {}) =>
       outcome(db.insert(schema.agentWaits).values(row(overrides) as never));
 
+    const push = { pushIntentId: randomUUID(), pushBranch: "agent/x" };
+
     test("a row of the plain shape is accepted, so each refusal below is its own value", async () => {
       expect(await insert()).toBe("accepted");
+      expect(await insert({ ...push, pullRequestNumber: null })).toBe(
+        "accepted",
+      );
     });
 
     // One case for each check; the first constraint a row breaks is named.
@@ -759,8 +765,55 @@ describe("agent waits", () => {
       ],
       [
         "agent_waits_target_check",
-        "a pull request without its number",
+        "a pull request without its number or a push that opens it",
         () => ({ pullRequestNumber: null }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a pull request number of zero beside a push",
+        () => ({ ...push, pullRequestNumber: 0 }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a push without its branch",
+        () => ({ pushIntentId: push.pushIntentId }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a branch without its push",
+        () => ({ pushBranch: push.pushBranch }),
+      ],
+      [
+        "agent_waits_push_check",
+        "an empty branch",
+        () => ({ ...push, pushBranch: "" }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a branch past the longest",
+        () => ({ ...push, pushBranch: "x".repeat(257) }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a topic's wait on a push",
+        () => ({
+          ...push,
+          sessionId: null,
+          armedTurnSequence: null,
+          topicId: world.topicId,
+          armedTurnId: world.armedTurnId,
+        }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a reply's wait on a push",
+        () => ({
+          ...push,
+          targetKind: "slack_reply",
+          repositoryId: null,
+          pullRequestNumber: null,
+          slackThreadKey: "A1:C1:1.1",
+        }),
       ],
       [
         "agent_waits_target_check",

@@ -68,12 +68,19 @@ export type WaitAnswer =
       againInMs: number;
       baseline: WaitBaseline;
       ignored: IgnoredReview[];
+      /** For checks: the branch whose newest commit they are of. */
+      headBranch?: string;
     };
 
 export type WaitReading =
   | WaitAnswer
-  /** Nothing is known: the share is spent, or GitHub gave no answer. */
-  | { kind: "unread"; againInMs: number };
+  /**
+   * Nothing is known: the share is spent, GitHub gave no answer, or the push
+   * it waits on first is still on its way.
+   */
+  | { kind: "unread"; againInMs: number }
+  /** The push it waits on first did not go through. */
+  | { kind: "push_failed"; pushIntentId: string; facts: WaitFacts };
 
 export type PullRequestWaitTarget = {
   /** The session whose GitHub settings and connection the read runs under. */
@@ -127,6 +134,20 @@ function failedNames(ci: GitHubCommitCi): string[] {
 export function createWaitGitHubReader(deps: {
   gate: Pick<GitHubGate, "grant">;
   quota: Pick<SessionOutcomeStore, "spend" | "noteRateLimit">;
+  /**
+   * The session's own pushes to the repository, by branch. One asked for in a
+   * turn goes out after it, so until then GitHub shows the commit before it,
+   * and may a while longer: `replaced` are those it pushed another one after.
+   */
+  branchPushes(
+    target: Pick<PullRequestWaitTarget, "sessionId" | "repositoryId">,
+  ): Promise<
+    readonly {
+      branch: string;
+      onItsWay: boolean;
+      replaced: readonly string[];
+    }[]
+  >;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -259,12 +280,17 @@ export function createWaitGitHubReader(deps: {
     // CI has a switch of its own, judged before the pull request is read.
     const ciGrant = await granted(target, "actions_read");
     const grant = await granted(target, "pull_request_read");
+    // Before the pull request: a push that ends in between has moved its head.
+    const pushes = await deps.branchPushes(target);
     // The pull request, its commit's check runs, and its workflow runs.
     await spend(ciGrant, 3);
     const { pullRequest } = await grant.api.getPullRequest(number);
-    const { headSha } = pullRequest;
+    const { head: headBranch, headSha } = pullRequest;
     const ci = await ciGrant.api.getCommitCi(headSha, GITHUB_CI_RUNS_MAX);
+    const own = pushes.find(({ branch }) => branch === headBranch);
     if (
+      own?.onItsWay ||
+      own?.replaced.includes(headSha) ||
       !ciStatusFinal({
         check_runs: ci.checkRuns,
         workflow_runs: ci.workflowRuns,
@@ -276,6 +302,7 @@ export function createWaitGitHubReader(deps: {
         againInMs: WAIT_READ_EVERY_MS.pr_checks,
         baseline: {},
         ignored: [],
+        headBranch,
       };
     }
     const failed = failedNames(ci);
@@ -365,17 +392,17 @@ export function createWaitGitHubReader(deps: {
      * its tools: outside the share, and failing as they fail. A review is
      * waited for from here on, so `baseline` is the newest one there is.
      * `repositoryName` is `owner/name`, which the gate maps to a repository
-     * the session may work on; null for the session's own.
+     * the session may work on; with neither it nor an id, the session's own.
      */
     async readToArm({
-      repositoryName,
+      repository,
       ...asked
     }: Omit<PullRequestWaitTarget, "repositoryId"> & {
-      repositoryName: string | null;
+      repository: Pick<GitHubWork, "repositoryId" | "repositoryName">;
     }): Promise<{ repositoryId: string; answer: WaitAnswer }> {
       const grant = await grantFor({
         sessionId: asked.sessionId,
-        ...(repositoryName === null ? {} : { repositoryName }),
+        ...repository,
         purpose: "pull_request_read",
       });
       const { repositoryId } = grant.context;
@@ -396,6 +423,20 @@ export function createWaitGitHubReader(deps: {
           ignored: [],
         },
       };
+    },
+
+    /**
+     * Has the gate judge the reads a wait of this kind will make, for one
+     * armed before there is a pull request to read. Throws as they would.
+     */
+    async judgeReads(
+      target: Omit<PullRequestWaitTarget, "pullRequestNumber">,
+    ): Promise<void> {
+      const { sessionId, repositoryId, kind } = target;
+      if (kind === "pr_checks") {
+        await grantFor({ sessionId, repositoryId, purpose: "actions_read" });
+      }
+      await grantFor({ sessionId, repositoryId, purpose: "pull_request_read" });
     },
   };
 }

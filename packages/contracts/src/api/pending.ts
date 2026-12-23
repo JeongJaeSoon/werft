@@ -156,7 +156,8 @@ export const stoppedWaitItemSchema = z.object({
   agent_name: z.string().nullable(),
   reason: z.string(),
   repository: z.string(),
-  pull_request_number: z.number().int().positive(),
+  // Null where the session's own pull request was never opened.
+  pull_request_number: z.number().int().positive().nullable(),
   stopped_at: timestampSchema,
 });
 export const listAnswerablePendingRequestsResponseSchema = z.object({

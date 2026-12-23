@@ -23,12 +23,15 @@ function due(channelIds: readonly string[] | null): DueWait {
     workspaceId: randomUUID() as WorkspaceId,
     agentId: randomUUID(),
     sessionId: randomUUID() as SessionId,
-    target: {
-      kind: "pr_checks",
-      repositoryId: "acme/api",
-      pullRequestNumber: 412,
+    look: {
+      at: "github",
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: 412,
+      },
+      baseline: {},
     },
-    baseline: {},
     leasedUntil: new Date(),
     asker: channelIds === null ? null : { userId: randomUUID(), channelIds },
   };
@@ -96,6 +99,18 @@ describe("the pass that reads GitHub for waits", () => {
     expect(seen.warned).toEqual([broken.id]);
   });
 
+  test("a wait that hangs on its session's push is recorded with what the push says, and GitHub is not read", async () => {
+    const reading: WaitReading = { kind: "unread", againInMs: 15_000 };
+    const pushed: DueWait = { ...due(null), look: { at: "push", reading } };
+    const { pass, seen } = world([[pushed]], {
+      read: async () => {
+        throw new Error("read");
+      },
+    });
+    await pass.runOnce();
+    expect([...seen.recorded]).toEqual([[pushed.id, reading]]);
+  });
+
   test("stops between batches once the server is stopping", async () => {
     const { pass, seen } = world([[due(null)]]);
     await pass.runOnce(() => true);
@@ -127,7 +142,6 @@ describe("a woken turn's input", () => {
     const input = waitTurnInput(
       {
         repositoryId: "acme/api",
-        pullRequestNumber: 412,
         note: hostile,
         createdAt: new Date("2026-12-20T12:00:00Z"),
       },
@@ -148,5 +162,18 @@ describe("a woken turn's input", () => {
     expect(lines.filter((line) => line === "DATA>>>")).toHaveLength(2);
     expect(input).toContain("acme/api");
     expect(input).not.toContain("failure_shape");
+  });
+
+  test("a push that did not go through is told as that, with its code, and not as finished checks", () => {
+    const input = waitTurnInput(
+      { repositoryId: "acme/api", note: "fix it", createdAt: new Date() },
+      {
+        kind: "pr_checks",
+        facts: { branch: "agent/x", push_failure: "head_moved" },
+      },
+    );
+    expect(input).toStartWith("The push you waited on did not go through");
+    expect(input).toContain('"push_failure":"head_moved"');
+    expect(input).not.toContain("checks finished");
   });
 });
