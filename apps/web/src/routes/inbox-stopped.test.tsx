@@ -125,9 +125,7 @@ test("anyone else is told whom to ask, and no amount is read for them", async ()
   const { api } = budgetStop(memberMe());
   const panel = await detail();
   expect(panel.textContent).toContain(ASK);
-  expect(
-    within(panel).queryByRole("link", { name: "예산 바꾸기" }),
-  ).toBeNull();
+  expect(within(panel).queryByRole("link", { name: "예산 바꾸기" })).toBeNull();
   expect(
     api.calls.filter(({ path }) => path.endsWith("/budget-limit")),
   ).toEqual([]);
