@@ -364,6 +364,7 @@ function RoutineView({
             type="button"
             variant="outline"
             aria-disabled={act.isPending || undefined}
+            once={true}
             onClick={() => {
               if (!act.isPending) act.mutate(toggle);
             }}
@@ -699,6 +700,7 @@ function ProposalRow({
             size="sm"
             variant="outline"
             aria-disabled={skip.isPending || undefined}
+            once={true}
             onClick={() => {
               if (!skip.isPending) skip.mutate();
             }}

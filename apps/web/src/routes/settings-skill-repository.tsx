@@ -1240,6 +1240,7 @@ function RepositoryInfo({
                   // Held, not disabled: a disabled button drops the focus a
                   // keyboard press gave it, and nothing hands it back.
                   aria-disabled={busy || undefined}
+                  once={true}
                   onClick={() => {
                     if (!busy)
                       check.mutate({
@@ -1277,6 +1278,7 @@ function RepositoryInfo({
                   variant="outline"
                   size="sm"
                   aria-disabled={busy || undefined}
+                  once={true}
                   onClick={() => {
                     if (!busy)
                       setAccess.mutate({

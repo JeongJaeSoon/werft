@@ -292,6 +292,7 @@ export function SlackProactiveSection({
                                     channel: nameOf(row),
                                   })}
                                   aria-disabled={revert.isPending}
+                                  once={true}
                                   onClick={() => {
                                     if (!revert.isPending) revert.mutate(row);
                                   }}

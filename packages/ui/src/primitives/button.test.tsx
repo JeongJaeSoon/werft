@@ -4,10 +4,49 @@ import { setupDom } from "../test-support/dom.ts";
 
 const { render, fireEvent } = await setupDom();
 const { Button } = await import("./button.tsx");
+const { DialogFooter } = await import("./dialog.tsx");
+const { FormActions } = await import("../patterns/form-actions.tsx");
+
+/** Two clicks of a double click; how many of them arrived. */
+function pressTwice(button: HTMLElement): number {
+  let pressed = 0;
+  const count = () => {
+    pressed += 1;
+  };
+  document.addEventListener("click", count);
+  fireEvent.click(button, { detail: 1 });
+  fireEvent.click(button, { detail: 2 });
+  document.removeEventListener("click", count);
+  return pressed;
+}
+
+/** Whether a repeat of a held Enter is still allowed to click. */
+const repeats = (button: HTMLElement): boolean =>
+  fireEvent.keyDown(button, { key: "Enter", repeat: true });
 
 describe("Button", () => {
-  test("두 번 누름의 둘째 클릭은 누름도, 폼 제출도 하지 않는다", () => {
-    let pressed = 0;
+  test("once는 두 번 누름의 둘째 클릭과 누르고 있는 Enter를 버린다", () => {
+    const view = render(
+      <Button type="button" once={true}>
+        승인
+      </Button>,
+    );
+    const button = view.getByRole("button");
+    expect(pressTwice(button)).toBe(1);
+    expect(repeats(button)).toBe(false);
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true);
+    // A key press counts no clicks in a row, so each one counts.
+    expect(fireEvent.click(button, { detail: 0 })).toBe(true);
+  });
+
+  test("그 밖의 단추는 연달아 누르는 대로 받는다", () => {
+    const view = render(<Button type="button">펼치기</Button>);
+    const button = view.getByRole("button");
+    expect(pressTwice(button)).toBe(2);
+    expect(repeats(button)).toBe(true);
+  });
+
+  test("폼을 보내는 단추는 표시 없이도 한 번만 보낸다", () => {
     let submitted = 0;
     const view = render(
       <form
@@ -16,43 +55,29 @@ describe("Button", () => {
           submitted += 1;
         }}
       >
-        <Button
-          type="button"
-          onClick={() => {
-            pressed += 1;
-          }}
-        >
-          확인
-        </Button>
         <Button type="submit">저장</Button>
       </form>,
     );
-    for (const name of ["확인", "저장"]) {
-      const button = view.getByRole("button", { name });
-      fireEvent.click(button, { detail: 1 });
-      fireEvent.click(button, { detail: 2 });
-    }
-    expect([pressed, submitted]).toEqual([1, 1]);
-    // A key press counts no clicks in a row, so each one counts.
-    fireEvent.click(view.getByRole("button", { name: "확인" }), { detail: 0 });
-    expect(pressed).toBe(2);
-  });
-
-  test("연달아 누르려는 단추는 누를 때마다 받는다", () => {
-    let pressed = 0;
-    const view = render(
-      <Button
-        repeatable={true}
-        onClick={() => {
-          pressed += 1;
-        }}
-      >
-        다음
-      </Button>,
-    );
-    const button = view.getByRole("button", { name: "다음" });
+    const button = view.getByRole("button");
     fireEvent.click(button, { detail: 1 });
     fireEvent.click(button, { detail: 2 });
-    expect(pressed).toBe(2);
+    expect(submitted).toBe(1);
+    expect(repeats(button)).toBe(false);
   });
+
+  for (const [name, Box] of [
+    ["DialogFooter", DialogFooter],
+    ["FormActions", FormActions],
+  ] as const) {
+    test(`${name} 안의 단추는 표시 없이도 둘째 클릭을 버린다`, () => {
+      const view = render(
+        <Box>
+          <Button type="button">확인</Button>
+        </Box>,
+      );
+      const button = view.getByRole("button");
+      expect(pressTwice(button)).toBe(1);
+      expect(repeats(button)).toBe(false);
+    });
+  }
 });

@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
 
-const { render, fireEvent } = await setupDom();
+const { render } = await setupDom();
 const { Pagination, paginationItems } = await import("./pagination.tsx");
 
 const messages = {
@@ -94,21 +94,6 @@ describe("Pagination", () => {
     getByRole("button", { name: "이전 페이지" }).click();
     getByRole("button", { name: "1페이지" }).click();
     expect(onPageChange.mock.calls).toEqual([[2], [1], [1]]);
-  });
-
-  test("화살표는 연달아 누르면 누를 때마다 넘긴다", () => {
-    const onPageChange = mock((_page: number) => {});
-    const { getByRole } = render(
-      <Pagination
-        page={2}
-        pageCount={3}
-        onPageChange={onPageChange}
-        messages={messages}
-      />,
-    );
-    for (const name of ["이전 페이지", "다음 페이지"])
-      fireEvent.click(getByRole("button", { name }), { detail: 2 });
-    expect(onPageChange.mock.calls).toEqual([[1], [3]]);
   });
 
   test("뒤에 쪽이 더 있으면 마지막 쪽에서도 다음으로 갈 수 있다", () => {

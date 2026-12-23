@@ -811,6 +811,7 @@ function GitHubSettings({
                 type="button"
                 size="sm"
                 aria-disabled={enabled.update.isPending || undefined}
+                once={true}
                 onClick={() => {
                   if (!enabled.update.isPending) enabled.update.mutate(true);
                 }}
@@ -1198,6 +1199,7 @@ function GitHubSettings({
                   save.isPending ||
                   toggles.pending
                 }
+                once={true}
                 onClick={() => save.mutate()}
               >
                 {save.isPending

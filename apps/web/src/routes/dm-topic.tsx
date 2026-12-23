@@ -453,6 +453,7 @@ function MirrorResend({
         size="sm"
         className="h-auto p-0 text-caption"
         disabled={busy}
+        once={true}
         onClick={() => void resend()}
       >
         {t("dm.mirror.resend")}

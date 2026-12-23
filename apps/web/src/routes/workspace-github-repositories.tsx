@@ -372,7 +372,6 @@ export function RepositorySheet({
                       type="button"
                       size="sm"
                       variant="outline"
-                      repeatable={true}
                       disabled={data.page <= 1}
                       onClick={() => setPage(data.page - 1)}
                     >
@@ -382,7 +381,6 @@ export function RepositorySheet({
                       type="button"
                       size="sm"
                       variant="outline"
-                      repeatable={true}
                       disabled={data.page * data.per_page >= data.total_count}
                       onClick={() => setPage(data.page + 1)}
                     >

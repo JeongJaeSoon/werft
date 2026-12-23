@@ -243,6 +243,7 @@ export function DmComposer({
           variant="outline"
           size="sm"
           className="self-start"
+          once={true}
           onClick={() => void send(failed.body).catch(() => {})}
         >
           {t("dm.composer.resend")}

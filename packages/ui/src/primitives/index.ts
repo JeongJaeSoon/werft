@@ -19,7 +19,7 @@ export {
   Button,
   type ButtonProps,
   buttonVariants,
-  dropRepeatClick,
+  holdRepeats,
 } from "./button.tsx";
 export {
   Card,

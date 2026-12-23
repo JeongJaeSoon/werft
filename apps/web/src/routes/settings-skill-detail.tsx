@@ -286,6 +286,7 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
                 type="button"
                 variant="outline"
                 disabled={busy}
+                once={true}
                 onClick={() => detach.mutate(undefined)}
               >
                 {t("agentSkills.remove")}
