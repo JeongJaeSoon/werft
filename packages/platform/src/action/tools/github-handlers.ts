@@ -123,9 +123,18 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
 
   get_pull_request: async (
     { services, actor, sessionId },
-    { push_request_id },
+    { push_request_id, number, repository_id },
   ) =>
-    done(await services.pullRequests.read(actor, sessionId, push_request_id)),
+    done(
+      push_request_id === undefined
+        ? await services.githubWork.readPullRequest(
+            actor,
+            sessionId,
+            number ?? 0,
+            repository_id,
+          )
+        : await services.pullRequests.read(actor, sessionId, push_request_id),
+    ),
 
   update_pull_request: async (
     { services, actor, sessionId },

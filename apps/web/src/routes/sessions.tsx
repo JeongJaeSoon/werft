@@ -42,7 +42,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCan, useMe, useRole } from "../auth/guard.tsx";
+import { useCan, useHasPermission, useMe, useRole } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -216,6 +216,86 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
     : {};
 }
 
+/**
+ * The sessions page's tabs: every session, each status, and last, for those
+ * who may list them, the sessions the cleanup deletes, on a screen of its own.
+ */
+export function SessionTabs({
+  value,
+  counts,
+  onPick,
+}: {
+  readonly value: SessionFilter | "all" | "cleanups";
+  readonly counts: CountSessionsResponse | undefined;
+  /** A status picked, or null for every session. */
+  readonly onPick: (status: SessionFilter | null) => void;
+}) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const cleanups = useHasPermission("session.admin_list");
+  // A server older than cut_off ignores the filter, so its tab would list
+  // every idle session; it waits for one that counts.
+  const statuses = SESSION_FILTERS.filter(
+    (name) =>
+      name !== "cut_off" ||
+      counts?.counts.cut_off !== undefined ||
+      counts === undefined,
+  );
+  const statusLabel = (name: SessionFilter) =>
+    name === "cut_off"
+      ? t("session.status.ownershipLost")
+      : t(`sessions.status.${name}`);
+  const row = useRef<HTMLDivElement>(null);
+  const counted = Boolean(counts);
+  // A phone's row is wider than the page, and its last tab is a screen of its
+  // own; the counts widen the tabs once more when they arrive.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab changes or the counts arrive
+  useEffect(() => {
+    row.current
+      ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [value, counted]);
+  const trigger =
+    "group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5";
+  return (
+    <Tabs
+      value={value}
+      // The arrows only move between the tabs: the last one is another screen.
+      activationMode="manual"
+      onValueChange={(next) =>
+        next === "cleanups"
+          ? void navigate({ to: "/sessions/cleanups" })
+          : onPick(SESSION_FILTERS.find((name) => name === next) ?? null)
+      }
+    >
+      {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
+      <TabsList
+        ref={row}
+        variant="line"
+        aria-label={t("sessionList.filter.label")}
+        className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+      >
+        {["all" as const, ...statuses].map((name) => (
+          <TabsTrigger
+            key={name}
+            value={name}
+            count={counts && tabCountText(counts, name)}
+            countTone={name === "all" ? undefined : FILTER_COUNT_TONE[name]}
+            className={trigger}
+          >
+            {name === "all" ? t("sessionList.filter.all") : statusLabel(name)}
+          </TabsTrigger>
+        ))}
+        {cleanups ? (
+          <TabsTrigger value="cleanups" className={trigger}>
+            {t("sessionCleanups.nav")}
+          </TabsTrigger>
+        ) : null}
+      </TabsList>
+    </Tabs>
+  );
+}
+
 export function SessionsScreen() {
   const { t } = useI18n();
   // Validated again: the root route passes the raw query through, so an
@@ -250,30 +330,12 @@ export function SessionsScreen() {
       }),
     [navigate, status, kept],
   );
-  const pick = (next: string) =>
-    go(
-      withSessionsFilter(address, {
-        status: SESSION_FILTERS.find((name) => name === next) ?? null,
-      }),
-    );
   const pickRelation = (next: string) =>
     go(
       withSessionsFilter(address, {
         relation: SESSION_RELATIONS.find((name) => name === next) ?? null,
       }),
     );
-  // A server older than cut_off ignores the filter, so its tab would list
-  // every idle session; it waits for one that counts.
-  const statuses = SESSION_FILTERS.filter(
-    (name) =>
-      name !== "cut_off" ||
-      counts.data?.counts.cut_off !== undefined ||
-      counts.data === undefined,
-  );
-  const statusLabel = (name: SessionFilter) =>
-    name === "cut_off"
-      ? t("session.status.ownershipLost")
-      : t(`sessions.status.${name}`);
   // The clear button leaves with the empty state, so focus would fall to
   // the page; it goes back to the search box instead.
   const clear = () => {
@@ -285,30 +347,11 @@ export function SessionsScreen() {
     <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Tabs value={tab} onValueChange={pick}>
-            {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
-            <TabsList
-              variant="line"
-              aria-label={t("sessionList.filter.label")}
-              className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
-            >
-              {["all" as const, ...statuses].map((name) => (
-                <TabsTrigger
-                  key={name}
-                  value={name}
-                  count={counts.data && tabCountText(counts.data, name)}
-                  countTone={
-                    name === "all" ? undefined : FILTER_COUNT_TONE[name]
-                  }
-                  className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5"
-                >
-                  {name === "all"
-                    ? t("sessionList.filter.all")
-                    : statusLabel(name)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <SessionTabs
+            value={tab}
+            counts={counts.data}
+            onPick={(next) => go(withSessionsFilter(address, { status: next }))}
+          />
           {/* 24px under the tabs from md; below it the column's own 16. */}
           <div
             data-slot="list-toolbar"
@@ -459,7 +502,7 @@ function sessionCountsQuery(
   };
 }
 
-function useSessionCounts(
+export function useSessionCounts(
   relation: SessionRelationFilter | undefined,
   q: string | undefined,
 ) {

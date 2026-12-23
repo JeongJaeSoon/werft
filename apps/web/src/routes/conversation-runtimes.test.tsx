@@ -332,9 +332,8 @@ describe("응답 서버", () => {
     await waitFor(async () => {
       const [first] = await rows();
       expect(
-        within(first as HTMLElement).queryByText(
-          "끊은 까닭: 운영자가 끊음",
-        ) === null,
+        within(first as HTMLElement).queryByText("끊은 까닭: 운영자가 끊음") ===
+          null,
       ).toBe(false);
     });
     expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2);
@@ -467,7 +466,9 @@ describe("응답 서버", () => {
       PAGE,
       tokenServer([target], {
         revoke: () =>
-          held.then(() =>apiError(403, "FORBIDDEN", "Not allowed")) as unknown as Response,
+          held.then(() =>
+            apiError(403, "FORBIDDEN", "Not allowed"),
+          ) as unknown as Response,
       }).routes,
     );
     await list();
@@ -477,9 +478,7 @@ describe("응답 서버", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "이 응답 서버의 연결을 끊을까요?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "연결 끊기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
     // Until the server answers, the dialog stays and the row takes no second ask.
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog") === null).toBe(false);

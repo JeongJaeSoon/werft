@@ -216,7 +216,7 @@ Helm migrate는 rollout보다 먼저 실행되며, worker 이미지 변경은 �
 | worker 이미지(`images.worker`·`images.workers`) | 끝날 때까지 기존 이미지로 실행 | 다음 launch가 현재 → 직전 순으로 호환 이미지 선택(불일치 시 `recovery_required`) |
 | egress proxy 주소·credential 포트 | stale 판정 후 현재 turn 종료까지 drain(turn 시간 + `5`분 기한) | 마지막 checkpoint에서 새 Pod가 재개(기한 초과 turn은 `worker_gone`) |
 | 기타 격리 stamp(리전·용량·ServiceAccount 등) | stale 판정 후 기한 없이 현재 turn 종료까지 drain | 마지막 checkpoint에서 재개(격리 계약 버전 상승 시 `5`분 기한 적용) |
-| turn 시간·provider 재시도(실행 설정) | launch 고정값으로 현재 turn 완료 후 종료 | 다음 launch부터 새 실행 설정 값 적용 |
+| turn 시간·provider 재시도(세션 규칙) | launch 고정값으로 현재 turn 완료 후 종료 | 다음 launch부터 새 세션 규칙 값 적용 |
 | cluster autoscaler·Karpenter 축소 | worker Pod가 있는 노드는 축소 대상에서 빠진다(Pod의 `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`·`karpenter.sh/do-not-disrupt: "true"`). worker가 모두 내려가면 그 노드를 치운다 | 끊기지 않는다 |
 | 노드 교체·Kubernetes 업그레이드의 노드 비우기(`kubectl drain`)(기본) | Pod 소멸(SIGTERM drain 또는 lease 만료 회수). worker Pod에는 컨트롤러가 없어 drain에 `--force`가 필요하다 | 도는 turn은 다음 도구 앞에서 멈춰 저장하고 새 Pod에서 이어 간다(`interrupted`, `worker_drained`). 멈추지 못하고 유예 안에 끝나지 않은 turn은 `worker_gone`으로 마지막 checkpoint에서 재개(누락 시 `CONTEXT_GAP`) |
 | 같은 노드 비우기, `scheduler.workerDisruptionBudget.enabled=true` | 내보내지 않는다. `--force`를 붙여도 축출은 0이라 PDB가 막고, 그 노드의 worker가 스스로 내려갈 때까지 선다 | 끊기지 않는다. 손 순서는 표 아래 "노드를 비울 때 도는 turn 지키기" 절 |

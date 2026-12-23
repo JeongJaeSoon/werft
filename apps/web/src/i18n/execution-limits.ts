@@ -1,15 +1,15 @@
 /**
- * Settings > Workspace > Execution settings: the installation admin's limits,
+ * Settings > System > Session rules: the installation admin's limits,
  * once environment variables of the control host.
  */
 import * as conversation from "./execution-limits-conversation.ts";
 import * as detached from "./execution-limits-detached.ts";
 
 export const executionLimitsKo = {
-  "limits.nav": "실행 설정",
-  "limits.title": "실행 설정",
+  "limits.nav": "세션 규칙",
+  "limits.title": "세션 규칙",
   "limits.description":
-    "이 설치의 모든 워크스페이스에 적용되는 실행 설정입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
+    "이 설치의 모든 워크스페이스에 적용되는 세션 규칙입니다. 전에는 서버 환경 변수로 정하던 값입니다.",
   "limits.defaultApplies": "저장한 값이 없어 기본값({value})을 씁니다.",
   "limits.defaultIs": "기본값은 {value}입니다.",
   "limits.blocked":
@@ -484,8 +484,8 @@ export const executionLimitsKo = {
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "Execution settings",
-    "limits.title": "Execution settings",
+    "limits.nav": "Session rules",
+    "limits.title": "Session rules",
     "limits.description":
       "These settings apply to every workspace of this installation. They used to be set with server environment variables.",
     "limits.defaultApplies":
@@ -974,10 +974,10 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
   {
-    "limits.nav": "実行の設定",
-    "limits.title": "実行の設定",
+    "limits.nav": "セッションルール",
+    "limits.title": "セッションルール",
     "limits.description":
-      "このインストールのすべてのワークスペースに適用される実行の設定です。以前は control host の環境変数で決めていた値です。",
+      "このインストールのすべてのワークスペースに適用されるセッションルールです。以前は control host の環境変数で決めていた値です。",
     "limits.defaultApplies":
       "保存した値がないため、既定 ({value}) を使います。",
     "limits.defaultIs": "既定は {value} です。",

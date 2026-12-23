@@ -249,7 +249,7 @@ mode() {
         # Never a quiet fallback to the fake: that stack would look fine. The
         # real-model stack starts with its connection waiting for a key
         # instead, and the key goes in on the console.
-        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 연결·도구 > 모델 프로바이더 > anthropic > API 키 설정" >&2
+        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 시스템 설정 > AI 모델 > anthropic > API 키 설정" >&2
       fi
       overlay=infra/compose.real-model.yml
       ;;
@@ -480,7 +480,7 @@ real_model_settings() {
 # Without a demo owner nothing can save them; the console has to.
 real_model_settings_notice() {
   [ "$overlay" != infra/compose.real-model.yml ] ||
-    echo "local.sh: save the session cost (3 USD) and the turn time (600 s) on the console (설정 > 워크스페이스 > 실행 설정) before any session runs; until then the defaults apply" >&2
+    echo "local.sh: save the session cost (3 USD) and the turn time (600 s) on the console (설정 > 시스템 설정 > 세션 규칙) before any session runs; until then the defaults apply" >&2
 }
 
 # The demo owner's session cookie, logged in from fake-git (the local image,

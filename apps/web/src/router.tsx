@@ -10,6 +10,7 @@ import { isApiError } from "@werft-ai/client";
 import { meQuery, viewerQuery } from "./api/queries.ts";
 import { Main } from "./components/main.tsx";
 import { StatusScreen } from "./components/status-screen.tsx";
+import { AccountScreen } from "./routes/account.tsx";
 import { AchievementRulesScreen } from "./routes/achievement-rules.tsx";
 import { AchievementsScreen } from "./routes/achievements.tsx";
 import {
@@ -26,8 +27,6 @@ import {
   NewAgentScreen,
 } from "./routes/agents.tsx";
 import {
-  AgentKeysScreen,
-  ApiKeysScreen,
   NewAgentKeyScreen,
   NewApiKeyScreen,
   OrgKeysScreen,
@@ -47,7 +46,6 @@ import { InviteScreen } from "./routes/invite.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
   GitHubLinkCallbackScreen,
-  LinkedAccountsScreen,
   SlackLinkCallbackScreen,
   type SlackLinkSearch,
   slackLinkSearch,
@@ -58,12 +56,10 @@ import {
   loginSearch,
   safeRedirect,
 } from "./routes/login.tsx";
-import { LoginMethodsScreen } from "./routes/login-methods.tsx";
 import {
   LoginProviderScreen,
   LoginProvidersScreen,
 } from "./routes/login-providers.tsx";
-import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
@@ -79,7 +75,6 @@ import {
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
-import { PreferencesScreen } from "./routes/preferences.tsx";
 import {
   ProviderCallbackScreen,
   type ProviderCallbackSearch,
@@ -327,10 +322,22 @@ const moreSettings = createRoute({
   component: MoreSettingsScreen,
 });
 
-const linkedAccounts = createRoute({
+const account = createRoute({
   getParentRoute: () => authed,
-  path: "/settings/linked-accounts",
-  component: LinkedAccountsScreen,
+  path: "/account",
+  component: AccountScreen,
+});
+
+const newApiKey = createRoute({
+  getParentRoute: () => authed,
+  path: "/account/api-keys/new",
+  component: NewApiKeyScreen,
+});
+
+const newAgentKey = createRoute({
+  getParentRoute: () => authed,
+  path: "/account/api-keys/agents/new",
+  component: NewAgentKeyScreen,
 });
 
 const slackInstall = createRoute({
@@ -360,57 +367,6 @@ const githubLink = createRoute({
   component: GitHubLinkCallbackScreen,
 });
 
-const loginSessions = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/login-sessions",
-  component: LoginSessionsScreen,
-});
-
-const apiKeys = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/api-keys",
-  component: ApiKeysScreen,
-});
-
-const newApiKey = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/api-keys/new",
-  component: NewApiKeyScreen,
-});
-
-const agentKeys = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/api-keys/agents",
-  component: AgentKeysScreen,
-});
-
-const newAgentKey = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/api-keys/agents/new",
-  component: NewAgentKeyScreen,
-});
-
-const preferences = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/preferences",
-  component: PreferencesScreen,
-});
-
-// Personal settings open on their first page.
-const personalSettings = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/preferences", replace: true });
-  },
-});
-
-const loginMethods = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/login-methods",
-  component: LoginMethodsScreen,
-});
-
 const workspaceSettings = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace",
@@ -419,7 +375,7 @@ const workspaceSettings = createRoute({
 
 const achievementRules = createRoute({
   getParentRoute: () => authed,
-  path: "/settings/workspace/achievement-rules",
+  path: "/achievements/rules",
   component: AchievementRulesScreen,
 });
 
@@ -545,7 +501,7 @@ const loginProvider = createRoute({
 
 const auditLog = createRoute({
   getParentRoute: () => authed,
-  path: "/settings/workspace/audit-log",
+  path: "/audit-log",
   validateSearch: (search: Record<string, unknown>): AuditLogSearch =>
     auditLogSearch(search),
   component: AuditLogScreen,
@@ -559,17 +515,56 @@ const workspacePermissions = createRoute({
 
 const ownerlessAgents = createRoute({
   getParentRoute: () => authed,
-  path: "/settings/workspace/ownerless-agents",
+  path: "/agents/ownerless",
   component: OwnerlessAgentsScreen,
 });
 
 const sessionCleanups = createRoute({
   getParentRoute: () => authed,
-  path: "/settings/workspace/session-cleanups",
+  path: "/sessions/cleanups",
   validateSearch: (search: Record<string, unknown>): SessionCleanupsSearch =>
     sessionCleanupsSearch(search),
   component: SessionCleanupsScreen,
 });
+
+/**
+ * A screen's address before it moved. Links kept elsewhere still open it: the
+ * query and the hash go along, and the old address leaves no history entry. A
+ * screen that became a section of its new page opens at `section`.
+ */
+function movedRoute(path: string, to: string, section = "") {
+  return createRoute({
+    getParentRoute: () => authed,
+    path,
+    // The address as written; the new route validates it.
+    beforeLoad: ({ location }) => {
+      throw redirect({
+        to,
+        search: location.search,
+        hash: location.hash || section,
+        replace: true,
+      });
+    },
+  });
+}
+
+// The accounts' callbacks under /settings/linked-accounts are registered with
+// Slack and GitHub, so they keep their addresses.
+const movedRoutes = [
+  movedRoute("/settings", "/account"),
+  movedRoute("/settings/preferences", "/account"),
+  movedRoute("/settings/linked-accounts", "/account", "linked-accounts"),
+  movedRoute("/settings/login-methods", "/account", "login-methods"),
+  movedRoute("/settings/login-sessions", "/account", "login-sessions"),
+  movedRoute("/settings/api-keys", "/account", "api-keys"),
+  movedRoute("/settings/api-keys/new", "/account/api-keys/new"),
+  movedRoute("/settings/api-keys/agents", "/account", "agent-keys"),
+  movedRoute("/settings/api-keys/agents/new", "/account/api-keys/agents/new"),
+  movedRoute("/settings/workspace/achievement-rules", "/achievements/rules"),
+  movedRoute("/settings/workspace/audit-log", "/audit-log"),
+  movedRoute("/settings/workspace/ownerless-agents", "/agents/ownerless"),
+  movedRoute("/settings/workspace/session-cleanups", "/sessions/cleanups"),
+];
 
 const loadOperations = () => import("./routes/operations.tsx");
 
@@ -679,18 +674,12 @@ const routeTree = root.addChildren([
     dmAgent,
     more,
     moreSettings,
-    linkedAccounts,
+    account,
+    newApiKey,
+    newAgentKey,
     slackLink,
     githubLink,
     slackInstall,
-    loginSessions,
-    apiKeys,
-    newApiKey,
-    agentKeys,
-    newAgentKey,
-    preferences,
-    personalSettings,
-    loginMethods,
     workspaceSettings,
     achievementRules,
     workspaceSlack,
@@ -720,6 +709,7 @@ const routeTree = root.addChildren([
       operationsLimits,
     ]),
     achievements,
+    ...movedRoutes,
   ]),
 ]);
 
