@@ -23,7 +23,10 @@ import * as schema from "../schema.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { deleteConversationRecords } from "./conversation-records.ts";
+import {
+  deleteConversationRecords,
+  deleteConversationRecordsAgain,
+} from "./conversation-records.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 const WORKSPACE = randomUUID();
@@ -166,14 +169,18 @@ describe("an admin's delete of a conversation's records", () => {
     });
 
   /** A routine run and its turn in the conversation's line. */
-  async function routineTurn(place: Place, run: "open" | "ended") {
+  async function routineTurn(
+    place: Place,
+    run: "open" | "ended",
+    sessionId: string | null = null,
+  ) {
     const turnId = randomUUID();
     const runId = randomUUID();
     await unlinked(async () => {
       await client.query(
-        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at)
-         VALUES ($1, $2, now() + $3 * interval '1 minute', $4, CASE WHEN $4 = 'ended' THEN now() END)`,
-        [runId, ROUTINE, ++count, run],
+        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at, session_id)
+         VALUES ($1, $2, now() + $3 * interval '1 minute', $4, CASE WHEN $4 = 'ended' THEN now() END, $5)`,
+        [runId, ROUTINE, ++count, run, sessionId],
       );
       await client.query(
         `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, slack_installation_id)
@@ -215,7 +222,7 @@ describe("an admin's delete of a conversation's records", () => {
     await gone.enqueue();
     await kept.enqueue();
     await routineTurn(DELETED, "ended");
-    const keptRoutine = await routineTurn(KEPT, "ended");
+    const keptRoutine = await routineTurn(KEPT, "open");
     // A session's own reply, and a web input's row, stay with them.
     const { sessionId } = await newPartitionedSession(db, "records");
     const webInput = randomUUID();
@@ -314,7 +321,7 @@ describe("an admin's delete of a conversation's records", () => {
     }
   });
 
-  test("run again, it takes an answer whose turn is gone and a routine's turn, there and in a database restored since", async () => {
+  test("run again, it takes the conversation's posts and routine turns that are there, and so does a restored database", async () => {
     const gone = await answered(DELETED, "deleted answer");
     const kept = await answered(KEPT, "kept answer");
     await gone.enqueue();
@@ -332,8 +339,20 @@ describe("an admin's delete of a conversation's records", () => {
       "UPDATE slack_outbox SET installation_id = $1, channel_id = $2 WHERE conversation_turn_id = $3",
       [elsewhere, DELETED.channel, other.turnId],
     );
+    // And another agent's in the same channel.
+    const agents = await answered(KEPT, "another agent's answer");
+    await agents.enqueue();
+    await unlinked(() =>
+      client.query(
+        "UPDATE slack_outbox SET agent_id = $1, channel_id = $2 WHERE conversation_turn_id = $3",
+        [randomUUID(), DELETED.channel, agents.turnId],
+      ),
+    );
+    // And one of another channel.
+    const channels = await answered(KEPT, "another channel's answer");
+    await channels.enqueue();
     await client.query("DELETE FROM conversation_turns WHERE id = ANY($1)", [
-      [gone.turnId, other.turnId],
+      [gone.turnId, other.turnId, agents.turnId, channels.turnId],
     ]);
     await client.query(
       "UPDATE conversations SET records_deleted_at = now() WHERE id = $1",
@@ -349,7 +368,12 @@ describe("an admin's delete of a conversation's records", () => {
     expect(
       await deleteConversationRecords(db, input, bucket.store),
     ).toMatchObject({ outcome: "deleted", counts });
-    const left = ["kept answer", "another team's answer"];
+    const left = [
+      "kept answer",
+      "another team's answer",
+      "another agent's answer",
+      "another channel's answer",
+    ];
     expect(await texts()).toEqual(left);
     expect(await turnIds()).toEqual([kept.turnId]);
 
@@ -370,7 +394,7 @@ describe("an admin's delete of a conversation's records", () => {
     }
   });
 
-  test("run again for an answer alone, it deletes and records it", async () => {
+  test("a post alone is a delete with a receipt", async () => {
     const gone = await answered(DELETED, "deleted answer");
     await gone.enqueue();
     await client.query("DELETE FROM conversation_turns WHERE id = $1", [
@@ -419,9 +443,34 @@ describe("an admin's delete of a conversation's records", () => {
     expect(await texts()).toEqual([]);
   });
 
-  test("leaves the turn of a routine run that has not opened its work yet", async () => {
+  test("leaves the turn of a routine run until the run has opened its work", async () => {
     const turnId = await routineTurn(DELETED, "open");
     await remove();
     expect(await turnIds()).toEqual([turnId]);
+    await unlinked(() =>
+      client.query("UPDATE routine_runs SET session_id = $1", [randomUUID()]),
+    );
+    expect(await remove()).toMatchObject({ counts: { turns: 1 } });
+    expect(await turnIds()).toEqual([]);
+  });
+
+  test("done again for an older time, it leaves what the conversation has since", async () => {
+    const before = await answered(DELETED, "before");
+    await before.enqueue();
+    await client.query(
+      "UPDATE conversation_turns SET created_at = now() - interval '2 hours'",
+    );
+    const since = await answered(DELETED, "since");
+    await since.enqueue();
+    await deleteConversationRecordsAgain(db, {
+      v: 1,
+      id: randomUUID(),
+      kind: "conversation_records_deleted",
+      workspace_id: WORKSPACE,
+      conversation_id: DELETED.id,
+      at: new Date(Date.now() - 3_600_000).toISOString(),
+    });
+    expect(await texts()).toEqual(["since"]);
+    expect(await turnIds()).toEqual([since.turnId]);
   });
 });
