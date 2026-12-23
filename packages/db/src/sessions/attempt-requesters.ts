@@ -53,22 +53,45 @@ function turnRequesterKindOf(
 const outside = (kind: TurnRequesterKind) =>
   kind === "guest" || kind === "external" || kind === "unknown";
 
+type RanTurn = Pick<
+  typeof turns.$inferSelect,
+  | "sequence"
+  | "sessionId"
+  | "requesterKind"
+  | "requesterAuth"
+  | "sentByPerson"
+  | "fromPersonMessage"
+>;
+
 /**
  * Whether a turn runs with nobody there who chose to go on: the agent's own,
  * or one that carries another on whoever asked for that one. A person's answer
- * to what the other waited for is such a choice, and is stored as theirs.
+ * to what the other waited for is such a choice, and is stored as theirs. So
+ * is what a person wrote and this attempt began, `own` being its turns: what
+ * goes on from it here is that same request still running. The turn just
+ * before being of this attempt is not enough: it may have come here by itself.
  */
-function wentOnByItself(
-  turn: Pick<
-    typeof turns.$inferSelect,
-    "requesterKind" | "requesterAuth" | "sentByPerson"
-  >,
-): boolean {
-  const auth = turn.requesterAuth as { carried_from?: unknown } | null;
-  return (
-    turn.requesterKind === "agent" ||
-    (auth?.carried_from != null && !turn.sentByPerson)
-  );
+function wentOnByItself(turn: RanTurn, own: readonly RanTurn[]): boolean {
+  for (let at = turn; ; ) {
+    if (at.requesterKind === "agent") return true;
+    if (at.sentByPerson) return false;
+    const from = (
+      at.requesterAuth as {
+        carried_from?: { turn?: unknown; session_id?: unknown } | null;
+      } | null
+    )?.carried_from;
+    if (from == null) return at !== turn && !at.fromPersonMessage;
+    const { sequence, sessionId } = at;
+    const here = String(from.session_id ?? sessionId).toLowerCase();
+    const source = own.find(
+      (earlier) =>
+        here === sessionId &&
+        earlier.sequence < sequence &&
+        String(earlier.sequence) === from.turn,
+    );
+    if (source === undefined) return true;
+    at = source;
+  }
 }
 
 const ROOTED = sql.join(
@@ -121,8 +144,8 @@ export async function carryingOnNeedsPerson(
  * (`cutOffInput`) counts that turn, whose own input it was given and not what
  * was put before it.
  *
- * While the attempt is on a turn that went on by itself, or between turns after
- * one, every turn the session ran before it counts as well (`session_outside`).
+ * While the attempt is on a turn that came to it by itself, or between turns
+ * after one, every turn the session ran before it counts as well (`session_outside`).
  * The next person's turn is judged on its attempt alone again.
  */
 export async function attemptRequestersOf(
@@ -176,11 +199,13 @@ export async function attemptRequestersOf(
   const rows = await db
     .select({
       sequence: turns.sequence,
+      sessionId: turns.sessionId,
       status: turns.status,
       attemptId: turns.attemptId,
       requesterKind: turns.requesterKind,
       requesterAuth: turns.requesterAuth,
       sentByPerson: turns.sentByPerson,
+      fromPersonMessage: turns.fromPersonMessage,
     })
     .from(turns)
     .where(and(eq(turns.sessionId, input.sessionId), counted))
@@ -193,7 +218,7 @@ export async function attemptRequestersOf(
     if (rows.some((turn) => outside(turnRequesterKindOf(turn)))) {
       return "outside";
     }
-    return wentOnByItself(latest) &&
+    return wentOnByItself(latest, own) &&
       (await outsiderAskedBefore(db, input.sessionId, latest.sequence))
       ? "session_outside"
       : "inside";

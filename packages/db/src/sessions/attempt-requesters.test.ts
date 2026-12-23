@@ -556,6 +556,58 @@ describe("a turn that goes on from another", () => {
     });
   }
 
+  describe("on the attempt that ran the other", () => {
+    const goesOn = async (sequence: number, asked: Asked) => {
+      await turn(sequence, {
+        ...from(asked, sequence - 1, "boundary_stop"),
+        sentByPerson: false,
+      });
+      return (await read()).attemptRequesters;
+    };
+    beforeEach(() => turn(1, { attemptId: randomUUID(), ...person("guest") }));
+
+    test("what a person wrote there goes on as it was judged, one step on and two", async () => {
+      // Written to this session, or handed on to it from their own message.
+      for (const by of [
+        { sentByPerson: true, fromPersonMessage: false },
+        { sentByPerson: false, fromPersonMessage: true },
+      ]) {
+        await turn(2, { ...person("member"), ...by });
+        expect(await goesOn(3, person("member"))).toBe("inside");
+        expect(await goesOn(4, person("member"))).toBe("inside");
+      }
+    });
+
+    test("what a person wrote on an earlier one counts every turn before, one step on and two", async () => {
+      await turn(2, {
+        attemptId: earlier,
+        ...person("member"),
+        sentByPerson: true,
+      });
+      expect(await goesOn(3, person("member"))).toBe("session_outside");
+      expect(await goesOn(4, person("member"))).toBe("session_outside");
+    });
+
+    test("what no person wrote counts every turn before", async () => {
+      const wokenTurn = woken(person("member"));
+      for (const asked of [{ ...routines(), requesterAuth: {} }, wokenTurn]) {
+        await turn(2, { ...asked, sentByPerson: false });
+        expect(await goesOn(3, asked)).toBe("session_outside");
+      }
+    });
+  });
+
+  test("a turn of another session at the place it names is not the one it goes on from", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, { ...person("member"), sentByPerson: true });
+    const wentOn = (session_id: string) =>
+      from(person("member"), 2, "boundary_stop", { session_id });
+    await turn(3, { status: "running", ...wentOn(randomUUID()) });
+    expect((await read()).attemptRequesters).toBe("session_outside");
+    await turn(3, { status: "running", ...wentOn(world.sessionId) });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
   test("a person's answer that let it go on, or their next turn, is judged on its attempt alone", async () => {
     await turn(1, { attemptId: randomUUID(), ...person("guest") });
     await turn(2, { attemptId: earlier, ...person("member") });
