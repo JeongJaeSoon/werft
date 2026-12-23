@@ -6251,12 +6251,7 @@ describe("세션 상세 레이아웃", () => {
       false,
     ],
     [{ withheld: true }, "루틴에서 시작", "루틴이 시작했습니다", false],
-    [
-      { withheld: true },
-      "루틴에서 시작",
-      "삭제된 루틴이 시작했습니다",
-      true,
-    ],
+    [{ withheld: true }, "루틴에서 시작", "삭제된 루틴이 시작했습니다", true],
   ] as const)(
     "a routine-opened session names its routine and opens with a centred start line, not the instruction text (%o)",
     async (routine_source, from, started, deleted) => {
