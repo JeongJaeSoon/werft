@@ -36,10 +36,12 @@ Exit codes: 0 done (also when nothing was left to resolve); 1 unexpected error; 
              sources stop. Sessions, turns, their inputs, events, transcripts and checkpoints stay.
   --by       a live admin of the conversation's workspace, kept as who deleted
   --dry-run  counts what would go and changes nothing
-Environment: DATABASE_URL (required)
+Environment: DATABASE_URL (required), and the API's object store settings. The deletion is recorded
+             there, so that a database restored from an older backup makes it again.
 Output: one line of JSON on stdout.
 Exit codes: 0 done (also when nothing was left to delete); 1 unexpected error; 2 usage;
-            3 no such conversation; 4 refused: a DM conversation, or --by is not an admin`,
+            3 no such conversation; 4 refused: a DM conversation, --by is not an admin, or the
+            deletion's record could not be written`,
   "conversation-runtime-tokens": `usage: conversation-runtime-tokens.ts list
        conversation-runtime-tokens.ts revoke --id <token_id>`,
   "conversation-turn": `usage: conversation-turn.ts --workspace <id> --agent <id> --conversation <id> --topic <id> --text <text>`,

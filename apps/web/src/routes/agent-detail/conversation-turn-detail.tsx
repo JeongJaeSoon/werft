@@ -345,6 +345,7 @@ export function ProposalStart({
           type="button"
           size="sm"
           disabled={busy}
+          once={true}
           onClick={() => void start()}
         >
           {t("agent.conversations.proposal.start")}

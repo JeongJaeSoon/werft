@@ -1101,6 +1101,7 @@ export async function main(
           secretKey,
           catalog,
           door: members,
+          sharingOf: slackSharingNow({ db, secretKey, slack: slackApi }),
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),

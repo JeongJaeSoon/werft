@@ -7,14 +7,17 @@ import {
   Badge,
   ConfirmDialog,
   EmptyState,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
+  formatSettingLabel,
   RelativeTime,
   RowAction,
   Section,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
@@ -38,14 +41,6 @@ import {
 import { previousRelease, releaseChanges } from "./release-changes.ts";
 import { ReleaseChangesSummary } from "./release-changes-view.tsx";
 import { type RollbackPreview, rollbackPreview } from "./rollback-preview.ts";
-
-// The saved time, whose changes run longest, takes the leftover; the author
-// is cut at 8rem; the state, the time range and the actions are as wide as
-// their widest cell.
-const COLUMNS = [
-  "minmax(10rem,1fr) max-content max-content minmax(0,8rem) max-content",
-  "minmax(0,1fr) max-content",
-] as const;
 
 /** The connection the agent runs on now: its active release's, else its newest. */
 export function releasedConnection(detail: AgentDetail): string | undefined {
@@ -159,6 +154,7 @@ export function Releases({
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState<AgentRelease | null>(null);
   const used = everUsed(detail);
+  const labels = used.flatMap((item) => (item.label ? [item.label] : []));
   // Only roles that list members get names; anyone else reads "a member".
   // Read when the tab opens, not with every visit to the agent, and only
   // for the people who made a listed release.
@@ -229,196 +225,204 @@ export function Releases({
             description={t("agent.releases.emptyBody")}
           />
         ) : (
-          <GridTable
-            aria-label={t("agent.releases.title")}
-            columns={COLUMNS[0]}
-            narrowAt={860}
-            narrowColumns={COLUMNS[1]}
-            align={["start", "start", "start", "start", "action"]}
-            framed={true}
-          >
-            <GridTableHeader>
-              <GridTableColumnHeader>
-                {t("agent.releases.colSavedAt")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("agent.releases.colStatus")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("agent.releases.colActivated")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("agent.releases.colBy")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader>
-                {t("agent.releases.colActions")}
-              </GridTableColumnHeader>
-            </GridTableHeader>
-            {entries.map((entry) => {
-              if (entry.kind === "access") {
-                return (
-                  <GridTableRow key={entry.item.id} data-kind="access">
-                    <GridTableCell>
-                      <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                        <Text as="span" weight="medium">
-                          {t("agent.releases.access")}
-                        </Text>
-                        <Text as="span" variant="sub" className="wrap-anywhere">
-                          {receiptTitle(entry.item, t)} ·{" "}
-                          {t(
-                            entry.item.operation === "set_agent_mcp"
-                              ? "agent.releases.accessNoReleaseMcp"
-                              : "agent.releases.accessNoRelease",
-                          )}
-                        </Text>
-                        {entry.item.operation === "set_agent_mcp" ? (
-                          <McpChangeLines receipt={entry.item} />
-                        ) : null}
-                        <span className="hidden text-caption tabular-nums [@container(max-width:860px)]:block">
-                          {at(entry.item.created_at)}
-                        </span>
-                      </div>
-                    </GridTableCell>
-                    <GridTableCell hideNarrow>{null}</GridTableCell>
-                    <GridTableCell hideNarrow className="tabular-nums">
-                      {at(entry.item.created_at)}
-                    </GridTableCell>
-                    <GridTableCell hideNarrow>{null}</GridTableCell>
-                    <GridTableCell>{null}</GridTableCell>
-                  </GridTableRow>
-                );
-              }
-              const item = entry.item;
-              const active = item.id === detail.agent.active_release_id;
-              // `??`: an API from before the label omits it mid-rollout.
-              const name = item.label ?? item.created_at;
-              // A narrow cell breaks between the date and the time, not inside.
-              const [day, time] = name.split("_");
-              const label = t("agent.releaseLabel", {
-                release: name,
-                connection: item.connection_id,
-              });
-              // `== null`: an API from before these fields omits them mid-rollout.
-              const activated =
-                item.activated_at == null ? (
-                  <Text as="span" variant="sub">
-                    {t("agent.releases.noteNone")}
-                  </Text>
-                ) : item.deactivated_at == null ? (
-                  at(item.activated_at)
-                ) : (
-                  withNodes((vars) => t("agent.releases.activePeriod", vars), {
-                    from: at(item.activated_at),
-                    to: at(item.deactivated_at),
-                  })
-                );
-              // The narrow list is caption sized; Text sub would make its line taller.
-              const listedActivated =
-                item.activated_at == null ? (
-                  <span className="text-muted-foreground">
-                    {t("agent.releases.noteNone")}
-                  </span>
-                ) : (
-                  activated
-                );
-              const by =
-                (item.created_by ? names.get(item.created_by) : undefined) ??
-                t("agent.releases.byMember");
-              // Against the settings listed before it, not a hidden save.
-              const previous = previousRelease(used, item);
-              const changes = (
-                <ReleaseChangesSummary
-                  release={item}
-                  previous={previous}
-                  changes={
-                    previous
-                      ? releaseChanges(previous, item, (id) => cards.get(id))
-                      : []
-                  }
-                  by={item.created_by ? by : t("agent.releases.byUnknown")}
-                />
-              );
-              const status = (
-                <Badge variant={active ? "green" : "gray"}>
-                  {active
-                    ? t("agent.releases.active")
-                    : t("agent.releases.previous")}
-                </Badge>
-              );
-              return (
-                <GridTableRow key={item.id} data-active={active}>
-                  <GridTableCell>
-                    <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                      <Text
-                        as="span"
-                        weight="medium"
-                        className="tabular-nums wrap-anywhere"
-                      >
-                        {time === undefined ? (
-                          name
-                        ) : (
-                          <>
-                            {day}_<wbr />
-                            {time}
-                          </>
-                        )}
-                      </Text>
-                      {changes}
-                      <InstructionsNote release={item} />
-                      {/* GridTable's narrowAt={860}, where the other columns drop. */}
-                      <span className="hidden [@container(max-width:860px)]:flex">
-                        {status}
-                      </span>
-                      <dl className="m-0 hidden flex-col gap-[var(--werft-row-line-gap)] text-caption [@container(max-width:860px)]:flex">
-                        {(
-                          [
-                            ["agent.releases.colActivated", listedActivated],
-                            ["agent.releases.colBy", by],
-                          ] as const
-                        ).map(([key, value]) => (
-                          <div
-                            key={key}
-                            className="flex min-w-0 flex-wrap gap-x-2"
-                          >
-                            <dt className="text-muted-foreground">{t(key)}</dt>
-                            <dd className="m-0 min-w-0 tabular-nums">
-                              {value}
-                            </dd>
+          <TableContainer label={t("agent.releases.title")} framed>
+            <Table aria-label={t("agent.releases.title")}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" ratio={3}>
+                    {t("agent.releases.colSavedAt")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0} className="max-md:hidden">
+                    {t("agent.releases.colStatus")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1} className="max-md:hidden">
+                    {t("agent.releases.colActivated")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1} className="max-md:hidden">
+                    {t("agent.releases.colBy")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0} variant="actions">
+                    {t("agent.releases.colActions")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {entries.map((entry) => {
+                  if (entry.kind === "access") {
+                    return (
+                      <TableRow key={entry.item.id} data-kind="access">
+                        <TableCell className="whitespace-normal py-2">
+                          <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
+                            <Text as="span" weight="medium">
+                              {t("agent.releases.access")}
+                            </Text>
+                            <Text
+                              as="span"
+                              variant="sub"
+                              className="wrap-anywhere"
+                            >
+                              {receiptTitle(entry.item, t)} ·{" "}
+                              {t(
+                                entry.item.operation === "set_agent_mcp"
+                                  ? "agent.releases.accessNoReleaseMcp"
+                                  : "agent.releases.accessNoRelease",
+                              )}
+                            </Text>
+                            {entry.item.operation === "set_agent_mcp" ? (
+                              <McpChangeLines receipt={entry.item} />
+                            ) : null}
+                            <span className="block text-caption tabular-nums md:hidden">
+                              {at(entry.item.created_at)}
+                            </span>
                           </div>
-                        ))}
-                      </dl>
-                    </div>
-                  </GridTableCell>
-                  <GridTableCell hideNarrow>{status}</GridTableCell>
-                  <GridTableCell hideNarrow className="flex-wrap tabular-nums">
-                    {activated}
-                  </GridTableCell>
-                  <GridTableCell hideNarrow className="wrap-anywhere">
-                    {by}
-                  </GridTableCell>
-                  <GridTableCell className="flex-wrap justify-end gap-2">
-                    {active || !manages ? null : (
-                      <RowAction
-                        disabled={activating !== undefined}
-                        aria-label={t("agent.releases.rollbackFor", {
-                          release: label,
-                        })}
-                        onClick={() => setConfirming(item)}
-                      >
-                        {activating === item.id
-                          ? t("agent.releases.rollingBack")
-                          : t("agent.releases.rollback")}
-                      </RowAction>
-                    )}
-                  </GridTableCell>
-                </GridTableRow>
-              );
-            })}
-          </GridTable>
+                        </TableCell>
+                        <TableCell className="max-md:hidden">{null}</TableCell>
+                        <TableCell className="tabular-nums max-md:hidden">
+                          {at(entry.item.created_at)}
+                        </TableCell>
+                        <TableCell className="max-md:hidden">{null}</TableCell>
+                        <TableCell variant="actions">{null}</TableCell>
+                      </TableRow>
+                    );
+                  }
+                  const item = entry.item;
+                  const active = item.id === detail.agent.active_release_id;
+                  // `??`: an API from before the label omits it mid-rollout.
+                  const name = formatSettingLabel(
+                    item.label ?? item.created_at,
+                    locale,
+                    labels,
+                  );
+                  const label = t("agent.releaseLabel", {
+                    release: name,
+                    connection: item.connection_id,
+                  });
+                  // `== null`: an API from before these fields omits them mid-rollout.
+                  const activated =
+                    item.activated_at == null ? (
+                      <Text as="span" variant="sub">
+                        {t("agent.releases.noteNone")}
+                      </Text>
+                    ) : item.deactivated_at == null ? (
+                      at(item.activated_at)
+                    ) : (
+                      withNodes(
+                        (vars) => t("agent.releases.activePeriod", vars),
+                        {
+                          from: at(item.activated_at),
+                          to: at(item.deactivated_at),
+                        },
+                      )
+                    );
+                  // The narrow list is caption sized; Text sub would make its line taller.
+                  const listedActivated =
+                    item.activated_at == null ? (
+                      <span className="text-muted-foreground">
+                        {t("agent.releases.noteNone")}
+                      </span>
+                    ) : (
+                      activated
+                    );
+                  const by =
+                    (item.created_by
+                      ? names.get(item.created_by)
+                      : undefined) ?? t("agent.releases.byMember");
+                  // Against the settings listed before it, not a hidden save.
+                  const previous = previousRelease(used, item);
+                  const changes = (
+                    <ReleaseChangesSummary
+                      release={item}
+                      previous={previous}
+                      changes={
+                        previous
+                          ? releaseChanges(previous, item, (id) =>
+                              cards.get(id),
+                            )
+                          : []
+                      }
+                      by={item.created_by ? by : t("agent.releases.byUnknown")}
+                    />
+                  );
+                  const status = (
+                    <Badge variant={active ? "green" : "gray"}>
+                      {active
+                        ? t("agent.releases.active")
+                        : t("agent.releases.previous")}
+                    </Badge>
+                  );
+                  return (
+                    <TableRow key={item.id} data-active={active}>
+                      <TableCell className="whitespace-normal py-2">
+                        <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
+                          <Text
+                            as="span"
+                            weight="medium"
+                            className="tabular-nums wrap-anywhere"
+                          >
+                            {name}
+                          </Text>
+                          {changes}
+                          <InstructionsNote release={item} />
+                          {/* A phone drops the status, period and maker columns. */}
+                          <span className="flex md:hidden">{status}</span>
+                          <dl className="m-0 flex flex-col gap-[var(--werft-row-line-gap)] text-caption md:hidden">
+                            {(
+                              [
+                                [
+                                  "agent.releases.colActivated",
+                                  listedActivated,
+                                ],
+                                ["agent.releases.colBy", by],
+                              ] as const
+                            ).map(([key, value]) => (
+                              <div
+                                key={key}
+                                className="flex min-w-0 flex-wrap gap-x-2"
+                              >
+                                <dt className="text-muted-foreground">
+                                  {t(key)}
+                                </dt>
+                                <dd className="m-0 min-w-0 tabular-nums">
+                                  {value}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </div>
+                      </TableCell>
+                      <TableCell className="max-md:hidden">{status}</TableCell>
+                      <TableCell className="whitespace-normal tabular-nums max-md:hidden">
+                        {activated}
+                      </TableCell>
+                      <TableCell className="whitespace-normal wrap-anywhere max-md:hidden">
+                        {by}
+                      </TableCell>
+                      <TableCell variant="actions">
+                        {active || !manages ? null : (
+                          <RowAction
+                            disabled={activating !== undefined}
+                            aria-label={t("agent.releases.rollbackFor", {
+                              release: label,
+                            })}
+                            onClick={() => setConfirming(item)}
+                          >
+                            {activating === item.id
+                              ? t("agent.releases.rollingBack")
+                              : t("agent.releases.rollback")}
+                          </RowAction>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
       </div>
       <RollbackConfirm
         release={confirming}
+        labels={labels}
         onClose={() => setConfirming(null)}
         onActivate={onActivate}
       />
@@ -429,21 +433,25 @@ export function Releases({
 /** The question a rollback asks first. Null `release` keeps it closed. */
 function RollbackConfirm({
   release,
+  labels,
   onClose,
   onActivate,
 }: {
   readonly release: AgentRelease | null;
+  readonly labels: readonly string[];
   readonly onClose: () => void;
   readonly onActivate: (release: AgentRelease) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <ConfirmDialog
       open={release !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("agent.rollback.title", { release: release?.label ?? "" })}
+      title={t("agent.rollback.title", {
+        release: formatSettingLabel(release?.label ?? "", locale, labels),
+      })}
       consequence={
         <RollbackConsequence
           t={t}

@@ -112,11 +112,7 @@ const aiLabel = (text: string) => ({
 
 describe("a task proposal's post in the card settle pass", () => {
   test("an expired proposal's card is edited to its words and the expired line, with no [Start]", async () => {
-    const { calls, pass } = await settle({
-      state: "expired",
-      sessionId: null,
-      starterSlackUserId: null,
-    });
+    const { calls, pass } = await settle(started({ state: "expired" }));
     expect(calls).toEqual([
       [
         "updateMessage",
@@ -196,6 +192,34 @@ describe("a task proposal's post in the card settle pass", () => {
     },
   );
 
+  test.each([
+    ["ko", "스레드 보기", "웹에서 열기"],
+    ["ja", "スレッドを見る", "Webで開く"],
+    ["en", "View thread", "Open on the web"],
+  ] as [UserLocale, string, string][])(
+    "a card whose task works under a post of its own links that thread before its session, in %s",
+    async (locale, thread, web) => {
+      const { calls } = await settle(
+        started({ startPostTs: "1700000001.000400" }),
+        {
+          claim: {
+            dedupeKey: "look_around_proposal:proposal-1",
+            body: { text: WORDS, locale },
+          },
+        },
+      );
+      const [, , input] = calls[0] as [
+        string,
+        string,
+        { blocks: { elements: { text: string }[] }[] },
+      ];
+      expect(input.blocks[1]?.elements.slice(1).map((e) => e.text)).toEqual([
+        `<https://slack.com/archives/C0ROOM1/p1700000001000400|${thread}>`,
+        `<${CONSOLE}/sessions/${SESSION}|${web}>`,
+      ]);
+    },
+  );
+
   test("a starter with no linked Slack account goes unnamed, and no console gives no link", async () => {
     const { calls } = await settle(started({ starterSlackUserId: null }), {
       consoleOrigin: null,
@@ -232,11 +256,7 @@ describe("a task proposal's post in the card settle pass", () => {
   });
 
   test("an open proposal's card is not edited either", async () => {
-    const { calls } = await settle({
-      state: "open",
-      sessionId: null,
-      starterSlackUserId: null,
-    });
+    const { calls } = await settle(started({ state: "open" }));
     expect(calls).toEqual([["skip"]]);
   });
 });

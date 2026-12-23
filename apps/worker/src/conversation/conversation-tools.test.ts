@@ -136,6 +136,7 @@ describe("ConversationTools", () => {
       task_id: crypto.randomUUID(),
       goal: "write the report",
       done_when: "the report is in the thread",
+      changes: false,
       reason: "asked",
       name: "Nightly report",
       instructions: "Sum up the day's failed builds.",
@@ -184,12 +185,13 @@ describe("ConversationTools", () => {
         tool,
         ...input,
       } as never);
-      // One field short is not the contract's.
+      // One field short is not the contract's, but `changes`, which a runtime
+      // from before it leaves out.
       for (const field of schema.required) {
         const { [field]: _, ...short } = input;
         expect(
           conversationDecisionSchema.safeParse({ tool, ...short }).success,
-        ).toBe(false);
+        ).toBe(field === "changes");
       }
     }
   });

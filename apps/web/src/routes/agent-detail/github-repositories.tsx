@@ -6,13 +6,15 @@ import {
   Badge,
   EmptyState,
   FieldError,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Link,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useId, useState } from "react";
@@ -54,7 +56,6 @@ export type RepositoryRow = {
 
 const GITHUB = "https://github.com/";
 // Repository (name, badges, why it is locked) | the switch.
-const REPOSITORY_COLUMNS = "minmax(0,1fr) max-content";
 
 function pageOf(url: string | undefined, name: string): string {
   if (url?.startsWith("https://")) return url.replace(/\.git$/, "");
@@ -262,102 +263,105 @@ export function RepositoryList({
           title={t("agentGitHub.repositoriesNone")}
         />
       ) : (
-        <GridTable
-          aria-label={t("github.repos.title")}
-          columns={REPOSITORY_COLUMNS}
-          align={["start", "end"]}
-          framed
-        >
-          <GridTableHeader>
-            <GridTableColumnHeader>
-              {t("agentGitHub.table.repository")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader>
-              {t("agentGitHub.table.use")}
-            </GridTableColumnHeader>
-          </GridTableHeader>
-          {rows.map((row, index) => {
-            const on = toggles.wanted[row.anchor] ?? row.on;
-            const disabled =
-              !editable || row.blocked !== null || row.target === null;
-            const reason =
-              row.blocked !== null && row.blocked !== "no_target"
-                ? t(`agentGitHub.repositoryReason.${row.blocked}`)
-                : undefined;
-            const refusal = toggles.errors[row.anchor];
-            // The row's text reaches its switch, not only the live region.
-            const reasonId = `${idBase}-${index}-reason`;
-            const errorId = `${idBase}-${index}-error`;
-            const described = [
-              reason === undefined ? null : reasonId,
-              refusal ? errorId : null,
-            ]
-              .filter((id) => id !== null)
-              .join(" ");
-            return (
-              <GridTableRow
-                // Not the catalog id: a new key after adoption drops focus.
-                key={row.anchor}
-              >
-                <GridTableCell>
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Link
-                        href={row.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={t("agentGitHub.repositoryOpen", {
-                          name: row.name,
-                        })}
-                        className="font-medium [overflow-wrap:anywhere]"
-                      >
-                        {row.name}
-                      </Link>
-                      {row.private ? (
-                        <Badge variant="gray">{t("agentGitHub.private")}</Badge>
-                      ) : null}
-                      {row.appMissing ? (
-                        <Badge variant="amber">
-                          {t("agentGitHub.appNotInstalled")}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    {reason === undefined ? null : (
-                      <Text as="span" variant="meta" id={reasonId}>
-                        {reason}
-                      </Text>
-                    )}
-                    {refusal ? (
-                      <FieldError id={errorId}>{refusal}</FieldError>
-                    ) : null}
-                  </div>
-                </GridTableCell>
-                <GridTableCell>
-                  {manages ? (
-                    <Switch
-                      aria-label={t("agentGitHub.repositoryToggle", {
-                        name: row.name,
-                      })}
-                      aria-describedby={described || undefined}
-                      aria-invalid={refusal ? true : undefined}
-                      checked={on}
-                      disabled={disabled}
-                      onCheckedChange={(checked) => {
-                        if (row.target) {
-                          toggles.toggle(row.anchor, row.target, checked);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <Text as="span" variant="sub">
-                      {t(on ? "agentGitHub.on" : "agentGitHub.off")}
-                    </Text>
-                  )}
-                </GridTableCell>
-              </GridTableRow>
-            );
-          })}
-        </GridTable>
+        <TableContainer label={t("github.repos.title")} framed>
+          <Table aria-label={t("github.repos.title")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">
+                  {t("agentGitHub.table.repository")}
+                </TableHead>
+                <TableHead scope="col" variant="switch">
+                  {t("agentGitHub.table.use")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row, index) => {
+                const on = toggles.wanted[row.anchor] ?? row.on;
+                const disabled =
+                  !editable || row.blocked !== null || row.target === null;
+                const reason =
+                  row.blocked !== null && row.blocked !== "no_target"
+                    ? t(`agentGitHub.repositoryReason.${row.blocked}`)
+                    : undefined;
+                const refusal = toggles.errors[row.anchor];
+                // The row's text reaches its switch, not only the live region.
+                const reasonId = `${idBase}-${index}-reason`;
+                const errorId = `${idBase}-${index}-error`;
+                const described = [
+                  reason === undefined ? null : reasonId,
+                  refusal ? errorId : null,
+                ]
+                  .filter((id) => id !== null)
+                  .join(" ");
+                return (
+                  <TableRow
+                    // Not the catalog id: a new key after adoption drops focus.
+                    key={row.anchor}
+                  >
+                    <TableCell className="whitespace-normal py-2">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <Link
+                            href={row.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={t("agentGitHub.repositoryOpen", {
+                              name: row.name,
+                            })}
+                            className="font-medium [overflow-wrap:anywhere]"
+                          >
+                            {row.name}
+                          </Link>
+                          {row.private ? (
+                            <Badge variant="gray">
+                              {t("agentGitHub.private")}
+                            </Badge>
+                          ) : null}
+                          {row.appMissing ? (
+                            <Badge variant="amber">
+                              {t("agentGitHub.appNotInstalled")}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        {reason === undefined ? null : (
+                          <Text as="span" variant="meta" id={reasonId}>
+                            {reason}
+                          </Text>
+                        )}
+                        {refusal ? (
+                          <FieldError id={errorId}>{refusal}</FieldError>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell variant="switch">
+                      {manages ? (
+                        <Switch
+                          aria-label={t("agentGitHub.repositoryToggle", {
+                            name: row.name,
+                          })}
+                          aria-describedby={described || undefined}
+                          aria-invalid={refusal ? true : undefined}
+                          checked={on}
+                          disabled={disabled}
+                          onCheckedChange={(checked) => {
+                            if (row.target) {
+                              toggles.toggle(row.anchor, row.target, checked);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <Text as="span" variant="sub">
+                          {t(on ? "agentGitHub.on" : "agentGitHub.off")}
+                        </Text>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
       {list.data && !own ? (
         <InstalledPageNav

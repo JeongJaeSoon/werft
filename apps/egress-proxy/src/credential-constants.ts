@@ -101,6 +101,16 @@ export const PACKAGES_OFF = "packages_off";
  */
 export const MCP_SERVER_UNAUTHORIZED = "mcp_server_unauthorized";
 /**
+ * What the agent is told of a refused credential, on every route, by the
+ * authorizer's reason_code. Any other refusal names its receipt alone.
+ */
+export const CREDENTIAL_REFUSAL_REASONS = new Map([
+  [
+    "attempt_outside_requester",
+    "connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session",
+  ],
+]);
+/**
  * What a packages_off refusal tells the worker, by the authorizer's
  * `details.cause`. An authorizer from before causes sends none, and means
  * the switch.

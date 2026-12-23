@@ -33,10 +33,12 @@ export function RowAction({
   type,
   asChild,
   className,
+  once = true,
   ...props
 }: RowActionProps): JSX.Element {
   return (
     <Button
+      once={once}
       asChild={asChild === true}
       type={asChild ? type : (type ?? "button")}
       variant={variant}
