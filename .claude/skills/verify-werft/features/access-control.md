@@ -126,14 +126,14 @@ Preconditions:
   ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":"C0NARROW","channel_kind":"public_channel","mode":"on","ceiling":{"actions":["session.read","session.submit"],"disclosure":"full"}}'
   ap_web PUT "/v1/agents/$AID/slack-bindings" '{"channel_id":"C0SUMMARY","channel_kind":"public_channel","mode":"on","ceiling":{"actions":["session.read","session.submit","session.control","session.approve"],"disclosure":"summary"}}'
   ap_web GET "/v1/agents/$AID/slack-bindings"
-  DECIDE='import { Pool } from "pg"; import { drizzle } from "drizzle-orm/node-postgres"; import * as schema from "@werft-ai/db"; import * as platform from "@werft-ai/platform";
+  DECIDE='import { Pool } from "pg"; import { drizzle } from "drizzle-orm/node-postgres"; import * as schema from "@werft-ai/db"; import * as platform from "@werft-ai/platform"; import { authorizeSlackInput } from "@werft-ai/chat-slack";
   const pool = new Pool({ connectionString: process["env"]["DATABASE_URL"] }); const db = drizzle(pool, { schema });
   const authorization = platform.createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db), agents: schema.createDatabaseAgentAuthority(db),
-    credentials: schema.createPostgresCredentialBindingStore(db), slackGuests: schema.createPostgresSlackGuestSetting(db),
+    slackGuests: schema.createPostgresSlackGuestSetting(db),
     sessions: schema.createPostgresSessionShareStore(db), decisions: schema.createPostgresDecisionLog(db) });
   const i = JSON.parse(process.argv[1]);
-  const r = await platform.authorizeSlackInput({ authorization, agents: schema.createPostgresAgentIdentityStore(db), links: schema.createPostgresLinkedAccountStore(db), bindings: schema.createPostgresSurfaceBindingStore(db) }, {
+  const r = await authorizeSlackInput({ authorization, agents: schema.createPostgresAgentIdentityStore(db), links: schema.createPostgresLinkedAccountStore(db), bindings: schema.createPostgresSurfaceBindingStore(db) }, {
     event: { appId: process.argv[3], teamId: "T0MOCK", agentId: process.argv[2] }, user: { id: i.user, team_id: "T0MOCK", ...(i.flags ?? {}) },
     action: i.action ?? "session.submit", channel: { id: i.channel ?? "C0VERIFY", dm: false },
     resource: i.session ? { kind: "session", id: i.session } : { kind: "surface_binding" },

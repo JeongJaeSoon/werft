@@ -728,7 +728,6 @@ export function HomeScreen() {
         rows={[
           { label: t("home.glance.running"), value: unmeasured },
           { label: t("home.glance.recentSessions"), value: unmeasured },
-          { label: t("home.glance.credentials"), value: unmeasured },
         ]}
         link={
           <MoreLink asChild size="control" arrow>

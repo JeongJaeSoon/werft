@@ -2472,7 +2472,6 @@ describe("홈 요약", () => {
         expect(card()?.rows).toEqual([
           ["진행 중", "—미계측"],
           ["최근 7일 세션", "—미계측"],
-          ["자격 증명", "—미계측"],
         ]);
       },
     );
@@ -2486,7 +2485,6 @@ describe("홈 요약", () => {
       expect(card()?.rows).toEqual([
         ["진행 중", "—미계측"],
         ["최근 7일 세션", "—미계측"],
-        ["자격 증명", "—미계측"],
       ]);
       // The cards' read names its agents; the to-do list reads without ids.
       expect(

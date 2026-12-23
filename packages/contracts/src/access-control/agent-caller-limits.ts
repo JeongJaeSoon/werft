@@ -40,20 +40,28 @@ const distinct = (list: readonly string[] | null) =>
   list === null || new Set(list).size === list.length;
 
 export const agentCallerLimitRuleSchema = z
-  .object({
-    target: agentCallerLimitTargetSchema,
-    /** What the caller may not use. Names are not checked against anything. */
-    tools_deny: nameList(nameSchema),
-    /**
-     * All the caller may use: `null` is no limit, `[]` allows none. A
-     * repository id the catalog no longer holds is not an allowance: it may
-     * stay in a stored rule, and counts as absent.
-     */
-    repositories: nameList(catalogRepositoryIdSchema).nullable(),
-    /** All the caller may use: `null` is no limit, `[]` allows none. */
-    mcp_servers: nameList(nameSchema).nullable(),
-  })
-  .strict()
+  .strictObject(
+    {
+      target: agentCallerLimitTargetSchema,
+      /** What the caller may not use. Names are not checked against anything. */
+      tools_deny: nameList(nameSchema),
+      /**
+       * All the caller may use: `null` is no limit, `[]` allows none. A
+       * repository id the catalog no longer holds is not an allowance: it may
+       * stay in a stored rule, and counts as absent.
+       */
+      repositories: nameList(catalogRepositoryIdSchema).nullable(),
+      /** All the caller may use: `null` is no limit, `[]` allows none. */
+      mcp_servers: nameList(nameSchema).nullable(),
+    },
+    {
+      error: (issue) =>
+        issue.code === "unrecognized_keys" &&
+        issue.keys.includes("credentials_deny")
+          ? "credentials_deny was removed. Limit who can use the agent, or use tools_deny and mcp_servers"
+          : undefined,
+    },
+  )
   .superRefine((rule, ctx) => {
     for (const field of [
       "tools_deny",

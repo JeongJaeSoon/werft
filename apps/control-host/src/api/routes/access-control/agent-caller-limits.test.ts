@@ -176,6 +176,13 @@ describe("PUT /v1/agents/{id}/caller-limits", () => {
         )
       ).status,
     ).toBe(413);
+    const retired = await call(
+      never,
+      "PUT",
+      { rules: [rule({ credentials_deny: ["github"] })] },
+      { "If-Match": "1" },
+    );
+    expect(await retired.text()).toContain("use tools_deny and mcp_servers");
   });
 
   test("channel ids that differ only by case are two targets; team ids are not", async () => {
