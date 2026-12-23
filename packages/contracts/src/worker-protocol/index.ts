@@ -17,10 +17,6 @@ import {
 } from "../api/event.ts";
 import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
-  MAX_UNRESTORED_PATHS,
-  UNRESTORED_PATH_PATTERN,
-} from "../api/neutral-event.ts";
-import {
   pendingQuestionSchema,
   permissionClassifierSchema,
 } from "../api/pending.ts";
@@ -73,6 +69,11 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import {
+  replacedBaseSchema,
+  stashLeftOutSchema,
+  unrestoredPathsSchema,
+} from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
@@ -88,6 +89,7 @@ export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./ready-left-out.ts";
 export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
@@ -1186,6 +1188,9 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     manifest_ref: z.string().min(1),
     // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
+    // The gateway takes a manifest that leaves the remote's history out
+    // (version 3). Absent, the worker writes the whole checkpoint.
+    remote_base: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);
@@ -1671,22 +1676,14 @@ export const releaseResponseSchema = z.object({ released: z.boolean() });
 // that session, before the first input poll. A session resumed from `paused`
 // waits on it: this report is what makes it active again and settles the resume
 // receipt, so no queued input is handed out before the restore is proven. For
-// any other session it changes nothing. `unrestored_paths`: what the restored
-// checkpoint left out because .gitignore kept it from being stored, for the
-// session's thread. A gateway older than the field refuses it with BAD_REQUEST,
-// and the worker then reports ready without it.
-export const unrestoredPathsSchema = z
-  .object({
-    paths: z
-      .array(z.string().regex(UNRESTORED_PATH_PATTERN))
-      .max(MAX_UNRESTORED_PATHS),
-    count: z.number().int().positive(),
-  })
-  .strict();
+// any other session it changes nothing. `unrestored_paths` and
+// `stash_left_out`: what the restored checkpoint left out (ready-left-out.ts).
 export const workerReadyRequestSchema = workerScopeSchema
   .extend({
     restored_revision: revisionSchema.nullable(),
     unrestored_paths: unrestoredPathsSchema.optional(),
+    stash_left_out: stashLeftOutSchema.optional(),
+    replaced_base: replacedBaseSchema.optional(),
   })
   .strict();
 export const workerReadyResponseSchema = z.object({ activated: z.boolean() });

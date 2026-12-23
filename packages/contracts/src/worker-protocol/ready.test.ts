@@ -26,3 +26,18 @@ test("ready carries the paths a restore left out only in a shape that may be sho
   ).toBe(false);
   expect(ready({ paths: ["dist/"], count: 1, extra: true })).toBe(false);
 });
+
+test("ready carries how many stash entries a restore did not bring back, by reason", () => {
+  const ready = (stash_left_out: unknown) =>
+    workerReadyRequestSchema.safeParse({
+      ...scope,
+      restored_revision: 2,
+      stash_left_out,
+    }).success;
+  expect(ready({ ignored: 1, over_limit: 0, skipped: 2 })).toBe(true);
+  expect(ready({ ignored: -1, over_limit: 0, skipped: 0 })).toBe(false);
+  expect(ready({ ignored: 1, over_limit: 0 })).toBe(false);
+  expect(ready({ ignored: 1, over_limit: 0, skipped: 0, extra: 1 })).toBe(
+    false,
+  );
+});
