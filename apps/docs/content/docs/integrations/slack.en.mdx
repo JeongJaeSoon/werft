@@ -56,6 +56,8 @@ A workspace admin controls whether Slack multi-channel or single-channel guests 
 
 Even when enabled, guests must link their Slack accounts. External organization users on Slack Connect cannot use agents regardless of this setting.
 
+In work a guest asked for, the agent can fetch an allowed repository, read its code and try changes in its own copy. It does not use the GitHub tools (reading pull requests and CI results, push requests, opening or merging pull requests, reviews, workflow runs) or workspace MCP servers. When the work needs those, a workspace member asks for it.
+
 ## Channel settings and permission boundaries
 
 Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.
