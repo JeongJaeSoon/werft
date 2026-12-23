@@ -18,11 +18,11 @@ import {
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  scopeKeyOf,
 } from "@werft-ai/contracts";
 import {
   type ConversationTopicTurn,
   createTopicSessionChecks,
-  scopeKeyOf,
   topicTurnContexts,
 } from "@werft-ai/platform";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
