@@ -60,7 +60,7 @@ import {
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
-import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
