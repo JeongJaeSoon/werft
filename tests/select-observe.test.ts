@@ -869,6 +869,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "lists the objects it wrote to its own temporary directory",
   "tests/conversation-runtime-flow.test.ts":
     "walks the temporary root its runtime writes under",
+  "tests/package-routes.test.ts":
+    "walks the temporary root its package managers install under",
   "tests/prepare-xfs.test.ts": "walks the temporary root it prepares",
   "tests/regen-only-check.test.ts":
     "git ls-files in the temporary repositories it commits to",

@@ -1176,6 +1176,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "instructions_notice" satisfies ConversationTurnTake,
         ) === true;
+      const takesInstructionsBytes =
+        input.takes?.includes(
+          "instructions_bytes" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1202,6 +1206,7 @@ export function createConversationRuntimeTurns(deps: {
                   turn,
                   input.runtimeId,
                   takesInstructionsNotice,
+                  takesInstructionsBytes,
                 );
             const handed: ConversationRuntimeTurn = {
               ...checked,
