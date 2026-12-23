@@ -184,7 +184,7 @@ import {
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
-  restartsContext,
+  restoreUnmet,
   workspaceRestoreOf,
 } from "./context-restart.ts";
 import {
@@ -261,8 +261,9 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   boundedReason,
+  noticeIfRefused,
   RESTORE_FAILURES_CLEARED,
-  recordUnrestoredPaths,
+  recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
@@ -624,6 +625,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    remoteBaseCommit?: string | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -662,6 +664,7 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    remoteBaseCommit: input.remoteBaseCommit ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -1525,12 +1528,12 @@ async function workerCannotCarry(
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
     | "workspaceRestore"
+    | "remoteBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  if (input.workspaceRestore !== true && restartsContext(session)) {
-    return { outcome: "workspace_restore_unsupported" };
-  }
+  const unmet = await restoreUnmet(tx, input, session);
+  if (unmet !== null) return unmet;
   const servers = await sessionWorkspaceMcpOf(tx, session);
   // A config kept from another release is handed over with the servers it ran
   // with there, so the worker's claim schema has to take those as well.
@@ -2890,6 +2893,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointOutputsDigest === undefined
               ? {}
               : { outputsDigest: input.checkpointOutputsDigest }),
+            remoteBaseCommit: input.checkpointRemoteBaseCommit,
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
@@ -3190,6 +3194,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointOutputsDigest === undefined
             ? {}
             : { outputsDigest: input.checkpointOutputsDigest }),
+          remoteBaseCommit: input.checkpointRemoteBaseCommit,
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
@@ -3523,18 +3528,11 @@ export function createPostgresWorkerUnitOfWork(
         })();
         // Told only of a restore the session goes on from: one refused as
         // the wrong revision fails the resume instead.
-        if (
-          result.outcome === "ok" &&
-          input.unrestoredPaths !== undefined &&
-          input.unrestoredPaths.count > 0 &&
-          input.restoredRevision !== null
-        ) {
-          await recordUnrestoredPaths(tx, notices, {
+        if (result.outcome === "ok") {
+          await recordRestoreLeftOut(tx, notices, {
+            ...input,
             sessionId: session.id,
             attemptId: fence.attemptId,
-            restoredRevision: input.restoredRevision,
-            unrestored: input.unrestoredPaths,
-            now,
           });
         }
         return result;
@@ -3658,6 +3656,7 @@ export function confirmExecutionGone(
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
+      await noticeIfRefused(tx, sources.notices, session.id, startupOutcome);
       // Stamped no earlier than the observation it rests on.
       const observedAt =
         observed?.observedAt && observed.observedAt > now

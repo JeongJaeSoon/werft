@@ -326,6 +326,7 @@ function AgentView({
           <AgentAvatar name={agent.name} />
           <span
             ref={agentName}
+            data-page-name=""
             tabIndex={-1}
             className="min-w-0 outline-none [overflow-wrap:anywhere]"
           >

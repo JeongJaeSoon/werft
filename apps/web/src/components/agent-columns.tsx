@@ -53,20 +53,18 @@ export function AgentModel({ agent }: { readonly agent: AgentListItem }) {
   return model ? <Badge variant="mono">{model}</Badge> : <Dash />;
 }
 
-/** "v9 · 12월 2일": the version people talk to and the day it went live. */
-export function AgentRelease({ agent }: { readonly agent: AgentListItem }) {
-  const { t, locale } = useI18n();
-  const label = agent.summary?.release_label;
-  const version = agent.summary?.version.version_no;
-  if (!label || version === undefined) return <Dash />;
-  // The label starts with its UTC day, "2026-12-02_09:30:00".
-  const day = new Date(`${label.slice(0, 10)}T00:00:00Z`);
-  const date = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(day);
-  return <>{t("agents.release", { version, date })}</>;
+/** The day the agent's settings last changed; a draft never published has none. */
+export function AgentLastChange({ agent }: { readonly agent: AgentListItem }) {
+  const { locale } = useI18n();
+  if (!agent.summary?.release_label) return <Dash />;
+  return (
+    <>
+      {new Intl.DateTimeFormat(locale, {
+        month: "short",
+        day: "numeric",
+      }).format(new Date(agent.updated_at))}
+    </>
+  );
 }
 
 /**

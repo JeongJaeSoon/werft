@@ -109,7 +109,7 @@ is_site_path() {
   case "$1" in
     apps/docs/* | packages/ui/* | docs/openapi.json | docs/api/* | \
       scripts/check-docs-self-hosting-export.ts | scripts/pages-site.sh | \
-      tests/fixtures/self-hosting-*) return 0 ;;
+      tests/fixtures/self-hosting-* | assets/branding/favicon/*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -155,7 +155,7 @@ is_web_path() {
   case "$1" in
     apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
       packages/contracts/* | packages/core/* | tests/web-e2e/* | \
-      tests/web-snapshots/* | scripts/verify/browser-path.mjs) return 0 ;;
+      tests/web-snapshots/* | scripts/verify/browser-path.mjs | assets/branding/favicon/*) return 0 ;;
     *) return 1 ;;
   esac
 }

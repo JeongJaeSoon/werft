@@ -332,6 +332,8 @@ export type SurfaceOutboxBody = {
   blocks?: unknown[];
   /** A line of Werft's own in a kind that is otherwise the agent's words. */
   look?: "notice";
+  /** A `failure_notice` that only says work goes on: a muted thread gets none. */
+  progress_only?: true;
   sender?: { username: string; slack_user_id?: string };
   /**
    * The person a `conversation_reply` or `routine_proposal` answers, by

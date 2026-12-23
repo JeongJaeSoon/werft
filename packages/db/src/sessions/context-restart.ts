@@ -4,6 +4,7 @@ import type { Database } from "../queries.ts";
 import { checkpoints, sessions, turns } from "../schema.ts";
 import { contextCoverage } from "./context-gap.ts";
 import type { SessionRow } from "./fence.ts";
+import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 
@@ -87,6 +88,36 @@ export function restartsContext(session: RestartColumns): boolean {
     session.contextRestartRequestedAt !== null ||
     session.workspaceRestoreRevision !== null
   );
+}
+
+/**
+ * What keeps a worker from carrying the session's restore: a restart it would
+ * not know of, or a checkpoint that leaves out what the remote has. The
+ * pointer is what a restore opens, whether as the session's context or as a
+ * workspace alone.
+ */
+export async function restoreUnmet(
+  tx: Database,
+  worker: { workspaceRestore?: boolean; remoteBaseRestore?: boolean },
+  session: SessionRow,
+) {
+  if (worker.workspaceRestore !== true && restartsContext(session)) {
+    return { outcome: "workspace_restore_unsupported" } as const;
+  }
+  const restores = hasRestorePoint(session) || holdsWorkspaceRestore(session);
+  if (worker.remoteBaseRestore === true || !restores) return null;
+  const [pointer] = await tx
+    .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+    .from(checkpoints)
+    .where(
+      and(
+        eq(checkpoints.sessionId, session.id),
+        eq(checkpoints.revision, session.checkpointRevision as number),
+      ),
+    );
+  return pointer?.remoteBaseCommit
+    ? ({ outcome: "remote_base_restore_unsupported" } as const)
+    : null;
 }
 
 /**

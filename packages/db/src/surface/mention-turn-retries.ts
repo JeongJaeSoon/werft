@@ -51,23 +51,25 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
-import { mentionOf, receivedAt } from "./ports/mentions-waiting.ts";
+import {
+  MENTION_LATE_NOTICE_KEY_PREFIX,
+  MENTION_RESUMED_NOTICE_KEY_PREFIX,
+  MENTION_RETRY_NOTICE_KEY_PREFIX,
+  MENTION_WAIT_NOTICE_KEY_PREFIX,
+  mentionOf,
+  receivedAt,
+} from "./ports/mentions-waiting.ts";
 import { channelShared } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-/** A mention's "trying again" line: one per input, however many tries. */
-export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
-/**
- * A mention's "answered after what came first" line: one per input. Under
- * the retry line's prefix, so every slack role, an older one too, reads it
- * as a line about the try, not one of it; as are the lines below.
- */
-export const MENTION_WAIT_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}wait:`;
+export {
+  MENTION_LATE_NOTICE_KEY_PREFIX,
+  MENTION_RESUMED_NOTICE_KEY_PREFIX,
+  MENTION_RETRY_NOTICE_KEY_PREFIX,
+  MENTION_WAIT_NOTICE_KEY_PREFIX,
+};
 const waitNoticeKeyOf = (inputId: SQL) =>
   sql`${MENTION_WAIT_NOTICE_KEY_PREFIX} || ${inputId}::text`;
-/** A mention's "running late" line, then its "picked up" line: one each per input. */
-export const MENTION_LATE_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}late:`;
-export const MENTION_RESUMED_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}resumed:`;
 const lateNoticeKeyOf = (inputId: SQL) =>
   sql`${MENTION_LATE_NOTICE_KEY_PREFIX} || ${inputId}::text`;
 const resumedNoticeKeyOf = (inputId: SQL) =>

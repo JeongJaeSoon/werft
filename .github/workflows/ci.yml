@@ -1624,10 +1624,26 @@ jobs:
           echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
       # The console's own fonts have no kanji: without a CJK font the
       # Japanese screens are boxes. Pinned, since another build moves pixels.
+      # The package is cached and installed without apt's index: fetching from
+      # the mirror has taken 15 minutes. It depends on no other package.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fonts-noto-cjk.deb
+          key: fonts-noto-cjk-20230817+repack1-3
       - name: CJK font
+        env:
+          FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
+          FONT_PATH: ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817%2Brepack1-3_all.deb
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3
+          cd "$RUNNER_TEMP"
+          verify() { echo "${FONT_SHA256}  fonts-noto-cjk.deb" | sha256sum -c -; }
+          if ! verify; then
+            for host in azure.archive.ubuntu.com archive.ubuntu.com; do
+              curl -fsSL --speed-limit 200000 --speed-time 20 -o fonts-noto-cjk.deb "http://$host/$FONT_PATH" && break
+            done
+            verify
+          fi
+          sudo dpkg -i fonts-noto-cjk.deb
       - name: Build the console
         run: bun run --cwd apps/web build
       # A run that only takes a new baseline compares nothing, so it goes by

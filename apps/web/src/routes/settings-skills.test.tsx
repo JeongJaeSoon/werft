@@ -182,30 +182,25 @@ describe("스킬 라이브러리 목록", () => {
 describe("승인 대기 표시", () => {
   const pendingList = listed(skill({ pending_count: 2 }));
 
-  for (const [path, row] of [
-    ["/settings/workspace/achievement-rules", "스킬 라이브러리"],
-    ["/agents", "워크스페이스 설정"],
-  ] as const) {
-    test(`관리자에게는 ${path}의 사이드바 ${row} 줄에 승인 대기 수가 보인다`, async () => {
-      renderAt(path, {
-        "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-        ...pendingList,
-      });
-      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-      expect(
-        await within(nav).findByRole("link", {
-          name: `${row} 승인 대기 2개`,
-        }),
-      ).toBeDefined();
+  test("관리자에게는 설정 메뉴의 스킬 라이브러리 줄에 승인 대기 수가 보인다", async () => {
+    renderAt("/settings/workspace/achievement-rules", {
+      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      ...pendingList,
     });
-  }
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      await within(nav).findByRole("link", {
+        name: "스킬 라이브러리 승인 대기 2개",
+      }),
+    ).toBeDefined();
+  });
 
-  test("관리자의 홈 지금 할 일에 승인 대기가 보이고 라이브러리로 간다", async () => {
+  test("관리자의 홈 할 일에 승인 대기가 보이고 라이브러리로 간다", async () => {
     renderAt("/", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
       ...pendingList,
     });
-    const todo = await screen.findByRole("region", { name: "지금 할 일" });
+    const todo = await screen.findByRole("region", { name: /^할 일/ });
     expect(within(todo).getByText("스킬 승인 대기 2개")).toBeDefined();
     expect(
       within(todo)
@@ -220,8 +215,8 @@ describe("승인 대기 표시", () => {
       ...pendingList,
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(rail).findByRole("link", { name: "에이전트" });
-    await screen.findByRole("heading", { name: "최근 세션" });
+    await within(rail).findByRole("link", { name: "에이전트 관리" });
+    await screen.findByRole("heading", { name: "지금" });
     expect(screen.queryByText(/스킬 승인 대기/)).toBe(null);
     expect(screen.queryByText(/승인 대기 2개/)).toBe(null);
     expect(
