@@ -540,6 +540,23 @@ test("a session's call knows which of its turn's calls it was", async () => {
   );
 });
 
+test("the newest page is found behind any number of hidden calls", async () => {
+  const it = await world();
+  const old = await it.call({ sessionId: it.open, endedAt: after(0) });
+  await db.insert(modelCalls).values(
+    Array.from({ length: 1_001 }, () => ({
+      exchangeId: randomUUID(),
+      kind: "session" as const,
+      workspaceId: it.workspaceId,
+      sessionId: it.hidden,
+      model: "model-a",
+      endedAs: "succeeded" as const,
+      endedAt: after(1),
+    })),
+  );
+  expect(await listed(it, "recent")).toEqual([old]);
+});
+
 test("pages in every order hold each call once, those of the same time too", async () => {
   const it = await world();
   // Each of the four counts decides a place among them.

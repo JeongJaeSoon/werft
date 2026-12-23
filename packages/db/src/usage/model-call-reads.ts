@@ -134,11 +134,19 @@ const ofSession = ({ sessionId }: ModelCallFilter): SQL =>
 const listed = (ids: (string | null)[]): SQL =>
   sql`${sql.param(ids.filter((id) => id !== null))}::uuid[]`;
 
-// Its subqueries push a plan's cost past jit_above_cost, and compiling then
-// takes longer than the read (statusCounts in session-fleet.ts).
-const withoutJit = <T>(db: Database, statement: SQL): Promise<T[]> =>
+/**
+ * The planner takes a month's calls for far more groups than they make. So it
+ * would compile the plan, which takes longer than the read, spill the groups
+ * to disk, and sort for one page without its workers.
+ */
+const planned = <T>(db: Database, statement: SQL, shared = false) =>
   db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
+    await tx.execute(sql`SET LOCAL work_mem = '32MB'`);
+    if (shared) {
+      await tx.execute(sql`SET LOCAL parallel_setup_cost = 0`);
+      await tx.execute(sql`SET LOCAL parallel_tuple_cost = 0`);
+    }
     return rowsOf<T>(await tx.execute(statement));
   });
 
@@ -146,24 +154,25 @@ const withoutJit = <T>(db: Database, statement: SQL): Promise<T[]> =>
  * `read`, kept to the calls whose session or conversation the viewer may see;
  * one that names neither is hidden. Every figure and list is of these alone,
  * so no number tells that a hidden call is there. Asked once a place, and in
- * statements of their own: PostgreSQL shares the reading of the calls among
- * workers when it is handed a list, not when it joins them to the rule.
+ * statements of their own: joined to the calls, the rule is asked of far more
+ * than those read. `calls` are those `read` is of, as `c`.
  */
 async function seenOnly(
   db: Database,
   { viewer }: ModelCallReader,
   read: SQL,
+  calls = sql`${modelCalls} c`,
 ): Promise<SQL> {
-  const asked = await withoutJit<{
+  const asked = await planned<{
     session: string | null;
     conversation: string | null;
   }>(
     db,
     sql`SELECT c.session_id AS session,
         CASE WHEN c.session_id IS NULL THEN c.conversation_id END AS conversation
-      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2`,
+      FROM ${calls} WHERE ${read} GROUP BY 1, 2`,
   );
-  const places = await withoutJit<{ place: string }>(
+  const places = await planned<{ place: string }>(
     db,
     sql`SELECT ${sessions.id} AS place FROM ${sessions}
       WHERE ${sessions.id} = ANY(${listed(asked.map((of) => of.session))})
@@ -215,7 +224,7 @@ export async function modelCallSummary(
     SELECT ${part}, NULL::integer, NULL, NULL::integer, ${key}, sum(c.calls),
       NULL::integer, NULL::integer
     FROM cube c WHERE ${besides(part)} GROUP BY ${key}`;
-  const rows = await withoutJit<{
+  const rows = await planned<{
     part:
       | "bucket"
       | "tokens"
@@ -234,20 +243,23 @@ export async function modelCallSummary(
     p95: number | null;
   }>(
     db,
-    sql`WITH cube AS MATERIALIZED (
-      SELECT ${bucket} AS bucket, c.ended_as,
-        CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
-        c.model, c.agent_id, c.connection_id, count(*) AS calls,
+    // Reading the calls takes most of the time: both sets come of one reading.
+    sql`WITH counted AS MATERIALIZED (
+      SELECT grouping(c.ms) = 0 AS of_wait, c.bucket, c.ms, c.ended_as,
+        c.http_status, c.model, c.agent_id, c.connection_id, count(*) AS calls,
         sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
         sum(c.cache_creation_input_tokens) AS created,
         sum(c.cache_read_input_tokens) AS read
-      FROM ${modelCalls} c WHERE ${read}
-      GROUP BY 1, 2, 3, 4, 5, 6
-    ), waits AS (
-      SELECT ${bucket} AS bucket, ${WAIT} AS ms, count(*) AS calls
-      FROM ${modelCalls} c
-      WHERE ${read} AND ${all} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
-    )
+      FROM (
+        SELECT ${bucket} AS bucket, CASE WHEN ${all} THEN ${WAIT} END AS ms,
+          c.ended_as, CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
+          c.model, c.agent_id, c.connection_id, c.input_tokens, c.output_tokens,
+          c.cache_creation_input_tokens, c.cache_read_input_tokens
+        FROM ${modelCalls} c WHERE ${read}
+      ) c
+      GROUP BY GROUPING SETS ((c.bucket, c.ms),
+        (c.bucket, c.ended_as, c.http_status, c.model, c.agent_id, c.connection_id))
+    ), cube AS (SELECT * FROM counted WHERE NOT of_wait)
     SELECT 'bucket' AS part, c.bucket, c.ended_as, c.http_status,
       NULL::text AS key, sum(c.calls) AS calls,
       NULL::integer AS p50, NULL::integer AS p95
@@ -269,8 +281,8 @@ export async function modelCallSummary(
       min(ms) FILTER (WHERE upto >= total * 0.5),
       min(ms) FILTER (WHERE upto >= total * 0.95)
     FROM (${ranked(
-      sql`(SELECT bucket, ms, sum(calls) AS calls FROM waits
-        GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
+      sql`(SELECT bucket, ms, sum(calls) AS calls FROM counted
+        WHERE of_wait AND ms IS NOT NULL GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
       sql`bucket`,
     )}) waited
     GROUP BY bucket`,
@@ -360,7 +372,7 @@ export async function modelCallHealth(
   );
   const failed = inArray(sql`c.ended_as`, endsOf(["failed", "interrupted"]));
   const within = inPeriod(picked);
-  const rows = await withoutJit<{
+  const rows = await planned<{
     part: "hour" | "model" | "connection";
     connection_id: string;
     model: string;
@@ -374,9 +386,9 @@ export async function modelCallHealth(
     db,
     // The hours after a failure's own are added up whole; the calls of the
     // hour it was in are read again, to count those after it.
-    sql`WITH hours AS MATERIALIZED (
-      SELECT c.connection_id, c.model,
-        date_trunc('hour', c.ended_at, 'UTC') AS hour, count(*) AS calls,
+    sql`WITH counted AS MATERIALIZED (
+      SELECT grouping(c.ms) = 0 AS of_wait, c.ms, c.connection_id, c.model,
+        c.hour, count(*) AS calls,
         count(*) FILTER (WHERE c.ended_as = 'busy') AS busy,
         count(*) FILTER (WHERE ${failed}) AS failed,
         count(*) FILTER (WHERE c.ended_as = 'succeeded') AS succeeded,
@@ -384,15 +396,18 @@ export async function modelCallHealth(
         count(*) FILTER (WHERE ${within}) AS picked,
         count(*) FILTER (WHERE ${within} AND c.ended_as = 'busy') AS picked_busy,
         count(*) FILTER (WHERE ${within} AND ${failed}) AS picked_failed
-      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3
+      FROM (
+        SELECT c.connection_id, c.model, c.ended_as, c.ended_at,
+          date_trunc('hour', c.ended_at, 'UTC') AS hour,
+          CASE WHEN ${within} THEN ${WAIT} END AS ms
+        FROM ${modelCalls} c WHERE ${read}
+      ) c
+      GROUP BY GROUPING SETS ((c.connection_id, c.ms), (c.connection_id, c.model, c.hour))
+    ), hours AS (SELECT * FROM counted WHERE NOT of_wait
     ), models AS (
       SELECT connection_id, model, max(failed_at) AS at, sum(picked) AS calls,
         sum(picked_busy) AS busy, sum(picked_failed) AS failed
       FROM hours GROUP BY 1, 2
-    ), waits AS MATERIALIZED (
-      SELECT c.connection_id, ${WAIT} AS ms, count(*) AS calls
-      FROM ${modelCalls} c
-      WHERE ${read} AND ${within} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
     )
     SELECT 'hour' AS part, connection_id, model, hour::text AS at, calls, busy,
       failed, 0 AS since, NULL::integer AS p50
@@ -410,7 +425,7 @@ export async function modelCallHealth(
     UNION ALL
     SELECT 'connection', m.connection_id, NULL, NULL, sum(m.calls), sum(m.busy),
       sum(m.failed), 0, (SELECT min(ms) FROM (${ranked(
-        sql`waits`,
+        sql`(SELECT * FROM counted WHERE of_wait AND ms IS NOT NULL) every`,
         sql`connection_id`,
       )}) waited
         WHERE waited.connection_id = m.connection_id AND upto >= total * 0.5)
@@ -472,7 +487,7 @@ export async function modelCallUsual(
       AND c.connection_id = ${connectionId} AND c.model = ${model}
       AND c.ended_as = 'succeeded'`,
   );
-  const [row] = await withoutJit<{
+  const [row] = await planned<{
     calls: number;
     first: number | null;
     answer: number | null;
@@ -518,6 +533,9 @@ const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
   c.first_header_ms AS "firstHeaderMs", c.duration_ms AS "durationMs",
   c.ended_at::text AS "endedAt"`;
 
+/** How many of the newest calls a page is looked for in first. */
+const NEWEST = 1_000;
+
 const SORTED = {
   most_tokens: { by: ALL_TOKENS, of: "tokens", type: sql`integer` },
   recent: { by: sql`c.ended_at`, of: "endedAt", type: sql`timestamptz` },
@@ -543,22 +561,30 @@ export async function modelCallPage(
   const { by, of, type } = SORTED[page.sort];
   const last = page.after;
   const from = sql`${last?.[of] ?? null}::${type}`;
-  const read = await seenOnly(
-    db,
-    reader,
-    sql`${inReach(reader)} AND ${inPeriod(period)} AND ${ofSession(filter)}`,
-  );
-  return withoutJit<ModelCallRow>(
-    db,
-    sql`SELECT ${COLUMNS} FROM ${modelCalls} c
-      WHERE ${read} AND ${and(...Object.values(filters(filter))) ?? sql`true`}
-        AND ${by} IS NOT NULL AND ${
-          last === undefined
-            ? sql`true`
-            : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
-        }
-      ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${page.limit}`,
-  );
+  const read = sql`${inReach(reader)} AND ${inPeriod(period)} AND ${ofSession(filter)}
+    AND ${and(...Object.values(filters(filter))) ?? sql`true`}
+    AND ${by} IS NOT NULL AND ${
+      last === undefined
+        ? sql`true`
+        : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
+    }`;
+  const first = (rows: number) =>
+    sql`ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${rows}`;
+  const pageOf = async (calls?: SQL) =>
+    planned<ModelCallRow>(
+      db,
+      sql`SELECT ${COLUMNS} FROM ${calls ?? sql`${modelCalls} c`}
+        WHERE ${await seenOnly(db, reader, read, calls)} ${first(page.limit)}`,
+      page.sort !== "recent",
+    );
+  if (page.sort === "recent") {
+    // Most pages fill from the newest calls, without a look at the period.
+    const rows = await pageOf(
+      sql`(SELECT * FROM ${modelCalls} c WHERE ${read} ${first(NEWEST)}) c`,
+    );
+    if (rows.length === page.limit) return rows;
+  }
+  return pageOf();
 }
 
 /** A number a person holds of a call or of what it was part of. */
@@ -592,7 +618,7 @@ export async function modelCallsNumbered(
     reader,
     sql`${inReach(reader)} AND ${numbered(of)}`,
   );
-  return withoutJit<ModelCallRow>(
+  return planned<ModelCallRow>(
     db,
     sql`SELECT ${COLUMNS} FROM ${modelCalls} c WHERE ${read}
       ORDER BY c.ended_at DESC, c.exchange_id DESC LIMIT ${limit}`,

@@ -54,11 +54,6 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           mkdir -p bench-out
-          if [ "$EXTRA" = lab ]; then
-            bun run scripts/seat-load/model-call-lab.ts
-            exit 0
-          fi
-          # shellcheck disable=SC2086
           bun run scripts/seat-load/model-call-bench.ts --out bench-out $EXTRA
           cat bench-out/report.md >>"$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}

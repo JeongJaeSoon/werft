@@ -2,8 +2,8 @@
  * What the model call screen's reads and the write of a call's record cost on
  * a workspace with millions of calls, on one throwaway PostgreSQL. Two copies
  * of one seeded database are timed: `bare` has the table with its primary key
- * alone, `indexed` the indexes of the schema. The newest sixth of the calls
- * goes in after the last vacuum, as many as autovacuum lets wait.
+ * alone, `indexed` the indexes of the schema. The newest hundredth of the
+ * calls goes in after the last vacuum, as many as autovacuum lets wait.
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/model-call-bench.ts --out <folder> \
  *     [--people 1000] [--calls 50] [--days 90] [--runs 15]
@@ -189,7 +189,7 @@ try {
   await build.query("SET synchronous_commit = off");
   await build.query(
     `CREATE TEMP TABLE newest AS SELECT * FROM model_calls
-     ORDER BY ended_at DESC LIMIT (SELECT count(*) / 6 FROM model_calls)`,
+     ORDER BY ended_at DESC LIMIT (SELECT count(*) / 100 FROM model_calls)`,
   );
   await build.query(
     "DELETE FROM model_calls WHERE exchange_id IN (SELECT exchange_id FROM newest)",
@@ -237,11 +237,11 @@ try {
       period: ModelCallPeriod;
       buckets: number;
     }[] = [
-      { name: "1시간", hours: 1, buckets: 60 },
-      { name: "6시간", hours: 6, buckets: 72 },
-      { name: "24시간", hours: 24, buckets: 48 },
-      { name: "7일", hours: 168, buckets: 84 },
-      { name: "30일", hours: 720, buckets: 60 },
+      { name: "1시간", hours: 1, buckets: 12 },
+      { name: "6시간", hours: 6, buckets: 24 },
+      { name: "24시간", hours: 24, buckets: 24 },
+      { name: "7일", hours: 168, buckets: 28 },
+      { name: "30일", hours: 720, buckets: 30 },
     ].map(({ name, hours, buckets }) => ({
       name,
       period: { since: new Date(until.getTime() - hours * HOUR), until },

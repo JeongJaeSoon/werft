@@ -229,16 +229,22 @@ export async function seedModelCalls(
   const usable = agents
     .filter((agent) => agent.workspace === workspace)
     .map((agent) => agent.id);
-  const reader = (userId: string, agentIds: string[]): ModelCallReader => ({
+  // An admin reads every agent's usage, a member that of those they manage.
+  const reader = (
+    userId: string,
+    usableIds: string[],
+    agentIds: string[] | null,
+  ): ModelCallReader => ({
     workspaceId: workspace,
-    viewer: { userId, apiKeyId: null, agentIds },
-    agentIds: null,
+    viewer: { userId, apiKeyId: null, agentIds: usableIds },
+    agentIds,
   });
   return {
     readers: {
-      "거의 다 보는 어드민": reader(admin, usable),
-      "서른 중 한 에이전트만 보는 구성원": reader(member, [own.id]),
-      "아무것도 못 보는 구성원": reader(stranger, []),
+      어드민: reader(admin, usable, null),
+      "한 에이전트를 맡은 구성원": reader(member, [own.id], [own.id]),
+      // More than any screen asks: every call read, and every one hidden.
+      "모두 가려지는 사람": reader(stranger, [], null),
     },
     open: rows.rows,
     until: new Date(until.getTime() - 4 * 3_600_000),
