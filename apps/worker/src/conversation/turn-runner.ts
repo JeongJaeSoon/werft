@@ -130,6 +130,12 @@ function providerMessageId(data: unknown): string | null {
     : null;
 }
 
+/** What a session that goes on is sent: its agent's new instructions first. */
+const continuedText = (turn: ConversationRuntimeTurn) =>
+  turn.instructions_notice === undefined
+    ? turn.input.text
+    : `${turn.instructions_notice}\n\n${turn.input.text}`;
+
 /** Whether a turn goes on in the topic's live session rather than a new one. */
 function goesOn(
   session: TopicSession | null,
@@ -141,7 +147,8 @@ function goesOn(
     session.startedFor === startedFor(turn) &&
     // No check, or one that could not be made, drops it.
     turn.topic_session === "keep" &&
-    session.bytes + bytesOf(turn.input.text) + TURN_OVERHEAD_BYTES <= maxBytes
+    session.bytes + bytesOf(continuedText(turn)) + TURN_OVERHEAD_BYTES <=
+      maxBytes
   );
 }
 
@@ -327,7 +334,9 @@ export function createConversationTurnRunner(deps: {
         return { outcome: "failed", reason: "runtime_failed" };
       }
       const { run } = session;
-      const sent = continued ? turn.input : turn.fresh_input;
+      const sent = continued
+        ? { id: turn.input.id, text: continuedText(turn) }
+        : turn.fresh_input;
       deps.tools.hold(session.permitKey, turn);
       deps.relay.hold(session.permitKey, turn.provider.auth.token);
       // The first cut is the turn's reason; the abort that follows it ends

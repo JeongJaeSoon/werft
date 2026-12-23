@@ -3,8 +3,6 @@ import {
   type AgentChannel,
   type AgentSlackAction,
   type AgentSummary,
-  retiredCatalogServerOf,
-  storedAgentCapabilitiesSchema,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { approversOf, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
@@ -34,9 +32,7 @@ import {
   agentReleases,
   agents,
   agentVersions,
-  credentialBindings,
   memberTeams,
-  retiredCatalogMcp,
   routines,
   sessions,
   slackApps,
@@ -164,7 +160,6 @@ export async function agentSummaries(
     instructions: sql<
       string | null
     >`left(coalesce(${agentVersions.card}->>'agents_md', ${agentVersions.card}->>'instructions'), ${AGENT_SUMMARY_INSTRUCTIONS_MAX})`,
-    capabilities: sql<unknown>`${agentVersions.card}->'capabilities'`,
   };
   const released = heads.flatMap((head) =>
     head.versionId ? [head.versionId] : [],
@@ -215,24 +210,6 @@ export async function agentSummaries(
     )
     .orderBy(asc(agentAdminTeams.createdAt), asc(agentAdminTeams.teamId)))
     push(admins, row.agentId, row.name);
-
-  const bound = new Map<string, string[]>();
-  for (const row of await db
-    .select({
-      agentId: credentialBindings.targetId,
-      ref: credentialBindings.credentialRef,
-    })
-    .from(credentialBindings)
-    .where(
-      and(
-        eq(credentialBindings.workspaceId, workspaceId),
-        eq(credentialBindings.target, "agent"),
-        inArray(credentialBindings.targetId, found),
-        isNull(credentialBindings.revokedAt),
-      ),
-    )
-    .orderBy(asc(credentialBindings.credentialRef)))
-    push(bound, row.agentId, row.ref);
 
   // GET /v1/sessions' filter and public status, so a card's counts are that
   // list's `?agent_id=&status=` read to the end.
@@ -505,40 +482,8 @@ export async function agentSummaries(
       head.releasedAt ? releaseLabel(head.releasedAt, head.earlier) : null,
     ]),
   );
-  // A card's catalog server is retired: the summary shows neither it nor
-  // the credential name it used.
-  const retiredNames = [
-    ...new Set(
-      versions.flatMap((version) => {
-        const name = retiredCatalogServerOf({
-          capabilities: version.capabilities,
-        });
-        return name === null ? [] : [name];
-      }),
-    ),
-  ];
-  const retiredRefs = new Map(
-    retiredNames.length === 0
-      ? []
-      : (
-          await db
-            .select({
-              name: retiredCatalogMcp.name,
-              ref: retiredCatalogMcp.credentialRef,
-            })
-            .from(retiredCatalogMcp)
-            .where(inArray(retiredCatalogMcp.name, retiredNames))
-        ).map((row) => [row.name, row.ref]),
-  );
   const summaries = new Map<string, AgentSummary>();
   for (const version of versions) {
-    const capabilities = storedAgentCapabilitiesSchema.parse(
-      version.capabilities,
-    );
-    const retired = retiredCatalogServerOf({
-      capabilities: version.capabilities,
-    });
-    const retiredRef = retired === null ? undefined : retiredRefs.get(retired);
     summaries.set(version.agentId, {
       version: {
         version_no: version.versionNo,
@@ -546,14 +491,10 @@ export async function agentSummaries(
         instructions:
           version.instructions === null ? null : clip(version.instructions),
         mcp_servers: [],
-        credential_refs: (capabilities.credential_refs ?? []).filter(
-          (ref) => ref !== retiredRef,
-        ),
       },
       connection_id: connections.get(version.agentId) ?? null,
       release_label: labels.get(version.agentId) ?? null,
       release_model: models.get(version.agentId) ?? null,
-      bound_credential_refs: bound.get(version.agentId) ?? [],
       admins: admins.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,

@@ -188,17 +188,15 @@ async function link(
         : { outcome: "taken" };
     }
     const id = randomUUID();
-    // The bot token's name is this identity's alone: no agent may be bound
-    // to it, nor another identity.
+    // The bot token's name is this identity's alone.
     const bound = await bindCredentialRef(tx, {
-      id: randomUUID(),
+      principal: input.principal,
       workspaceId,
       credentialRef: input.credentialRef,
-      target: "agent_identity",
-      targetId: id,
+      identityId: id,
       boundBy: userId,
     });
-    if (bound.outcome === "ref_in_use") {
+    if (bound === "ref_in_use") {
       return { outcome: "credential_ref_in_use" };
     }
     await tx.insert(agentIdentities).values({
@@ -262,8 +260,7 @@ async function revokeIdentityRow(
     .returning({ id: surfaceBindings.id });
   await releaseCredentialRefs(tx, {
     workspaceId: identity.workspaceId,
-    target: "agent_identity",
-    targetId: identity.id,
+    identityId: identity.id,
   });
   return bindings.length;
 }

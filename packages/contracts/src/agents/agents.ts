@@ -5,6 +5,7 @@ import {
   AGENT_SAVE_WARNING_VALUES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
+import { CONVERSATION_TURN_FRESH_TEXT_MAX } from "../shared/conversation-bounds.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -27,7 +28,6 @@ import {
   type AgentCard,
   agentCardRequestSchema,
   agentCardSchema,
-  credentialRefSchema,
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
@@ -337,7 +337,7 @@ export const saveAgentResponseSchema = agentDetailSchema
       .min(1)
       .optional()
       .meta({
-        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_past_conversation_turn\`: the card's \`agents_md\` is too long for a conversation turn (about ${CONVERSATION_TURN_FRESH_TEXT_MAX} characters, or 16,000 in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
       }),
     agents_md_secret_lines: z
       .array(z.number().int().positive())
@@ -395,7 +395,6 @@ export const agentSummarySchema = z
           .max(AGENT_SUMMARY_INSTRUCTIONS_MAX)
           .nullable(),
         mcp_servers: z.array(mcpServerIdSchema),
-        credential_refs: z.array(credentialRefSchema),
       })
       .strict(),
     /** The active release's connection, or null before any activation. */
@@ -408,8 +407,6 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
-    /** Names with a live binding on the agent. */
-    bound_credential_refs: z.array(credentialRefSchema),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**

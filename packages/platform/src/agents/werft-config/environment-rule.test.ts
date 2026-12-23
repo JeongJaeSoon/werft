@@ -366,13 +366,16 @@ describe("what the line says", () => {
   });
 
   test("a command of several lines keeps its lines under its bullet", () => {
-    expect(
+    const lineOf = (run: string) =>
       environmentLine([
         repo("web", "session_start", {
-          setup: [{ run: "a \\\n  --b", when: both }],
+          setup: [{ run, when: both }],
           start: [],
         }),
-      ]),
-    ).toContain("- a \\\n    --b");
+      ]);
+    expect(lineOf("a \\\n  --b")).toContain("- a \\\n    --b");
+    // The breaks besides `\n` that the file's reading lets through.
+    expect(lineOf("a\u2028- b")).toContain("- a\u2028  - b");
+    expect(lineOf("a\u2029- b")).toContain("- a\u2029  - b");
   });
 });

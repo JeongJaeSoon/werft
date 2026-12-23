@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
@@ -83,29 +90,35 @@ async function run(args: string[], env: Record<string, string>) {
   return { exitCode, stderr, stdout };
 }
 
+// A folder for one case: the stub directory, the settings and the state.
+async function sandbox() {
+  const dir = await mkdtemp(join(tmpdir(), "test-ops-"));
+  const calls = join(dir, "docker-calls");
+  await mkdir(join(dir, "bin"));
+  // Any docker call is recorded and fails: none of these cases may reach it.
+  await writeFile(
+    join(dir, "bin", "docker"),
+    `#!/bin/sh\necho "$*" >> "${calls}"\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  await writeFile(join(dir, "settings"), "EXECUTION_INSTALLATION_ID=t\n", {
+    mode: 0o600,
+  });
+  const env: Record<string, string> = {
+    PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
+    TEST_OPS_ENV_FILE: join(dir, "settings"),
+    TEST_OPS_STATE_DIR: join(dir, "state"),
+  };
+  return { dir, env, calls };
+}
+
 describe("scripts/test-ops.sh", () => {
   let dir: string;
   let env: Record<string, string>;
   let calls: string;
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "test-ops-"));
-    calls = join(dir, "docker-calls");
-    await mkdir(join(dir, "bin"));
-    // Any docker call is recorded and fails: none of these cases may reach it.
-    await writeFile(
-      join(dir, "bin", "docker"),
-      `#!/bin/sh\necho "$*" >> "${calls}"\nexit 1\n`,
-      { mode: 0o755 },
-    );
-    await writeFile(join(dir, "settings"), "EXECUTION_INSTALLATION_ID=t\n", {
-      mode: 0o600,
-    });
-    env = {
-      PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
-      TEST_OPS_ENV_FILE: join(dir, "settings"),
-      TEST_OPS_STATE_DIR: join(dir, "state"),
-    };
+    ({ dir, env, calls } = await sandbox());
   });
 
   afterEach(async () => {
@@ -944,7 +957,8 @@ exit 0
   // `set -u` and leaving pending.json behind).
   // Each `upgrade` run costs about a second under CI load, so the three cases
   // live in separate tests: one test running all three sat at the 5 s bun limit.
-  async function deployedSameWorker() {
+  async function deployedSameWorker(box = { dir, calls }) {
+    const { dir, calls } = box;
     const manifest = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
     await mkdir(join(dir, "state"));
     await writeFile(
@@ -979,7 +993,9 @@ exit 0
       git: `#!/bin/sh\ncase "$*" in *rev-parse*) echo ${manifest.source_commit} ;; esac\nexit 0\n`,
       curl: `#!/bin/sh\necho '{"status":"ready"}'\n`,
       // check-render needs the whole installation; the rest is the real helper.
-      bun: `#!/bin/sh\ncase "$*" in *check-render*) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
+      // It reads the render first: leaving it unread breaks the script's pipe
+      // on a busy machine, which pipefail turns into a refusal.
+      bun: `#!/bin/sh\ncase "$*" in *check-render*) cat >/dev/null; exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
     };
     for (const [name, body] of Object.entries(stubs))
       await writeFile(join(dir, "bin", name), body, { mode: 0o755 });
@@ -1003,18 +1019,27 @@ exit 0
   // upgrade on LocalStack while the database names checkpoints. LocalStack
   // keeps S3 in memory, so whatever recreates its container empties the
   // bucket; the files of `world` are what docker, bun and df answer with.
-  describe("upgrade and the LocalStack bucket", () => {
+  // Side by side: every case takes all it touches from its own installation().
+  describe.concurrent("upgrade and the LocalStack bucket", () => {
     const BUCKET = "claude-sessions";
-    let world: string;
-    let carry: string;
+    // These share the runner's CPU, so one case can last as long as the whole
+    // block (about a minute in CI). This only bounds a hang.
+    const SHARED_MS = 120_000;
+    const folders: string[] = [];
+    afterAll(async () => {
+      for (const folder of folders)
+        await rm(folder, { force: true, recursive: true });
+    });
 
     async function installation(
       answers: Record<string, string>,
       bucket = BUCKET,
     ) {
-      const docker = await deployedSameWorker();
-      world = join(dir, "world");
-      carry = join(dir, "state", "upgrade-objects");
+      const { dir, env, calls } = await sandbox();
+      folders.push(dir);
+      const docker = await deployedSameWorker({ dir, calls });
+      const world = join(dir, "world");
+      const carry = join(dir, "state", "upgrade-objects");
       await mkdir(world);
       const all: Record<string, string> = {
         count: "2",
@@ -1077,7 +1102,7 @@ exit 0`,
         `#!/bin/sh
 for last; do :; done
 case "$*" in
-  *check-render*) exit 0 ;;
+  *check-render*) cat >/dev/null; exit 0 ;;
   *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;;
 esac
 case "$*" in
@@ -1101,71 +1126,102 @@ exec "${process.execPath}" "$@"
         `#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/x 9 9 $(cat "${world}/df-kb") 9% /"\n`,
         { mode: 0o755 },
       );
+
+      const dockerCalls = () => readFile(calls, "utf8").catch(() => "");
+      const upgrade = () => run(["upgrade", join(dir, "release.json")], env);
+      // The steps that matter, in the order they ran.
+      const steps = async () =>
+        (await dockerCalls()).split("\n").flatMap((call) => {
+          const cli = /^bun .*\/([a-z-]+)-cli\.ts (\S+)/.exec(call);
+          if (cli !== null) return [`${cli[1]} ${cli[2]}`];
+          if (call.includes(" stop api ")) return ["stop writers"];
+          const up = / up -d --wait --wait-timeout 600 (.*)$/.exec(call);
+          return up === null ? [] : [`up ${up[1]}`];
+        });
+      const pending = () =>
+        readFile(join(dir, "state", "pending.json"), "utf8").then(
+          () => true,
+          () => false,
+        );
+      return {
+        dir,
+        calls,
+        world,
+        carry,
+        dockerCalls,
+        upgrade,
+        steps,
+        pending,
+      };
     }
 
-    const upgrade = () => run(["upgrade", join(dir, "release.json")], env);
-    // The steps that matter, in the order they ran.
-    const steps = async () =>
-      (await dockerCalls()).split("\n").flatMap((call) => {
-        const cli = /^bun .*\/([a-z-]+)-cli\.ts (\S+)/.exec(call);
-        if (cli !== null) return [`${cli[1]} ${cli[2]}`];
-        if (call.includes(" stop api ")) return ["stop writers"];
-        const up = / up -d --wait --wait-timeout 600 (.*)$/.exec(call);
-        return up === null ? [] : [`up ${up[1]}`];
-      });
-    const pending = () =>
-      readFile(join(dir, "state", "pending.json"), "utf8").then(
-        () => true,
-        () => false,
-      );
     const APPS = "up api scheduler reconciler slack maintenance";
 
-    test("a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts", async () => {
-      await installation({ "hash-running": "old" });
-      const result = await upgrade();
-      expect(result.stderr).toContain(
-        `upgrade: carrying 2 object(s) of ${BUCKET} over the LocalStack recreate; the writers are stopped`,
-      );
-      expect(result.stderr).toContain(`upgrade: 2 object(s) back in ${BUCKET}`);
-      expect(result.stderr).toContain("upgrade: done");
-      expect(result.exitCode).toBe(0);
-      expect(await steps()).toEqual([
-        "object-store versions",
-        "stop writers",
-        "object-store versions",
-        "object-store download",
-        "checkpoint-pins capture",
-        "up postgres",
-        "up --force-recreate localstack",
-        "object-store upload",
-        "checkpoint-pins repin",
-        "object-store count",
-        "object-store versions",
-        APPS,
-      ]);
-      await expect(stat(carry)).rejects.toThrow();
-      expect(await pending()).toBe(false);
-    });
+    test(
+      "a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts",
+      async () => {
+        const { carry, upgrade, steps, pending } = await installation({
+          "hash-running": "old",
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain(
+          `upgrade: carrying 2 object(s) of ${BUCKET} over the LocalStack recreate; the writers are stopped`,
+        );
+        expect(result.stderr).toContain(
+          `upgrade: 2 object(s) back in ${BUCKET}`,
+        );
+        expect(result.stderr).toContain("upgrade: done");
+        expect(result.exitCode).toBe(0);
+        expect(await steps()).toEqual([
+          "object-store versions",
+          "stop writers",
+          "object-store versions",
+          "object-store download",
+          "checkpoint-pins capture",
+          "up postgres",
+          "up --force-recreate localstack",
+          "object-store upload",
+          "checkpoint-pins repin",
+          "object-store count",
+          "object-store versions",
+          APPS,
+        ]);
+        await expect(stat(carry)).rejects.toThrow();
+        expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
 
-    test("a LocalStack that stays is not copied, and the writers are not stopped for it", async () => {
-      await installation({});
-      const result = await upgrade();
-      expect(result.exitCode).toBe(0);
-      expect(await steps()).toEqual([
-        "object-store versions",
-        "up postgres localstack",
-        "object-store versions",
-        APPS,
-      ]);
-    });
+    test(
+      "a LocalStack that stays is not copied, and the writers are not stopped for it",
+      async () => {
+        const { upgrade, steps } = await installation({});
+        const result = await upgrade();
+        expect(result.exitCode).toBe(0);
+        expect(await steps()).toEqual([
+          "object-store versions",
+          "up postgres localstack",
+          "object-store versions",
+          APPS,
+        ]);
+      },
+      SHARED_MS,
+    );
 
-    test("an empty bucket with no checkpoint in the database is a new installation and goes up", async () => {
-      await installation({ sessions: "", versions: "0 0" });
-      const result = await upgrade();
-      expect(result.stderr).toContain("upgrade: done");
-      expect(result.exitCode).toBe(0);
-      expect(await steps()).toEqual([APPS]);
-    });
+    test(
+      "an empty bucket with no checkpoint in the database is a new installation and goes up",
+      async () => {
+        const { upgrade, steps } = await installation({
+          sessions: "",
+          versions: "0 0",
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain("upgrade: done");
+        expect(result.exitCode).toBe(0);
+        expect(await steps()).toEqual([APPS]);
+      },
+      SHARED_MS,
+    );
 
     test.each([
       ["emptied", { versions: "0 0" }],
@@ -1173,7 +1229,7 @@ exec "${process.execPath}" "$@"
     ])(
       "a LocalStack %s while the database names checkpoints starts no writer and names reseed",
       async (_, answers) => {
-        await installation(answers);
+        const { upgrade, steps, pending } = await installation(answers);
         const result = await upgrade();
         expect(result.stderr).toContain(
           `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again.`,
@@ -1184,23 +1240,30 @@ exec "${process.execPath}" "$@"
         ).toEqual([]);
         expect(await pending()).toBe(false);
       },
+      SHARED_MS,
     );
 
-    test("a LocalStack compose recreated after all starts no writer either, and leaves reseed open", async () => {
-      await installation({ "recreated-anyway": "1" });
-      const result = await upgrade();
-      expect(result.stderr).toContain(
-        `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started.`,
-      );
-      expect(result.exitCode).toBe(1);
-      expect(await steps()).toEqual([
-        "object-store versions",
-        "up postgres localstack",
-        "object-store versions",
-        "stop writers",
-      ]);
-      expect(await pending()).toBe(false);
-    });
+    test(
+      "a LocalStack compose recreated after all starts no writer either, and leaves reseed open",
+      async () => {
+        const { upgrade, steps, pending } = await installation({
+          "recreated-anyway": "1",
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain(
+          `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started.`,
+        );
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual([
+          "object-store versions",
+          "up postgres localstack",
+          "object-store versions",
+          "stop writers",
+        ]);
+        expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
 
     test.each([
       [
@@ -1224,7 +1287,7 @@ exec "${process.execPath}" "$@"
     ])(
       "a copy that %s recreates nothing and reopens the deployed release",
       async (_, answers, message, before) => {
-        await installation(answers);
+        const { carry, upgrade, steps, pending } = await installation(answers);
         const result = await upgrade();
         expect(result.stderr).toContain(message);
         expect(result.stderr).toContain(
@@ -1239,53 +1302,61 @@ exec "${process.execPath}" "$@"
         await expect(stat(`${carry}.new`)).rejects.toThrow();
         expect(await pending()).toBe(false);
       },
+      SHARED_MS,
     );
 
-    test("the copy stays, the owner's alone, until the bucket counts what it holds; the same upgrade then starts from it", async () => {
-      await installation({ count: "1", "hash-running": "old" });
-      const stopped = await upgrade();
-      expect(stopped.stderr).toContain(
-        `1 objects in ${BUCKET} after the re-pin, the copy has 2; the installation stays stopped and the copy stays in ${carry}`,
-      );
-      expect(stopped.exitCode).toBe(1);
-      expect((await steps()).includes(APPS)).toBe(false);
-      expect(await pending()).toBe(true);
-      const copied = join(carry, "objects", "sessions", "s1");
-      expect((await readdir(copied)).sort()).toEqual([
-        "manifest.json",
-        "workspace.bundle",
-      ]);
-      expect((await stat(carry)).mode & 0o777).toBe(0o700);
-      expect((await stat(join(copied, "workspace.bundle"))).mode & 0o777).toBe(
-        0o600,
-      );
+    test(
+      "the copy stays, the owner's alone, until the bucket counts what it holds; the same upgrade then starts from it",
+      async () => {
+        const { calls, world, carry, dockerCalls, upgrade, steps, pending } =
+          await installation({ count: "1", "hash-running": "old" });
+        const stopped = await upgrade();
+        expect(stopped.stderr).toContain(
+          `1 objects in ${BUCKET} after the re-pin, the copy has 2; the installation stays stopped and the copy stays in ${carry}`,
+        );
+        expect(stopped.exitCode).toBe(1);
+        expect((await steps()).includes(APPS)).toBe(false);
+        expect(await pending()).toBe(true);
+        const copied = join(carry, "objects", "sessions", "s1");
+        expect((await readdir(copied)).sort()).toEqual([
+          "manifest.json",
+          "workspace.bundle",
+        ]);
+        expect((await stat(carry)).mode & 0o777).toBe(0o700);
+        expect(
+          (await stat(join(copied, "workspace.bundle"))).mode & 0o777,
+        ).toBe(0o600);
 
-      // The bucket the first run filled was whole: it stays, and only the
-      // re-pin runs again on it.
-      await writeFile(calls, "");
-      await writeFile(join(world, "count"), "2\n");
-      const again = await upgrade();
-      expect(again.stderr).toContain(
-        `upgrade: ${BUCKET} already holds the 2 object(s) of the copy; LocalStack is not recreated`,
-      );
-      expect(again.stderr).toContain(`upgrade: 2 object(s) back in ${BUCKET}`);
-      expect(again.exitCode).toBe(0);
-      expect(await steps()).toEqual([
-        "stop writers",
-        "up postgres",
-        "object-store count",
-        "checkpoint-pins repin",
-        "object-store count",
-        "up postgres localstack",
-        "object-store versions",
-        APPS,
-      ]);
-      expect(await dockerCalls()).toContain(
-        `checkpoint-pins-cli.ts repin ${carry}/objects ${carry}/repinned`,
-      );
-      await expect(stat(carry)).rejects.toThrow();
-      expect(await pending()).toBe(false);
-    });
+        // The bucket the first run filled was whole: it stays, and only the
+        // re-pin runs again on it.
+        await writeFile(calls, "");
+        await writeFile(join(world, "count"), "2\n");
+        const again = await upgrade();
+        expect(again.stderr).toContain(
+          `upgrade: ${BUCKET} already holds the 2 object(s) of the copy; LocalStack is not recreated`,
+        );
+        expect(again.stderr).toContain(
+          `upgrade: 2 object(s) back in ${BUCKET}`,
+        );
+        expect(again.exitCode).toBe(0);
+        expect(await steps()).toEqual([
+          "stop writers",
+          "up postgres",
+          "object-store count",
+          "checkpoint-pins repin",
+          "object-store count",
+          "up postgres localstack",
+          "object-store versions",
+          APPS,
+        ]);
+        expect(await dockerCalls()).toContain(
+          `checkpoint-pins-cli.ts repin ${carry}/objects ${carry}/repinned`,
+        );
+        await expect(stat(carry)).rejects.toThrow();
+        expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
 
     test.each([
       ["holds fewer objects than the copy", { count: "1" }],
@@ -1293,7 +1364,10 @@ exec "${process.execPath}" "$@"
     ])(
       "run again on a LocalStack that %s, the upgrade recreates it and fills it from the copy",
       async (_, rerun) => {
-        await installation({ count: "1", "hash-running": "old" });
+        const { calls, world, upgrade, steps } = await installation({
+          count: "1",
+          "hash-running": "old",
+        });
         expect((await upgrade()).exitCode).toBe(1);
         await writeFile(calls, "");
         for (const [name, value] of Object.entries({ count: "2", ...rerun }))
@@ -1311,46 +1385,52 @@ exec "${process.execPath}" "$@"
           ].slice(0, 5),
         );
       },
+      SHARED_MS,
     );
 
-    test("a re-pin that refuses points at the problems above instead of naming a cause, and a bucket that differs from the copy has a way out", async () => {
-      await installation({ "hash-running": "old", "repin-fails": "1" });
-      const refilled = await upgrade();
-      expect(refilled.exitCode).toBe(1);
-      expect(refilled.stderr).toContain(
-        "error: the re-pin refused for the problems listed above; the installation stays stopped",
-      );
-      expect(refilled.stderr).not.toContain("most likely");
+    test(
+      "a re-pin that refuses points at the problems above instead of naming a cause, and a bucket that differs from the copy has a way out",
+      async () => {
+        const { calls, world, carry, upgrade, steps, pending } =
+          await installation({ "hash-running": "old", "repin-fails": "1" });
+        const refilled = await upgrade();
+        expect(refilled.exitCode).toBe(1);
+        expect(refilled.stderr).toContain(
+          "error: the re-pin refused for the problems listed above; the installation stays stopped",
+        );
+        expect(refilled.stderr).not.toContain("most likely");
 
-      // The bucket now holds as many objects as the copy: only the re-pin
-      // runs again, refuses again, and names the way out.
-      const kept = await upgrade();
-      expect(kept.stderr).toContain(
-        "already holds the 2 object(s) of the copy",
-      );
-      expect(kept.stderr).toContain(
-        "error: the re-pin refused for the problems listed above. If one is an object in bucket",
-      );
-      expect(kept.stderr).toContain("restart the LocalStack container first");
-      expect(kept.stderr).not.toContain("most likely");
-      expect(kept.exitCode).toBe(1);
-      expect(await pending()).toBe(true);
+        // The bucket now holds as many objects as the copy: only the re-pin
+        // runs again, refuses again, and names the way out.
+        const kept = await upgrade();
+        expect(kept.stderr).toContain(
+          "already holds the 2 object(s) of the copy",
+        );
+        expect(kept.stderr).toContain(
+          "error: the re-pin refused for the problems listed above. If one is an object in bucket",
+        );
+        expect(kept.stderr).toContain("restart the LocalStack container first");
+        expect(kept.stderr).not.toContain("most likely");
+        expect(kept.exitCode).toBe(1);
+        expect(await pending()).toBe(true);
 
-      // The restart leaves LocalStack empty; the same upgrade fills it from the copy.
-      await rm(join(world, "repin-fails"));
-      await writeFile(join(world, "count"), "0\n");
-      await writeFile(
-        join(world, "on-recreate"),
-        `echo 2 > "${join(world, "count")}"\n`,
-      );
-      await writeFile(calls, "");
-      const again = await upgrade();
-      expect(again.stderr).toContain("upgrade: done");
-      expect(again.exitCode).toBe(0);
-      expect(await steps()).toContain("up --force-recreate localstack");
-      await expect(stat(carry)).rejects.toThrow();
-      expect(await pending()).toBe(false);
-    }, 30_000);
+        // The restart leaves LocalStack empty; the same upgrade fills it from the copy.
+        await rm(join(world, "repin-fails"));
+        await writeFile(join(world, "count"), "0\n");
+        await writeFile(
+          join(world, "on-recreate"),
+          `echo 2 > "${join(world, "count")}"\n`,
+        );
+        await writeFile(calls, "");
+        const again = await upgrade();
+        expect(again.stderr).toContain("upgrade: done");
+        expect(again.exitCode).toBe(0);
+        expect(await steps()).toContain("up --force-recreate localstack");
+        await expect(stat(carry)).rejects.toThrow();
+        expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
 
     // The same fake compose, with the real bun scripts on a real LocalStack
     // bucket and a real PostgreSQL: an upgrade stopped at each point of the
@@ -1501,7 +1581,15 @@ exec "${process.execPath}" "$@"
                     const seeded = await seedCheckpoint(objects, pool);
                     const pg = new URL(database.url);
                     const ls = new URL(bucket.env.endpoint);
-                    await installation(
+                    const {
+                      dir,
+                      calls,
+                      world,
+                      carry,
+                      upgrade,
+                      steps,
+                      pending,
+                    } = await installation(
                       {
                         "df-kb": "1000000",
                         "hash-running": "old",
@@ -1534,7 +1622,7 @@ exec "${process.execPath}" "$@"
                     await writeFile(
                       join(dir, "bin", "bun"),
                       `#!/bin/sh
-case "$*" in *check-render*) exit 0 ;; esac
+case "$*" in *check-render*) cat >/dev/null; exit 0 ;; esac
 case "$*" in *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;; esac
 once() { [ -e "${world}/$1" ] && rm "${world}/$1"; }
 case "$*" in

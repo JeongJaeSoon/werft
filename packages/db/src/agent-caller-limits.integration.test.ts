@@ -22,7 +22,6 @@ import {
   callerLimitsOf,
   createPostgresAgentCallerLimitsStore,
 } from "./access-control/agent-caller-limits.ts";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
@@ -57,7 +56,6 @@ const rule = (
   tools_deny: [],
   repositories: null,
   mcp_servers: null,
-  credentials_deny: [],
   ...over,
 });
 
@@ -87,7 +85,6 @@ integration("agent caller limits on PostgreSQL", () => {
       }),
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
-      credentials: createPostgresCredentialBindingStore(db),
       runtimes: TEST_RUNTIMES,
     });
 
@@ -221,13 +218,13 @@ integration("agent caller limits on PostgreSQL", () => {
     const rules = [
       rule({ kind: "team", id: managing }, { tools_deny: ["b", "a"] }),
       rule({ kind: "channel", id: "C1" }, { mcp_servers: [] }),
-      rule({ kind: "workspace" }, { credentials_deny: ["token"] }),
+      rule({ kind: "workspace" }, { tools_deny: ["token"] }),
     ];
     const set = await put(owner, agentId, rules, 1);
     expect(set).toMatchObject({ outcome: "set", limits: { revision: 2 } });
     // Workspace first, then team, then channel; lists sorted.
     expect(set.outcome === "set" && set.limits.rules).toEqual([
-      rule({ kind: "workspace" }, { credentials_deny: ["token"] }),
+      rule({ kind: "workspace" }, { tools_deny: ["token"] }),
       rule({ kind: "team", id: managing }, { tools_deny: ["a", "b"] }),
       rule({ kind: "channel", id: "C1" }, { mcp_servers: [] }),
     ]);

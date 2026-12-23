@@ -662,6 +662,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       },
       contexts: { channelSummary: unused },
       events: { readEvents: unused },
+      sharingOf: unused,
     });
     const answered = await tools.call({
       runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
