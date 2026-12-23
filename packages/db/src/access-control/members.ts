@@ -31,6 +31,7 @@ import {
   agentReleases,
   agents,
   apiKeys,
+  conversations,
   memberships,
   sessions,
   users,
@@ -516,6 +517,19 @@ export function createPostgresMemberStore(
         if (!(await actorStillMember(tx, input.principal))) {
           return { outcome: "actor_inactive" };
         }
+        // A DM's session is its person's alone, so no one else holds it.
+        const [dm] = await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .innerJoin(
+            conversations,
+            and(
+              eq(conversations.id, sessions.parentConversationId),
+              eq(conversations.kind, "dm"),
+            ),
+          )
+          .where(eq(sessions.id, sessionId));
+        if (dm !== undefined) return { outcome: "not_found" };
         const taken = await takeOverSession(tx, {
           sessionId,
           ownerId: input.principal.ownerId,

@@ -70,7 +70,6 @@ import {
 } from "../extensions/index.ts";
 import type { GitHubSettingsStore } from "../github/ports/github-settings.ts";
 import {
-  pendingField,
   type SessionFleetReader,
   viewerFor,
   withFleet,
@@ -1033,7 +1032,7 @@ export function createAgentService(deps: {
       // The store leaves out each agent whose settings the caller may not
       // read; that row goes without a summary. Sessions are counted only
       // where the caller could list them.
-      const { viewer, pending } = await viewerFor(authorization, caller);
+      const { viewer } = await viewerFor(authorization, caller);
       const summaries = await withFleet(
         authorization,
         deps.fleet,
@@ -1047,7 +1046,6 @@ export function createAgentService(deps: {
       );
       return {
         ...page,
-        ...pendingField(pending),
         items: page.items.map((agent) => {
           const summary = summaries.get(agent.id);
           return summary ? { ...listed(agent), summary } : listed(agent);

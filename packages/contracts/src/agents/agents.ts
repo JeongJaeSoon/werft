@@ -16,7 +16,6 @@ import {
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
-  privateChannelsPendingSchema,
   receiptIdSchema,
   sessionIdSchema,
   sha256HexSchema,
@@ -442,8 +441,9 @@ export const agentSummarySchema = z
      * the clock parked that no one has answered yet.
      */
     parked_wait_count: z.number().int().nonnegative(),
-    // Absent from a server older than them. The cost sums the visible sessions
-    // created in the FLEET_COST_DAYS before today's 00:00 UTC; the task is the
+    // Absent from a server older than them. The cost sums the sessions created
+    // in the FLEET_COST_DAYS before today's 00:00 UTC whose cost the caller is
+    // told, and is absent when they see some and are told none; the task is the
     // newest running or needing input; the count, requests the caller may answer.
     cost_usd: costUsdSchema.optional(),
     current_task: z
@@ -586,10 +586,7 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
       "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
   }),
 });
-export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
-  // Only with include=summary: the sessions the summaries count.
-  { private_channels_pending: privateChannelsPendingSchema },
-);
+export const listAgentsResponseSchema = pageSchema(agentListItemSchema);
 /** The repositories whose files turned docker on for agents the reader administers. */
 export const listRepositoryDockerNoticesResponseSchema = z.object({
   items: z.array(

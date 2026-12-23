@@ -13,8 +13,11 @@ export type OpenRequestRef = {
 
 /** What a fleet card adds to an agent from the sessions a viewer sees. */
 export type AgentFleetRead = {
-  /** The FLEET_COST_DAYS window's sessions, as a decimal string. */
-  costUsd: string;
+  /**
+   * The FLEET_COST_DAYS window's sessions whose cost the viewer is told, as a
+   * decimal string; null when it has sessions and none of them is.
+   */
+  costUsd: string | null;
   /** The newest session running or needing input; null when none is. */
   currentTask: { session_id: string; title: string | null } | null;
   /** Every session the viewer sees of the agent, whatever its status. */
@@ -48,12 +51,15 @@ export interface SessionFleetReader {
     viewer: SessionViewer,
     agentIds?: readonly string[],
   ): Promise<(OpenRequestRef & { place: RequestPlace })[]>;
-  /** The cost of the sessions `query` counts created in the window. */
+  /**
+   * The cost of the sessions `query` counts created in the window, as
+   * AgentFleetRead's `costUsd`.
+   */
   costOf(
     ownerId: string,
     query: CountSessionsQuery,
     viewer: SessionViewer,
-  ): Promise<string>;
+  ): Promise<string | null>;
   /**
    * The one read that is not the viewer's: per status, the owner's sessions
    * `viewer` does not see that `query` keeps, counted as GET

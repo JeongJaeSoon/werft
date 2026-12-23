@@ -10,9 +10,6 @@ export const agentProposalsKo = {
   "agent.proposals.column.proposal": "제안",
   "agent.proposals.column.openedAt": "제안한 때",
   "agent.proposals.column.expiresAt": "닫히는 때",
-  "agent.proposals.withheld": "이 대화를 볼 권한이 없습니다",
-  "agent.proposals.withheldHint":
-    "제안 내용과 시작은 그 대화를 볼 수 있는 사람에게만 열립니다. 비공개 채널이면 그 채널의 멤버여야 합니다.",
   "agent.proposals.more": "더 보기",
   "agent.proposals.panel": "제안 상세",
   "agent.proposals.close": "닫기",
@@ -37,9 +34,6 @@ export const agentProposalsEn: Record<keyof typeof agentProposalsKo, string> = {
   "agent.proposals.column.proposal": "Proposal",
   "agent.proposals.column.openedAt": "Proposed",
   "agent.proposals.column.expiresAt": "Closes",
-  "agent.proposals.withheld": "You don't have access to this conversation",
-  "agent.proposals.withheldHint":
-    "What it proposes, and starting it, are open only to people who can see that conversation. In a private channel, that means its members.",
   "agent.proposals.more": "Show more",
   "agent.proposals.panel": "Proposal details",
   "agent.proposals.close": "Close",
@@ -65,9 +59,6 @@ export const agentProposalsJa: Record<keyof typeof agentProposalsKo, string> = {
   "agent.proposals.column.proposal": "提案",
   "agent.proposals.column.openedAt": "提案日時",
   "agent.proposals.column.expiresAt": "期限",
-  "agent.proposals.withheld": "この会話を見る権限がありません",
-  "agent.proposals.withheldHint":
-    "提案の内容と開始は、その会話を見られる人だけに開かれています。非公開チャンネルなら、そのチャンネルのメンバーである必要があります。",
   "agent.proposals.more": "さらに表示",
   "agent.proposals.panel": "提案の詳細",
   "agent.proposals.close": "閉じる",

@@ -79,7 +79,11 @@ integration("session share scopes on PostgreSQL", () => {
   }
 
   const idOf = (caller: Caller) => caller.actor?.userId ?? "";
-  const asUser = (caller: Caller) => ({ userId: idOf(caller), apiKeyId: null });
+  const asUser = (caller: Caller) => ({
+    userId: idOf(caller),
+    apiKeyId: null,
+    agentIds: [],
+  });
 
   async function agentKey(workspaceId: string) {
     const id = randomUUID();
@@ -245,7 +249,11 @@ integration("session share scopes on PostgreSQL", () => {
     const owner = await person(ws, "admin");
     await share(owner, mine, "private");
     await share(a, theirs, "private");
-    const asKey = (apiKeyId: string) => ({ userId: null, apiKeyId });
+    const asKey = (apiKeyId: string) => ({
+      userId: null,
+      apiKeyId,
+      agentIds: [],
+    });
     expect(await shares().visibleTo(ws, mine, asKey(keyId))).toBe(true);
     expect(await shares().visibleTo(ws, mine, asKey(otherKey))).toBe(false);
     expect(await shares().visibleTo(ws, theirs, asKey(keyId))).toBe(false);
