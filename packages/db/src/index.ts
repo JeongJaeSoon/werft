@@ -1,4 +1,8 @@
-import type { SecretKey, SessionReader } from "@werft-ai/platform";
+import type {
+  DeletionRecords,
+  SecretKey,
+  SessionReader,
+} from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { sessionAudienceCount } from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
@@ -110,6 +114,7 @@ export * from "./action/push-requests.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
+export { applyDeletionRecords } from "./apply-deletion-records.ts";
 export * from "./checkpoints/checkpoint-history.ts";
 export {
   listSlotHoldingWorkerSessions,
@@ -163,6 +168,10 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
+export {
+  deletionRecordNotWritten,
+  storePendingRecords,
+} from "./deletion-records.ts";
 export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
@@ -208,7 +217,6 @@ export {
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
-export { applyDeletionRecords } from "./memory/deletion-records.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
@@ -588,9 +596,13 @@ export const createPostgresSessionCleanupAdmin = (db: Database) =>
   });
 
 /** The purge of deleted sessions, with what Slack holds of them. */
-export const createPostgresSessionPurge = (db: Database) =>
+export const createPostgresSessionPurge = (
+  db: Database,
+  records: DeletionRecords,
+) =>
   createSessionPurgeWith(
     db,
+    records,
     slackSessionCloseParticipation,
     slackSessionPurgeParticipation,
   );

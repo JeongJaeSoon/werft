@@ -232,6 +232,7 @@ describe("database schema", () => {
       "no_approver_notices",
       "outcome_refresh_quotas",
       "password_resets",
+      "pending_deletion_records",
       "pending_requests",
       "permission_grants",
       "provider_call_line",
