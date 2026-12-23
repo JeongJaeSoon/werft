@@ -269,18 +269,24 @@ function auditActorsQuery(client: ApiClient) {
   };
 }
 
-/** The audit log: the admins' alone, menu and address. */
+/**
+ * The audit log and how long it shows. A workspace manager denied the log
+ * still has the retention setting here, and no records.
+ */
 export function AuditLogScreen() {
   const { t } = useI18n();
   const search = auditLogSearch(useSearch({ strict: false }));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  if (!useHasPermission("audit_log.read")) {
-    return <StatusScreen kind="not-found" />;
-  }
+  const reads = useHasPermission("audit_log.read");
+  const manages = useHasPermission("workspace.manage");
+  if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
-    <Page title={t("auditLog.title")} description={t("auditLog.description")}>
+    <Page
+      title={t("auditLog.title")}
+      description={t(reads ? "auditLog.description" : "auditLog.denied")}
+    >
       {/* Another link opens the list afresh with its own filters. */}
-      <AuditLog key={JSON.stringify(search)} search={search} />
+      {reads ? <AuditLog key={JSON.stringify(search)} search={search} /> : null}
       <OutcomeLine outcome={outcome} />
       <AuditRetention onOutcome={setOutcome} />
     </Page>

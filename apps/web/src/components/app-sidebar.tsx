@@ -228,9 +228,10 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   );
   // Members, the audit log and settings are the workspace managers'. A
   // member's own settings open from the account menu; the screens and the
-  // server keep the rights.
+  // server keep the rights. Reading the log can be given to a member or denied
+  // to a manager, who still has its retention setting on that page.
   if (memberManage) admin.push(MEMBERS_ITEM);
-  if (auditRead) {
+  if (auditRead || workspaceManage) {
     admin.push({ to: "/audit-log", label: "auditLog.nav", icon: FileText });
   }
   if (workspaceManage) admin.push(WORKSPACE_SETTINGS_ITEM);

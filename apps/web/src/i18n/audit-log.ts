@@ -4,6 +4,7 @@ export const auditLogKo = {
   "auditLog.title": "감사 기록",
   "auditLog.description":
     "이 워크스페이스에서 누가 무엇을 하려 했고 어떻게 판정되었는지, 어떤 명령이 실행되었는지 보여 줍니다. 이 화면을 열고 내보낸 일도 기록에 남습니다.",
+  "auditLog.denied": "기록을 볼 권한이 없어 보존 기간만 보입니다.",
   "auditLog.retention":
     "보존 기간 안의 기록만 보입니다. 지금은 {start}부터입니다.",
   "auditLog.period.label": "기간",
@@ -60,6 +61,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.title": "Audit log",
   "auditLog.description":
     "Who tried to do what in this workspace, how it was decided, and which commands ran. Opening and exporting this page is recorded too.",
+  "auditLog.denied":
+    "You do not have permission to see the records, so only their retention setting is shown.",
   "auditLog.retention":
     "Only records within the retention period are shown: from {start} now.",
   "auditLog.period.label": "Period",
@@ -118,6 +121,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.title": "監査ログ",
   "auditLog.description":
     "このワークスペースで誰が何をしようとし、どう判定されたか、どのコマンドが実行されたかを表示します。この画面を開いたことやエクスポートしたことも記録されます。",
+  "auditLog.denied":
+    "記録を見る権限がないため、保存期間の設定だけを表示しています。",
   "auditLog.retention":
     "保存期間内の記録だけが表示されます。現在は {start} からです。",
   "auditLog.period.label": "期間",
