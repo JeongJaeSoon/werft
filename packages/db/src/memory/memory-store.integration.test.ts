@@ -18,6 +18,7 @@ import {
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentOf, memoryScenes } from "../testing/memory-scenes.ts";
@@ -26,7 +27,6 @@ import {
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
-import { applyDeletionRecords } from "./deletion-records.ts";
 import { createPostgresMemoryStore } from "./memory-store.ts";
 
 /**

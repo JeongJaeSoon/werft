@@ -741,6 +741,41 @@ describe("설정 › 감사 기록", () => {
     }
   });
 
+  test.each([
+    ["ko", "알 수 없음"],
+    ["en", "Unknown"],
+    ["ja", "不明"],
+  ] as const)(
+    "서버가 시작하며 다시 지운 기억의 줄은 누가 지웠는지 모른다고 보인다(%s)",
+    async (locale, nobody) => {
+      renderAt(
+        PAGE,
+        routes(() =>
+          page([
+            row({
+              kind: "receipt",
+              action: "delete_memory_again",
+              outcome: "succeeded",
+              surface: null,
+              actor: {
+                principal_kind: null,
+                principal_id: null,
+                user_id: null,
+                agent_id: null,
+              },
+              target: { kind: "agent", id: AGENT_ID },
+            }),
+          ]),
+        ),
+        locale,
+      );
+      await screen.findByText("delete_memory_again");
+      const line = screen.getAllByRole("row")[1] as HTMLElement;
+      const who = within(line).getAllByRole("cell")[1];
+      expect(who?.lastElementChild?.textContent).toBe(nobody);
+    },
+  );
+
   test("MCP 호출 줄은 서버와 도구를 제 열에 보이고, 다른 줄의 두 칸은 비어 있다", async () => {
     renderAt(
       PAGE,
