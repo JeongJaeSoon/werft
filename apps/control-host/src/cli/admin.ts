@@ -41,7 +41,7 @@ import { type IdentityStore, messageOf } from "@werft-ai/platform";
 import { issueSetupToken, setupLinkPath } from "../api/auth.ts";
 import { consoleOriginFrom } from "../api/slack-config.ts";
 import { withJobDatabase } from "../job-database.ts";
-import { readArgs, withUsage } from "./cli-args.ts";
+import { readArgs, withUsage, writtenReason } from "./cli-args.ts";
 
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
@@ -213,7 +213,7 @@ export function parseCloseSessionArgs(argv: string[]): CloseSessionArgs {
   }
   // The owner finds the session closed by someone who is not in the
   // workspace; the reason is all they are told of why.
-  const reason = parsed.values.reason?.trim();
+  const reason = writtenReason(parsed.values.reason);
   if (!reason) throw new Error(`--reason is required\n${ADMIN_USAGE}`);
   return { sessionId: sessionId.toLowerCase(), reason };
 }

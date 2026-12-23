@@ -98,6 +98,10 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
+  // Stash entries a restored checkpoint did not carry (stashLeftOutOf).
+  "workspace_stash_not_restored",
+  // A checkpoint merged onto a branch that moved on (replacedBaseOf).
+  "workspace_base_missing",
   // A task its time rules set aside, open, by the rule that came due.
   "task_dormant",
   // A turn stopped before a tool to give its slot to another owner's
@@ -107,6 +111,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // A turn stopped before a tool because it had run long; the turn it
   // names carries it on. Nothing failed.
   "turn_ran_long",
+  // A turn stopped before a tool because its worker was told to stop; the
+  // turn it names carries it on in another worker. Nothing failed.
+  "turn_worker_drained",
   // Written by a worker: a wakeup the engine set for itself, one that went
   // without firing, by WAKEUP_DROP_REASON_VALUES, and one that fired, right
   // before the answer it woke for. A control plane that lacks these stores

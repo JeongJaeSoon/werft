@@ -821,6 +821,8 @@ export const egressDenials = pgTable(
     // is kept cut to 253. Not a reason, so a reader that knows only the
     // reasons reads the row as before.
     hostTruncated: boolean("host_truncated").notNull().default(false),
+    // A credential is carried to the address, so no admin opens it.
+    credentialRoute: boolean("credential_route").notNull().default(false),
   },
   (table) => [
     check(

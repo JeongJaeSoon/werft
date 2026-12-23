@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type ConversationRoutineDraft,
+  routineDraftSources,
   routineProposalCard,
 } from "./routine-proposal-rules.ts";
 
@@ -22,6 +23,61 @@ const daily = (time: string): RoutineSchedule => ({
   time: time as RoutineLocalTime,
 });
 const seoul = "Asia/Seoul" as RoutineTimeZone;
+
+describe("routineDraftSources", () => {
+  const usable = {
+    repositories: [
+      { id: "r1", repo: { owner: "acme", name: "app" } },
+      { id: "r2", repo: { owner: "acme", name: "docs" } },
+      { id: "r3", repo: { owner: "other", name: "docs" } },
+    ],
+    servers: [
+      { serverId: "s1", name: "sentry" },
+      { serverId: "s2", name: "Linear" },
+      { serverId: "s3", name: "linear" },
+    ],
+  };
+
+  test("finds each place by its name, and watches one named twice once", () => {
+    expect(
+      routineDraftSources(
+        [
+          { kind: "code", repository: "app" },
+          { kind: "ci", repository: "Acme/App" },
+          { kind: "code", repository: "acme/app" },
+          { kind: "past_tasks" },
+          { kind: "past_tasks" },
+          { kind: "connector", server: "Sentry" },
+          { kind: "connector", server: "linear" },
+          { kind: "connector", server: "sentry" },
+        ],
+        usable,
+      ),
+    ).toEqual([
+      { kind: "code", repositoryId: "r1", name: "acme/app" },
+      { kind: "ci", repositoryId: "r1", name: "acme/app" },
+      { kind: "past_tasks" },
+      { kind: "connector", serverId: "s1", name: "sentry" },
+      { kind: "connector", serverId: "s3", name: "linear" },
+    ]);
+  });
+
+  test("a name that is none of the agent's, or more than one, refuses the draft", () => {
+    for (const repository of ["acme/web", "docs"]) {
+      expect(
+        routineDraftSources(
+          [{ kind: "past_tasks" }, { kind: "issues", repository }],
+          usable,
+        ),
+      ).toBe("unknown_repository");
+    }
+    for (const server of ["jira", "LINEAR"]) {
+      expect(routineDraftSources([{ kind: "connector", server }], usable)).toBe(
+        "unknown_server",
+      );
+    }
+  });
+});
 
 describe("routineProposalCard", () => {
   test("reads the next run in the routine's own zone", () => {

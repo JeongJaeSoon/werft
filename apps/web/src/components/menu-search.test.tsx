@@ -51,38 +51,6 @@ async function openByRow() {
   return user;
 }
 
-// Both sides' menus, then the workspace settings by group, then the
-// personal settings, each settings page with its group's name.
-const OWNER_FOUND = [
-  ["수신함", null],
-  ["홈", null],
-  ["에이전트", null],
-  ["세션 관리", null],
-  ["사용량·한도", null],
-  ["성과", null],
-  ["구성원", null],
-  ["워크스페이스 설정", null],
-  ["일반", "워크스페이스"],
-  ["성과 규칙", "워크스페이스"],
-  ["로그인", "워크스페이스"],
-  ["실행 설정", "워크스페이스"],
-  ["조직 관리 키", "워크스페이스"],
-  ["역할과 권한", "워크스페이스"],
-  ["관리자 지정 필요", "워크스페이스"],
-  ["감사 기록", "워크스페이스"],
-  ["앱 연동", "연결·도구"],
-  ["모델 프로바이더", "연결·도구"],
-  ["MCP 서버", "연결·도구"],
-  ["외부 접속 주소", "연결·도구"],
-  ["스킬 라이브러리", "연결·도구"],
-  ["패키지", "연결·도구"],
-  ["언어·테마", "개인 설정"],
-  ["연동 계정", "개인 설정"],
-  ["로그인 수단", "개인 설정"],
-  ["로그인 세션", "개인 설정"],
-  ["API 키", "개인 설정"],
-];
-
 // The keys depend on the platform, read when a key is pressed.
 const platform = (name: string) =>
   Object.defineProperty(navigator, "platform", {
@@ -183,7 +151,7 @@ function liveRoutes({
     const url = new URL(request.url);
     const q = url.searchParams.get("q");
     // The dialog's own reads; the sidebar reads these lists too, by other words.
-    if (q || url.searchParams.get("limit") === "4") {
+    if (q || url.searchParams.get("limit") === "4" || url.search === "") {
       asked.push(url.pathname + url.search);
     }
     return q
@@ -269,7 +237,22 @@ describe("menu search: agents and sessions", () => {
       "문서 지기",
     ]);
     expect(sessions?.[1]).toEqual(["끝남 1", "끝남 2", "끝남 3", "끝남 4"]);
-    expect(found()).toHaveLength(4 + 4 + OWNER_FOUND.length);
+    expect(grouped()[2]?.[1]).toEqual(["수신함", "내 세션", "팀", "현황"]);
+  });
+
+  test("a draft, paused or archived agent shows only when searched", async () => {
+    const off = [
+      workAgent("초안 도우미", { activation: "draft" }),
+      workAgent("멈춘 도우미", { activation: "inactive" }),
+    ];
+    renderAt("/", liveRoutes({ agents: [...off, keeper] }).routes);
+    await ready();
+    const user = await openByRow();
+    await waitFor(() => expect(grouped()[0]?.[1]).toEqual(["배포 지기"]));
+    await user.type(input() as HTMLInputElement, "도우미");
+    await waitFor(() =>
+      expect(labelsNow()).toEqual(["초안 도우미", "멈춘 도우미"]),
+    );
   });
 
   test('"배포" asks both lists by that word and lists the server\'s rows, a session whose title lacks it too', async () => {
@@ -565,10 +548,7 @@ describe("menu search: a server that answers as the real one", () => {
     expect(read.administered).toBe(0);
     await openByRow();
     await waitFor(() =>
-      expect([...asked].sort()).toEqual([
-        "/v1/agents?limit=4",
-        "/v1/sessions?limit=4",
-      ]),
+      expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
     );
     await waitFor(() => expect(read.administered).toBe(1));
   });
@@ -733,7 +713,7 @@ describe("menu search", () => {
     );
   });
 
-  test("the row opens the dialog with focus in its input, listing every screen the owner has", async () => {
+  test("the row opens the dialog with focus in its input, listing four screens", async () => {
     renderAt("/", signedIn);
     await ready();
     await openByRow();
@@ -748,26 +728,25 @@ describe("menu search", () => {
         document.querySelectorAll('[data-slot="command-search-group"]'),
       ).map((head) => head.textContent),
     ).toEqual(["화면"]);
-    expect(found()).toEqual(OWNER_FOUND);
+    expect(found().map(([label]) => label)).toEqual([
+      "수신함",
+      "내 세션",
+      "팀",
+      "현황",
+    ]);
   });
 
   test("a member finds only the rows the sidebar gives a member", async () => {
     renderAt("/agents", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await ready();
-    await openByRow();
-    expect(found()).toEqual([
-      ["수신함", null],
-      ["에이전트", null],
-      ["세션 관리", null],
-      ["사용량·한도", null],
-      ["성과", null],
-      ["성과 규칙", "워크스페이스"],
-      ["언어·테마", "개인 설정"],
-      ["연동 계정", "개인 설정"],
-      ["로그인 수단", "개인 설정"],
-      ["로그인 세션", "개인 설정"],
-      ["API 키", "개인 설정"],
+    const user = await openByRow();
+    expect(found().map(([label]) => label)).toEqual([
+      "수신함",
+      "내 세션",
+      "팀",
     ]);
+    await user.type(input() as HTMLInputElement, "워크스페이스");
+    expect(found()).toEqual([["성과 규칙", "워크스페이스"]]);
   });
 
   test("typing narrows the rows, by a settings group's name as well", async () => {
@@ -873,7 +852,7 @@ describe("menu search", () => {
   test("opened with ⌘K, Esc hands focus back to where it was", async () => {
     renderAt("/", signedIn);
     const nav = await ready();
-    const agents = within(nav).getByRole("link", { name: "에이전트" });
+    const agents = within(nav).getByRole("link", { name: "에이전트 관리" });
     agents.focus();
     fireEvent.keyDown(agents, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));

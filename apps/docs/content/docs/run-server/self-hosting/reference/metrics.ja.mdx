@@ -168,6 +168,20 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 - `tool` と `model` はデータに由来します。MCP ツールの `mcp__<server>__<tool>` は `mcp__<server>` にまとめます。その後、初出順に `tool` は 100 個、`model` は 50 個まで名前を保持し、残りは `other` にまとめます。行を削除しないため、名前を得た値は通常そのまま残ります。ただし上限到達後、projection が遅れて追加した行（`tool`）や遅れて commit された行（`model`、`recorded_at` は transaction 開始時刻）の時刻がより早いと、名前が一つ `other` と入れ替わる場合があります。そのとき押し出された名前の series は途切れ、入った名前は新しい series として始まり、`other` は一度跳ねるか reset として読まれます。
 - テスト：cardinality のテストで、label 名の一覧、id 形式の値がないこと、上限を確認します。
 
+<a id="로그로-세는-지표" />
+## ログから数える指標
+
+次の値は Prometheus ではなくログにあります。ログ行の `metric` が名前、`value` が値です。worker と control-host のログを集めるツールで `metric` を条件にして数えます。
+
+| `metric` | 記録する側 | 値 | 分けて見るフィールド |
+|---|---|---|---|
+| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
+| `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
+| `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
+| `context_gaps_total` | control-host | `1` | `detected_at`（`claim`、`execution_gone`） |
+| `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
+| `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `route_template` |
+
 <a id="compose-지표와의-대응" />
 ## compose メトリクスとの対応
 

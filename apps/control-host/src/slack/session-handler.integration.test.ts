@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   BOT_TALK_HELD_MORE_LINE,
   createOutboxSlackNoticeSink,
@@ -63,6 +64,7 @@ import {
   createPostgresAgentStore,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
+  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
@@ -109,10 +111,13 @@ import {
   conversationCallReserve,
   createAgentService,
   createAuthorizationPolicy,
+  createConversationReadTools,
+  createConversationRuntimeTurns,
   createSurfaceBindingService,
   createTopicSessionChecks,
   createWorkerGateway,
   hashConversationCallToken,
+  hashToken,
   type M1Judge,
   type M1Speaker,
   type M1Spoken,
@@ -133,7 +138,9 @@ import {
   type StoredSourceSet,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
+  unsavedDrainNoticeText,
 } from "@werft-ai/platform";
+import { textReply, toolReply } from "@werft-ai/testkit/fake-anthropic";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -144,6 +151,7 @@ import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
+import { conversationRuntimeTokenOf } from "../api/conversation-runtime.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import {
   seedSettings,
@@ -157,6 +165,10 @@ import {
   slackMentionTurnEndings,
   slackSessionHandler,
 } from "./main.ts";
+import {
+  conversationResumeRuntime,
+  pullPreviousRelease,
+} from "./test-support/conversation-resume.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
@@ -7243,6 +7255,32 @@ describe.each(ENGINES)(
       expect(reactionCalls()).toBe(1);
     });
 
+    test("in a muted thread the mention its turn takes on gets the 👀, and a post the mute keeps unheard gets none", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await db.update(schema.conversationTopics).set({ mutedAt: new Date() });
+      const turn = await decided("Once.");
+      slack.calls.length = 0;
+      slack.reactions.length = 0;
+      await endings();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100", text: "and this?" }),
+      );
+      await drain(handler().handle);
+      await sendOutbox();
+      await sendOutbox();
+      expect(
+        await db
+          .select({ id: schema.conversationTurns.id })
+          .from(schema.conversationTurns),
+      ).toEqual([{ id: turn.turn_id }]);
+      expect(slack.reactions.map((reaction) => reaction.ts)).toEqual([
+        "100.000100",
+      ]);
+    });
+
     test("a mention Slack deleted after the decision gets no 👀, as its answer goes unsent", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
@@ -7812,6 +7850,260 @@ describe.each(ENGINES)(
       await endings();
       await endings(new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1));
     };
+
+    test.skipIf(engine !== "PostgreSQL").each([
+      [
+        "T-C",
+        "the retry starts with what it read and uses fewer model requests",
+      ],
+      ["T-D2", "a recorded decision survives the runtime being killed"],
+      ["T-D3", "a reply lost before the decision route is retried"],
+      ["T-E", "the third attempt starts with what the first two read"],
+      ["T-F", "deleting a post the first attempt read prevents retry"],
+      ["T-G", "the v0.6.13 runtime reads the thread itself"],
+    ])(
+      "%s: %s",
+      async (scene) => {
+        if (scene === "T-G") await pullPreviousRelease();
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const mentionTs = "100.000100";
+        const readTs = "100.000200";
+        const threadText = "THREAD-FROM-READ-TOOL";
+        const answer = "The runtime answered.";
+        const readStore = createPostgresConversationReadToolStore(db);
+        const contexts = createPostgresTopicTurnContexts(db);
+        const calls = createPostgresConversationCalls(db);
+        const turns = createConversationRuntimeTurns({
+          queue: queue(),
+          earlierReads: readStore.earlierReads,
+          topicSessions: createTopicSessionChecks({
+            contexts,
+            turns: readStore,
+          }),
+          leased: (turn) =>
+            calls.boundTurnPermitAtomic({
+              turnId: turn.turn_id,
+              until: new Date(turn.lease_expires_at),
+            }),
+        });
+        const readTools = createConversationReadTools({
+          store: readStore,
+          contexts,
+          threads: {
+            read: async () => ({
+              outcome: "read",
+              withheld: 0,
+              messages: [
+                {
+                  ts: readTs,
+                  author: { kind: "person", slackUserId: PERSON },
+                  text: threadText,
+                },
+              ],
+            }),
+          },
+          door: {
+            membership: async () => "member",
+            slackMembership: async () => "member",
+          },
+          events: createPostgresSessionReader(db),
+        });
+        let attempt = 1;
+        let modelCalls = 0;
+        let modelBlocked = Promise.withResolvers<void>();
+        let unblockModel = Promise.withResolvers<Response>();
+        const decisionScene = scene === "T-D2" || scene === "T-D3";
+        const token = randomUUID();
+        // In the token table, as the API puts its own bearers there at
+        // start: a lease checks the row.
+        const tokens = createPostgresConversationRuntimeTokenStore(db);
+        await tokens.adoptEnv([hashToken(token)], new Date());
+        const runtime = await conversationResumeRuntime({
+          turns,
+          readTools,
+          token,
+          runtimeTokenOf: conversationRuntimeTokenOf(tokens),
+          ...(decisionScene
+            ? { stopAtDecision: scene === "T-D2" ? "after" : "before" }
+            : {}),
+          model: () => {
+            modelCalls += 1;
+            if (attempt === 1 && !decisionScene) {
+              if (modelCalls === 1)
+                return toolReply("mcp__conversation__read_turns", {});
+              if (modelCalls === 2)
+                return toolReply("mcp__conversation__read_thread", {});
+            }
+            if (
+              (attempt === 1 && !decisionScene) ||
+              (attempt === 2 && scene === "T-E")
+            ) {
+              modelBlocked.resolve();
+              return unblockModel.promise;
+            }
+            const legacy = attempt === 2 && scene === "T-G";
+            if (legacy && modelCalls === 1)
+              return toolReply("mcp__conversation__read_thread", {});
+            return modelCalls === (legacy ? 2 : 1)
+              ? toolReply("mcp__conversation__reply", {
+                  body: answer,
+                  reason: "asked",
+                })
+              : textReply("Done.");
+          },
+        });
+        const lastTurn = () => runtime.polls.at(-1)?.turn;
+        const expire = async () => {
+          const turn = lastTurn();
+          if (turn === undefined)
+            throw new Error("No leased conversation turn");
+          // Advance just the lost lease so the real queue settles it immediately.
+          const expired = new Date(Date.now() - 1_000);
+          await db
+            .update(schema.conversationTurnQueue)
+            .set({ leaseExpiresAt: expired })
+            .where(eq(schema.conversationTurnQueue.turnId, turn.turn_id));
+          expect(await queue().outcome(turn.turn_id, new Date())).toEqual({
+            outcome: "failed",
+            reason: "lease_expired",
+          });
+          await endings();
+          await endings(
+            new Date(
+              Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[1] + 1_000,
+            ),
+          );
+        };
+        const waitAt = async (reached: Promise<void>, stage: string) => {
+          await Promise.race([
+            reached,
+            delay(45_000, undefined, { ref: false }).then(() => {
+              throw new Error(
+                `${scene} did not reach ${stage} on attempt ${attempt}`,
+              );
+            }),
+          ]);
+        };
+        const crash = async (reached: Promise<void>) => {
+          await waitAt(reached, "the crash barrier");
+          expect(await runtime.crash()).toBe("SIGKILL");
+          unblockModel.resolve(new Response(null, { status: 503 }));
+          runtime.releaseDecision();
+        };
+        const assertReread = (index: number) => {
+          const firstRequest = runtime.model.requests[index];
+          const messages = firstRequest?.body.messages;
+          expect(JSON.stringify(messages)).toContain(threadText);
+          expect(JSON.stringify(messages)).toContain(
+            "read_thread — read again",
+          );
+        };
+
+        try {
+          await deliver(fixture, mention(mentionTs));
+          await drain(handler().handle);
+          runtime.start();
+          await crash(
+            decisionScene ? runtime.decisionReached : modelBlocked.promise,
+          );
+          const firstCalls = runtime.model.requests.length;
+          const requestsPerAttempt = [firstCalls];
+          expect((await mentionTurnsOf(fixture))[0]?.state).toBe(
+            scene === "T-D2" ? "decided" : "running",
+          );
+          if (!decisionScene) {
+            expect(
+              JSON.stringify(runtime.model.requests.at(-1)?.body.messages),
+            ).toContain(threadText);
+          }
+          if (scene === "T-F") {
+            await schema.createPostgresSlackSourceMarkStore(db).markDeleted({
+              workspaceId: fixture.workspaceId,
+              teamId: TEAM,
+              channelId: CHANNEL,
+              ts: readTs,
+              at: new Date(),
+            });
+          }
+          await expire();
+          const retries =
+            scene === "T-D2" || scene === "T-F" ? 0 : scene === "T-E" ? 2 : 1;
+          for (let retry = 1; retry <= retries; retry += 1) {
+            attempt += 1;
+            modelCalls = 0;
+            modelBlocked = Promise.withResolvers<void>();
+            unblockModel = Promise.withResolvers<Response>();
+            const requestIndex = runtime.model.requests.length;
+            const reported = runtime.start(scene === "T-G");
+            if (retry < retries) {
+              await crash(modelBlocked.promise);
+              requestsPerAttempt.push(
+                runtime.model.requests.length - requestIndex,
+              );
+              assertReread(requestIndex);
+              await expire();
+              continue;
+            }
+            await waitAt(reported, "the final runtime result");
+            const finalCalls = runtime.model.requests.length - requestIndex;
+            requestsPerAttempt.push(finalCalls);
+            expect(runtime.polls).toHaveLength(attempt);
+            const turn = lastTurn();
+            if (turn === undefined)
+              throw new Error("No final conversation turn");
+            expect(
+              await queue().outcome(turn.turn_id, new Date()),
+            ).toMatchObject({
+              outcome: "completed",
+            });
+            await endings();
+            if (scene === "T-G") {
+              expect(runtime.polls.at(-1)?.takes ?? []).not.toContain(
+                "reads_first",
+              );
+              expect(lastTurn()).not.toHaveProperty("reads_first");
+              expect(
+                JSON.stringify(
+                  runtime.model.requests[requestIndex]?.body.messages,
+                ),
+              ).not.toContain(threadText);
+              expect(
+                JSON.stringify(
+                  runtime.model.requests[requestIndex + 1]?.body.messages,
+                ),
+              ).toContain(threadText);
+            }
+            if (scene === "T-C" || scene === "T-E") assertReread(requestIndex);
+            if (scene === "T-C") expect(finalCalls).toBeLessThan(firstCalls);
+          }
+          await endings();
+          const tries = await triesOf(fixture);
+          expect(tries.map(({ attempt }) => attempt)).toEqual(
+            Array.from({ length: retries + 1 }, (_, index) => index + 1),
+          );
+          expect(new Set(tries.map(({ inputId }) => inputId)).size).toBe(1);
+          slack.messages.length = 0;
+          await sendOutbox();
+          await sendOutbox();
+          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
+          const reply = `${answer}\n\nAI agent · Werft`;
+          const posts = postsIn(mentionTs).map(({ text }) => text);
+          expect(posts).toEqual([
+            ...(retries === 0 ? [] : [notice]),
+            ...(scene === "T-F" ? [] : [reply]),
+          ]);
+          console.info(scene, {
+            requestsPerAttempt,
+            notices: posts.filter((text) => text === notice).length,
+            answers: posts.filter((text) => text === reply).length,
+          });
+        } finally {
+          unblockModel.resolve(new Response(null, { status: 503 }));
+          await runtime.close();
+        }
+      },
+      120_000,
+    );
     const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
@@ -17386,6 +17678,121 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     }
     expect(await receiptCount()).toBe(receiptsBefore);
     return told(at.view);
+  }
+
+  test.each(
+    (["notify_only", "progress", "per_step"] as const).flatMap((reportMode) =>
+      [false, true].map((muted) => [reportMode, muted] as const),
+    ),
+  )(
+    "a turn a shutdown cut and could not save is told of once in a %s thread (muted: %p)",
+    async (reportMode, muted) => {
+      const at = await work();
+      const gateway = createWorkerGateway({
+        work: schema.createPostgresWorkerUnitOfWork(db),
+        catalog: await settingsCatalog(db),
+        checkpoints: { verify: async () => ({ status: "verified" }) },
+        pending: schema.createPostgresWorkerPendingStore(db),
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 60_000,
+          sleep: async () => {},
+        },
+      });
+      const launch = await launchSession(db, { sessionId: at.sessionId });
+      const claimed = await gateway.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: launch.executionId,
+          execution_generation: launch.generation,
+          credential: { kind: "launch_nonce", nonce: launch.nonce },
+        },
+      );
+      const principal = {
+        kind: "session" as const,
+        attemptId: claimed.attempt_id,
+        sessionId: claimed.session_id,
+        leaseEpoch: claimed.lease_epoch,
+        executionGeneration: claimed.execution_generation,
+        authRevision: claimed.auth_revision,
+      };
+      const scope = {
+        session_id: claimed.session_id,
+        turn_id: null,
+        attempt_id: claimed.attempt_id,
+        lease_epoch: claimed.lease_epoch,
+        execution_generation: claimed.execution_generation,
+        auth_revision: claimed.auth_revision,
+      };
+      const turnId = (await gateway.nextInput(principal, scope)).input?.turn_id;
+      if (turnId === undefined) throw new Error("no input delivered");
+      await db.update(schema.sessionLinks).set({ reportMode, muted });
+      await sendThreadLines();
+      slack.messages.length = 0;
+
+      // Asked twice, as a retried request would be: told once all the same.
+      for (let ask = 0; ask < 2; ask += 1) {
+        await expect(
+          gateway.finalize(principal, {
+            ...scope,
+            turn_id: turnId,
+            finalize_key: `${scope.attempt_id}:${turnId}`,
+            final_source_sequence: 0,
+            terminal: {
+              status: "interrupted",
+              reason: "worker_drained",
+              result: null,
+              usage: null,
+            },
+            checkpoint: null,
+          }),
+        ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+      }
+      await gateway.release(principal, {
+        ...scope,
+        reason: "received SIGTERM",
+        stop_kind: "drain",
+      });
+      await confirmExecutionGone(db, launch.executionId);
+      await sendThreadLines();
+      await sendThreadLines();
+
+      const told = slack.messages.filter(
+        (posted) =>
+          posted.method === "chat.postMessage" && posted.threadTs === ROOT,
+      );
+      expect(told).toHaveLength(1);
+      expect(told[0]?.text).toBe(
+        muted
+          ? unsavedDrainNoticeText("en")
+          : `${SLACK_NOTICE_MESSAGES.en.workerGone} ${SLACK_NOTICE_MESSAGES.en.workerGoneNote}`,
+      );
+    },
+  );
+
+  function sendThreadLines() {
+    const api = createSlackBotApi({ apiUrl: slack.url });
+    const botToken = (workspaceId: string, slackAppId: string) =>
+      slackBotToken(
+        createPostgresSecretStore(db, key),
+        workspaceId,
+        slackAppId,
+      );
+    return drainSlackOutbox({
+      outbox: schema.createPostgresSlackOutboxStore(db),
+      slack: api,
+      botToken,
+      delivery: createRowDelivery({
+        slack: api,
+        botToken,
+        consoleOrigin: null,
+      }),
+      logger,
+      consoleOrigin: null,
+      batchSize: 10,
+      leaseMs: 30_000,
+      deadline: Date.now() + 10_000,
+    });
   }
 
   test("work on a turn: how long the turn has run and the messages waiting behind it, once for the post's two events", async () => {
