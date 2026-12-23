@@ -1130,6 +1130,55 @@ describe("the forward token its worker binds at the attempt's start", () => {
       elsewhere: false,
     });
   });
+
+  test("a token past its expiry is gone to a bind and to a question", async () => {
+    const binding = createPostgresEgressForwardBinding(db);
+    const expire = (tokenHash: Uint8Array) =>
+      db
+        .update(workerCredentials)
+        .set({ expiresAt: new Date(Date.now() - 1_000) })
+        .where(eq(workerCredentials.tokenHash, tokenHash));
+    const waiting = await forwarding();
+    const bound = await forwarding(WORKER);
+    await expire(waiting.tokenHash);
+    await expire(bound.tokenHash);
+    for (const { tokenHash } of [waiting, bound]) {
+      const question = { tokenHash, client: peer(WORKER) };
+      expect(await binding.heldAt(question)).toEqual({ outcome: "gone" });
+      expect(await binding.start(question)).toEqual({ outcome: "gone" });
+    }
+    expect((await reportOf(waiting.credentials))?.binding).toBe(
+      "start_bind_pending",
+    );
+  });
+
+  test("a bound token revoked since is gone at its own address", async () => {
+    const binding = createPostgresEgressForwardBinding(db);
+    const { tokenHash } = await forwarding(WORKER);
+    const question = { tokenHash, client: peer(WORKER) };
+    expect(await binding.heldAt(question)).toEqual({ outcome: "held" });
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await binding.heldAt(question)).toEqual({ outcome: "gone" });
+    expect(await binding.start(question)).toEqual({ outcome: "gone" });
+  });
+
+  test("a row of another purpose is gone to a bind and to a question", async () => {
+    const binding = createPostgresEgressForwardBinding(db);
+    const { tokenOf } = await asking();
+    const tokenHash = await tokenOf("provider");
+    const question = { tokenHash, client: peer(WORKER) };
+    for (const text of ["start_bind_pending", WORKER]) {
+      await db
+        .update(workerCredentials)
+        .set({ binding: text })
+        .where(eq(workerCredentials.tokenHash, tokenHash));
+      expect(await binding.heldAt(question)).toEqual({ outcome: "gone" });
+      expect(await binding.start(question)).toEqual({ outcome: "gone" });
+    }
+  });
 });
 
 describe("the attempts bound to the address a request without a token came from", () => {
