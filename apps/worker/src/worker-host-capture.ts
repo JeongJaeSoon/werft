@@ -16,6 +16,7 @@ import type { CaptureRefusal, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EventPublisher } from "./event-publisher.ts";
 import { messageOf as describe } from "./message-of.ts";
+import { settledWithin } from "./waits.ts";
 import {
   type Captured,
   CHECKPOINT_PROCESS_GRACE_MS,
@@ -728,6 +729,14 @@ export class OwedCapture {
     const commands =
       (naming === undefined ? [] : await this.deps.untilAbandoned(naming)) ??
       [];
+    // For a person's seat the thread is told the work was stopped, so the
+    // engine must not then answer it as finished.
+    if (reason === SEAT_HANDOVER_REASON && run.stopShellTasks) {
+      await settledWithin(
+        run.stopShellTasks().catch(() => {}),
+        config.stopSignalWaitMs,
+      );
+    }
     // Named again right before each signal: only what is under the run then.
     // Undefined is a scan that did not answer, so nothing is known to be left.
     // Every read is cut at a signal window: a scan that never answers must

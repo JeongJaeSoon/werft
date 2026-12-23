@@ -158,9 +158,11 @@ export class TurnLedger {
           (message.type === "system" && message.subtype === "init")) &&
           message.parent_tool_use_id == null) ||
           // An ambient task's notification (one kept out of the transcript,
-          // a live-update watcher) is not put to the model.
+          // a live-update watcher) is not put to the model, nor is that of
+          // a task the engine was asked to stop.
           (message.type === "system" &&
             message.subtype === "task_notification" &&
+            message.status !== "stopped" &&
             message.ambient !== true &&
             message.skip_transcript !== true))
       ) {
@@ -282,6 +284,13 @@ export class TurnLedger {
    */
   backgroundTaskDescriptions(): string[] {
     return this.backgroundTasks.map((task) => task.description);
+  }
+
+  /** The live background tasks that are shell commands, not subagents. */
+  backgroundShellTaskIds(): string[] {
+    return this.backgroundTasks.flatMap((task) =>
+      task.shell ? [task.id] : [],
+    );
   }
 
   /** What PreToolUse awaits before it admits a call, while a host holds one. */
@@ -536,17 +545,21 @@ function mirrorErrorDetail(message: NativeSdkMessage): string {
 }
 
 /** Replace semantics: the level signal names every live task after a change. */
-type LiveTask = { id: string; description: string };
+type LiveTask = { id: string; description: string; shell: boolean };
 
 function liveTasks(message: NativeSdkMessage): LiveTask[] {
   if (!Array.isArray(message.tasks)) return [];
   return message.tasks.flatMap((task: unknown) => {
-    const fields = task as { task_id?: unknown; description?: unknown } | null;
+    const fields = task as {
+      task_id?: unknown;
+      task_type?: unknown;
+      description?: unknown;
+    } | null;
     const id = fields?.task_id;
     if (typeof id !== "string") return [];
     const description =
       typeof fields?.description === "string" ? fields.description : "";
-    return [{ id, description }];
+    return [{ id, description, shell: fields?.task_type === "local_bash" }];
   });
 }
 
