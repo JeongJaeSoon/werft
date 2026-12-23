@@ -328,6 +328,10 @@ export const RECEIPT_OPERATION_VALUES = [
   "revoke_conversation_runtime_token",
   // A token taken back and now forgotten: its id and seat.
   "delete_conversation_runtime_token",
+  // A runtime enrolled, and a Kubernetes one removed after a day without
+  // asking: the token's id and seat. No person acted.
+  "enroll_conversation_runtime_token",
+  "expire_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",

@@ -14,12 +14,19 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
+  notExists,
   notInArray,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
+import { workspaces } from "../access-control/schema.ts";
 import type { Database } from "../queries.ts";
-import { insertRequestReceipt } from "../sessions/index.ts";
+import {
+  insertRequestReceipt,
+  insertSystemReceipt,
+} from "../sessions/index.ts";
 import { conversationTurnQueue as queue } from "./schema.ts";
 import { conversationRuntimeTokens as tokens } from "./schema-runtime-tokens.ts";
 
@@ -222,6 +229,12 @@ export function createPostgresConversationRuntimeTokenStore(
           .returning(record);
         if (token === undefined)
           throw new Error("the runtime token was not kept");
+        await noteForEveryWorkspace(tx, "enroll_conversation_runtime_token", {
+          token_id: token.id,
+          seat: token.seat,
+          enrolled_via: via.kind,
+          replaced_ids: replaced.map((gone) => gone.token.id),
+        });
         return { outcome: "enrolled" as const, token, replaced };
       }),
 
@@ -285,6 +298,61 @@ export function createPostgresConversationRuntimeTokenStore(
         return { outcome: "removed" as const, token };
       }),
 
+    forgetSilent: (before) =>
+      db.transaction(async (tx) => {
+        await lockTurnQueueShared(tx);
+        // Waits for a lease being written under one of these, so the delete
+        // below, a statement of its own, sees it.
+        const silent = await tx
+          .select({ id: tokens.id })
+          .from(tokens)
+          .where(
+            and(
+              eq(tokens.enrolledVia, "kubernetes"),
+              // Not what an operator took back, nor a copy that was caught.
+              or(
+                isNull(tokens.revokeReason),
+                inArray(tokens.revokeReason, ["reenrolled", "left"]),
+              ),
+              lt(
+                sql`coalesce(${tokens.reportedAt}, ${tokens.createdAt})`,
+                before.toISOString(),
+              ),
+            ),
+          )
+          .for("update");
+        if (silent.length === 0) return [];
+        const gone = await tx
+          .delete(tokens)
+          .where(
+            and(
+              inArray(
+                tokens.id,
+                silent.map((row) => row.id),
+              ),
+              notExists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(queue)
+                  .where(
+                    and(
+                      eq(queue.runtimeTokenId, tokens.id),
+                      eq(queue.state, "leased"),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .returning(record);
+        for (const token of gone) {
+          await noteForEveryWorkspace(tx, "expire_conversation_runtime_token", {
+            token_id: token.id,
+            seat: token.seat,
+          });
+        }
+        return gone;
+      }),
+
     list: () =>
       db
         .select(record)
@@ -311,6 +379,31 @@ const record = {
   revokedAt: tokens.revokedAt,
   revokeReason: tokens.revokeReason,
 };
+
+// A runtime serves the whole installation and no person acted, so every
+// workspace's record says it, with no actor.
+async function noteForEveryWorkspace(
+  tx: Database,
+  operation: ReceiptOperation,
+  result: Record<string, unknown>,
+) {
+  for (const { id } of await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)) {
+    await insertSystemReceipt(tx, {
+      id: randomUUID(),
+      ownerId: id,
+      requestId: null,
+      operation,
+      targetRef: {
+        resource: { kind: "workspace", id },
+        workspace_id: id,
+      },
+      status: "succeeded",
+      result,
+    });
+  }
+}
 
 // An admin's act on a token, kept under the workspace they signed in to, as
 // their other installation settings are. Never the token's text or hash.

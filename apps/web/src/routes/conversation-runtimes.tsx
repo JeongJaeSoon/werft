@@ -53,6 +53,23 @@ const VIA = {
   socket: "conversationRuntimes.via.socket",
 } as const satisfies Record<NonNullable<Token["enrolled_via"]>, MessageKey>;
 
+const STATE = {
+  live: { status: "done", label: "conversationRuntimes.state.live" },
+  silent: { status: "wait", label: "conversationRuntimes.state.silent" },
+  revoked: { status: "idle", label: "conversationRuntimes.state.revoked" },
+} as const;
+
+/**
+ * `revoked` is for what a person, or a caught copy, took back. A server that
+ * left or was replaced under its name only stopped answering.
+ */
+function stateOf(token: Token): keyof typeof STATE {
+  if (token.revoked_at === null) return token.responding ? "live" : "silent";
+  return token.revoke_reason === "left" || token.revoke_reason === "reenrolled"
+    ? "silent"
+    : "revoked";
+}
+
 /**
  * The product web only warns on a response value it does not know, so a newer
  * api can send one these tables lack.
@@ -240,15 +257,9 @@ function Seats() {
                     <bdi>{token.seat}</bdi>
                   </Text>
                   <Text as="span" variant="meta">
-                    {token.revoked_at === null ? (
-                      <StatusText status="done">
-                        {t("conversationRuntimes.state.live")}
-                      </StatusText>
-                    ) : (
-                      <StatusText status="idle">
-                        {t("conversationRuntimes.state.revoked")}
-                      </StatusText>
-                    )}
+                    <StatusText status={STATE[stateOf(token)].status}>
+                      {t(STATE[stateOf(token)].label)}
+                    </StatusText>
                   </Text>
                 </div>
                 <Text
