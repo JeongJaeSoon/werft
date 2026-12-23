@@ -24,6 +24,8 @@ const turn = (
   state: "failed",
   requesterSlackUserId: "U0ASKER",
   events: [],
+  // A member asked, in a channel the workspace alone reads.
+  budgetTellable: true,
   ...over,
 });
 
@@ -88,7 +90,7 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   ) =>
     turn(1, {
       locale,
-      ...(budgetTellable === null ? {} : { budgetTellable }),
+      budgetTellable: budgetTellable ?? undefined,
       budgetRefusal: {
         owner: "team",
         first: true,
@@ -109,7 +111,7 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   // Not said whether it may be is as told it may not.
   for (const tellable of [false, null]) {
     expect(await textOf(reserved("ko", "2.867200", tellable))).toEqual([
-      "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
+      "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
     ]);
   }
   // A session's notice names no mention: its task is already someone's request.
@@ -119,6 +121,26 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   expect(await textOf(reserved("ko"))).toEqual([
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   ]);
+});
+
+test("a limit reached says no more than a short budget does where the reason may not be told, whoever's limit it is", async () => {
+  const untold = {
+    ko: "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+    en: "I can't answer right now. Please tell whoever manages this agent.",
+    ja: "今は返信できません。このエージェントを管理している人に知らせてください。",
+  } as const;
+  for (const owner of ["user", "team", "agent"] as const) {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const rows = await rowsFor([
+        turn(1, {
+          locale,
+          budgetTellable: false,
+          budgetRefusal: { owner, first: true, liftsOn: "2027-02-01" },
+        }),
+      ]);
+      expect(rows.map((row) => row.text)).toEqual([untold[locale]]);
+    }
+  }
 });
 
 test("a refusal names whose monthly limit it is in each language", async () => {

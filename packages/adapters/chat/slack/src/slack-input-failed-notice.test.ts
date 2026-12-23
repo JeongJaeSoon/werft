@@ -155,6 +155,20 @@ describe("a post the agent was asked to handle, failing on its last try", () => 
     });
   });
 
+  test("only a new post in a channel is answered in the channel itself", async () => {
+    const shownInChannel = async (event: Record<string, unknown>) => {
+      const { receive, notices } = harness({ found: link });
+      await expect(receive(event, 5)).rejects.toThrow();
+      return notices[0]?.aloneInChannel ?? false;
+    };
+
+    expect(await shownInChannel(MENTION)).toBe(true);
+    expect(await shownInChannel({ ...MENTION, ...REPLY })).toBe(false);
+    expect(await shownInChannel({ channel_type: "im", channel: "D1" })).toBe(
+      false,
+    );
+  });
+
   test("a try before the last says nothing", async () => {
     for (const attempts of [1, 2, 3, 4]) {
       const { receive, notices } = harness();

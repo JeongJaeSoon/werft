@@ -175,6 +175,8 @@ type CommandPost = {
   threadTs: string;
   ts: string;
   dm: boolean;
+  /** See `SlackNoticeRecord`. */
+  aloneInChannel?: true;
   /** The thread's work: its link and session; null for none. */
   work: { linkId: string; sessionId: string } | null;
 };
@@ -458,6 +460,8 @@ export async function runThreadCommand(
     user: Parameters<typeof slackUserKindOf>[0] & SlackInput["user"];
     threadTs: string;
     dm: boolean;
+    /** See `SlackNoticeRecord`. */
+    aloneInChannel?: true;
     /** The thread's work: its link and session; null for none. */
     route: { link: { id: string } | null; sessionId: string | null };
     /** The inbox row's ids, for the log. */
@@ -538,6 +542,7 @@ export async function runThreadCommand(
       threadTs: post.threadTs,
       slackUserId: post.event.user,
       reason: `command_${name}`,
+      ...(post.aloneInChannel ? { aloneInChannel: true as const } : {}),
       notice,
       ...(more.length === 0 ? {} : { more }),
       onceKey: `${post.installationId}:${slackCommandKey(post)}`,

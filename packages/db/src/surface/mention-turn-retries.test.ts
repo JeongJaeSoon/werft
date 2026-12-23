@@ -364,6 +364,8 @@ async function refusedMentions() {
   const refused = async (
     by: "budget_zero" | "budget",
     slackUserKind?: "guest",
+    /** The limit already reached, not a call larger than what is left. */
+    spent = false,
   ) => {
     const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
     await client.query(
@@ -377,7 +379,7 @@ async function refusedMentions() {
         randomBytes(32),
         `turn-${turn}:m2`,
         by,
-        by === "budget" ? 2.8672 : null,
+        by === "budget" && !spent ? 2.8672 : null,
       ],
     );
     await client.query(
@@ -450,7 +452,7 @@ test("a mention refused with too little of the budget left is told so in its thr
     to: null,
     text,
   });
-  const noReason = line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort);
+  const noReason = line(SLACK_NOTICE_MESSAGES.en.budgetUntold);
 
   // Its channel is connected to no agent any more.
   expect(await tell()).toEqual(noReason);
@@ -466,6 +468,35 @@ test("a mention refused with too little of the budget left is told so in its thr
   expect(await tell("unlinked")).toEqual(noReason);
   await hear(true);
   expect(await tell()).toEqual(noReason);
+});
+
+test("a mention refused with the budget used up says whose limit only to a member in a channel the workspace alone reads", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest" | "unlinked") => {
+    const turn = await refused(
+      "budget",
+      kind === "guest" ? kind : undefined,
+      true,
+    );
+    if (kind === "unlinked") {
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'slack_user', requester_id = 'U0ASKER' WHERE id = $1",
+        [turn],
+      );
+    }
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    return (await told()).at(-1)?.text;
+  };
+  const untold = SLACK_NOTICE_MESSAGES.en.budgetUntold;
+
+  await connect();
+  expect(await tell()).toBe(untold);
+  await hear(false);
+  expect(await tell()).toStartWith("The agent's monthly budget limit");
+  expect(await tell("guest")).toBe(untold);
+  expect(await tell("unlinked")).toBe(untold);
+  await hear(true);
+  expect(await tell()).toBe(untold);
 });
 
 test.each([

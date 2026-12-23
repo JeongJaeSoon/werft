@@ -355,7 +355,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const target = {
       channelId: claim.channelId,
       userId,
-      threadTs: claim.threadTs,
+      // "" is the channel itself; a post Slack falls back to keeps the thread.
+      threadTs: claim.body.alone_in_channel === true ? "" : claim.threadTs,
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);

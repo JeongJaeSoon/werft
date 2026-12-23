@@ -95,6 +95,7 @@ test("a line said to the person who asked alone carries no such line", async () 
         state: "failed",
         events: [],
         budgetRefusal: { owner: "user", first: false },
+        budgetTellable: true,
         workspaceToolsSkipped: "shared_channel",
       }),
     ]),

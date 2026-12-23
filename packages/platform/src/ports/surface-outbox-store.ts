@@ -369,6 +369,8 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
+  alone_in_channel?: true;
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */

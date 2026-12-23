@@ -15,6 +15,8 @@ import type { SlackNotice, SlackNoticeMessage } from "./slack-notices.ts";
  * `budgetReserve*`: one call would cost more than is left of the budget. A
  * thread is read by others too, so it names no amount, whoever asked;
  * `Unasked` is the agent's own turn's, which a mention makes a person's.
+ * `budgetUntold` is all that is said of a budget, short or used up, to whom
+ * the reason may not be told: waiting does not lift it.
  */
 export const AGENT_BUDGET_NOTICE_MESSAGES = {
   ko: {
@@ -29,6 +31,8 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     agentBudgetZeroMember:
       "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민({admins})이 예산을 정하면 쓸 수 있습니다.",
     agentUnavailable: "지금은 쓸 수 없습니다.",
+    budgetUntold:
+      "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
     budgetAlert80:
       "이 에이전트가 이번 달 예산의 80%에 닿아 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 멈췄어요. 사람이 시킨 일은 예산에 닿을 때까지 해요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
     budgetAlert100:
@@ -46,6 +50,8 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     agentBudgetZeroMember:
       "月間予算がないため、今は動きません。ワークスペースの管理者（{admins}）が予算を設定すると使えます。",
     agentUnavailable: "現在は使えません。",
+    budgetUntold:
+      "今は返信できません。このエージェントを管理している人に知らせてください。",
     budgetAlert80:
       "このエージェントは今月の予算の80%に達したため、自発的な作業（ルーティン、見守り、会話への参加）を停止しました。人が依頼した作業は予算に達するまで続けます。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
     budgetAlert100:
@@ -63,6 +69,8 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     agentBudgetZeroMember:
       "It has no monthly budget, so it does not run now. You can use it once a workspace admin ({admins}) sets one.",
     agentUnavailable: "Not available right now.",
+    budgetUntold:
+      "I can't answer right now. Please tell whoever manages this agent.",
     budgetAlert80:
       "This agent reached 80% of this month's budget, so its own work (routines, watched items, stepping into conversations) has stopped. Work people ask for goes on until it reaches the whole budget. Its own work starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
     budgetAlert100:
@@ -94,7 +102,7 @@ export const AGENT_BUDGET_ALERT_NOTICE: Readonly<
 /**
  * What a thread is told of a call larger than what is left of the budget;
  * `insider` false is a guest, a channel shared with another organization and
- * an asker nobody knows, who learn no reason.
+ * an asker nobody knows.
  */
 export const budgetReserveNotice = (
   insider: boolean,
@@ -104,7 +112,7 @@ export const budgetReserveNotice = (
     ? unasked
       ? "budgetReserveUnasked"
       : "budgetReserve"
-    : "mentionExpiredShort";
+    : "budgetUntold";
 
 const BUDGET_ZERO_NOTICE = {
   admin: "agentBudgetZeroAdmin",

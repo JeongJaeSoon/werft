@@ -229,12 +229,13 @@ function budgetRefusalText(
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
   /** Who reads a refusal over no budget; null outside the workspace. */
   zeroReader: BudgetZeroReader | null,
-  /** Whether the thread may be told that too little is left. */
+  /** Whether the thread may be told why the budget refused. */
   tellable: boolean,
 ): string {
   if (refusal.zero) {
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
+  if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
   return costUsdSchema.safeParse(refusal.reserveCost).success
     ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
     : inBudgetTimeZone(
@@ -342,6 +343,7 @@ export function createOutboxSlackNoticeSink(
           locale,
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
+          ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },
         dedupeKey: notice.unlessThreadLine
           ? slackThreadNoticeDedupeKey(notice.onceKey)

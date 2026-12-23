@@ -483,9 +483,11 @@ export function createPostgresMentionTurnRetries(
                                     turn.budget_tellable && !turn.outsider,
                                     turn.unasked_root,
                                   )
-                                : turn.unknown_price_too
-                                  ? "budgetAccountAgentAndUnknownPrice"
-                                  : "budgetAccountAgent";
+                                : !turn.budget_tellable || turn.outsider
+                                  ? "budgetUntold"
+                                  : turn.unknown_price_too
+                                    ? "budgetAccountAgentAndUnknownPrice"
+                                    : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;

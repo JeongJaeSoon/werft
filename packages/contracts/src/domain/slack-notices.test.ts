@@ -327,14 +327,13 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
   });
 
   test("outside the workspace no reason is told, whoever's turn it was", () => {
-    const short = {
-      ko: SLACK_NOTICE_MESSAGES.ko.mentionExpiredShort,
-      en: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
-      ja: SLACK_NOTICE_MESSAGES.ja.mentionExpiredShort,
+    const untold = {
+      ko: "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+      en: "I can't answer right now. Please tell whoever manages this agent.",
+      ja: "今は返信できません。このエージェントを管理している人に知らせてください。",
     };
-    expect(reserve(false)).toEqual(short);
-    expect(reserve(false, true)).toEqual(short);
-    expect(short.ko).toBe("지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.");
+    expect(reserve(false)).toEqual(untold);
+    expect(reserve(false, true)).toEqual(untold);
   });
 
   test("a limit reached keeps its own words, and names no cost", () => {
