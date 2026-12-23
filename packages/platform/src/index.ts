@@ -113,6 +113,7 @@ export * from "./surface/channel-sharing-now.ts";
 export * from "./surface/ports/channel-joinable.ts";
 export * from "./surface/ports/channel-member-checkable.ts";
 export * from "./surface/ports/channel-kind-readable.ts";
+export * from "./surface/ports/linked-surface-people.ts";
 export * from "./surface/ports/delivery.ts";
 export * from "./surface/ports/notifiable.ts";
 export * from "./surface/ports/session-link-store.ts";

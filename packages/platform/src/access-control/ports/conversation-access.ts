@@ -1,5 +1,8 @@
 import type { BindingListen, ConversationId } from "@werft-ai/contracts";
-import type { PrivateChannelPlace } from "../../sessions/ports/session-share-store.ts";
+import type {
+  GuestDoor,
+  PrivateChannelPlace,
+} from "../../sessions/ports/session-share-store.ts";
 
 /** Where a conversation is, and whose agent it belongs to. */
 export type ConversationPlaceFacts = { agentId: string } & (
@@ -24,6 +27,7 @@ export type ConversationViewer = {
   agentIds: readonly string[];
   /** The conversations of private channels the person is in now. */
   presentIn: readonly string[];
+  guest?: GuestDoor;
 };
 
 /**
@@ -41,6 +45,11 @@ export interface ConversationAccess {
    * session was ever opened in it.
    */
   privatePlaces(
+    workspaceId: string,
+    agentIds: readonly string[],
+  ): Promise<PrivateChannelPlace[]>;
+  /** The same for public channels, asked for a guest alone. */
+  publicPlaces(
     workspaceId: string,
     agentIds: readonly string[],
   ): Promise<PrivateChannelPlace[]>;

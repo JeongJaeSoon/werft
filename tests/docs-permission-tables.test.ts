@@ -485,6 +485,7 @@ describe("who sees a session", () => {
     const worlds = [true, false].map(
       (inChannel): World => ({
         sessions: store,
+        agents: { usableAgents: async () => [agentId] },
         channelMembers: { isMember: async () => inChannel },
       }),
     );

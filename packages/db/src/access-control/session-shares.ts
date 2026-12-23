@@ -206,6 +206,7 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
           userId: viewer.userId,
           agentIds: viewer.agentIds ?? [],
           presentIn: present,
+          ...(viewer.guest && { guest: viewer.guest }),
         },
         sql`oc`,
       )}) END)`,
@@ -560,12 +561,22 @@ async function setShare(
  * sessions_owner_parent_idx, one probe each, rather than every session:
  * every session of a channel no binding calls public is behind its door, so
  * one session of it is enough; a public channel's count only through a
- * session shared `private_channel`.
+ * session shared `private_channel`. For `public`, publicChannels(ownerId,
+ * null): every channel a binding calls public.
  */
 export async function ownerPrivateChannels(
   db: Database,
   ownerId: string,
+  kind: "private" | "public" = "private",
 ): ReturnType<SessionShareStore["privateChannels"]> {
+  const wanted =
+    kind === "public"
+      ? sql`k.kind = 'public_channel'`
+      : sql`(k.kind IS DISTINCT FROM 'public_channel' OR EXISTS (
+          SELECT 1 FROM ${sessions} cs
+          JOIN ${sessionShares} csh ON csh.session_id = cs.id
+          WHERE cs.owner_id = ${ownerId} AND cs.parent_conversation_id = c.id
+            AND csh.scope = 'private_channel'))`;
   const rows = rowsOf<{
     conversation_id: string;
     agent_id: string;
@@ -589,11 +600,7 @@ export async function ownerPrivateChannels(
       JOIN ${conversations} c ON c.id = parents.id
       CROSS JOIN LATERAL (SELECT ${channelKindOf(sql`c`)} AS kind) k
       WHERE c.kind = 'channel' AND c.channel_id IS NOT NULL
-        AND (k.kind IS DISTINCT FROM 'public_channel' OR EXISTS (
-          SELECT 1 FROM ${sessions} cs
-          JOIN ${sessionShares} csh ON csh.session_id = cs.id
-          WHERE cs.owner_id = ${ownerId} AND cs.parent_conversation_id = c.id
-            AND csh.scope = 'private_channel'))
+        AND ${wanted}
       ORDER BY c.id`),
   );
   return rows.map((row) => {
@@ -648,6 +655,42 @@ export async function writeStartShare(
     );
 }
 
+async function sessionChannels(
+  db: Database,
+  ownerId: string,
+  sessionId: string | null,
+  kind: "private" | "public",
+): ReturnType<SessionShareStore["privateChannels"]> {
+  if (sessionId === null) return ownerPrivateChannels(db, ownerId, kind);
+  if (!UUID.test(sessionId)) return [];
+  const rows = await db
+    .selectDistinct({
+      conversationId: conversations.id,
+      agentId: conversations.agentId,
+      channelId: sql<string>`${conversations.channelId}`,
+      kindKnown: sql<boolean>`(${channelKindOf(sql`${conversations}`)} IS NOT NULL)`,
+    })
+    .from(sessions)
+    .innerJoin(
+      conversations,
+      eq(conversations.id, sessions.parentConversationId),
+    )
+    .where(
+      and(
+        eq(sessions.ownerId, ownerId),
+        kind === "private"
+          ? behindPrivateChannel
+          : sql`NOT ${behindPrivateChannel}`,
+        eq(conversations.kind, "channel"),
+        isNotNull(conversations.channelId),
+        eq(sessions.id, sessionId.toLowerCase()),
+      ),
+    );
+  return rows.map(({ kindKnown, ...place }) =>
+    kindKnown ? place : { ...place, kindUnknown: true },
+  );
+}
+
 export function createPostgresSessionShareStore(
   db: Database,
 ): SessionShareStore {
@@ -673,34 +716,10 @@ export function createPostgresSessionShareStore(
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
-    async privateChannels(ownerId, sessionId) {
-      if (sessionId === null) return ownerPrivateChannels(db, ownerId);
-      if (!UUID.test(sessionId)) return [];
-      const rows = await db
-        .selectDistinct({
-          conversationId: conversations.id,
-          agentId: conversations.agentId,
-          channelId: sql<string>`${conversations.channelId}`,
-          kindKnown: sql<boolean>`(${channelKindOf(sql`${conversations}`)} IS NOT NULL)`,
-        })
-        .from(sessions)
-        .innerJoin(
-          conversations,
-          eq(conversations.id, sessions.parentConversationId),
-        )
-        .where(
-          and(
-            eq(sessions.ownerId, ownerId),
-            behindPrivateChannel,
-            eq(conversations.kind, "channel"),
-            isNotNull(conversations.channelId),
-            eq(sessions.id, sessionId.toLowerCase()),
-          ),
-        );
-      return rows.map(({ kindKnown, ...place }) =>
-        kindKnown ? place : { ...place, kindUnknown: true },
-      );
-    },
+    privateChannels: (ownerId, sessionId) =>
+      sessionChannels(db, ownerId, sessionId, "private"),
+    publicChannels: (ownerId, sessionId) =>
+      sessionChannels(db, ownerId, sessionId, "public"),
 
     requestPlace(ownerId, sessionId, requestId) {
       return requestPlace(

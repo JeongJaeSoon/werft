@@ -413,7 +413,7 @@ export interface paths {
         put?: never;
         /**
          * Let Slack guests call agents, or stop them (admin)
-         * @description Off by default. While off, a Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`; while on, a guest still has to link their Slack account. Slack Connect users from other organizations are refused either way. An app with Slack's agent features on is closed to guests by Slack itself. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.
+         * @description Off by default. While off, a Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`; while on, a guest still has to link their Slack account. The same holds on the console and for a personal key, by the Slack account the person linked: while off, a guest uses no agent and sees no conversation or session that came from Slack; while on, only those of the channels they are in now. A linked account Slack cannot tell of is held to this setting until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused either way. An app with Slack's agent features on is closed to guests by Slack itself. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1696,7 +1696,7 @@ export interface paths {
         };
         /**
          * The authenticated principal, user and workspace
-         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace.
+         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace. `slack_account` is there only while the linked Slack account could not be checked and the Slack guest setting holds the person for it: `unconfirmed` when the check may pass later, `unreadable` when Slack refused every app of the workspace.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -14725,6 +14725,8 @@ export interface components {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
             };
+            /** @enum {string} */
+            slack_account?: "unconfirmed" | "unreadable";
         };
         UpdateAuthMeRequest: {
             /** @enum {string} */
@@ -74534,24 +74536,6 @@ export interface operations {
                      *             "removed": 0
                      *           },
                      *           "hidden": false
-                     *         },
-                     *         {
-                     *           "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
-                     *           "created_at": "2026-10-29T16:40:00.000Z",
-                     *           "rule_id": "2f3e4d5c-6b7a-4980-8b1c-2d3e4f5a6b7c",
-                     *           "rule_title": "Merged pull request",
-                     *           "link": "https://github.com/acme/shop/pull/409",
-                     *           "evidence_kind": "github_review",
-                     *           "judge": "luna",
-                     *           "review_state": "auto",
-                     *           "type_key": "pull_request",
-                     *           "type_name": "GitHub PR",
-                     *           "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
-                     *           "agent_name": "backend-fixer",
-                     *           "session_cost_usd": "0.510000",
-                     *           "session_achievement_count": 1,
-                     *           "file_changes": null,
-                     *           "hidden": true
                      *         }
                      *       ]
                      *     }

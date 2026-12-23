@@ -390,6 +390,58 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(seen).toEqual(["console/workspace", "public/workspace"]);
   });
 
+  test("a guest keeps only the public channels they are in, their DMs while let in, and the console's", async () => {
+    const origins = async (viewer: SessionViewer) =>
+      new Set((await listed(viewer)).map((name) => name.split("/")[0]));
+    const starter = await viewerOf("starter", [conversation.private]);
+    const guest = (publicIn: string[], dms = true): SessionViewer => ({
+      ...starter,
+      guest: { publicIn, dms },
+    });
+    const all = new Set(["console", "dm", "public", "private"]);
+    expect(await origins(starter)).toEqual(all);
+    expect(await origins(guest([conversation.public]))).toEqual(all);
+    expect(await origins(guest([]))).toEqual(
+      new Set(["console", "dm", "private"]),
+    );
+    expect(await origins({ ...guest([], false), privateChannels: [] })).toEqual(
+      new Set(["console"]),
+    );
+    // Being in it opens nothing they may not use the agent of.
+    expect(
+      await origins({ ...guest([conversation.public]), agentIds: [] }),
+    ).toEqual(new Set(["console", "dm", "private"]));
+    // Which public channels there are to ask about, for one session and all.
+    const shares = createPostgresSessionShareStore(db);
+    const place = {
+      conversationId: conversation.public,
+      agentId,
+      channelId: "C0PUBLIC",
+    };
+    expect(await shares.publicChannels(ws, null)).toEqual([place]);
+    const asked = Object.fromEntries(
+      await Promise.all(
+        [
+          "console/workspace",
+          "dm/workspace",
+          "public/workspace",
+          "public/private_channel",
+          "private/workspace",
+        ].map(async (name) => [
+          name,
+          await shares.publicChannels(ws, sessionOf.get(name) as string),
+        ]),
+      ),
+    );
+    expect(asked).toEqual({
+      "console/workspace": [],
+      "dm/workspace": [],
+      "public/workspace": [place],
+      "public/private_channel": [],
+      "private/workspace": [],
+    });
+  });
+
   test("a viewer the policy judged nothing for is shut out of every conversation's", async () => {
     const seen = await listed({ userId: people.inside, apiKeyId: null });
     expect(seen).toEqual(["console/workspace"]);

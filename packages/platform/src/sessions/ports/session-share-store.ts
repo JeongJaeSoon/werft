@@ -30,9 +30,24 @@ export type SessionViewer = {
    * never has any.
    */
   privateChannels?: readonly string[];
+  guest?: GuestDoor;
 };
 
-/** The private channel a session behind its door came from. */
+/**
+ * Set for a person held to the workspace's Slack guest setting, whose doors
+ * are narrower than their use of the agents: of the public channels, only
+ * those they are in now, and their own DMs only while the setting is on.
+ */
+export type GuestDoor = {
+  /** The conversations of the public channels they are in now. */
+  publicIn: readonly string[];
+  dms: boolean;
+};
+
+/**
+ * The channel a session came from: a private one behind its door, or for
+ * `publicChannels` a public one.
+ */
 export type PrivateChannelPlace = {
   conversationId: string;
   agentId: string;
@@ -156,6 +171,14 @@ export interface SessionShareStore {
    * one of the owner's.
    */
   privateChannels(
+    ownerId: string,
+    sessionId: string | null,
+  ): Promise<PrivateChannelPlace[]>;
+  /**
+   * The public channels of the sessions behind no private door, as
+   * privateChannels has it. Asked for a guest alone.
+   */
+  publicChannels(
     ownerId: string,
     sessionId: string | null,
   ): Promise<PrivateChannelPlace[]>;

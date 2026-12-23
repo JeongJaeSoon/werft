@@ -126,6 +126,9 @@ function access(overrides: Partial<ConversationAccess> = {}) {
           : [],
       );
     },
+    async publicPlaces() {
+      throw new Error("only a guest's public channels are asked about");
+    },
     async slackLinked(_workspaceId, _agentId, userId) {
       reads.push("link");
       return LINKED.has(userId);

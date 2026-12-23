@@ -127,6 +127,7 @@ export async function reason(
         private: false,
       }),
       privatePlaces: async () => [],
+      publicPlaces: async () => [],
       slackLinked: async () => true,
       isMember: async () => true,
       archived: async () => false,

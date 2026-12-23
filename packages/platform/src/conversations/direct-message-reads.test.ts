@@ -213,6 +213,9 @@ function world(
     async privatePlaces() {
       return [];
     },
+    async publicPlaces() {
+      return [];
+    },
     async slackLinked() {
       return false;
     },

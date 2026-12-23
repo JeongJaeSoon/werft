@@ -34,22 +34,26 @@ export const uuidIn = (column: SQL, ids: readonly string[]): SQL => {
 /**
  * The viewer may see the conversation the enclosing query reads as
  * `conversation`: their own DM, a public channel's of an agent they may use,
- * or a private channel's they are in now. The one place the policy's answer
- * becomes a condition, so a list, its counts and its cursor agree, and a
- * session made in the conversation is held to the same door
- * (session-shares.ts).
+ * or a private channel's they are in now; a guest's doors are narrower
+ * (GuestDoor). The one place the policy's answer becomes a condition, so a
+ * list, its counts and its cursor agree, and a session made in the
+ * conversation is held to the same door (session-shares.ts).
  */
 export function conversationSeenBy(
   viewer: ConversationViewer,
   conversation: SQL,
 ): SQL {
-  const userId = uuidOrNull(viewer.userId);
+  const { guest } = viewer;
+  const userId = guest?.dms === false ? null : uuidOrNull(viewer.userId);
+  const open = guest
+    ? sql` AND ${uuidIn(sql`${conversation}.id`, guest.publicIn)}`
+    : sql``;
   return sql`((${conversation}.kind = 'dm'
       AND ${userId === null ? sql`false` : sql`${conversation}.person_user_id = ${userId}::uuid`})
     OR (${conversation}.kind = 'channel' AND (
       ${uuidIn(sql`${conversation}.id`, viewer.presentIn)}
       OR (${uuidIn(sql`${conversation}.agent_id`, viewer.agentIds)}
-        AND ${channelKindOf(conversation)} = 'public_channel'))))`;
+        AND ${channelKindOf(conversation)} = 'public_channel'${open}))))`;
 }
 
 /** The ids of an agent's conversations the viewer may see, as a subquery. */

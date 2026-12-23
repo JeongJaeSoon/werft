@@ -26,6 +26,7 @@ export async function viewerFor(
       ...viewerOf(actor),
       agentIds: found?.agentIds ?? [],
       privateChannels: found?.conversationIds ?? [],
+      ...(found?.guest && { guest: found.guest }),
     },
   };
 }

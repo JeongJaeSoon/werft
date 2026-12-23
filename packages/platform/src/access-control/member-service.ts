@@ -198,6 +198,7 @@ export function createMemberService(deps: {
           apiKeyId: null,
           agentIds: seen?.agentIds ?? [],
           privateChannels: seen?.conversationIds ?? [],
+          ...(seen?.guest && { guest: seen.guest }),
         },
         limit: TAKEOVER_LIST_LIMIT,
       });

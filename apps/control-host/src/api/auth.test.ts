@@ -470,6 +470,7 @@ function harness(
     passwordWork?: WorkGate;
     clientIpHeader?: string;
     loginSettings?: Pick<LoginSettingsStore, "read">;
+    slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
   } = {},
 ) {
   const identity = new MemoryIdentityStore();
@@ -496,17 +497,22 @@ function harness(
       ? { permissionReader: options.permissionReader }
       : {}),
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
-    authorization: createAuthorizationPolicy({
-      identity: {
-        reread: async (subject) => ({
-          status: "ok",
-          principal: subject.principal,
-          ...(identity.workspaces.some(
-            (w) => w.primaryOwnerUserId === subject.principal.id,
-          ) && { primaryOwner: true as const }),
-        }),
-      },
-    }),
+    authorization: {
+      ...createAuthorizationPolicy({
+        identity: {
+          reread: async (subject) => ({
+            status: "ok",
+            principal: subject.principal,
+            ...(identity.workspaces.some(
+              (w) => w.primaryOwnerUserId === subject.principal.id,
+            ) && { primaryOwner: true as const }),
+          }),
+        },
+      }),
+      ...(options.slackAccountOf && {
+        slackAccountOf: options.slackAccountOf,
+      }),
+    },
   };
   const app = createApiApp({
     logger,
@@ -1467,6 +1473,29 @@ describe("login, logout, me", () => {
     };
     expect(raw.workspace.settings.web_fetch_preflight).toBe(false);
     expect("future_key" in raw.workspace.settings).toBe(false);
+  });
+
+  test("me says which linked Slack account could not be told, and answers without it when that read fails", async () => {
+    let answer = async (): Promise<"unconfirmed" | "unreadable" | null> => null;
+    const h = harness({ slackAccountOf: () => answer() });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const said = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).slack_account;
+    };
+    expect(await said()).toBeUndefined();
+    for (const value of ["unconfirmed", "unreadable"] as const) {
+      answer = async () => value;
+      expect(await said()).toBe(value);
+    }
+    answer = async () => {
+      throw new Error("not read");
+    };
+    expect(await said()).toBeUndefined();
   });
 
   test("me returns the user principal, user and workspace; logout revokes", async () => {

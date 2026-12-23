@@ -676,6 +676,11 @@ export const AUTHORIZATION_REASON_VALUES = [
   "stale_link",
   "credential_unbound",
   "guest_disabled",
+  // Whether the person's linked Slack account is a guest's could not be asked
+  // now, or Slack refuses the installed apps' tokens: held to the guest
+  // setting until it is told.
+  "slack_account_unconfirmed",
+  "slack_account_unreadable",
   // A Slack Connect user from another organization, whatever the guest
   // setting says: they are no member of this workspace to link.
   "external_user",

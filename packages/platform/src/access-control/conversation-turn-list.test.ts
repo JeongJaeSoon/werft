@@ -287,6 +287,7 @@ function world() {
       privatePlaces: async () => [
         { conversationId: PRIVATE, agentId: AGENT, channelId: "G0PRIVATE" },
       ],
+      publicPlaces: async () => [],
       slackLinked: async () => true,
       isMember: async ({ userId }) => userId === USERS.channelMember,
       archived: async () => false,
