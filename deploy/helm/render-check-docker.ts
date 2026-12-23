@@ -275,7 +275,16 @@ export async function checkWorkerDocker(
       "docker env beyond the proxy, the disk size and the socket's group",
       "e.name in ['WERFT_DOCKER_DISK_BYTES', 'WERFT_DOCKER_SOCKET_GID'] && has(e.value) && e.value.matches('^[0-9]+$')",
     ],
-    ["docker env from elsewhere", "!has(c.envFrom)"],
+    // Each container's clause by itself: the same words guard both.
+    [
+      "docker env from elsewhere",
+      "filter(c, c.name == 'docker').all(c, !has(c.envFrom)",
+    ],
+    ["a named docker env from elsewhere", "c.env.all(e, !has(e.valueFrom)"],
+    [
+      "worker env from elsewhere",
+      "filter(c, c.name == 'worker').all(c, !has(c.envFrom)",
+    ],
     [
       "another DOCKER_HOST",
       "e.name != 'DOCKER_HOST' || (has(e.value) && e.value == 'unix:///run/docker-sock/docker.sock')",
