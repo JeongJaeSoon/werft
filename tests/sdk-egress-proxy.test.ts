@@ -6,11 +6,17 @@ import {
   startFakeAnthropicServer,
   textReply,
 } from "@werft-ai/testkit/fake-anthropic";
+import { startModelCallFakes } from "@werft-ai/testkit/fakes/model-calls";
 import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
-import type { ProxyLogger } from "../apps/egress-proxy/src/logger.ts";
+import { startCredentialProxy } from "../apps/egress-proxy/src/credential.ts";
+import {
+  createProxyLogger,
+  type ProxyLogger,
+} from "../apps/egress-proxy/src/logger.ts";
+import { createModelCallReporter } from "../apps/egress-proxy/src/model-call-report.ts";
 import {
   type EgressProxyServer,
   startEgressProxy,
@@ -95,6 +101,50 @@ describe("SDK child process behind the egress proxy", () => {
       new Set([JSON.stringify(endpointOf(server, "connect"))]),
     );
   }, 30_000);
+
+  test("a session's events carry the message number its call is recorded with", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "model-calls-" });
+    server = startFakeAnthropicServer(textReply("numbered"));
+    const upstreamHost = "upstream.test";
+    const fakes = startModelCallFakes({
+      answers: [],
+      credential: crypto.randomUUID(),
+      grant: { session_id: "sess-1", attempt_id: "att-1" },
+      upstreamHost,
+      upstreamPort: Number(new URL(server.url).port),
+    });
+    const authorizer = { url: fakes.url, token: crypto.randomUUID() };
+    const logger = createProxyLogger("error", () => undefined);
+    const reporter = createModelCallReporter({
+      authorizerUrl: authorizer.url,
+      token: authorizer.token,
+      logger,
+    });
+    const routes = startCredentialProxy({
+      authorizer,
+      hostname: "127.0.0.1",
+      logger,
+      policy: {
+        allow: [],
+        allowPrivate: [{ host: upstreamHost, port: fakes.port }],
+      },
+      port: 0,
+      reportModelCall: reporter,
+      resolve: async () => ["127.0.0.1"],
+    });
+    try {
+      const said = await runOneTurn(isolated, {
+        url: `http://127.0.0.1:${routes.port}/provider`,
+      });
+      await reporter.settled();
+      expect(said).toEqual([expect.stringMatching(/^msg_/)]);
+      expect(fakes.calls.map((call) => call.provider_message_id)).toEqual(said);
+    } finally {
+      routes.stop();
+      reporter.stop();
+      fakes.stop();
+    }
+  }, 30_000);
 });
 
 async function startProxyFor(
@@ -154,11 +204,12 @@ async function startProxyFor(
   return { allowed, denied };
 }
 
+/** The turn's `message.id`s, as its session's events are stored with them. */
 async function runOneTurn(
   workspace: IsolatedWorkspace,
-  endpoint: FakeAnthropicServer,
+  endpoint: Pick<FakeAnthropicServer, "url">,
   extra: { trustedCaBundle?: string } = {},
-): Promise<void> {
+): Promise<unknown[]> {
   const { home } = workspace;
   const runtime = new ClaudeSdkRuntime({
     endpoints: [endpoint.url],
@@ -193,10 +244,16 @@ async function runOneTurn(
   run.send({ message: "hello through the proxy", uuid: crypto.randomUUID() });
   run.finishInput();
   let results = 0;
+  const messageIds: unknown[] = [];
   for await (const frame of run) {
     if (frame.envelope.message.type === "result") results += 1;
+    for (const { event, data } of frame.events) {
+      if (event !== "assistant") continue;
+      messageIds.push((data as { message?: { id?: unknown } }).message?.id);
+    }
   }
   expect(results).toBe(1);
+  return messageIds;
 }
 
 function endpointOf(endpoint: FakeAnthropicServer, method: string): Seen {
