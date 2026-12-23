@@ -23,6 +23,7 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
+import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
 import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
@@ -520,6 +521,7 @@ export const en: Record<MessageKey, string> = {
   ...budgetZeroEn,
   ...slackChannelKindCheckEn,
   ...auditLogEn,
+  ...auditViewEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,

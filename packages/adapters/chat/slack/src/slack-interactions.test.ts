@@ -790,6 +790,35 @@ describe("Slack interactions", () => {
     expect(called("card")).toHaveLength(1);
   }, 15_000);
 
+  test("a press's language is read with the agent, so a presser with none gets the agent card's", async () => {
+    const base = deps();
+    const asked: unknown[] = [];
+    const service = createSlackInteractionService({
+      ...base,
+      outbox: {
+        ...base.outbox,
+        readerLocale: async (reader) => {
+          asked.push(reader);
+          return "en";
+        },
+      },
+    });
+    const body = press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+      s: SESSION,
+      r: "toolu_1",
+    });
+    await service.receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    expect(asked).not.toEqual([]);
+    for (const reader of asked) {
+      expect(reader).toMatchObject({ agentId: AGENT });
+    }
+  });
+
   test("a press whose presser's language cannot be read still decides, in the default language", async () => {
     const base = deps();
     const service = createSlackInteractionService({

@@ -1,5 +1,8 @@
 import { type SQL, sql } from "drizzle-orm";
-import { channelInside } from "./slack-channel-left.ts";
+import {
+  channelInside,
+  channelReadByMembersOnly,
+} from "./slack-channel-left.ts";
 
 type Reader = {
   installationId: SQL;
@@ -26,23 +29,8 @@ export const readByOutsider = ({
   -- The kind the turn was judged on: a guest may have no row yet.
   OR coalesce(${judgedKind}, 'member') <> 'member')`;
 
-/**
- * Whether a line everyone in the place reads is known to be read by members
- * alone. In a channel no list of who is in it (a void empties the list) or a
- * person of no kind is not that.
- */
-export const readByMembersAlone = (reader: Reader): SQL<boolean> => {
-  const { installationId, channelId, judgedKind } = reader;
-  return sql<boolean>`(coalesce(${judgedKind} = 'member', false)
+/** Whether a line everyone in the place reads is known to be read by members alone. */
+export const readByMembersAlone = (reader: Reader): SQL<boolean> =>
+  sql<boolean>`(coalesce(${reader.judgedKind} = 'member', false)
     AND NOT ${readByOutsider(reader)}
-    AND (left(${channelId}, 1) = 'D' OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
-        WHERE mc.installation_id = ${installationId}
-          AND mc.channel_id = ${channelId}
-          AND cardinality(mc.member_ids) > 0
-          AND NOT EXISTS (
-            SELECT 1 FROM unnest(mc.member_ids) AS m (id)
-            LEFT JOIN slack_people_kinds k
-              ON k.installation_id = mc.installation_id
-              AND k.slack_user_id = m.id
-            WHERE k.kind IS DISTINCT FROM 'member'))))`;
-};
+    AND ${channelReadByMembersOnly(reader.installationId, reader.channelId)})`;

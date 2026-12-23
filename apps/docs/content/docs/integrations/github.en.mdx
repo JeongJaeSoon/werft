@@ -174,7 +174,7 @@ Check `Push refused` and `Push failed` lines in API logs using `push_request_id`
 
 ## How a PR opens after push
 
-When a PR request is attached to a push (`POST …/pull-request?schedule=true`, returning 202 `scheduled`), control-host opens the PR automatically once the push reaches `pushed`. Before opening, it searches all PR states on the branch to avoid duplicates and posts one status notice in the linked Slack thread in the session starter's language.
+When a PR request is attached to a push (`POST …/pull-request?schedule=true`, returning 202 `scheduled`), control-host opens the PR automatically once the push reaches `pushed`. Before opening, it searches all PR states on the branch to avoid duplicates and posts one status notice in the linked Slack thread in the language picked as [Notification language](/integrations/slack#notification-language) describes.
 
 | State | Meaning |
 | --- | --- |

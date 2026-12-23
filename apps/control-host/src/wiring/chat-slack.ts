@@ -81,6 +81,7 @@ export {
   type SlackOidcTransport,
   SlackOidcUnavailableError,
   type SlackSecretService,
+  sessionUrl,
   setMentionThreadStatus,
   slackBotToken,
   slackCallerOf,

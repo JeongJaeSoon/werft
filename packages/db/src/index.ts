@@ -47,6 +47,7 @@ import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { closeSessionAsOperator as closeSessionAsOperatorWith } from "./sessions/operator-close.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -78,6 +79,7 @@ import {
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
+import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -305,7 +307,11 @@ export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.t
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
-export * from "./sessions/operator-close.ts";
+export type { OperatorCloseResult } from "./sessions/operator-close.ts";
+export const closeSessionAsOperator = (
+  db: Database,
+  input: Parameters<typeof closeSessionAsOperatorWith>[1],
+) => closeSessionAsOperatorWith(db, input, slackOutsideStopNotices);
 export {
   type PackageHoldOutcome,
   type PackageHoldReport,
@@ -504,6 +510,7 @@ export const createPostgresSessionReader = (
 const departedTurnsSurface = {
   ...continuationSources,
   queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
+  ...slackOutsideStopNotices,
 };
 
 /**
@@ -551,6 +558,7 @@ export const createPostgresSessionControl = (
       sessionHeld: slackSessionInputParticipation.sessionHeld,
       continuedSources: sessionSources.continuedSources,
       notices: slackSessionThreadNotices,
+      ...slackOutsideStopNotices,
     },
     options,
   );
@@ -689,7 +697,12 @@ export const expireParkedGroups = (
 export const createPostgresTurnInterrupts = (
   db: Database,
   options?: Parameters<typeof createTurnInterruptsWith>[2],
-) => createTurnInterruptsWith(db, continuationSources, options);
+) =>
+  createTurnInterruptsWith(
+    db,
+    { ...continuationSources, ...slackOutsideStopNotices },
+    options,
+  );
 
 /**
  * The worker's side: a delivered input leaves out a deleted source's, and a

@@ -3,8 +3,10 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import {
+  events,
   pendingRequests,
   sessions,
+  toolCallAudits,
   turnContinuations,
   turns,
 } from "./schema.ts";
@@ -64,11 +66,11 @@ export async function auditHiddenTitles(
 }
 
 /**
- * The stored instruction and end reason of the session's turns named, by turn
- * id. Every other read leaves them out once Slack deleted the instruction;
- * only an audit read asks here.
+ * The stored instruction, end reason and answer of the session's turns named,
+ * by turn id. Every other read leaves them out once Slack deleted the
+ * instruction; only an audit read asks here.
  */
-async function auditDeletedTexts(
+async function auditStoredTexts(
   db: Database,
   ownerId: string,
   sessionId: string,
@@ -90,10 +92,35 @@ async function auditDeletedTexts(
         inArray(turns.sequence, turnIds.map(Number)),
       ),
     );
+  // The engine's end of a turn holds no text: the answer is what the agent
+  // wrote in it, subagents aside. Events moved to the archive are not read.
+  const written = await db
+    .select({
+      sequence: turns.sequence,
+      answer: sql<
+        string | null
+      >`string_agg(nullif(${events.neutral} ->> 'text', ''), E'\n\n' ORDER BY ${events.id})`,
+    })
+    .from(events)
+    .innerJoin(turns, eq(turns.id, events.turnId))
+    .where(
+      and(
+        eq(events.sessionId, sessionId),
+        eq(events.type, "assistant"),
+        sql`${events.payload} ->> 'parent_tool_use_id' IS NULL`,
+        inArray(turns.sequence, turnIds.map(Number)),
+      ),
+    )
+    .groupBy(turns.sequence);
+  const answers = new Map(written.map((row) => [row.sequence, row.answer]));
   return new Map(
     rows.map(({ sequence, message, terminalReason }) => [
       String(sequence),
-      { message, terminal_reason: terminalReason },
+      {
+        message,
+        terminal_reason: terminalReason,
+        answer: answers.get(sequence) ?? null,
+      },
     ]),
   );
 }
@@ -142,17 +169,58 @@ async function auditAnsweredInSlack(
   );
 }
 
+/**
+ * How often each tool was called in the turns named, by turn id, from the
+ * tool-call audit: names and counts only, no input or result.
+ */
+async function auditToolCalls(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnIds: readonly string[],
+) {
+  const calls = new Map<string, { name: string; count: number }[]>();
+  if (turnIds.length === 0) return calls;
+  const rows = await db
+    .select({
+      turnId: toolCallAudits.turnId,
+      name: toolCallAudits.toolName,
+      // A call that was asked about has two rows.
+      count: sql<number>`count(DISTINCT (${toolCallAudits.attemptId}, ${toolCallAudits.callKey}))::int`,
+    })
+    .from(toolCallAudits)
+    .where(
+      and(
+        eq(toolCallAudits.ownerId, ownerId),
+        eq(toolCallAudits.sessionId, sessionId),
+        inArray(toolCallAudits.turnId, turnIds.map(Number)),
+      ),
+    )
+    .groupBy(toolCallAudits.turnId, toolCallAudits.toolName)
+    .orderBy(toolCallAudits.turnId, toolCallAudits.toolName);
+  for (const { turnId, name, count } of rows) {
+    const id = String(turnId);
+    calls.set(id, [...(calls.get(id) ?? []), { name, count }]);
+  }
+  return calls;
+}
+
 /** The session reader's reads that only an audit read makes. */
 export const auditReads = (
   db: Database,
 ): Pick<
   SessionReader,
-  "auditHiddenTitles" | "auditDeletedTexts" | "auditAnsweredInSlack"
+  | "auditHiddenTitles"
+  | "auditStoredTexts"
+  | "auditToolCalls"
+  | "auditAnsweredInSlack"
 > => ({
+  auditToolCalls: (ownerId, sessionId, turnIds) =>
+    auditToolCalls(db, ownerId, sessionId, turnIds),
   auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>
     auditAnsweredInSlack(db, ownerId, sessionId, turnIds),
   auditHiddenTitles: (ownerId, sessionIds) =>
     auditHiddenTitles(db, ownerId, sessionIds),
-  auditDeletedTexts: (ownerId, sessionId, turnIds) =>
-    auditDeletedTexts(db, ownerId, sessionId, turnIds),
+  auditStoredTexts: (ownerId, sessionId, turnIds) =>
+    auditStoredTexts(db, ownerId, sessionId, turnIds),
 });

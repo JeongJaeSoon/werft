@@ -80,6 +80,10 @@ export {
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
+export type {
+  OutsideStop,
+  OutsideStopParticipation,
+} from "./outside-stop.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export {

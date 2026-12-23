@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   type BudgetZeroReader,
   budgetReserveNotice,
   budgetZeroNotice,
@@ -185,6 +186,8 @@ export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretKey,
   now?: () => Date,
+  /** For the link an admin's budget line carries; null, it goes without. */
+  consoleOrigin: string | null = null,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
   WebInputTurnRetryRequests &
@@ -352,7 +355,7 @@ export function createPostgresMentionTurnRetries(
               AND p.refused_reserve_cost_usd IS NOT NULL, false)
               AS budget_short,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
-            CASE WHEN p.refused_by = 'budget_zero'
+            CASE WHEN p.refused_by IS NOT NULL
               AND t.requester_kind = 'user'
             THEN ${budgetZeroReader(
               db,
@@ -429,12 +432,14 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
+      const budgetUrl = agentBudgetUrl(consoleOrigin, turn.agent_id);
       const zeroNotice =
         line === "budget" && turn.refused_by === "budget_zero"
           ? budgetZeroNotice(
               turn.budget_tellable && !turn.outsider
                 ? turn.budget_zero_reader
                 : null,
+              budgetUrl,
             )
           : null;
       // In a channel, that it cannot be answered, or has no budget at all, is
@@ -482,9 +487,20 @@ export function createPostgresMentionTurnRetries(
                                     turn.budget_tellable && !turn.outsider,
                                     turn.unasked_root,
                                   )
-                                : turn.unknown_price_too
-                                  ? "budgetAccountAgentAndUnknownPrice"
-                                  : "budgetAccountAgent";
+                                : !turn.budget_tellable || turn.outsider
+                                  ? "budgetUntold"
+                                  : turn.unknown_price_too
+                                    ? "budgetAccountAgentAndUnknownPrice"
+                                    : "budgetAccountAgent";
+      // A used-up budget's line in a DM is its reader's alone too; in a
+      // channel thread others read it, so it carries no link.
+      const link_url =
+        zeroNotice?.link_url ??
+        (text.startsWith("budgetAccountAgent") &&
+        turn.budget_zero_reader?.role === "admin" &&
+        turn.channel_id.startsWith("D")
+          ? budgetUrl
+          : undefined);
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -515,6 +531,7 @@ export function createPostgresMentionTurnRetries(
               lift?.liftsOn,
             ),
             locale,
+            ...(link_url === undefined ? {} : { link_url }),
           }),
           // The last line is the turn's one line, as its answer would be.
           dedupeKey:
