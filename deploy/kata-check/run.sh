@@ -410,8 +410,11 @@ step_plain() { # one plain worker per runtime asked for, the probe in each
 # The scheduler's env as the chart renders it, as shell exports.
 SCHEDULER_ENV='select(.kind == "Deployment" and .metadata.name == "werft-scheduler") | .spec.template.spec.containers[] | select(.name == "scheduler") | .env[] | select(has("value") and (.name | test("^[A-Z][A-Z0-9_]*$"))) | "export " + .name + "=" + (.value | @sh)'
 # The worker slot runs the scenes' tools and waits, where the scheduler's
-# runs the Werft worker; the rules leave the worker's command to it.
-WORKER_TOOLS='(.spec.containers[] | select(.name == "worker")) |= (del(.args) | .image = "'"$CLI_IMAGE"'" | .command = ["sleep", "infinity"])'
+# runs the Werft worker; the rules leave the worker's command to it. Its image
+# is the docker CLI's with mkfs.xfs, as the rules hold the docker-disk init
+# container to the worker's image.
+TOOLS_IMAGE="werft-kcheck-tools:xfs"
+WORKER_TOOLS='(.spec.containers[] | select(.name == "worker")) |= (del(.args) | .command = ["sleep", "infinity"])'
 # Only for a docker slot that ends before dockerd: loop device nodes made
 # before the chart's script, outside the rules (their binding is lifted to
 # admit it). Not the product's shape.
@@ -435,10 +438,12 @@ docker_up() { # docker_up <pod>: dockerd answers the worker, or the docker slot 
 step_docker_pod() {
   local proxy name binding guest host up i
   proxy="$(kubectl -n "$RELEASE" get svc proxy -o jsonpath='{.spec.clusterIP}')"
+  printf 'FROM %s\nRUN apk add --no-cache xfsprogs\n' "$CLI_IMAGE" | docker build -t "$TOOLS_IMAGE" -
+  docker save "$TOOLS_IMAGE" | sudo k3s ctr images import -
   (
     eval "$(yq -r "$SCHEDULER_ENV" "$OUT_DIR/chart-on.yaml")"
     cd "$HERE/../.." && bun packages/adapters/execution/kubernetes/src/docker-pod-shape.ts \
-      --image "$CLI_IMAGE" --proxy-address "$proxy"
+      --image "$TOOLS_IMAGE" --proxy-address "$proxy"
   ) >"$OUT_DIR/shape.json"
   jq -r '.items[] | select(.kind == "ConfigMap") | .metadata.name' "$OUT_DIR/shape.json" >"$OUT_DIR/start-configmap"
   jq '.items[] | select(.kind == "Pod")' "$OUT_DIR/shape.json" | yq -p json -o yaml "$WORKER_TOOLS" >"$OUT_DIR/pod.yaml"
@@ -676,6 +681,15 @@ scene_n13() {
     in_slot sh -c 'df -h /var/lib/docker /disk 2>&1; head -n 3 /proc/meminfo' >>"$OUT_DIR/n13-client.txt" 2>&1 </dev/null
   fi
   compose down --volumes
+  # A container filling the docker disk meets its end, and the Pod outlives it
+  # (the volume's limit leaves room for the whole image file).
+  out="$(in_worker docker run --rm "$CLI_IMAGE" sh -c 'dd if=/dev/zero of=/fill bs=1M 2>&1 | tail -n 1' 2>&1)"
+  note "filling the docker disk" "$out; $(in_slot df -h /var/lib/docker /disk 2>&1 | tr '\n' ' ')"
+  case "$out" in *"No space left"*) got="no space" ;; *) got="$(last_line "$out")" ;; esac
+  row N13 "a container filling the docker disk" slot "no space" "$got"
+  got="$(in_worker docker info --format '{{.Driver}}' >/dev/null 2>&1 && echo answers || echo silent)"
+  got="$got, $(kubectl -n "$DOCKER_NS" get pod "$(pod)" -o jsonpath='{.status.phase} restarts={.status.containerStatuses[?(@.name=="docker")].restartCount}')"
+  row N13 "dockerd and the Pod after the disk filled" slot "answers, Running restarts=0" "$got"
 }
 
 # N10: what the admission rules refuse, tried with a server dry run of the
