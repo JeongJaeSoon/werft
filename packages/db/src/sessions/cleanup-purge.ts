@@ -6,7 +6,6 @@ import {
   SESSION_PURGES_PER_RUN,
   type SessionPurge,
   type SessionPurgeClaim,
-  type SessionPurgeRecord,
   type SessionPurgeRows,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -14,7 +13,6 @@ import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
-  claimDeletionRecord,
   deletionRecordNotWritten,
   recordDeletion,
 } from "../deletion-records.ts";
@@ -39,7 +37,6 @@ import {
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
-import { closeSessionRow } from "./recovery-control.ts";
 
 /** The receipt of a deleted session purged. */
 export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
@@ -131,55 +128,6 @@ const DENIED = sql`(kind = 'permission' AND (answer ->> 'decision') = 'deny'
   AND tool_use_id IS NOT NULL)`;
 
 const iso = (value: Date | string) => new Date(value).toISOString();
-
-/**
- * Leaves a closed session to the purge, which takes over a claim this old at
- * once. There is no restore from there.
- */
-export async function leaveToPurge(
-  tx: Database,
-  sessionId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
-      period_days, last_used_at, notified_at, slack_notice, deleted_at,
-      purge_after, purge_claimed_at)
-    SELECT s.id, s.workspace_id, 'purging', ${randomUUID()}::uuid, 30,
-      s.updated_at, now(), 'no_thread', now(), now(), 'epoch'
-    FROM sessions s WHERE s.id = ${sessionId}::uuid
-    ON CONFLICT (session_id) DO UPDATE SET state = 'purging',
-      deleted_at = coalesce(session_cleanups.deleted_at, now()),
-      purge_after = now(), purge_claimed_at = 'epoch',
-      deferred_at = NULL, deferred_reason = NULL
-    WHERE session_cleanups.state NOT IN ('purging', 'purged')`);
-}
-
-/**
- * Carries out a recorded purge in a restored database: the session is hidden
- * from here, and the next purge takes its content and objects. False when it
- * was already.
- */
-export function purgeSessionAgain(
-  db: Database,
-  record: SessionPurgeRecord,
-): Promise<boolean> {
-  return transactionWithBindingRetry(db, async (tx, attempt) => {
-    if (!(await claimDeletionRecord(tx, record))) return false;
-    const sessionId = record.session_id;
-    const session = await lockSessionForControl(tx, { sessionId, attempt });
-    if (!session) return true;
-    if (session.admissionState !== "closed") {
-      await closeSessionRow(
-        tx,
-        session,
-        new Date(),
-        "superseded by the session's recorded deletion",
-      );
-    }
-    await leaveToPurge(tx, sessionId);
-    return true;
-  });
-}
 
 /**
  * The purge of sessions deleted as long unused, with the parts of the
