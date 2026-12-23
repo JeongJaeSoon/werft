@@ -5,8 +5,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   dropInputMirror,
+  markMirrorUnconfirmed,
   unmirroredWebInputs,
-} from "../conversations/conversation-inputs.ts";
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -14,7 +15,7 @@ import {
   seedCardRelease,
   seedRequester,
 } from "../testing/notice-locale-cases.ts";
-import { markMirrorUnconfirmed, mirrorPosted } from "./slack-input-holds.ts";
+import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Where a web DM message is mirrored in Slack: the DM is opened only for the

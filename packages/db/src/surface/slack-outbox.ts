@@ -70,6 +70,7 @@ import {
   expireUnmirroredInputs,
   lockedDeletedSource,
   lockedTurnReadDeleted,
+  markMirrorUnconfirmed,
   outboxSources,
   proposalStateOfTurn,
   servedTitle,
@@ -172,7 +173,6 @@ import {
 import {
   closeHeldOfFailedMirror,
   inputMirrorThread,
-  markMirrorUnconfirmed,
   mirrorFailed,
   mirrorPosted,
 } from "./slack-input-holds.ts";

@@ -21,8 +21,10 @@ export {
   shareAgentRow,
 } from "./conversation-call-store.ts";
 export {
+  clearUnconfirmedMirror,
   dropInputMirror,
   expireUnmirroredInputs,
+  markMirrorUnconfirmed,
   replyAwaitsMirror,
   threadTopicInputs,
   unmirroredWebInputs,
