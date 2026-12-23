@@ -240,18 +240,20 @@ describe("the waits a scope lists", () => {
       }
     });
 
-    test("a page of the rows seen ends where they end, whatever lies between them", async () => {
-      const shown = await armedWait(db, {
+    test("what one who may not see them is told is the same with and without them: rows, cursors and counts", async () => {
+      await armedWait(db, {
         ...world,
         sessionId: await waitSession(db, world),
       });
-      await twoIn("private");
-      const { admin } = await others();
-      const [first, ...more] = await page({
-        viewer: viewerOf(admin),
-        limit: 2,
+      const viewer = viewerOf((await others()).admin);
+      const read = async () => ({
+        page: await page({ viewer, limit: 2 }),
+        counts: await store().counts(scope({ viewer })),
       });
-      expect([first?.row.id, more.length]).toEqual([shown, 0]);
+      const without = await read();
+      expect(without.page).toHaveLength(1);
+      await twoIn("private");
+      expect(await read()).toStrictEqual(without);
     });
   });
 

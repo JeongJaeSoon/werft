@@ -199,6 +199,23 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(query.get("state")).toBe("open");
   });
 
+  test("the list is read once more after 3 seconds, and no more, though nothing says a line was left out", async () => {
+    const line = wait();
+    let reads = 0;
+    renderAt(
+      TAB,
+      adminRoutes(() => {
+        reads += 1;
+        return page(reads === 1 ? [] : [line]);
+      }),
+    );
+    await screen.findByText("지켜보는 일이 없습니다");
+    const later = { timeout: 4_000 };
+    await screen.findByRole("table", { name: "지켜보는 일" }, later);
+    await Bun.sleep(3_500);
+    expect(reads).toBe(2);
+  }, 15_000);
+
   test("an opened wait shows the pull request, what it does next and that nothing came in yet", async () => {
     renderAt(
       TAB,

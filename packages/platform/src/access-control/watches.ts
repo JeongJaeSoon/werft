@@ -155,6 +155,8 @@ export function createWatchService(deps: {
         { state: state === "open" ? "pending" : "ended", cursor, limit },
       );
       const person = watchReaderOf(caller);
+      // `pending` is not passed on: it would tell that a private channel the
+      // reader may not be in has sessions.
       const channels = await authorization.privateChannelsOf?.(
         caller.subject,
         caller.ownerId,
@@ -194,9 +196,6 @@ export function createWatchService(deps: {
           rows.length > query.limit ? (page.at(-1)?.cursor ?? null) : null,
         open_count: timed.open + counts.open,
         ended_count: timed.ended + counts.ended,
-        ...(channels?.pending
-          ? { private_channels_pending: true as const }
-          : {}),
       };
     },
 

@@ -3,7 +3,6 @@ import { followUpItemSchema } from "../conversations/follow-ups-api.ts";
 import {
   agentIdSchema,
   pageSchema,
-  privateChannelsPendingSchema,
   receiptIdSchema,
   sessionIdSchema,
   turnIdSchema,
@@ -106,7 +105,6 @@ export const listWatchesResponseSchema = pageSchema(watchItemSchema)
     /** The rows this reader sees in each state, whatever the page holds. */
     open_count: countSchema,
     ended_count: countSchema,
-    private_channels_pending: privateChannelsPendingSchema,
   })
   .strict();
 

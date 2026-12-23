@@ -278,13 +278,10 @@ describe("what a person sees watched", () => {
     expect(asked).toHaveLength(2);
   });
 
-  test("waits are read as the reader sees sessions, with the private channels they are in now; the answer says when one is still being confirmed", async () => {
+  test("waits are read as the reader sees sessions, with the private channels they are in now; the answer is the same whether or not another is still being confirmed", async () => {
     const { watches, asked } = service([]);
     const list = (id: string) => watches.list(person(id), QUERY);
-    expect(await list(MEMBER)).toMatchObject({
-      private_channels_pending: true,
-    });
-    expect(await list(ADMIN)).not.toHaveProperty("private_channels_pending");
+    expect(await list(MEMBER)).toStrictEqual(await list(ADMIN));
     expect(asked.map(({ viewer }) => viewer)).toEqual([
       { userId: MEMBER, apiKeyId: null, privateChannels: [CHANNEL] },
       { userId: ADMIN, apiKeyId: null, privateChannels: [] },

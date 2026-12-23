@@ -5,7 +5,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
-import { memberSummariesQuery, refetchWhilePending } from "@werft-ai/core";
+import {
+  memberSummariesQuery,
+  PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -108,7 +111,10 @@ function watchPagesQuery(
     getNextPageParam: (page) => page.next_cursor,
     enabled,
     retry: false,
-    refetchInterval: refetchWhilePending(),
+    // The first read may leave out a private channel the server had yet to
+    // confirm. It does not say so, so the list is read once more every time.
+    refetchInterval: (query) =>
+      query.state.dataUpdateCount === 1 && PRIVATE_CHANNELS_PENDING_REFETCH_MS,
   });
 }
 
