@@ -74,6 +74,14 @@ describe("the banner for a linked Slack account that could not be checked", () =
       "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   } as const;
 
+  test("`me` is asked again only while the account is not told", async () => {
+    const { slackAccountRefetchMs } = await import(
+      "./installation-notices.tsx"
+    );
+    expect(slackAccountRefetchMs("unconfirmed")).toBe(30_000);
+    expect(slackAccountRefetchMs(undefined)).toBe(false);
+  });
+
   test("says what is known, and goes with the lists read again once the account is told", async () => {
     let state: keyof typeof TEXTS | undefined = "unconfirmed";
     const { api, services } = renderAt("/", {

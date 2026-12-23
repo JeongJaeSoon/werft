@@ -827,9 +827,7 @@ export function createAuthorizationPolicy(
     const effect = permissionEffect(action, sources);
     // Only what comes from Slack, and use of an agent, is held from a guest.
     const guest =
-      resource.kind === "conversation" ||
-      resource.kind === "session" ||
-      action === "session.submit"
+      resource.kind === "conversation" || resource.kind === "session"
         ? await guestOf(reading, surface)
         : null;
     if (resource.kind === "conversation") {

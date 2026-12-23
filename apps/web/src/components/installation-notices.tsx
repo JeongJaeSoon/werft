@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, unwrap } from "@werft-ai/client";
 import type {
+  AuthMeResponse,
   InstallationStatus,
   LostCheckpointNotices,
 } from "@werft-ai/contracts";
@@ -100,8 +101,13 @@ function usePrimaryOwnerNotice(): (() => void) | undefined {
   };
 }
 
-// As long as the server waits before it asks Slack again.
-const SLACK_ACCOUNT_REFETCH_MS = 30_000;
+/**
+ * How often `me` is read again: as long as the server waits before it asks
+ * Slack again, and only while the account could not be checked.
+ */
+export const slackAccountRefetchMs = (
+  account: AuthMeResponse["slack_account"],
+): number | false => (account === undefined ? false : 30_000);
 
 /**
  * Why the person's Slack account could not be checked, asked again until it
@@ -113,9 +119,7 @@ function useSlackAccountNotice() {
   const unknown = useQuery({
     ...meQuery(client),
     refetchInterval: (query) =>
-      query.state.data?.slack_account === undefined
-        ? false
-        : SLACK_ACCOUNT_REFETCH_MS,
+      slackAccountRefetchMs(query.state.data?.slack_account),
   }).data?.slack_account;
   const before = useRef(unknown);
   useEffect(() => {

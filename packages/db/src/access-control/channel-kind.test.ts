@@ -110,11 +110,16 @@ async function readings(bindings: readonly Binding[]) {
       sql`SELECT ${channelKindOf(sql`c`)} AS kind FROM conversations c WHERE c.id = ${id}::uuid`,
     ),
   );
-  const place = await createPostgresConversationAccess(db, {
+  const access = createPostgresConversationAccess(db, {
     members: { subject: async () => null },
     channelMembers: { isMember: async () => false },
-  }).placeOf(ws, id);
+  });
+  const place = await access.placeOf(ws, id);
+  const among = async (read: "privatePlaces" | "publicPlaces") =>
+    (await access[read](ws, [agentId])).some((at) => at.conversationId === id);
   return {
+    amongPrivate: await among("privatePlaces"),
+    amongPublic: await among("publicPlaces"),
     listed: listed?.kind ?? null,
     bound: await channelBindingKind(db, {
       workspaceId: ws,
@@ -175,6 +180,8 @@ describe("the kind a channel is read with", () => {
         listed: `${kind}_channel`,
         bound: `${kind}_channel` as const,
         closed: kind === "private",
+        amongPrivate: kind === "private",
+        amongPublic: kind === "public",
       };
       expect(await readings([first, second])).toEqual(answer);
       expect(await readings([second, first])).toEqual(answer);
@@ -182,7 +189,13 @@ describe("the kind a channel is read with", () => {
   );
 
   test("a channel no binding knows the kind of is unknown, and closed", async () => {
-    const unknown = { listed: null, bound: null, closed: true };
+    const unknown = {
+      listed: null,
+      bound: null,
+      closed: true,
+      amongPrivate: true,
+      amongPublic: false,
+    };
     expect(await readings([])).toEqual(unknown);
     expect(await readings([NO_KIND])).toEqual(unknown);
   });

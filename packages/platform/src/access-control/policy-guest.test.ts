@@ -64,8 +64,12 @@ type World = {
   kind?: LinkedSurfaceKind;
   enabled?: boolean;
   role?: WorkspaceRole;
-  /** The caller is a personal key of the person's. */
-  key?: boolean;
+  /** The caller is a personal key of the person's, or one no person made. */
+  key?: boolean | "personless";
+  /** Every session is shared with others only. */
+  unshared?: boolean;
+  /** The channels whose member list is still being read. */
+  reading?: string[];
 };
 
 // What sessionVisibleTo does with the viewer; session-door.test.ts holds the
@@ -108,7 +112,7 @@ function world(options: World = {}) {
                 scopes: [...scopesForRole(role)],
               }
             : principal,
-        ...(options.key ? { keyCreator: { userId: ME, role } } : {}),
+        ...(options.key === true ? { keyCreator: { userId: ME, role } } : {}),
       }),
     },
     agents: {
@@ -128,7 +132,7 @@ function world(options: World = {}) {
     },
     sessions: {
       visibleTo: async (_owner, session, viewer) =>
-        sees(viewer, parentOf.get(session)),
+        !options.unshared && sees(viewer, parentOf.get(session)),
       originOf: async () => ({ creatorUserId: ME, creatorApiKeyId: null }),
       cleanedUp: async () => null,
       privateChannels: async (_owner, session) =>
@@ -144,7 +148,8 @@ function world(options: World = {}) {
     channelMembers: {
       isMember: async ({ channelId }) => answer(channelId) === "member",
       membership: async ({ channelId }) => answer(channelId),
-      cachedMembership: async ({ channelId }) => answer(channelId),
+      cachedMembership: async ({ channelId }) =>
+        options.reading?.includes(channelId) ? "pending" : answer(channelId),
       answerMembership: async ({ channelId }) => answer(channelId),
     },
     conversations: {
@@ -182,7 +187,7 @@ function world(options: World = {}) {
             role,
             scopes: [...scopesForRole(role)],
           },
-      actor_user_id: ME,
+      ...(options.key === "personless" ? {} : { actor_user_id: ME }),
       surface,
     }) as AuthorizationSubject;
   const reason = async (
@@ -307,6 +312,33 @@ describe("what a linked Slack account opens on the console and the API", () => {
     expect(await open({ key, enabled: false })).toEqual([]);
   });
 
+  test("a key no person made has no one behind it to be a guest", async () => {
+    const w = world({ key: "personless" });
+    expect(
+      await w.reason(
+        "session.read",
+        "session",
+        sessionOf.get(JOINED) as string,
+      ),
+    ).toBe("ok");
+    expect(w.asked).toEqual([]);
+  });
+
+  test("a guest's list waits on the member list of a public channel as of a private one", async () => {
+    for (const [channelId, at] of [
+      ["C0JOINED", JOINED],
+      ["C0PRIVATE", PRIVATE],
+    ] as const) {
+      const { policy, subject } = world({
+        enabled: true,
+        reading: [channelId],
+      });
+      expect(
+        await policy.privateChannelsOf?.(subject(), WORKSPACE),
+      ).toMatchObject({ pending: true, pendingConversationIds: [at] });
+    }
+  });
+
   test("a session started on the console has no channel, and stays", async () => {
     for (const enabled of [false, true]) {
       expect(
@@ -385,25 +417,30 @@ describe("a guest's use of an agent", () => {
   });
 
   test("while it is on, answers what a member would but for a channel they are not in", async () => {
-    const { reason, start, policy, subject } = world({ enabled: true });
+    const { start, policy, subject } = world({ enabled: true });
     expect(await start()).toBe("ok");
     const card = { pending_request_id: REQUEST };
-    const answers: Record<string, string> = {};
-    for (const [at, session] of sessionOf) {
-      answers[NAMES[at] as string] = await reason(
-        "session.approve",
-        "session",
-        session,
-        card,
-      );
+    // A card of their own is theirs to answer though the session is not
+    // shared with them.
+    for (const unshared of [false, true]) {
+      const { reason } = world({ enabled: true, unshared });
+      const answers: Record<string, string> = {};
+      for (const [at, session] of sessionOf) {
+        answers[NAMES[at] as string] = await reason(
+          "session.approve",
+          "session",
+          session,
+          card,
+        );
+      }
+      expect(answers).toEqual({
+        joined: "ok",
+        elsewhere: "not_found",
+        unknown: "not_found",
+        private: "ok",
+        dm: "ok",
+      });
     }
-    expect(answers).toEqual({
-      joined: "ok",
-      elsewhere: "not_found",
-      unknown: "not_found",
-      private: "ok",
-      dm: "ok",
-    });
     // Counted one at a time, so the count keeps to the same answers.
     expect(
       await policy.answerableAmong?.(subject(), WORKSPACE, [

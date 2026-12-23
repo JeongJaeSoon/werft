@@ -116,6 +116,11 @@ describe("what a person's linked Slack accounts are", () => {
     expect(await w.kinds.kindOf(WHO)).toBe("guest");
     expect(w.asked).toEqual(["a1"]);
   });
+
+  test("a kind told before the app was installed again gives way to what Slack says now", async () => {
+    const w = world([account({ kind: "guest" })], () => "member");
+    expect(await w.kinds.kindOf(WHO)).toBe("member");
+  });
 });
 
 describe("when Slack cannot tell", () => {
