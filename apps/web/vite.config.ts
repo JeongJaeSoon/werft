@@ -77,6 +77,8 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     license: { fileName: "THIRD_PARTY_NOTICES.md" },
   },
+  // The favicons index.html links.
+  publicDir: "../../assets/branding/favicon",
   server: {
     proxy: { "/v1": { target: apiTarget, changeOrigin: false } },
     // As control-host serves index.html: an OAuth callback opens with the

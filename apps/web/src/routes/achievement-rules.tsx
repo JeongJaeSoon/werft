@@ -540,7 +540,6 @@ function JudgeCard({
   }
   if (!settings || !form)
     return <Skeleton height="16rem" label={t("status.loading.title")} />;
-
   const locked = reason !== undefined || save.isPending;
   const usd = (figures: typeof today) =>
     figures.data ? format.usd(figures.data.judge_cost_usd) : "—";
@@ -549,7 +548,6 @@ function JudgeCard({
     if (save.isPending || reason !== undefined) return;
     save.mutate(judgeBody(settings, form));
   };
-
   return (
     <RulesSection
       title={t("achievementRules.judge.title")}

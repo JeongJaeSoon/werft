@@ -50,7 +50,9 @@ export function useFoundRows(
     queryFn: () =>
       unwrap(
         client.GET("/v1/agents", {
-          params: { query: q ? { q } : { limit: GROUP_ROWS } },
+          // At rest only agents switched on are listed, and the list has no
+          // filter for that: the first page is read and narrowed here.
+          params: { query: q ? { q } : {} },
         }),
       ) as Promise<ListAgentsResponse>,
     enabled: open && !waiting,
@@ -76,7 +78,11 @@ export function useFoundRows(
 
   const items: CommandSearchItem[] = [];
   const targets = new Map<string, FoundTarget>();
-  const foundAgents = waiting ? [] : (agents.data?.items ?? []);
+  const foundAgents = waiting
+    ? []
+    : (agents.data?.items ?? []).filter(
+        (agent) => q || agent.activation === "active",
+      );
   const foundSessions = waiting ? [] : (sessions.data?.items ?? []);
   for (const agent of foundAgents.slice(0, GROUP_ROWS)) {
     // The agent's page is for those who manage it; anyone else is taken to

@@ -726,5 +726,13 @@ export function releaseReason(error: unknown): string {
   ) {
     return "incompatible_checkpoint";
   }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "REMOTE_BASE_REFUSED"
+  ) {
+    return "remote_base_refused";
+  }
   return describe(error);
 }
