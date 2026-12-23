@@ -42,7 +42,12 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf" | "setMuted"
+    | "closedSessions"
+    | "closeUnlessPrivate"
+    | "slackTurn"
+    | "cutOffTurn"
+    | "statusOf"
+    | "setMuted"
   >;
   threadConversations: ThreadCommandDeps["threadConversations"];
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;

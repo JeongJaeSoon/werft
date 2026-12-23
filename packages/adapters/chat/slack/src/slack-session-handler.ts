@@ -82,6 +82,7 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
+import { leaveSharedWork } from "./slack-shared-work.ts";
 import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
@@ -2578,14 +2579,9 @@ export function createSlackSessionHandler(
       const stopped = await stopRequest(caller, found, sessionId);
       if (stopped) return;
     }
-    if (
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
-      mentioned &&
-      !dm
-    ) {
-      await waitOutClosedWork(found, sessionId);
+    if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
+      if (dm) await leaveSharedWork(deps, ids, found.id, sessionId);
+      else if (mentioned) await waitOutClosedWork(found, sessionId);
     }
     // Work stopped or paused: no turn and a line, unless this mention resumes
     // it for its turn. A bot's mention waits where the bot talk goes nowhere.
@@ -2761,6 +2757,10 @@ export function createSlackSessionHandler(
         link.openedByTs !== event.ts
       ) {
         await waitOutClosedWork(link, link.sessionId, true, mentioned);
+      }
+      // Shown to more people since the look above.
+      if (dm && error.code === "NOT_FOUND" && joined !== null) {
+        await leaveSharedWork(deps, ids, link.id, joined);
       }
       deps.logger.warn("Slack input refused by the session", {
         ...ids,

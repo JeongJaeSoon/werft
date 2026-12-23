@@ -20,6 +20,7 @@ import {
   drainSlackOutbox,
   HELD_REPLY_REFERENCE_LINE,
   type SlackAudienceCache,
+  SlackInboundDeferred,
   slackBatchMessage,
   slackBotToken,
   slackConversationKey,
@@ -7604,6 +7605,86 @@ describe.each(ENGINES)(
         ]);
       },
     );
+
+    // The DM thread is bound to `task`; the current path takes its messages.
+    const boundDm = async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const task = await standaloneOf(fixture);
+      await dmToStandalone(fixture, task);
+      expect(await endings()).toMatchObject({ routed: 1 });
+      await db
+        .update(agents)
+        .set({ conversationRollout: "off" })
+        .where(eq(agents.id, fixture.agentId));
+      const say = (ts: string, text: string) =>
+        deliver(fixture, {
+          type: "message",
+          channel: "D0OWNER",
+          channel_type: "im",
+          user: PERSON,
+          ts,
+          thread_ts: "100.000100",
+          text,
+        });
+      const others = async () =>
+        Promise.all(
+          (await sessionsOf(fixture))
+            .filter((row) => row.id !== task)
+            .map(async (row) =>
+              (await taskTurns(row.id)).map((turn) => turn.message),
+            ),
+        );
+      return { task, say, others };
+    };
+
+    test("two messages at once in a DM thread whose session's share changed open one session, each its turn once, sent again or not", async () => {
+      const { task, say, others } = await boundDm();
+      await setShare(task, "workspace");
+      await say("100.000200", "the second thing");
+      await say("100.000300", "the third thing");
+      const claims = await claimSideBySide(1);
+      expect(claims).toHaveLength(2);
+      const looked = await Promise.allSettled(
+        claims.map((claim) => handler().handle(claim)),
+      );
+      expect(
+        looked.map((look) => look.status === "rejected" && look.reason),
+      ).toEqual([
+        expect.any(SlackInboundDeferred),
+        expect.any(SlackInboundDeferred),
+      ]);
+      await Bun.sleep(5);
+      await drain(handler().handle);
+      await drain(handler().handle);
+      await say("100.000200", "the second thing");
+      await say("100.000300", "the third thing");
+      await drain(handler().handle);
+      await drain(handler().handle);
+      expect(await others()).toEqual([["the second thing", "the third thing"]]);
+      expect(await taskTurns(task)).toHaveLength(2);
+      // The session it left is as it was, and its thread is the new one's.
+      expect(await shareOf(task)).toBe("workspace");
+      expect(await boundTo(task)).toEqual([
+        ["D0OWNER", "100.000100", expect.any(Date)],
+      ]);
+    });
+
+    test("a share that changes between a DM message's look and its write: the message opens another session", async () => {
+      const { task, say, others } = await boundDm();
+      await say("100.000200", "the second thing");
+      const store = createPostgresSlackInboundEventStore(db);
+      await drain(
+        handler({
+          renew: async (fence, leaseMs) => {
+            await setShare(task, "workspace");
+            return store.renew(fence, leaseMs);
+          },
+        }).handle,
+      );
+      await drain(handler().handle);
+      expect(await taskTurns(task)).toHaveLength(2);
+      expect(await others()).toEqual([["the second thing"]]);
+    });
 
     test("no session.submit on the task (G5): the requester alone is told, nothing handed", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });

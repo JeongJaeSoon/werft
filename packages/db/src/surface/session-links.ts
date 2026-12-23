@@ -12,6 +12,8 @@ import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
   lastCutOffTurn,
   lockSessionForControl,
+  privateSession,
+  sessionAlias,
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
@@ -23,6 +25,7 @@ import {
   markCutTurnsTold,
   slackSessionStopParticipation,
 } from "./channel-stop.ts";
+import { closingReportMode } from "./link-posting.ts";
 import { closeProgressLines } from "./muted-lines.ts";
 import { reservationHold } from "./session-link-openers.ts";
 
@@ -328,6 +331,22 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         }
         return true;
       });
+    },
+
+    async closeUnlessPrivate(link) {
+      await db.execute(sql`
+        UPDATE session_links l SET closed_at = now(),
+          closed_reason = 'abandoned',
+          report_mode = ${closingReportMode(sql.raw("l"))}
+        FROM sessions s
+        WHERE l.id = ${link.id}::uuid AND l.closed_at IS NULL
+          AND s.id = ${link.sessionId}::uuid
+          AND NOT ${privateSession(sessionAlias("s"))}`);
+      const [row] = await db
+        .select({ closedAt: t.closedAt })
+        .from(t)
+        .where(eq(t.id, link.id));
+      return row !== undefined && row.closedAt !== null;
     },
 
     openingHold: (link) => reservationHold(db, link),
