@@ -156,6 +156,7 @@ function memoryStore(
     }),
     findRelease: async (_workspace, id) => releases.get(id) ?? null,
     agentStatus: async () => "active",
+    budgetZeroReader: async () => null,
     releaseSuperseded: async () => false,
     create: async () => ({ outcome: "created", detail }),
     update: async () => ({ outcome: "updated", detail, saved: null }),

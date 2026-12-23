@@ -76,6 +76,7 @@ type PageRow = {
   limit_reached_by: NonNullable<ConversationTurnItem["limit"]>["by"] | null;
   refusal: ConversationTurnItem["refusal"];
   refusal_reserve_cost_usd: string | null;
+  budget_left_usd: string | null;
   end_reason: ConversationTurnItem["end_reason"];
   end_detail: string | null;
   requester_kind: string;
@@ -135,6 +136,10 @@ const turnRows = (where: SQL, tail: SQL) => sql`
         AND p.refused_by = 'budget'
         AND NOT coalesce(p.unknown_price_too, false)
         AND ct.state = 'no_decision') AS refusal_reserve_cost_usd,
+    -- Kept beside that cost alone.
+    (SELECT p.refused_budget_left_usd::text
+      FROM conversation_turn_permits p
+      WHERE p.turn_id = ct.id) AS budget_left_usd,
     ct.end_reason, ct.end_detail,
     ct.requester_kind, ct.requester_id, ct.decision, ct.decision_reason,
     (SELECT p.read_tools FROM conversation_turn_permits p
@@ -204,6 +209,8 @@ function storedOf(row: PageRow): StoredConversationTurn {
           : { reached: row.limit_reached, by: row.limit_reached_by },
       refusal: row.refusal,
       refusal_reserve_cost_usd: row.refusal_reserve_cost_usd,
+      budget_left_usd:
+        row.refusal_reserve_cost_usd === null ? null : row.budget_left_usd,
       end_reason: row.end_reason,
       end_detail: row.end_detail,
       requester: requesterOf(row),

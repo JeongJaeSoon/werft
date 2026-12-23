@@ -6,6 +6,7 @@ export {
   additionalRepositoryAllowed,
   ownRepositoryRevoked,
 } from "./additional-repositories.ts";
+export { seesBudgetAmounts, withoutBudgetAmounts } from "./budget-amounts.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
 export { withFleet } from "./fleet.ts";
 export {
@@ -15,6 +16,7 @@ export {
   coAuthorOfLink,
   sessionUrlOf,
 } from "./git-attribution.ts";
+export { agentBudgetZeroError } from "./not-runnable.ts";
 export type { SessionOutputSource } from "./output-service.ts";
 export type { SessionFleetReader } from "./ports/session-fleet.ts";
 export type { RepositoryAttachmentService } from "./repository-attachment-service.ts";

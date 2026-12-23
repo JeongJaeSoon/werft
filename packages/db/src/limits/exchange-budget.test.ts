@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { modelRatesSchema } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
   budgetRootOfTurn,
+  chargeSettledUsage,
   chooseBudgetAccount,
   type ProviderUsage,
   reservationCostUsd,
@@ -22,8 +24,10 @@ import {
   agentReleases,
   attempts,
   budgetAccounts,
+  budgetLimits,
   budgetReservations,
   memberTeams,
+  providerConnections,
   providerExchanges,
   sessions,
   turns,
@@ -67,7 +71,6 @@ const RESERVE: ProviderUsage = {
   estimated: true,
 };
 const COST = reservationCostUsd(RESERVE);
-const TOKENS = reservationTokens(RESERVE);
 const BILLED = 0.0084;
 const USED: ProviderUsage = { ...RESERVE, outputTokens: 80, estimated: false };
 
@@ -184,6 +187,7 @@ function ledger() {
 async function open(
   who: { sessionId: string; attemptId: string },
   exchangeId: string = crypto.randomUUID(),
+  reserve: ProviderUsage = RESERVE,
 ) {
   const ids = {
     exchangeId,
@@ -191,7 +195,7 @@ async function open(
     attemptId: who.attemptId,
   };
   const { choice: budget } = await budgetChoiceOfCall(db, ids);
-  const call = { ...ids, reserve: RESERVE };
+  const call = { ...ids, reserve };
   const opened = await ledger().open(
     budget === undefined ? call : { ...call, budget },
   );
@@ -262,7 +266,7 @@ async function spend(
 
 const agentLimit = (
   agentId: string,
-  limit: { costUsd: number | null; tokens: number | null },
+  limit: { costUsd: number; tokens?: number | null },
 ) => saveBudgetLimit(db, WORKSPACE, { kind: "agent", agentId }, limit);
 
 describe("the account any turn's call is held on", () => {
@@ -482,7 +486,7 @@ describe("the account any turn's call is held on", () => {
     team: "live",
     noWorkspace: false,
     noAgent: false,
-    agentLimit: "none",
+    agentLimit: "some",
     teamLimitZero: false,
     title: false,
   } as const;
@@ -543,7 +547,7 @@ describe("the account any turn's call is held on", () => {
       ],
       // A title call is the first turn's, whoever runs now.
       [
-        { ...plain, title: true, agentLimit: "some", agentId: AGENT(4) },
+        { ...plain, title: true, agentId: AGENT(4) },
         [
           {
             kind: "push",
@@ -578,24 +582,19 @@ describe("the account any turn's call is held on", () => {
           outcome: "created",
         },
       ],
-      // The agent's own work needs the agent's limit.
+      // An agent no budget was set for runs for no one, a person included.
       [
-        { ...plain, agentId: AGENT(7) },
-        [{ kind: "agentOwn", attempt: "this", status: "running" }],
+        { ...plain, agentLimit: "none", agentId: AGENT(7) },
+        [{ kind: "web", attempt: "this", status: "running" }],
         {
-          choice: { rootKind: "none", owner: agentOwner(7) },
+          choice: { rootKind: "user", owner: agentOwner(7) },
           turnId: "1",
           outcome: "budget_exceeded",
         },
       ],
       // A team limit of 0 stops nothing: the agent's limit alone judges.
       [
-        {
-          ...plain,
-          agentLimit: "some",
-          teamLimitZero: true,
-          agentId: AGENT(8),
-        },
+        { ...plain, teamLimitZero: true, agentId: AGENT(8) },
         [{ kind: "agentOwn", attempt: "this", status: "running" }],
         {
           choice: { rootKind: "none", owner: agentOwner(8) },
@@ -644,12 +643,13 @@ describe("the account any turn's call is held on", () => {
             ...(given.agentId === undefined ? {} : { agentId: given.agentId }),
           });
           if (given.agentLimit !== "none") {
-            await agentLimit(
-              who.agentId,
-              given.agentLimit === "some"
-                ? { costUsd: 1_000, tokens: null }
-                : { costUsd: 0, tokens: 0 },
-            );
+            await agentLimit(who.agentId, {
+              costUsd: given.agentLimit === "some" ? 1_000 : 0,
+            });
+          } else {
+            await db
+              .delete(budgetLimits)
+              .where(eq(budgetLimits.subjectId, who.agentId));
           }
           if (given.teamLimitZero) {
             await saveBudgetLimit(
@@ -685,9 +685,9 @@ describe("the account any turn's call is held on", () => {
               : chargedAs(list[charged]?.kind as Kind, agent);
           const refused =
             choice !== undefined &&
-            ((choice.owner !== null && given.agentLimit === "zero") ||
-              (choice.rootKind === "none" &&
-                (choice.owner === null || given.agentLimit === "none")));
+            (choice.owner === null
+              ? choice.rootKind === "none"
+              : given.agentLimit !== "some");
           const want: Expected = {
             choice,
             turnId:
@@ -852,10 +852,7 @@ describe("the account a running turn's calls are held on", () => {
     const who = await sessionOf();
     const person = crypto.randomUUID();
     // Room for a reserve a quarter the size, not for the full one.
-    await agentLimit(who.agentId, {
-      costUsd: null,
-      tokens: Math.floor(TOKENS / 2),
-    });
+    await agentLimit(who.agentId, { costUsd: COST / 2 });
     await who.run(web(person));
     const ids = { sessionId: who.sessionId, attemptId: who.attemptId };
     const { choice } = await budgetChoiceOfCall(db, {
@@ -872,7 +869,7 @@ describe("the account a running turn's calls are held on", () => {
       ...RESERVE,
       outputTokens: Math.floor(RESERVE.outputTokens / 4),
     };
-    expect(reservationTokens(smaller)).toBeLessThan(Math.floor(TOKENS / 2));
+    expect(reservationCostUsd(smaller)).toBeLessThan(COST / 2);
     const retry = {
       exchangeId: crypto.randomUUID(),
       ...ids,
@@ -900,7 +897,7 @@ describe("the account a running turn's calls are held on", () => {
   test("a person, a personal key, an agent key, an operator key, an allowed Slack bot and the agent itself are all held on the agent's one account", async () => {
     const who = await sessionOf();
     const [ana, maker] = [crypto.randomUUID(), crypto.randomUUID()];
-    await agentLimit(who.agentId, { costUsd: null, tokens: 1_000_000 });
+    await agentLimit(who.agentId, { costUsd: 30 });
     const roots: string[] = [];
     const accounts = new Set<string | null | undefined>();
     for (const requester of [
@@ -933,11 +930,11 @@ describe("the account a running turn's calls are held on", () => {
     expect(await otherAccounts()).toEqual([]);
   });
 
-  // 33,968 tokens a call, on a budget of 1,000,000.
-  const callsAt = async (spentTokens: number) => {
+  // $0.99804 a call, on a budget of $30.
+  const callsAt = async (spentUsd: number) => {
     const who = await sessionOf();
-    await spend(who.agentId, { costUsd: 0, tokens: spentTokens });
-    await agentLimit(who.agentId, { costUsd: null, tokens: 1_000_000 });
+    await spend(who.agentId, { costUsd: spentUsd, tokens: 0 });
+    await agentLimit(who.agentId, { costUsd: 30 });
     const outcomes: Record<string, string> = {};
     for (const [name, requester] of [
       ["person", web(crypto.randomUUID())],
@@ -963,8 +960,8 @@ describe("the account a running turn's calls are held on", () => {
   };
 
   test("under 80% of the agent's budget every call runs, its own work too", async () => {
-    // 700,000 + 33,968 is under the 800,000 its own work is held to.
-    expect(await callsAt(700_000)).toEqual({
+    // 22 + 0.99804 is under the 24 its own work is held to.
+    expect(await callsAt(22)).toEqual({
       person: "created",
       personalKey: "created",
       agentKey: "created",
@@ -974,8 +971,8 @@ describe("the account a running turn's calls are held on", () => {
   });
 
   test("at 80% of the agent's budget only its own work is refused: what a person, a key or a Slack bot asked for runs", async () => {
-    // 790,000 + 33,968 reaches 800,000 and stays under 1,000,000.
-    expect(await callsAt(790_000)).toEqual({
+    // 23.5 + 0.99804 reaches 24 and stays under 30.
+    expect(await callsAt(23.5)).toEqual({
       person: "created",
       personalKey: "created",
       agentKey: "created",
@@ -985,8 +982,8 @@ describe("the account a running turn's calls are held on", () => {
   });
 
   test("at 100% of the agent's budget every call is refused, a person's too", async () => {
-    // 970,000 + 33,968 reaches 1,000,000.
-    expect(await callsAt(970_000)).toEqual({
+    // 29.5 + 0.99804 reaches 30.
+    expect(await callsAt(29.5)).toEqual({
       person: "budget_exceeded",
       personalKey: "budget_exceeded",
       agentKey: "budget_exceeded",
@@ -995,7 +992,7 @@ describe("the account a running turn's calls are held on", () => {
     });
   });
 
-  test("the cost part is held to the same two lines", async () => {
+  test("a budget lowered to what is spent stops the next call", async () => {
     const who = await sessionOf();
     await spend(who.agentId, { costUsd: 80, tokens: 0 });
     await agentLimit(who.agentId, { costUsd: 100, tokens: null });
@@ -1007,7 +1004,6 @@ describe("the account a running turn's calls are held on", () => {
     });
     await who.run(web(crypto.randomUUID()));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
-    // A budget lowered to what is spent is used up for the next call.
     await agentLimit(who.agentId, { costUsd: 80, tokens: null });
     expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
@@ -1016,34 +1012,184 @@ describe("the account a running turn's calls are held on", () => {
     });
   });
 
-  test("an agent with no budget: its own work is refused, and what a person or a key asked for runs and is counted", async () => {
+  test("a budget lowered to 0 while a session runs stops its next call, and the call in flight still settles", async () => {
     const who = await sessionOf();
-    await who.run(agentOwn(who.agentId));
-    const own = await open(who);
-    expect(own.opened).toMatchObject({
+    await agentLimit(who.agentId, { costUsd: 100 });
+    await who.run(web(crypto.randomUUID()));
+    const running = await open(who);
+    expect(running.opened).toEqual({ outcome: "created" });
+    await agentLimit(who.agentId, { costUsd: 0 });
+    expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
       by: "account",
       owner: "agent",
+      budgetZero: true,
     });
-    expect(await reservationOf(own.exchangeId)).toBeUndefined();
+    await report(who, running.exchangeId);
+    expect(await accountOf(who.agentId)).toMatchObject({
+      reservedCostUsd: 0,
+      spentCostUsd: BILLED,
+    });
+  });
 
+  /** Settles a call as the gateway does, by the session's connection. */
+  const chargedAs = async (
+    who: { sessionId: string; attemptId: string },
+    usage: ProviderUsage = USED,
+  ) => {
+    const { exchangeId, opened } = await open(who, crypto.randomUUID(), {
+      ...RESERVE,
+      model: usage.model,
+    });
+    expect(opened).toEqual({ outcome: "created" });
+    return createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+      exchangeId,
+      ...who,
+      usage,
+      priceFor: (call) => chargeSettledUsage(usage, call),
+    });
+  };
+
+  test("billed and unbilled calls take from one budget: the two together stop the next call, where either alone would not", async () => {
+    const billed = await sessionOf();
+    const unbilled = await sessionOf({ of: billed });
+    await db
+      .update(sessions)
+      .set({ unmetered: true })
+      .where(eq(sessions.id, unbilled.sessionId));
+    // Room for a reserve beside one settled call, not beside two.
+    await agentLimit(billed.agentId, { costUsd: COST + BILLED * 1.5 });
+    await billed.run(web(crypto.randomUUID()));
+    await unbilled.run(web(crypto.randomUUID()));
+
+    expect(await chargedAs(billed)).toMatchObject({ costUsd: BILLED });
+    expect(await chargedAs(unbilled)).toMatchObject({
+      costUsd: 0,
+      pricedBy: "unmetered",
+    });
+    expect(await accountOf(billed.agentId)).toMatchObject({
+      spentCostUsd: BILLED * 2,
+      spentConvertedUsd: BILLED,
+      reservedCostUsd: 0,
+    });
+    for (const who of [billed, unbilled]) {
+      expect((await open(who)).opened).toMatchObject({
+        outcome: "budget_exceeded",
+        by: "account",
+        owner: "agent",
+      });
+    }
+  });
+
+  test("a model nothing prices on an unbilled connection takes nothing from the budget until an admin sets its rates, and only calls after that take them", async () => {
+    const model = "qwen3-coder-nothing-prices";
+    const connectionId = `conn-${crypto.randomUUID()}`;
+    await db.insert(providerConnections).values({
+      id: connectionId,
+      definition: {
+        kind: "litellm",
+        endpoint: "http://litellm:4000",
+        auth: { kind: "api_key", stored: `connection:${connectionId}` },
+        billing: "none",
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "private",
+    });
+    const who = await sessionOf();
+    await db
+      .update(sessions)
+      .set({
+        unmetered: true,
+        runtimeSpec: { connection: { id: connectionId } },
+        specSource: {},
+        specSourceDigest: "0".repeat(64),
+        specDigest: "0".repeat(64),
+      })
+      .where(eq(sessions.id, who.sessionId));
+    await agentLimit(who.agentId, { costUsd: 100 });
     await who.run(web(crypto.randomUUID()));
-    const asked = await open(who);
-    expect(asked.opened).toEqual({ outcome: "created" });
-    await who.run(serviceKey());
-    expect((await open(who)).opened).toEqual({ outcome: "created" });
-    expect((await accountOf(who.agentId))?.reservedTokens).toBe(2 * 33_968);
-    await report(who, asked.exchangeId);
+    const used: ProviderUsage = {
+      ...USED,
+      model,
+      inputTokens: 1_000_000,
+      outputTokens: 0,
+      inferenceGeo: "global",
+    };
+
+    await chargedAs(who, used);
+    expect(await accountOf(who.agentId)).toMatchObject({
+      spentCostUsd: 0,
+      spentConvertedUsd: 0,
+      spentTokens: 1_000_000,
+    });
+    await db
+      .update(providerConnections)
+      .set({
+        billingOverrides: {
+          [model]: {
+            billing: "none",
+            rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+            changed_by: null,
+            changed_at: "2026-12-15T10:00:00.000Z",
+          },
+        },
+      })
+      .where(eq(providerConnections.id, connectionId));
+    expect(await chargedAs(who, used)).toMatchObject({
+      costUsd: 0,
+      pricedBy: "unmetered",
+    });
+    expect(await accountOf(who.agentId)).toMatchObject({
+      spentCostUsd: 0.5,
+      spentConvertedUsd: 0.5,
+    });
+  });
+
+  test("an agent with no budget, or one of 0, is refused every call whoever asked, and its first call after a budget is set runs", async () => {
+    const who = await sessionOf();
+    const refused = async () => {
+      for (const requester of [
+        web(crypto.randomUUID()),
+        personalKey(crypto.randomUUID()),
+        agentKey(who.agentId),
+        serviceKey(),
+        slackBot(who.agentId),
+        agentOwn(who.agentId),
+      ]) {
+        await who.run(requester);
+        const call = await open(who);
+        expect(call.opened).toMatchObject({
+          outcome: "budget_exceeded",
+          by: "account",
+          owner: "agent",
+          budgetZero: true,
+        });
+        expect(await reservationOf(call.exchangeId)).toBeUndefined();
+      }
+    };
+    await db
+      .delete(budgetLimits)
+      .where(eq(budgetLimits.subjectId, who.agentId));
+    await refused();
+    await agentLimit(who.agentId, { costUsd: 0 });
+    await refused();
+
+    await agentLimit(who.agentId, { costUsd: 5 });
+    const first = await open(who);
+    expect(first.opened).toEqual({ outcome: "created" });
+    await report(who, first.exchangeId);
     expect(await accountOf(who.agentId)).toMatchObject({
       ownerKind: "agent",
       spentCostUsd: 0.0084,
       spentTokens: 1_280,
-      reservedTokens: 33_968,
+      reservedTokens: 0,
     });
   });
 
-  test("a team's budget is not carried over: with only a team limit the agent's own work is refused, and a team limit of 0 stops no call", async () => {
+  test("a team's budget is not carried over: with only a team limit the agent is refused, and a team limit of 0 stops no call", async () => {
     const who = await sessionOf();
+    await agentLimit(who.agentId, { costUsd: 0 });
     const teamLimit = (limit: { costUsd: number; tokens: number | null }) =>
       saveBudgetLimit(
         db,
@@ -1059,6 +1205,7 @@ describe("the account a running turn's calls are held on", () => {
       owner: "agent",
     });
 
+    await agentLimit(who.agentId, { costUsd: 1_000 });
     await teamLimit({ costUsd: 0, tokens: 0 });
     await who.run(agentKey(who.agentId));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
@@ -1070,18 +1217,21 @@ describe("the account a running turn's calls are held on", () => {
   test("a person's own limit and the workspace's limit for every person hold no call", async () => {
     const who = await sessionOf();
     const person = crypto.randomUUID();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "user", userId: person },
-      { costUsd: 0, tokens: 0 },
-    );
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: 0, tokens: 0 },
-    );
+    await db.insert(budgetLimits).values([
+      {
+        workspaceId: WORKSPACE,
+        subject: "user",
+        subjectId: person,
+        costUsd: 0,
+        tokens: 0,
+      },
+      {
+        workspaceId: WORKSPACE,
+        subject: "person_default",
+        costUsd: 0,
+        tokens: 0,
+      },
+    ]);
     await who.run(web(person));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
     await who.run(personalKey(person));
@@ -1091,8 +1241,8 @@ describe("the account a running turn's calls are held on", () => {
 
   test("an allowed Slack bot's mention is held to the whole budget, where the agent's own work has already stopped", async () => {
     const who = await sessionOf();
-    await spend(who.agentId, { costUsd: 0, tokens: 850_000 });
-    await agentLimit(who.agentId, { costUsd: null, tokens: 1_000_000 });
+    await spend(who.agentId, { costUsd: 25, tokens: 0 });
+    await agentLimit(who.agentId, { costUsd: 30 });
     await who.run(slackBot(who.agentId));
     const mention = await open(who);
     expect(mention.opened).toEqual({ outcome: "created" });
@@ -1104,8 +1254,8 @@ describe("the account a running turn's calls are held on", () => {
       outcome: "budget_exceeded",
       by: "account",
     });
-    // 850,000 spent + 33,968 held + 33,968 reaches a budget of 900,000.
-    await agentLimit(who.agentId, { costUsd: null, tokens: 900_000 });
+    // 25 spent + 0.99804 held + 0.99804 reaches a budget of 26.5.
+    await agentLimit(who.agentId, { costUsd: 26.5 });
     await who.run(slackBot(who.agentId));
     expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
@@ -1117,8 +1267,8 @@ describe("the account a running turn's calls are held on", () => {
   test("two sessions of one agent, a person's call and a key's at once: the budget holds one, never both", async () => {
     const one = await sessionOf();
     const two = await sessionOf({ of: one });
-    // Room for one reserve of 33,968 tokens, not for two.
-    await agentLimit(one.agentId, { costUsd: null, tokens: 50_000 });
+    // Room for one reserve of $0.99804, not for two.
+    await agentLimit(one.agentId, { costUsd: 1.5 });
     await one.run(web(crypto.randomUUID()));
     await two.run(agentKey(one.agentId));
     const opened = await Promise.all([open(one), open(two)]);

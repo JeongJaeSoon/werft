@@ -24,6 +24,7 @@ import {
   type RowDeliveryInput,
   SLACK_RETRY_AFTER_MAX_MS,
 } from "./outbox-delivery.ts";
+import { enqueueSlackBudgetNotices } from "./slack-budget-notice.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -259,15 +260,21 @@ export async function drainSlackOutbox(deps: {
               : Math.min(SLACK_RETRY_AFTER_MAX_MS, Math.max(...waits) * 1000),
         };
   };
-  // What a look-around proposed goes only to a channel no other organization
-  // shares as of this try; null lets it go.
+  // What a look-around proposed, and a line on an agent's budget, go only to a
+  // channel no other organization shares as of this try; null lets it go.
   const notInternal = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
     const sharing = await deps.sharingOf(input.row);
     if (sharing === "internal") return null;
     if (sharing === "external") {
-      return { kind: "failed", code: LOOK_AROUND_CHANNEL_SHARED_CODE };
+      return {
+        kind: "failed",
+        code:
+          input.row.kind === "budget_notice"
+            ? "channel_shared"
+            : LOOK_AROUND_CHANNEL_SHARED_CODE,
+      };
     }
     const code = LOOK_AROUND_SHARING_UNCONFIRMED_CODE;
     return input.attempts >= SLACK_SEND_MAX_ATTEMPTS
@@ -294,6 +301,7 @@ export async function drainSlackOutbox(deps: {
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
         if (
+          input.row.kind === "budget_notice" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {
@@ -384,6 +392,10 @@ export async function drainSlackOutbox(deps: {
     limit: deps.batchSize,
   });
   drain.enqueued += await enqueueSlackChannelNotices({
+    outbox: deps.outbox,
+    limit: deps.batchSize,
+  });
+  drain.enqueued += await enqueueSlackBudgetNotices({
     outbox: deps.outbox,
     limit: deps.batchSize,
   });

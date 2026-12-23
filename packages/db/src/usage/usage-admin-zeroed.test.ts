@@ -33,7 +33,6 @@ import {
   createPostgresWorkerUnitOfWork,
   createProviderExchangeLedger,
 } from "../index.ts";
-import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -262,12 +261,6 @@ async function conversationWithCalls(calls: (readonly [string, string])[]) {
     teamId: "T0ZEROED",
     channelId: `C${agentId.slice(0, 8)}`,
   });
-  await saveBudgetLimit(
-    db,
-    WORKSPACE,
-    { kind: "user", userId },
-    { costUsd: 1, tokens: null },
-  );
   // The relay's stored row, which a settlement reads its network from.
   await db.insert(providerConnections).values({
     id: "conn-relay",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UserLocale } from "../access-control/auth.ts";
 
 /**
  * Whose request a provider call serves, read from the root of the chain that
@@ -55,6 +56,40 @@ export function inBudgetTimeZone(
     .replaceAll("（UTC）", `（${timeZone}）`);
 }
 
+/** The most an agent's monthly budget may be: it fits the ledger's numeric(14, 6). */
+export const AGENT_BUDGET_COST_USD_MAX = 99_999_999;
+
+/** The first workspace admins by name, and how many more there are. */
+export type NamedAdmins = { admins: readonly string[]; more_admins: number };
+
+/** What a member of the workspace who called an agent with no budget is to it. */
+export type BudgetZeroReader = NamedAdmins & {
+  role: "admin" | "agent_admin" | "member";
+};
+
+/** The admins to ask, as one phrase; "" when there is none to name. */
+export function namedAdminsText(
+  locale: UserLocale,
+  named: NamedAdmins | null | undefined,
+): string {
+  if (!named || named.admins.length === 0) return "";
+  const names = named.admins.join(locale === "ja" ? "、" : ", ");
+  const more = named.more_admins;
+  if (more === 0) return names;
+  return {
+    ko: `${names} 외 ${more}명`,
+    en: `${names} +${more}`,
+    ja: `${names} ほか${more}`,
+  }[locale];
+}
+
+/** `text` with its bracketed `{admins}` filled in, or left out for "". */
+export function withNamedAdmins(text: string, admins: string): string {
+  return admins === ""
+    ? text.replace(/ ?[(（]\{admins\}[)）]/, "")
+    : text.replace("{admins}", () => admins);
+}
+
 /** A person's account, an agent team's, or one agent's own. */
 export const BUDGET_OWNER_KIND_VALUES = ["user", "team", "agent"] as const;
 export type BudgetOwnerKind = (typeof BUDGET_OWNER_KIND_VALUES)[number];
@@ -77,6 +112,14 @@ export const BUDGET_LIMIT_SUBJECT_VALUES = [
   "agent",
 ] as const;
 export type BudgetLimitSubject = (typeof BUDGET_LIMIT_SUBJECT_VALUES)[number];
+
+/**
+ * The lines of an agent's monthly budget, in percent, that are told once a
+ * month each: at 80 the agent's own work stops, at 100 every call does.
+ */
+export const AGENT_BUDGET_ALERT_LINE_VALUES = [80, 100] as const;
+export type AgentBudgetAlertLine =
+  (typeof AGENT_BUDGET_ALERT_LINE_VALUES)[number];
 
 /**
  * `resolved`: a reservation whose end was unknown was closed, by an
@@ -145,13 +188,15 @@ export type ConversationTurnCallRefusal =
 /**
  * What refused a call's reserve: its account's limit, or a model of unknown
  * price (the call's own, or one that answered a call of its account, with
- * none of its agent, that month), kept under the name older rows have. A
- * turn's permit keeps it beside a `budget` refusal; null there is an older
- * image's, read as `budget`.
+ * none of its agent, that month), kept under the name older rows have, or
+ * an agent with no budget at all (`budget_zero`). A turn's permit keeps it
+ * beside a `budget` refusal; null there is an older image's, read as
+ * `budget`.
  */
 export const CONVERSATION_CALL_REFUSED_BY_VALUES = [
   "budget",
   "unknown_price_tokens",
+  "budget_zero",
 ] as const;
 export type ConversationCallRefusedBy =
   (typeof CONVERSATION_CALL_REFUSED_BY_VALUES)[number];
