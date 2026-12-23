@@ -63,6 +63,7 @@ export type StoppedWait = {
   id: WaitId;
   sessionId: SessionId;
   sessionTitle: string | null;
+  agentId: AgentId;
   agentName: string | null;
   reason: WaitStopReason;
   /** `owner/name`, or the catalog's id once the repository left it. */

@@ -11088,6 +11088,8 @@ export interface components {
                 /** Format: uuid */
                 session_id: string;
                 session_title: string | null;
+                /** Format: uuid */
+                agent_id: string;
                 agent_name: string | null;
                 reason: string;
                 repository: string;

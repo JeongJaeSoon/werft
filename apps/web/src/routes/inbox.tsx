@@ -57,6 +57,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
+import { BudgetStopHelp } from "./agent-detail/budget.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
 const TABS = ["all", "approval", "question", "stopped", "setup"] as const;
@@ -632,6 +633,9 @@ function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
           },
         )}
       </p>
+      {wait.reason === "budget" ? (
+        <BudgetStopHelp agentId={wait.agent_id} />
+      ) : null}
       <div>
         <Button asChild size="sm">
           <Link

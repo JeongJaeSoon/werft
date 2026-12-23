@@ -360,6 +360,7 @@ describe("the work side's rows", () => {
     wait_id: crypto.randomUUID(),
     session_id: crypto.randomUUID(),
     session_title: null,
+    agent_id: crypto.randomUUID(),
     agent_name: null,
     reason: "budget",
     repository: "acme/api",

@@ -17,6 +17,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { BudgetStopHelp } from "../routes/agent-detail/budget.tsx";
 import { withNodes } from "./with-nodes.tsx";
 
 // The pieces of one wait in a list of what agents watch. They know nothing of
@@ -365,6 +366,9 @@ export function WaitDetails({
           {next}
         </Text>
       )}
+      {wait.state === "held" && wait.held_reason === "budget" ? (
+        <BudgetStopHelp agentId={wait.agent_id} />
+      ) : null}
     </div>
   );
 }

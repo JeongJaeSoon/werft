@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentIdSchema,
   attemptIdSchema,
   requestIdSchema,
   requiredUnknownSchema,
@@ -153,6 +154,7 @@ export const stoppedWaitItemSchema = z.object({
   wait_id: z.guid(),
   session_id: sessionIdSchema,
   session_title: z.string().nullable(),
+  agent_id: agentIdSchema,
   agent_name: z.string().nullable(),
   reason: z.string(),
   repository: z.string(),

@@ -1,4 +1,9 @@
-import type { SessionId, WaitId, WaitStopReason } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  SessionId,
+  WaitId,
+  WaitStopReason,
+} from "@werft-ai/contracts";
 import type { StoppedWaitStore } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
@@ -14,6 +19,7 @@ type StoppedRow = {
   id: WaitId;
   session_id: SessionId;
   session_title: string | null;
+  agent_id: AgentId;
   agent_name: string | null;
   reason: WaitStopReason;
   repository: string;
@@ -31,7 +37,7 @@ export function createPostgresStoppedWaitStore(
     async list({ workspaceId, askedBy, viewer, limit }) {
       const rows = rowsOf<StoppedRow>(
         await db.execute(sql`
-          SELECT w.id, w.session_id,
+          SELECT w.id, w.session_id, w.agent_id,
             ${parts.servedTitle("sessions")} AS session_title,
             ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
             coalesce(w.end_reason, w.held_reason) AS reason,
@@ -66,6 +72,7 @@ export function createPostgresStoppedWaitStore(
         id: row.id,
         sessionId: row.session_id,
         sessionTitle: row.session_title,
+        agentId: row.agent_id,
         agentName: row.agent_name,
         reason: row.reason,
         repository: row.repository,

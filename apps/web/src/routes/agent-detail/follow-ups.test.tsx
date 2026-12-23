@@ -14,7 +14,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 type FollowUp = components["schemas"]["ListFollowUpsResponse"]["items"][number];
 type WaitEvent = Wait["events"][number];
@@ -302,6 +302,23 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       expect(details.textContent).toContain(below);
     },
   );
+
+  test("only work the budget stopped shows the way to raise the budget", async () => {
+    for (const [held_reason, links] of [
+      ["budget", 1],
+      ["same_failure", 0],
+    ] as const) {
+      renderAt(
+        TAB,
+        adminRoutes(() => page([wait({ state: "held", held_reason })])),
+      );
+      const { details } = await opened();
+      expect(
+        within(details).queryAllByRole("link", { name: "월 예산 올리기" }),
+      ).toHaveLength(links);
+      cleanup();
+    }
+  });
 
   test("a wait on a review that ran out says no review came", async () => {
     const { target } = wait().wait;

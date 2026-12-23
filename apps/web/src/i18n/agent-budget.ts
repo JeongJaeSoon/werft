@@ -17,6 +17,9 @@ export const agentBudgetKo = {
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
   "agentBudget.spent.tokensHint":
     "과금 없는 세션은 돈을 0으로 세고 토큰만 셉니다.",
+  "agentBudget.stop.ask":
+    "에이전트 관리자에게 월 예산을 올려 달라고 하세요.",
+  "agentBudget.stop.raise": "월 예산 올리기",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "{part} 예산 사용률",
   "agentBudget.spent.reserved": "진행 중인 호출이 잡아 둔 {amount} 포함",
@@ -56,6 +59,8 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.spent.period": "{month} · starts again {next}, 00:00 ({zone})",
   "agentBudget.spent.tokensHint":
     "A no-charge session counts no money, only tokens.",
+  "agentBudget.stop.ask": "Ask the agent's admin to raise its monthly budget.",
+  "agentBudget.stop.raise": "Raise the monthly budget",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "{part}: share of the budget",
   "agentBudget.spent.reserved": "Includes {amount} held by running calls",
@@ -97,6 +102,9 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone}) に再開",
   "agentBudget.spent.tokensHint":
     "課金のないセッションは金額を0として数え、トークンのみ数えます。",
+  "agentBudget.stop.ask":
+    "エージェントの管理者に月間予算を上げてもらってください。",
+  "agentBudget.stop.raise": "月間予算を上げる",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "{part}の予算使用率",
   "agentBudget.spent.reserved":

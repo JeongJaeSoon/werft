@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { AGENT_ID } from "../test-support/fake-agents.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -18,6 +19,7 @@ function stopped(over: Partial<StoppedWait> = {}): StoppedWait {
     wait_id: crypto.randomUUID(),
     session_id: SESSION,
     session_title: "결제 웹훅 재시도 고치기",
+    agent_id: AGENT_ID,
     agent_name: "배포 지기",
     reason: "same_failure",
     repository: "hanbit/payments",
@@ -39,7 +41,7 @@ test.each<[string, string, (number | null)?]>([
   ["same_failure", "hanbit/payments PR #491에서 같은 실패가 세 번 이어져"],
   ["same_failure", "hanbit/payments 새 PR에서 같은 실패가 세 번", null],
   ["expired", "hanbit/payments에서 PR이 열리지 않아 그만 기다립니다", null],
-  ["budget", "에이전트 관리자에게 월 예산을 올려 달라고 하세요."],
+  ["budget", "이번 달 에이전트 예산이 모자라 hanbit/payments PR #491 일을"],
   ["expired", "끝나는 날이 지나 hanbit/payments PR #491 일을"],
   [
     "asker_gone",
@@ -70,6 +72,69 @@ test.each<[string, string, (number | null)?]>([
     expect(panel.textContent).toContain(words);
   },
 );
+
+const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
+const ASK = "에이전트 관리자에게 월 예산을 올려 달라고 하세요.";
+
+const budgetStop = (who: ReturnType<typeof me>) =>
+  renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, who),
+    [LIST]: () =>
+      json(200, {
+        items: [],
+        more: false,
+        stopped_waits: [stopped({ reason: "budget" })],
+      }),
+    [BUDGET]: () =>
+      json(200, {
+        agent_id: AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1",
+        usage: {
+          period_start: "2026-12-01",
+          time_zone: "UTC",
+          agent_stop_percent: 80,
+          estimated_call_count: 0,
+          cost_usd: {
+            spent: 41,
+            reserved: 0,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: {
+            spent: 7_000,
+            reserved: 0,
+            agent_stopped: null,
+            stopped: null,
+          },
+        },
+      }),
+  });
+
+test("whoever sets budgets sees what the stopped work's agent spent, of the set part alone, and the way to raise it", async () => {
+  budgetStop(me());
+  const panel = await detail();
+  await waitFor(() => expect(panel.textContent).toContain("$41.00 / $50.00"));
+  expect(panel.textContent).not.toContain("정하지 않음");
+  expect(panel.textContent).not.toContain(ASK);
+  expect(
+    within(panel)
+      .getByRole("link", { name: "월 예산 올리기" })
+      .getAttribute("href"),
+  ).toBe(`/agents/${AGENT_ID}?tab=settings`);
+});
+
+test("anyone else is told whom to ask, and no amount is read for them", async () => {
+  const { api } = budgetStop(memberMe());
+  const panel = await detail();
+  expect(panel.textContent).toContain(ASK);
+  expect(
+    within(panel).queryByRole("link", { name: "월 예산 올리기" }),
+  ).toBeNull();
+  expect(
+    api.calls.filter(({ path }) => path.endsWith("/budget-limit")),
+  ).toEqual([]);
+});
 
 test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {
   const user = await setupUser();

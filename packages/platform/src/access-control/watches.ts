@@ -158,6 +158,7 @@ export function createStoppedWaitService({
         wait_id: wait.id,
         session_id: wait.sessionId,
         session_title: wait.sessionTitle,
+        agent_id: wait.agentId,
         agent_name: wait.agentName,
         reason: wait.reason,
         repository: wait.repository,

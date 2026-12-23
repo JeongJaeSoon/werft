@@ -107,6 +107,7 @@ test("the four stops are listed with what stopped, longest stopped first; no oth
   expect(listed[0]).toMatchObject({
     sessionId: world.sessionId,
     sessionTitle: "Fix the build",
+    agentId: world.agentId,
     agentName: expect.any(String),
     // The catalog has no such repository, so its id stands in.
     repository: "acme/api",
