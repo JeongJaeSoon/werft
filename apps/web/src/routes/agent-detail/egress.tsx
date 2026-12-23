@@ -130,12 +130,10 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                     <Badge variant="amber">{t("agentEgress.private")}</Badge>
                   ) : null}
                 </div>
-                {row.kind === "block" ? null : (
-                  <RulesLine
-                    row={row}
-                    unnarrowed={narrowsNothing(row, items, true)}
-                  />
-                )}
+                <RulesLine
+                  row={row}
+                  unnarrowed={narrowsNothing(row, items, true)}
+                />
               </RowLines>
             </RowListItem>
           ))}

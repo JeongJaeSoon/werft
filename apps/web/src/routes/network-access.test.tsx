@@ -204,6 +204,19 @@ describe("허용 주소 화면", () => {
     });
   }
 
+  test("차단 줄은 좁히지 않은 허용 줄이 아니라서, 좁힌 허용 줄에 '좁히기가 적용되지 않는다'고 하지 않는다", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        destination({ methods: READ_ONLY as ["GET"], path_patterns: [] }),
+        blockRow("api.example.com", { methods: null, path_patterns: [] }),
+      ]),
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("차단이 앞섬");
+    expect(rows[0]?.textContent).not.toContain("좁히기가 적용되지 않습니다");
+  });
+
   test("[보안] 차단을 고르면 호스트, 포트, 범위만 남고 kind block으로 저장하며, 자격 증명 주소면 바로 알린다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([PUBLIC]),
