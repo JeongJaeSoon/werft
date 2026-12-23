@@ -264,7 +264,7 @@ export function NarrowState({
   readonly dot?: boolean;
 }) {
   return (
-    <span className="inline-flex md:hidden">
+    <span className="ml-2 inline-flex md:hidden">
       {dot ? <StateText state={state} /> : <StateBadge state={state} />}
     </span>
   );
