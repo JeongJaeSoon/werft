@@ -2,7 +2,7 @@
 # Measures, on the cluster of up.sh, whether a session in a Kata VM (a) and a
 # plain one (b) can get past the egress proxy on EKS. About 30 minutes.
 #
-#   OUT_DIR=<dir outside the repository> deploy/eks-probe/measure.sh
+#   OUT_DIR=<dir outside the repository> deploy/eks-probe/measure.sh <AWS account number>
 #
 # The network policies are the chart's own (helm template); both sessions and
 # the Kata release come from deploy/kata-check. cast.yaml has everyone else.
@@ -24,6 +24,7 @@
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
+account="${1:?the number of the AWS account to use}"
 OUT_DIR="${OUT_DIR:?OUT_DIR is required}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 KATA_CHECK="$HERE/../kata-check"
@@ -41,7 +42,7 @@ KATA_CHART_SHA256="$(pin KATA_CHART_SHA256)"
 KUBECTL_IMAGE="$(pin KUBECTL_IMAGE)"
 TOOLS_IMAGE="$(awk '$1 == "image:" { print $2; exit }' "$HERE/cast.yaml")"
 
-confirm "This installs Kata and the test Pods on ${STACK} and tries to get past its network rules."
+confirm "$account" "This installs Kata and the test Pods on ${STACK} and tries to get past its network rules."
 
 mkdir -p "$OUT_DIR"
 WORK="$(mktemp -d)"

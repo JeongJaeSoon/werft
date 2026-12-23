@@ -3,13 +3,15 @@
 # again, and to run after a schedule has already deleted the stack. The booked
 # deletes go last, and only once nothing is left.
 #
-#   deploy/eks-probe/down.sh
+#   deploy/eks-probe/down.sh <AWS account number>
 #
 # Without this script: aws cloudformation delete-stack --stack-name werft-eks-probe --region us-west-2
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
-confirm "This deletes the stack ${STACK} in ${AWS_REGION}: the cluster, its nodes and their network."
+account="${1:?the number of the AWS account to use}"
+
+confirm "$account" "This deletes the stack ${STACK} in ${AWS_REGION}: the cluster, its nodes and their network."
 
 # A worker Pod's own network interface (the strict round) would hold the VPC.
 KUBECONFIG="$(mktemp)"

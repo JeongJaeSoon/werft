@@ -25,6 +25,8 @@ const CHECK_INTERVAL_MS = 2_000;
 // As containerd and CRI-O say it.
 const NO_HANDLER =
   /no runtime for "[^"]*" is configured|failed to find runtime handler/;
+// The kubelet follows `Failed to pull image "…"` with `Error: ImagePullBackOff`.
+const BARE_REASON = /^Error: \w+$/;
 
 export type Job = {
   metadata: { labels?: Record<string, string> };
@@ -169,7 +171,11 @@ export async function isolationCheckVmMain(
       const events = await list<{ message?: string }>(`${core}/events`, {
         fieldSelector: `type=Warning,involvedObject.uid=${pod?.metadata.uid ?? uid}`,
       });
-      said = events.at(-1)?.message ?? said;
+      const last =
+        events
+          .filter((event) => !BARE_REASON.test(event.message ?? ""))
+          .at(-1) ?? events.at(-1);
+      said = last?.message ?? said;
       if (events.some((event) => NO_HANDLER.test(event.message ?? ""))) {
         io.out(
           `FAIL     the handler of RuntimeClass ${runtimeClass} is not on node ${pod?.spec.nodeName}: install that runtime on the nodes worker Pods run on, or correct worker.vm.runtimeClassName`,

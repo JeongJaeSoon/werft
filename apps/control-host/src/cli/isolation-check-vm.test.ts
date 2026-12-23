@@ -37,7 +37,11 @@ const standard: Job = {
 };
 
 /** What the cluster shows at one look at the -vm Job. */
-type Look = { ended?: "Complete" | "Failed"; pod?: boolean; warning?: string };
+type Look = {
+  ended?: "Complete" | "Failed";
+  pod?: boolean;
+  warning?: string | string[];
+};
 
 /** The command against an API server that shows `looks` in turn; the last one stays. */
 async function run(looks: Look[], refuse?: string) {
@@ -100,11 +104,11 @@ async function run(looks: Look[], refuse?: string) {
               : [],
           );
         case `GET ${CORE}/events`: {
-          const { pod, warning } = look();
+          const { pod, warning = [] } = look();
           expect(url.searchParams.get("fieldSelector")).toBe(
             `type=Warning,involvedObject.uid=${pod ? "new-pod" : "new-job"}`,
           );
-          return items(warning ? [{ message: warning }] : []);
+          return items([warning].flat().map((message) => ({ message })));
         }
         case `GET ${CORE}/pods/${VM}-x/log`:
           return new Response('ok\n{"verdict":"isolated","reached":[]}\n');
@@ -164,13 +168,32 @@ describe("the isolation-check-vm command", () => {
     expect(ran.exit).toBe(0);
   });
 
-  test("a check that did not finish fails with the last event before its Pod was deleted", async () => {
-    const ran = await run([
-      { pod: true, warning: "0/1 nodes are available: 1 Insufficient memory." },
-      { ended: "Failed" },
-    ]);
+  const PULL = 'Failed to pull image "registry.example/werft:1": not found';
+  test.each<[string, Look, string]>([
+    [
+      "the last event before its Pod was deleted",
+      { pod: true, warning: ["an earlier one", "1 Insufficient memory."] },
+      "1 Insufficient memory.",
+    ],
+    [
+      "the event that names the image, not the bare reason after it",
+      { pod: true, warning: [PULL, "Error: ImagePullBackOff"] },
+      PULL,
+    ],
+    [
+      "a bare reason when there is nothing else",
+      { pod: true, warning: "Error: ImagePullBackOff" },
+      "Error: ImagePullBackOff",
+    ],
+    [
+      "the Job's own event when no Pod was made",
+      { warning: "Error creating: exceeded quota" },
+      "Error creating: exceeded quota",
+    ],
+  ])("a check that did not finish fails with %s", async (_, look, why) => {
+    const ran = await run([look, { ended: "Failed" }]);
     expect(ran.out).toEqual([
-      "FAIL     the check under RuntimeClass kata did not finish: 0/1 nodes are available: 1 Insufficient memory.",
+      `FAIL     the check under RuntimeClass kata did not finish: ${why}`,
     ]);
     expect(ran.exit).toBe(1);
   });

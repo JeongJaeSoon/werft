@@ -4836,14 +4836,17 @@ function checkWorkerRuntimeClass(): string[] {
   }
   // The hook that copies the standard check under the highest class: after it,
   // told the class and the workers' namespace, its log in helm's output either
-  // way, and its Role there no wider than that takes.
+  // way, and its Role there no wider than that takes and gone once it succeeds.
   const vmHookDiffers = (rendered: Manifest[], namespace: string) => {
     const mine = rendered.filter((m) => componentOf(m) === ISOLATION_CHECK_VM);
     const job = mine.find((m) => m.kind === "Job");
     const role = mine.find((m) => m.kind === "Role");
     const hook = job?.metadata.annotations ?? {};
     const got = {
-      kinds: mine.map((m) => m.kind),
+      deleted: mine.map((m) => [
+        m.kind,
+        m.metadata.annotations?.["helm.sh/hook-delete-policy"],
+      ]),
       weight: hook["helm.sh/hook-weight"],
       logs: hook["helm.sh/hook-output-log-policy"],
       args: job && podSpecOf(job).containers[0].args.slice(3),
@@ -4851,7 +4854,12 @@ function checkWorkerRuntimeClass(): string[] {
       rules: role?.rules,
     };
     const want = {
-      kinds: ["ServiceAccount", "Role", "RoleBinding", "Job"],
+      deleted: [
+        ["ServiceAccount", "before-hook-creation,hook-succeeded"],
+        ["Role", "before-hook-creation,hook-succeeded"],
+        ["RoleBinding", "before-hook-creation,hook-succeeded"],
+        ["Job", "before-hook-creation"],
+      ],
       weight: "11",
       logs: "hook-succeeded,hook-failed",
       args: [

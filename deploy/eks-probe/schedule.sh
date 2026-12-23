@@ -4,13 +4,14 @@
 # on. AWS documents no example of a schedule deleting a stack, so an empty
 # stack goes first: only once a schedule has deleted it are the three booked.
 #
-#   deploy/eks-probe/schedule.sh
+#   deploy/eks-probe/schedule.sh <AWS account number>
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
+account="${1:?the number of the AWS account to use}"
 EMPTY="${STACK}-empty"
 
-confirm "This makes an empty stack and four schedules in ${AWS_REGION}. They cost nothing."
+confirm "$account" "This makes an empty stack and four schedules in ${AWS_REGION}. They cost nothing."
 
 stack_role="$(setup_output StackRoleArn)"
 schedule_role="$(setup_output ScheduleRoleArn)"

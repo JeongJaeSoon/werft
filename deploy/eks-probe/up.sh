@@ -2,14 +2,15 @@
 # Creates the cluster stack (cluster.yaml), and only when all three deletes of
 # schedule.sh are booked and still five hours away. About $0.31 an hour.
 #
-#   deploy/eks-probe/up.sh <this computer's public IPv4>/32 [m7i-flex.large|r8i-flex.large]
+#   deploy/eks-probe/up.sh <AWS account number> <this computer's public IPv4>/32 [m7i-flex.large|r8i-flex.large]
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
-api_from="${1:?the address the cluster API answers, as <IPv4>/32}"
-node_type="${2:-m7i-flex.large}"
+account="${1:?the number of the AWS account to use}"
+api_from="${2:?the address the cluster API answers, as <IPv4>/32}"
+node_type="${3:-m7i-flex.large}"
 
-confirm "This starts an EKS cluster and two ${node_type} nodes in ${AWS_REGION}. They cost money until down.sh, or a schedule, deletes them."
+confirm "$account" "This starts an EKS cluster and two ${node_type} nodes in ${AWS_REGION}. They cost money until down.sh, or a schedule, deletes them."
 
 for hours in "${DELETE_HOURS[@]}"; do
   name="${STACK}-delete-${hours}h"
@@ -45,4 +46,4 @@ if ! aws cloudformation wait stack-create-complete --stack-name "$STACK"; then
   echo "The stack did not come up. Run down.sh now." >&2
   exit 1
 fi
-echo "Up. Next: OUT_DIR=<dir> measure.sh, then down.sh."
+echo "Up. Next: OUT_DIR=<dir> measure.sh ${account}, then down.sh ${account}."

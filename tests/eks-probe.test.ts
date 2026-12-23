@@ -22,12 +22,17 @@ afterEach(() => {
 
 type Answer = { out?: string; exit?: number };
 
-/** Runs a script; the first answer whose key starts the call is given. */
+// Not shaped like a number, so that none is in the repository.
+const ACCOUNT = "the-probe-account";
+const WHOSE = "sts get-caller-identity";
+
+/** Runs a script for ACCOUNT; the first answer whose key starts the call is given. */
 async function run(
   script: string,
-  answers: Record<string, Answer>,
-  { args = [] as string[], typed = "werft-eks-probe" } = {},
+  given: Record<string, Answer>,
+  { account = ACCOUNT, args = [] as string[], typed = "werft-eks-probe" } = {},
 ) {
+  const answers = { [WHOSE]: { out: ACCOUNT }, ...given };
   const folder = mkdtempSync(join(tmpdir(), "eks-probe-"));
   folders.push(folder);
   const log = join(folder, "calls");
@@ -35,7 +40,7 @@ async function run(
     writeFileSync(join(folder, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(folder, name), 0o755);
   };
-  const cases = Object.entries(answers).map(
+  const cases = Object.entries<Answer>(answers).map(
     ([call, { out = "", exit = 0 }], index) => {
       writeFileSync(join(folder, `answer-${index}`), out);
       return `"${call}"*) cat "${folder}/answer-${index}"; exit ${exit} ;;`;
@@ -44,8 +49,12 @@ async function run(
   stand("aws", `echo "$*" >>"${log}"\ncase "$*" in\n${cases.join("\n")}\nesac`);
   stand("kubectl", "exit 0");
   stand("sleep", "exit 0");
-  const child = Bun.spawn(["bash", join(dir, script), ...args], {
-    env: { PATH: `${folder}${delimiter}${process.env.PATH}`, HOME: folder },
+  const child = Bun.spawn(["bash", join(dir, script), account, ...args], {
+    env: {
+      PATH: `${folder}${delimiter}${process.env.PATH}`,
+      HOME: folder,
+      OUT_DIR: join(folder, "out"),
+    },
     stdin: new Blob([`${typed}\n`]),
     stdout: "pipe",
     stderr: "pipe",
@@ -85,14 +94,44 @@ const HERE = ["192.0.2.1/32"];
 const created = (calls: string[]) =>
   calls.findIndex((call) => call.startsWith("cloudformation create-stack"));
 
-test.each([
+describe.each([
   ["schedule.sh", []],
   ["up.sh", HERE],
+  ["measure.sh", []],
   ["down.sh", []],
-])("%s calls AWS only after its name is typed", async (script, args) => {
-  const { calls, exit } = await run(script, READY, { args, typed: "yes" });
-  expect(exit).toBe(1);
-  expect(calls).toEqual([]);
+])("%s", (script, args) => {
+  test("calls AWS only after its name is typed, below the account", async () => {
+    const { calls, exit, text } = await run(script, READY, {
+      args,
+      typed: "yes",
+    });
+    expect(exit).toBe(1);
+    expect(calls).toEqual([]);
+    expect(text).toContain(`AWS account: ${ACCOUNT}\n`);
+  });
+
+  test("does not start without an account", async () => {
+    const { calls, exit, text } = await run(script, READY, {
+      account: "",
+      args,
+    });
+    expect(exit).not.toBe(0);
+    expect(calls).toEqual([]);
+    expect(text).toContain("the number of the AWS account to use");
+  });
+
+  test.each<[string, Answer]>([
+    ["are another account's", { out: "another-account" }],
+    ["cannot be asked about", { exit: 254 }],
+  ])("asks AWS nothing more when the credentials %s", async (_, answer) => {
+    const { calls, exit } = await run(
+      script,
+      { ...READY, [WHOSE]: answer },
+      { args },
+    );
+    expect(exit).toBe(1);
+    expect(calls).toEqual([`${WHOSE} --query Account --output text`]);
+  });
 });
 
 describe("up.sh", () => {
