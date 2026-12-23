@@ -404,7 +404,10 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const identities = useQuery(slackIdentitiesQuery(client, agentId));
   const installed =
     identities.data?.items.some((item) => item.status === "active") ?? false;
-  const bindings = useSlackBindings(agentId).data?.items;
+  // The channels the Slack tab lists: DMs are a binding too, but no channel.
+  const bindings = useSlackBindings(agentId).data?.items.filter(
+    (row) => row.surface_kind !== "dm",
+  );
   const home = bindings?.find((row) => row.home)?.external_surface_id;
   const channels = useSlackChannelNames(
     agentId,

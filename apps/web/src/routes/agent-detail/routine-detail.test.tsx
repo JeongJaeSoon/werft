@@ -101,14 +101,15 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           cost_usd: null,
         }),
         // An API from before the field sends no cost at all.
-        run({
-          state: "skipped",
-          reason: "server_down",
-          missed_count: 3,
-          session_id: null,
-          tokens_used: null,
-          cost_usd: undefined,
-        }),
+        (({ cost_usd: _, ...rest }) => rest)(
+          run({
+            state: "skipped",
+            reason: "server_down",
+            missed_count: 3,
+            session_id: null,
+            tokens_used: null,
+          }),
+        ),
         run({
           state: "skipped",
           reason: "previous_run_open",

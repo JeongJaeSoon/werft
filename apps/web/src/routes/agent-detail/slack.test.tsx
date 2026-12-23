@@ -3052,6 +3052,19 @@ describe("Slack management", () => {
             member_names: ["Ada", "Grace"],
           },
         }),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, {
+          items: [
+            BINDING,
+            {
+              ...BINDING,
+              id: crypto.randomUUID(),
+              surface_kind: "dm",
+              external_surface_id: null,
+              home: false,
+            },
+          ],
+        }),
       [`GET ${PATH}/github`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
     });
     await screen.findByText(/\(2명\)$/);
