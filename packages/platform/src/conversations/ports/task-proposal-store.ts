@@ -174,8 +174,8 @@ export type OpenTaskProposal = {
   proposalId: TaskProposalId;
   agentId: string;
   agentName: string;
-  /** Its look-around routine, not deleted; null for a thread's proposal. */
-  routine: { id: string; name: string } | null;
+  /** Its look-around routine, not deleted, and its run; null for a thread's. */
+  routine: { id: string; name: string; runId: string | null } | null;
   /** Its thread's conversation; a look-around's is its channel's. */
   conversationId: ConversationId;
   openedAt: Date;

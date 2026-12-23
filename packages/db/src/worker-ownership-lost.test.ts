@@ -37,7 +37,10 @@ import {
   workerLaunches,
 } from "./schema.ts";
 import { contextGapAttention } from "./sessions/context-gap.ts";
-import { CUT_OFF_INPUT_LINE } from "./sessions/cut-off-input.ts";
+import {
+  CUT_OFF_INPUT_LINE,
+  NEW_WORKER_LINE,
+} from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
@@ -1241,7 +1244,7 @@ describe("the session after a lost turn", () => {
     // Turn 2, with the lost turn's input put first: it came after the
     // checkpoint turn 2 starts from (cut-off-input.test.ts).
     expect(delivered.input?.message).toBe(
-      `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
+      `${NEW_WORKER_LINE}\n\n${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
     expect((await stateOf(worker.sessionId)).session.admission).toBe("active");
   });

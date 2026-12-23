@@ -1,6 +1,9 @@
 import type { ConversationInputId } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
-import { linkInputAlias } from "../conversations/index.ts";
+import {
+  clearUnconfirmedMirror,
+  linkInputAlias,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -89,23 +92,6 @@ export async function mirrorFailed(
   return row?.failed === true;
 }
 
-/** Slack may or may not hold the input's post: a person may send it again. */
-export async function markMirrorUnconfirmed(
-  tx: Database,
-  inputIds: readonly ConversationInputId[],
-) {
-  if (inputIds.length === 0) return;
-  const ids = `{${[...new Set(inputIds)].join(",")}}`;
-  // In id order, as every path that takes several inputs does.
-  await tx.execute(sql`
-    SELECT 1 FROM conversation_inputs
-    WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`);
-  await tx.execute(sql`
-    UPDATE conversation_inputs SET slack_mirror = 'unconfirmed'
-    WHERE id = ANY(${ids}::uuid[])
-      AND slack_mirror = 'pending' AND slack_ts IS NULL`);
-}
-
 /**
  * In the transaction that records a mirror's post: the input takes it as
  * its alias (and its topic, when the post opened the thread), it is no
@@ -123,9 +109,7 @@ export async function mirrorPosted(
   ts: string,
 ): Promise<"linked" | "already_linked" | "topic_alias_taken"> {
   const linked = await linkInputAlias(tx, { ...row, ts });
-  await tx.execute(sql`
-    UPDATE conversation_inputs SET slack_mirror = 'pending'
-    WHERE id = ${row.inputId}::uuid AND slack_mirror = 'unconfirmed'`);
+  await clearUnconfirmedMirror(tx, row.inputId);
   await releaseHeld(tx, row.inputId);
   return linked;
 }
