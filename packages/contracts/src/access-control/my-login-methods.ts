@@ -29,6 +29,11 @@ export const myLoginMethodSchema = z
     last_login_at: z.iso.datetime().nullable(),
     /** Whether the person can sign in with it now. */
     usable: z.boolean(),
+    /**
+     * Whether the person's photo came from this account, so removing it
+     * deletes the photo. Absent from an API older than this field.
+     */
+    photo_source: z.boolean().exactOptional(),
   })
   .strict();
 

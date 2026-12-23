@@ -48,9 +48,9 @@ describe("preferences", () => {
         .getAllByRole("radio")
         .map((radio) => radio.getAttribute("aria-checked")),
     ).toEqual(["false", "false", "true"]);
-    expect(
-      screen.getByText("owner@example.com", { selector: "dd" }),
-    ).toBeDefined();
+    expect(document.getElementById("profile")?.textContent).toContain(
+      "owner@example.com",
+    );
   });
 
   test("a language chosen here applies at once and is still chosen on the next visit", async () => {

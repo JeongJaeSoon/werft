@@ -31,6 +31,7 @@ import {
   finishRepositoryCommands,
   finishTurnRepositoryCommands,
   repositoryTurnInstructions,
+  sessionStartCommands,
 } from "./repository-commands.ts";
 
 let client: PGlite;
@@ -147,6 +148,25 @@ async function seed(db: Database) {
 
 afterEach(async () => {
   await client.close();
+});
+
+test("the worker is told the start lines a resume runs again, and no other line", async () => {
+  expect(await sessionStartCommands(db, id)).toEqual(["restart"]);
+  expect(await sessionStartCommands(db, crypto.randomUUID())).toEqual([]);
+
+  const [row] = await db.select().from(schema.repositoryConfigs);
+  if (!row?.goodConfig) throw new Error("no config");
+  await db.update(schema.repositoryConfigs).set({
+    goodConfig: {
+      ...row.goodConfig,
+      start: [
+        { run: "both", when: ["session_start", "resume"] },
+        { run: "once", when: ["session_start"] },
+        { run: "asked", when: "on_request" },
+      ],
+    },
+  });
+  expect(await sessionStartCommands(db, id)).toEqual(["both"]);
 });
 
 test("only names cross the API connection boundary and history holds no commands or variable values", async () => {

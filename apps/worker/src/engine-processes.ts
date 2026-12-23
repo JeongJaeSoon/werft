@@ -13,6 +13,14 @@ export type EngineExitWatch = {
   /** Processes still descended from a live engine at a turn boundary. */
   descendants?(): Promise<number[]>;
   /**
+   * Which of `pids` neither write the output of one of the engine's background
+   * tasks nor descend from a process that does.
+   */
+  outsideTasks?(
+    pids: readonly number[],
+    tasks: readonly string[],
+  ): Promise<number[]>;
+  /**
    * The command name of each of `pids` still there, once each: the kernel's
    * `comm`, so never an argument or an environment value.
    */
@@ -61,10 +69,13 @@ export class EngineProcesses
     this.waiters.clear();
   }
 
-  async descendants(): Promise<number[]> {
+  /** Every process below `roots`, adding what it reads to `seen`. */
+  private async below(
+    roots: readonly number[],
+    seen: Set<number>,
+  ): Promise<number[]> {
     const descendants: number[] = [];
-    const seen = new Set(this.live);
-    const pending = [...this.live];
+    const pending = [...roots];
     while (pending.length > 0) {
       const parent = pending.shift() as number;
       const taskRoot = join(this.procRoot, String(parent), "task");
@@ -94,6 +105,38 @@ export class EngineProcesses
         pending.push(child);
       }
     }
+    return descendants;
+  }
+
+  async outsideTasks(
+    pids: readonly number[],
+    tasks: readonly string[],
+  ): Promise<number[]> {
+    // The engine gives a background shell its task's output file as stdout
+    // and stderr, which its children inherit.
+    const outputs = tasks.map((task) => `/tasks/${task}.output`);
+    const writers: number[] = [];
+    for (const pid of pids) {
+      for (const fd of ["1", "2"]) {
+        const target = await readlink(
+          join(this.procRoot, String(pid), "fd", fd),
+        ).catch(() => "");
+        if (outputs.some((output) => target.endsWith(output))) {
+          writers.push(pid);
+          break;
+        }
+      }
+    }
+    const theirs = new Set(writers);
+    for (const pid of await this.below(writers, new Set(writers))) {
+      theirs.add(pid);
+    }
+    return pids.filter((pid) => !theirs.has(pid));
+  }
+
+  async descendants(): Promise<number[]> {
+    const seen = new Set(this.live);
+    const descendants = await this.below([...this.live], seen);
     if (this.workspaceRoot !== undefined) {
       const processes = await readdir(this.procRoot).catch(
         (error: NodeJS.ErrnoException) => {

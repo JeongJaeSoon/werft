@@ -641,7 +641,7 @@ export async function startTaskProposal(
   if (sessionId === null) {
     const opening: ThreadOpening = {
       message,
-      titleFrom: proposal.draft.goal,
+      titleFrom: proposal.offered,
       ...(proposal.draft.repository === null
         ? {}
         : {

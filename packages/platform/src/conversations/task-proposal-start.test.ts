@@ -353,6 +353,7 @@ beforeEach(() => {
       offer: "The nightly build keeps failing; may I look into it?",
       changes: false,
     },
+    offered: "The nightly build keeps failing; may I look into it?",
     state: "open" as TaskProposalState,
     expired: false,
     startedByUserId: null,
@@ -450,7 +451,7 @@ describe("a press of a proposal's [Start]", () => {
     );
     expect(opening).toMatchObject({
       message: draftText(),
-      titleFrom: proposal.draft.goal,
+      titleFrom: proposal.offered,
       parent: { conversationId: proposal.conversationId },
       origin: {
         surface: "slack",

@@ -21,6 +21,7 @@ const budget = (costUsd: number, agentStopped: boolean): Budget => ({
     costUsd: {
       spent: 0,
       converted: 0,
+      convertedInWorkspace: false,
       reserved: 0,
       agentStopped,
       stopped: costUsd === 0,
