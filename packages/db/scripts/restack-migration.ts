@@ -187,7 +187,6 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
   const own = ownTags(main);
   const journal = journalOn(main);
   const last = newestOf(journal);
-  const written = journalOn(branch).entries;
   const added = own.map((tag, index) => {
     const landed = journal.entries.find((it) => nameOf(it.tag) === nameOf(tag));
     if (landed) {
@@ -195,10 +194,8 @@ async function restack(sqlFitsMain: boolean): Promise<void> {
         `${tag}.sql: main has a migration of that name, ${landed.tag}. If it is the same one, \`git rm\` yours; if not, rename yours`,
       );
     }
-    const entry = written.find((it) => nameOf(it.tag) === nameOf(tag));
-    if (!entry) fail(`${tag}.sql has no journal entry on this branch`);
     return {
-      ...entry,
+      ...last,
       idx: last.idx + 1 + index,
       // Drizzle skips an entry that is not newer than the last one applied.
       when: Math.max(Date.now(), last.when + 1) + index,

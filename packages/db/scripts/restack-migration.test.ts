@@ -323,6 +323,20 @@ describe("db:restack", () => {
       expect(read("packages/db/migrations/meta/_journal.json")).toStartWith(
         `${mainJournal.slice(0, end)}\n    },\n`,
       );
+      // In main's order, so the snapshot's diff is the branch's own table.
+      const tablesOn = (ref: string, number: number) =>
+        Object.keys(
+          JSON.parse(
+            git(
+              "show",
+              `${ref}:packages/db/migrations/meta/${tag(number, "snapshot")}.json`,
+            ),
+          ).tables,
+        );
+      expect(tablesOn("HEAD", next + 2)).toEqual([
+        ...tablesOn("collision-main", next),
+        "public.restack_branch",
+      ]);
       expect(await problems()).toEqual([]);
       expect(read("docs/openapi.json")).toBe("main;b;c;d;branch;");
       expect(read("packages/client/src/schema.gen.ts")).toBe(
