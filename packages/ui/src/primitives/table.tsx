@@ -49,7 +49,8 @@ export function gapShares(atEnd: readonly boolean[]): number[] {
     if (atEnd[i + 1]) shares[i + 1] = (shares[i + 1] ?? 0) + 1;
     else if (!atEnd[i]) shares[i] = (shares[i] ?? 0) + 1;
   }
-  if (shares.every((share) => share === 0)) shares[shares.length - 1] = 1;
+  // `every(share === 0)` would narrow the array to zeros.
+  if (!shares.some((share) => share > 0)) shares[shares.length - 1] = 1;
   return shares;
 }
 
