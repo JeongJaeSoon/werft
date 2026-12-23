@@ -132,8 +132,8 @@ const lineOf = (watch: Watch) =>
 /**
  * What the agent set for itself while working, open ones first: threads to
  * look at again and pull requests it waits on. The server lists only the
- * lines this reader may see; the turn-off button shows only where the server would take it: the agent's
- * managers and the person who asked.
+ * lines this reader may see. The turn-off button shows only where the server
+ * would take it: for the agent's managers and the person who asked.
  */
 export function FollowUpsSection({
   agentId,
@@ -465,18 +465,19 @@ function WatchTable({
 
 function NarrowLine({ children }: { readonly children: ReactNode }) {
   return (
-    <GridTableNarrowOnly className="flex-wrap gap-x-2 gap-y-0.5 text-caption text-subtle-foreground">
+    <GridTableNarrowOnly className="flex-wrap gap-x-2 gap-y-0.5 ps-5 text-caption text-subtle-foreground">
       {children}
     </GridTableNarrowOnly>
   );
 }
 
+/** Starts where a wait's title does, past the arrow it has not. */
 function FollowUpNote({ followUp }: { readonly followUp: FollowUp }) {
   const { t } = useI18n();
   return (
     <Text
       as="span"
-      className="line-clamp-2 whitespace-normal wrap-anywhere"
+      className="line-clamp-2 whitespace-normal ps-5 font-medium wrap-anywhere"
       title={followUp.note ?? undefined}
     >
       {/* The note goes when the follow-up ends. */}

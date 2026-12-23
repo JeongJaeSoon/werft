@@ -3,13 +3,14 @@ import type { components } from "@werft-ai/client";
 import {
   Button,
   Code,
+  cn,
   KeyValueList,
   Link,
   StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   type Locale,
@@ -241,6 +242,9 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
   return key && t(key, { date: dayOf(wait.expires_at, locale) });
 }
 
+/** One width of labels for both lists, narrow enough to hold on a phone. */
+const DETAIL_COLUMNS = "grid-cols-[7rem_minmax(0,1fr)]";
+
 /**
  * What stands under an opened row: what it waits for and does next, what came
  * in, and one sentence on what happens now. `narrowOnly` holds what the row's
@@ -265,17 +269,21 @@ export function WaitDetails({
       ? `${target.repository} · ${target.branch}`
       : `${target.repository} #${target.pull_request_number}`;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-3 py-2">
+    <div className="flex min-w-0 flex-1 flex-col gap-3 ps-5 pb-2">
       <div className="flex min-w-0 flex-col gap-2">
         <KeyValueList
           variant="grid"
-          stack="sm"
+          className={DETAIL_COLUMNS}
           items={[
             {
               label: t("waits.detail.pullRequest"),
               value: target.url ? (
                 <Link href={target.url} target="_blank" rel="noreferrer">
                   {name}
+                  <ExternalLink
+                    aria-hidden="true"
+                    className="ms-1 inline size-3"
+                  />
                 </Link>
               ) : (
                 name
@@ -302,8 +310,7 @@ export function WaitDetails({
         />
         <KeyValueList
           variant="grid"
-          stack="sm"
-          className="[@container(width>640px)]:hidden"
+          className={cn(DETAIL_COLUMNS, "[@container(width>640px)]:hidden")}
           items={[
             {
               label: t("waits.detail.until"),
@@ -327,12 +334,12 @@ export function WaitDetails({
         ) : (
           <ol
             aria-label={t("waits.events.title")}
-            className="m-0 grid list-none grid-cols-[max-content_max-content_minmax(0,1fr)_max-content_max-content] gap-x-4 p-0 text-control"
+            className="m-0 grid list-none grid-cols-[max-content_max-content_minmax(0,max-content)_max-content_minmax(max-content,1fr)] gap-x-6 border-t p-0 text-control [@container(max-width:640px)]:block"
           >
             {wait.events.map((event) => (
               <li
                 key={event.id}
-                className="col-span-full grid grid-cols-subgrid items-baseline gap-y-1 border-b py-1.5 last:border-b-0 [@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-wrap"
+                className="col-span-full grid grid-cols-subgrid items-baseline border-b py-2 [@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-wrap [@container(max-width:640px)]:gap-x-2"
               >
                 <TableTime
                   value={event.received_at}
@@ -342,12 +349,12 @@ export function WaitDetails({
                 <span className="text-subtle-foreground">
                   {event.push_failure === null ? "GitHub" : "Werft"}
                 </span>
-                <span className="min-w-0 wrap-anywhere">
+                <span className="min-w-0 wrap-anywhere [@container(max-width:640px)]:basis-full">
                   <EventWhat event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
                 {event.state === "delivered" ? (
-                  <Link asChild>
+                  <Link asChild className="justify-self-end">
                     <RouterLink
                       to="/sessions/$id"
                       params={{ id: wait.session_id }}
