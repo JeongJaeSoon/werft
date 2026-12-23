@@ -16,6 +16,7 @@ import {
 import { repositoryBinding } from "../../catalog/bindings.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
 import {
+  AGENT_DELETED_REFUSAL,
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
@@ -2544,6 +2545,27 @@ describe("merging the pull request", () => {
       result: { verdict: "allow", merged: true, method: "squash" },
     });
     expect(h.dueAgain).toEqual([recorded.url]);
+  });
+
+  test("whatever writes a deleted agent's pull request says the agent was deleted, and the forge is not called", async () => {
+    const h = withPullRequest();
+    h.refuseGitHub("agent_deleted");
+    // One already opened is answered from its record.
+    const unopened = harness({ gateRefusal: "agent_deleted" });
+    const readBody = async () => ({ body: "hi" });
+    for (const write of [
+      () => unopened.service.open(actor, SESSION, PUSH, { readBody }),
+      () => h.service.update(actor, SESSION, PUSH, { readBody }),
+      () => h.service.comment(actor, SESSION, PUSH, { readBody }),
+      () => merge(h),
+    ]) {
+      await expect(write()).rejects.toMatchObject({
+        code: "GITHUB_REFUSED",
+        message: AGENT_DELETED_REFUSAL,
+        details: { reason_code: "agent_deleted" },
+      });
+    }
+    expect([...h.calls, ...unopened.calls]).toEqual([]);
   });
 
   test("a gate refusal (merge_off) ends it before the forge is called", async () => {

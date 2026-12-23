@@ -114,6 +114,8 @@ export const outputsKo = {
   "session.github.prError.target_refused": "이 브랜치로는 PR을 열 수 없습니다.",
   "session.github.prError.github_refused":
     "GitHub 설정이 PR 열기를 막았습니다.",
+  "session.github.prError.agent_deleted":
+    "에이전트가 삭제돼 PR을 열지 않았습니다.",
   "session.github.prError.no_forge": "GitHub에 연결할 수 없습니다.",
   "session.github.prError.forge_failed": "GitHub 호출이 실패했습니다.",
   "session.github.prError.lookup_failed":
@@ -275,6 +277,8 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "このブランチでは PR を作成できません。",
   "session.github.prError.github_refused":
     "GitHub の設定により PR の作成が拒否されました。",
+  "session.github.prError.agent_deleted":
+    "エージェントが削除されたため、PR は作成されませんでした。",
   "session.github.prError.no_forge": "GitHub に接続できません。",
   "session.github.prError.forge_failed": "GitHub の呼び出しに失敗しました。",
   "session.github.prError.lookup_failed":
@@ -438,6 +442,8 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "A PR cannot be opened from this branch.",
   "session.github.prError.github_refused":
     "The GitHub settings refused opening a PR.",
+  "session.github.prError.agent_deleted":
+    "The agent was deleted, so no PR was opened.",
   "session.github.prError.no_forge": "GitHub could not be reached.",
   "session.github.prError.forge_failed": "The GitHub call failed.",
   "session.github.prError.lookup_failed":

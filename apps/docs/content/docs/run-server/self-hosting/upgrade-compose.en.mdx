@@ -143,7 +143,7 @@ The `v0.6.16` migration `0676_workspace_permissions` added the table for roles, 
 
 - **Usage.** An agent's usage is for its responsible team, its admins and workspace admins. After the responsible team changes, the new team sees past usage too. Usage by person is for workspace admins only.
 - **Running turns.** A turn stops when the person or key that requested it could no longer send that input. This covers a revoked or expired API key, an ended session share, lost use of the agent and a disconnected Slack account.
-- **Deleted agents.** Their sessions are read-only, and work running in them stops.
+- **Deleted agents.** Their sessions can no longer be given work, and a running turn stops. Writing to GitHub from them is refused too. Their title and sharing can still change.
 - **Primary owner.** Assigned denials do not apply to them.
 
 Upgrade in this order.

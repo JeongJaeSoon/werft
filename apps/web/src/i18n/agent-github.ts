@@ -193,6 +193,7 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.review_off":
     "이 에이전트는 리뷰 승인이 꺼져 있습니다. 관리자가 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",
+  "agentGitHub.refusal.agent_deleted": "삭제된 에이전트",
   "agentGitHub.refusalNext.ambiguous_app":
     "설정 > 연결·도구 > 앱 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
   "agentGitHub.refusalNext.pinned_app_removed":
@@ -399,6 +400,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "Approving reviews is off for this agent. An admin can turn it on in the agent's GitHub settings.",
   "agentGitHub.refusal.not_own_pull_request":
     "A pull request this session did not open",
+  "agentGitHub.refusal.agent_deleted": "Agent deleted",
   "agentGitHub.refusalNext.ambiguous_app":
     "Choose the App that handles this repository under Settings > Connections & tools > App integrations > GitHub > Manage repositories",
   "agentGitHub.refusalNext.pinned_app_removed":
@@ -602,6 +604,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.review_off":
     "このエージェントはレビュー承認がオフです。管理者がエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",
+  "agentGitHub.refusal.agent_deleted": "削除されたエージェント",
   "agentGitHub.refusalNext.ambiguous_app":
     "設定 > 接続・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
   "agentGitHub.refusalNext.pinned_app_removed":

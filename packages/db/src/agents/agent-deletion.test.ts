@@ -6,7 +6,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresGitHubGateStore,
   createPostgresPendingRequests,
+  createPostgresPushRequests,
   createPostgresSessionControl,
   createPostgresSessionForks,
   createPostgresSessionReader,
@@ -16,7 +18,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
+import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   claimLaunch,
@@ -292,6 +294,27 @@ test("input left queued by a deletion that stopped nothing ends as the agent's d
   ]);
 });
 
+test.each(["slot_yielded", "worker_drained"])(
+  "a turn its worker then ends as %s stays the deletion's, and nothing carries it on",
+  async (reason) => {
+    const { sessionId, gateway, worker } = await running();
+    expect((await remove(admin)).outcome).toBe("archived");
+    await expect(
+      gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: "1",
+        finalize_key: randomUUID(),
+        final_source_sequence: 0,
+        terminal: { status: "interrupted", reason, result: null, usage: null },
+        checkpoint: checkpointOf(sessionId, 0),
+      }),
+    ).rejects.toThrow();
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "failed", reason: DELETED },
+    ]);
+  },
+);
+
 test("a session of a deleted agent is read as before", async () => {
   const { sessionId } = await running();
   expect((await remove(admin)).outcome).toBe("archived");
@@ -304,6 +327,19 @@ test("a session of a deleted agent is read as before", async () => {
     id: sessionId,
     agent: { archived: true },
   });
+});
+
+test("the GitHub gate and a push request read that the session's agent was deleted", async () => {
+  const { sessionId } = await running();
+  const read = async () => [
+    (await createPostgresGitHubGateStore(db).context(sessionId))?.agent
+      ?.deleted,
+    (await createPostgresPushRequests(db).findSession(workspaceId, sessionId))
+      ?.agentDeleted,
+  ];
+  expect(await read()).toEqual([false, false]);
+  expect((await remove(admin)).outcome).toBe("archived");
+  expect(await read()).toEqual([true, true]);
 });
 
 test("a deletion its caller has no right to stops nothing", async () => {

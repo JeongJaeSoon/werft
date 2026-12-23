@@ -24,6 +24,7 @@ import {
 } from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
 import {
+  AGENT_DELETED_REFUSAL,
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
@@ -201,7 +202,11 @@ export function createPullRequestService(
               },
             });
       const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
-      throw new SessionServiceError(code, message, undefined, {
+      const said =
+        fields.reason_code === "agent_deleted"
+          ? AGENT_DELETED_REFUSAL
+          : message;
+      throw new SessionServiceError(code, said, undefined, {
         ...details,
         refusal,
         ...(receiptId === null ? {} : { receipt_id: receiptId }),
@@ -712,9 +717,12 @@ export function createPullRequestService(
         });
       } catch (error) {
         if (error instanceof GitHubGateError) {
-          return stop("failed", "github_refused", {
-            reason_code: error.reasonCode,
-          });
+          const { reasonCode } = error;
+          return stop(
+            "failed",
+            reasonCode === "agent_deleted" ? reasonCode : "github_refused",
+            { reason_code: reasonCode },
+          );
         }
         if (error instanceof GitHubUnavailableError) {
           return stop("failed", "no_forge");
