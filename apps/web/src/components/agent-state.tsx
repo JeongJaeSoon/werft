@@ -117,7 +117,7 @@ const STATE_DOT = {
 } as const satisfies Record<AgentState, StatusDotStatus>;
 
 const STATE_TEXT = {
-  draft: "agents.status.draft",
+  draft: "agents.state.draft",
   active: "agents.status.on",
   awaitingBudget: "budgetZero.state",
   paused: "agents.status.paused",

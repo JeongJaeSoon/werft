@@ -27,6 +27,7 @@ import { PanelRight } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { agentsQuery } from "../api/queries.ts";
+import { agentTeamText } from "../components/agent-columns.tsx";
 import { RosterStateText, rosterState } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -107,7 +108,7 @@ function AgentConversation({
   // Kept here: the panel is mounted again between column and sheet.
   const [tab, setTab] = useState<DmPanelTab>("sessions");
   const stop = agent.emergency_stop;
-  const about = [aboutOf(agent), agent.managing_team_name].filter(Boolean);
+  const about = [aboutOf(agent), agentTeamText(t, agent)].filter(Boolean);
   const open = t("dm.panel.open");
   return (
     <PageFrame className={CHAT_FRAME}>

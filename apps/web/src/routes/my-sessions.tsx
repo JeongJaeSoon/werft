@@ -241,18 +241,18 @@ export function MySessionsScreen() {
               </div>
             )}
           </div>
-          <DetailPanel
-            label={t("roster.panel")}
-            closeLabel={t("roster.panelClose")}
-          >
-            {picked && read ? (
+          {picked && read ? (
+            <DetailPanel
+              label={t("roster.panel")}
+              closeLabel={t("roster.panelClose")}
+            >
               <SessionPanel
                 key={picked.id}
                 session={picked}
                 heading={heading}
               />
-            ) : null}
-          </DetailPanel>
+            </DetailPanel>
+          ) : null}
         </DetailLayout>
       </DetailPanelRoot>
     </Page>

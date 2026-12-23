@@ -48,8 +48,18 @@ export function AgentNow({ agent }: { readonly agent: AgentListItem }) {
   return agentNowText(t, agent) ?? <Dash />;
 }
 
+/**
+ * The managing team's name. The team that holds agents which had none is a
+ * row with an English name of its own: it reads as no team.
+ */
+export const agentTeamText = (t: Translate, agent: AgentListItem): string =>
+  agent.audience_limited === false
+    ? t("roster.noTeam")
+    : agent.managing_team_name;
+
+/** The model it runs, or the one its draft names before it is published. */
 export function AgentModel({ agent }: { readonly agent: AgentListItem }) {
-  const model = agent.summary?.release_model;
+  const model = agent.summary?.release_model ?? agent.summary?.draft_model;
   return model ? <Badge variant="mono">{model}</Badge> : <Dash />;
 }
 

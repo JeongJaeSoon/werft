@@ -43,7 +43,10 @@ import {
 } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
-import { AgentLastChange } from "../components/agent-columns.tsx";
+import {
+  AgentLastChange,
+  agentTeamText,
+} from "../components/agent-columns.tsx";
 import {
   listedAgentState,
   ROSTER_TEXT,
@@ -205,18 +208,18 @@ export function RosterScreen() {
                 />
               )}
             </div>
-            <DetailPanel
-              label={t("roster.panel")}
-              closeLabel={t("roster.panelClose")}
-            >
-              {picked ? (
+            {picked ? (
+              <DetailPanel
+                label={t("roster.panel")}
+                closeLabel={t("roster.panelClose")}
+              >
                 <AgentPanel
                   key={picked.id}
                   agent={picked}
                   manager={managed.has(picked.id)}
                 />
-              ) : null}
-            </DetailPanel>
+              </DetailPanel>
+            ) : null}
           </DetailLayout>
         </DetailPanelRoot>
       )}
@@ -410,7 +413,7 @@ function RosterRow({
         <RosterStateText state={state} />
       </TableCell>
       <TableCell variant="numeric">{activeSessions(agent)}</TableCell>
-      <TableCell>{agent.managing_team_name}</TableCell>
+      <TableCell>{agentTeamText(t, agent)}</TableCell>
     </TableRow>
   );
 }
@@ -507,7 +510,7 @@ function AgentPanel({
               dash
             ),
           },
-          { label: t("roster.team"), value: agent.managing_team_name },
+          { label: t("roster.team"), value: agentTeamText(t, agent) },
           {
             label: t("roster.release"),
             value: <AgentLastChange agent={agent} />,

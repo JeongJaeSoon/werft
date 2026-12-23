@@ -5,7 +5,6 @@ import { useSession, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
   Alert,
-  AlertActions,
   AlertDescription,
   Button,
   Link as TextLink,
@@ -148,12 +147,13 @@ export function BudgetZeroBanner({
   const reason = useBudgetZeroReason(agent);
   if (!agent || reason === null || agent.status === "archived") return null;
   return (
-    <Alert variant="amber" role="status" data-status="budget-zero">
-      <AlertDescription className="[overflow-wrap:anywhere]">
-        {reason}
-      </AlertDescription>
-      {sets && !here ? (
-        <AlertActions>
+    <Alert variant="amber" icon={null} role="status" data-status="budget-zero">
+      {/* The button ends the line; where the words keep no 240px it goes under them. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <AlertDescription className="min-w-0 flex-[1_1_240px]">
+          {reason}
+        </AlertDescription>
+        {sets && !here ? (
           <Button asChild variant="outline" size="sm">
             <Link
               to="/agents/$id"
@@ -164,8 +164,8 @@ export function BudgetZeroBanner({
               {t("budgetZero.set")}
             </Link>
           </Button>
-        </AlertActions>
-      ) : null}
+        ) : null}
+      </div>
     </Alert>
   );
 }

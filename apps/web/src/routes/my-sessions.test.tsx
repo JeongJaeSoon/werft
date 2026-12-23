@@ -198,6 +198,9 @@ describe("my sessions (/my-sessions)", () => {
     expect(
       await screen.findByText(/^아직 세션이 없습니다\. 에이전트에게/),
     ).toBeTruthy();
+    expect(document.querySelectorAll("[data-slot=detail-panel]")).toHaveLength(
+      0,
+    );
   });
 
   test("a picked row's details show beside the list and take the keyboard", async () => {

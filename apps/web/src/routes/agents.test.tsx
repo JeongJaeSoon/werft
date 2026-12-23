@@ -430,6 +430,7 @@ function costedAgents() {
       connection_id: null,
       release_label: null,
       release_model: null,
+      draft_model: "claude-opus-5-6",
       needs_input_count: 0,
       running_count: 0,
       engine: null,
@@ -525,14 +526,15 @@ describe("에이전트 목록", () => {
     expect(table.querySelector("tfoot")?.className).toContain(
       "max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)",
     );
-    // A draft knows no sessions, model or release: each a dash read as "없음".
-    // Its cost is 0, not withheld: the design's dash, read as the amount.
+    // A draft knows no sessions or release: each a dash read as "없음". Its
+    // model is the one it names. Its cost is 0, not withheld: the design's
+    // dash, read as the amount.
     expect(cellsOf("정산 도우미").slice(1)).toEqual([
       "—없음",
-      "초안",
+      "게시 전",
       "—없음",
       "고객지원 팀",
-      "—없음",
+      "claude-opus-5-6",
       "—없음",
       "—$0.00",
     ]);
@@ -575,7 +577,7 @@ describe("에이전트 목록", () => {
     expect(cells[7]?.dataset.keep).toBe("true");
   });
 
-  test("도구 줄은 검색 다음에 팀 고르기가 오고, 보이는 순서와 Tab 순서가 같다", async () => {
+  test("the agents list keeps search and team on the left", async () => {
     const { agents, costs } = costedAgents();
     const user = await setupUser();
     renderAt("/agents", {
@@ -592,20 +594,21 @@ describe("에이전트 목록", () => {
     search.focus();
     await user.tab();
     expect(document.activeElement === team).toBe(true);
-    // Phone: the group stacks top to bottom in that same order, the search
-    // across the width and the picker at the left; from `sm` the search is 240.
+    // One row from the left: search, team, then the tabs, which wrap under the
+    // search on a phone, where it takes the whole first row.
     const classes = (node: Element | null | undefined) =>
       node?.className.split(" ") ?? [];
-    const end = document.querySelector("[data-slot=list-toolbar-end]");
-    expect(classes(end)).toEqual(
-      expect.arrayContaining(["max-sm:flex-col", "max-sm:items-start"]),
-    );
-    expect(classes(end)).not.toContain("max-sm:flex-col-reverse");
+    const bar = document.querySelector("[data-slot=agents-toolbar]");
+    expect(classes(bar)).toEqual(["flex", "flex-wrap", "gap-2"]);
     const wrapper = search.parentElement;
+    const parts = [...(bar?.children ?? [])];
+    expect(parts[0] === wrapper).toBe(true);
+    expect(
+      parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
+    ).toBe(true);
     expect(classes(wrapper)).toEqual(
       expect.arrayContaining(["max-sm:w-full", "sm:w-60"]),
     );
-    expect(classes(wrapper)).not.toContain("sm:w-[260px]");
     // The picker keeps the design's 10px start and 28px end padding.
     expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
   });
@@ -722,7 +725,7 @@ describe("에이전트 목록", () => {
       expect(line("배포 지기")).toBe("켜짐·플랫폼 팀·진행 중 2 · 답변 대기 1"),
     );
     // Not on: no sessions to tell.
-    expect(line("정산 도우미")).toBe("초안·고객지원 팀");
+    expect(line("정산 도우미")).toBe("게시 전·고객지원 팀");
     // Only the name cell and the sum stay on a phone.
     expect(
       [...rowOf("배포 지기").querySelectorAll("td[data-keep]")].length,
@@ -828,10 +831,10 @@ describe("에이전트 목록", () => {
     expect(row.className).toContain("cursor-pointer");
     expect(row.className).toContain("relative");
     expect(link.className).toContain("after:inset-0");
-    expect(stateOf(link)?.textContent).toBe("초안");
+    expect(stateOf(link)?.textContent).toBe("게시 전");
   });
 
-  test("상태는 초안·켜짐·일시 정지·보관됨을 이름만으로 서로 다르게 보인다", async () => {
+  test("상태는 게시 전·켜짐·일시 정지·보관됨을 이름만으로 서로 다르게 보인다", async () => {
     const base = agentServer().detail().agent;
     const agent = (
       name: string,
@@ -868,7 +871,7 @@ describe("에이전트 목록", () => {
     // A row says a released agent that runs is "켜짐".
     await waitFor(() =>
       expect(states()).toEqual([
-        ["초안", "draft"],
+        ["게시 전", "draft"],
         ["켜짐", "active"],
         ["일시 정지", "paused"],
         ["보관됨", "archived"],
@@ -1174,9 +1177,9 @@ describe("에이전트 목록 탭과 검색", () => {
     const search = screen.getByRole("searchbox", {
       name: "이름으로 찾기",
     });
-    // Categories, then search: the toolbar's reading order.
+    // Search, then the tabs: the toolbar's reading order.
     expect(
-      all.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING,
+      search.compareDocumentPosition(all) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
     const user = await setupUser();
@@ -1777,9 +1780,30 @@ describe("Slack 조치 링크", () => {
     }));
   }
 
-  // The link in the row the agent's name opens, if any.
+  // The link in the row's state cell, if any: a phone, which has no such cell,
+  // gets it in the line under the name.
   const slackLinkOf = (name: string) =>
-    rowOf(name).querySelector<HTMLAnchorElement>("a[data-slot='slack-action']");
+    rowOf(name)
+      .querySelectorAll("td")[2]
+      ?.querySelector<HTMLAnchorElement>("a[data-slot='slack-action']") ?? null;
+
+  test("경고 표시는 이름 옆이 아니라 상태 칸에 있고, 폰에서는 이름 아래 줄의 상태 옆에 있다", async () => {
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: listed(), next_cursor: null }),
+    });
+    await screen.findByRole("link", { name: "에이전트 0" });
+    const marks = rowOf("에이전트 0").querySelectorAll(
+      "a[data-slot='slack-action']",
+    );
+    expect(marks).toHaveLength(2);
+    expect(marks[0]?.closest("[data-slot=table-summary]") === null).toBe(false);
+    expect(marks[1] === slackLinkOf("에이전트 0")).toBe(true);
+    for (const mark of marks)
+      expect(mark.previousElementSibling?.getAttribute("data-slot")).toBe(
+        "status-text",
+      );
+  });
 
   test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 탭으로 간다", async () => {
     const agents = listed();
@@ -1844,8 +1868,10 @@ describe("Slack 조치 링크", () => {
     });
     await screen.findByRole("link", { name: "에이전트 0" });
     const mark = slackLinkOf("에이전트 0") as HTMLAnchorElement;
-    // The row's name link comes first, then its mark.
+    // The row's name link comes first, then its mark; no CSS here, so the
+    // phone's own mark is a stop between them.
     screen.getByRole("link", { name: "에이전트 0" }).focus();
+    await user.tab();
     await user.tab();
     expect(document.activeElement === mark).toBe(true);
     await waitFor(() =>
@@ -2254,7 +2280,7 @@ describe("새 에이전트", () => {
     act(() => history.push("/agents"));
     const link = await screen.findByRole("link", { name: "결제 담당" });
     expect(stateOf(link)?.getAttribute("data-state")).toBe("draft");
-    expect(stateOf(link)?.textContent).toBe("초안");
+    expect(stateOf(link)?.textContent).toBe("게시 전");
   });
 
   test("초안을 다시 저장해도 다른 곳에서 넣은 규칙은 그대로 남는다", async () => {
@@ -5517,7 +5543,7 @@ describe("식별자와 상태 문구", () => {
     renderAt(DETAIL, { ...meOk, ...describedAs(agentServer(), DESCRIPTION) });
     const heading = await screen.findByRole("heading", { level: 1 });
     const head = heading.closest("[data-slot=page-header]") as HTMLElement;
-    expect(within(head).getByText("미게시")).toBeDefined();
+    expect(within(head).getByText("게시 전")).toBeDefined();
     expect(within(head).getByText(DESCRIPTION)).toBeDefined();
     expect(within(head).queryByText(/billing/)).toBeNull();
     const card = screen.getByRole("region", {
