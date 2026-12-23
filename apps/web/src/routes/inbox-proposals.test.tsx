@@ -315,6 +315,29 @@ test("the badge stops short while the proposals cannot be read", async () => {
   await waitFor(() => expect(badge()).toContain("1+"));
 });
 
+test("an API key does not read the proposals", async () => {
+  const key = me();
+  const { api } = renderAt("/inbox", {
+    ...routes(() => []),
+    "GET /v1/auth/me": () =>
+      json(200, {
+        ...key,
+        principal: {
+          kind: "api_key",
+          id: key.principal.id,
+          owner_id: key.principal.id,
+          workspace_id: key.principal.workspace_id,
+          scopes: key.scopes,
+        },
+        user: null,
+        permissions: [],
+      }),
+  });
+  const asked = () => api.calls.map((call) => call.path);
+  await waitFor(() => expect(asked()).toContain("/v1/pending-requests"));
+  expect(asked()).not.toContain("/v1/task-proposals");
+});
+
 test("a reader without sessions:read asks for no proposals", async () => {
   const { api } = renderAt("/inbox", {
     ...routes(() => []),
