@@ -1,0 +1,180 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { WorkerGateway } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { sessions } from "../schema.ts";
+import { commitCheckpoint } from "../testing/checkpoints.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { launchSession } from "../testing/launches.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+
+const CATALOG = testSessionCatalog({
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const STAMP = { nonce: "n", revision: 0, manifestSha256: "a".repeat(64) };
+
+let client: PGlite;
+let db: Database;
+let gateway: WorkerGateway;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  gateway = testWorkerGateway(db, CATALOG);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const claimed = () =>
+  claimedSession(db, gateway, { ownerId: crypto.randomUUID() });
+
+async function commit(worker: Awaited<ReturnType<typeof claimed>>) {
+  const { kind: _kind, ...fence } = worker.principal as Extract<
+    typeof worker.principal,
+    { kind: "session" }
+  >;
+  const committed = await commitCheckpoint(db, {
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `s3://bucket/${worker.sessionId}/0.json`,
+      manifest_sha256: "a".repeat(64),
+    },
+    fence,
+    now: new Date(),
+    sessionId: worker.sessionId,
+    turnId: null,
+  });
+  expect(committed.outcome).toBe("committed");
+}
+
+async function row(id: string) {
+  const [found] = await db.select().from(sessions).where(eq(sessions.id, id));
+  if (!found) throw new Error("session vanished");
+  return found;
+}
+
+async function stamped(
+  id: string,
+  also: Partial<typeof sessions.$inferInsert> = {},
+) {
+  await db
+    .update(sessions)
+    .set({ workspaceStamp: STAMP, ...also })
+    .where(eq(sessions.id, id));
+}
+
+describe("a workspace stamp is cleared", () => {
+  test("by the next claim, which is the one it was good for", async () => {
+    const worker = await claimed();
+    const { sessionId } = worker;
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+    // As after a worker that left cleanly, with a new input waiting.
+    await stamped(sessionId, { admissionState: "active", status: "idle" });
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ownerId: (await row(sessionId)).ownerId as string },
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message: "next",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    expect(appended.outcome).toBe("accepted");
+    expect((await row(sessionId)).workspaceStamp).toEqual(STAMP);
+    const next = await launchSession(db, { sessionId });
+
+    await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: next.executionId,
+        execution_generation: next.generation,
+        credential: { kind: "launch_nonce", nonce: next.nonce },
+      },
+    );
+
+    expect((await row(sessionId)).workspaceStamp).toBeNull();
+  });
+
+  test("by a checkpoint that moves the pointer on", async () => {
+    const worker = await claimed();
+    await stamped(worker.sessionId);
+
+    await commit(worker);
+
+    expect((await row(worker.sessionId)).workspaceStamp).toBeNull();
+  });
+
+  test("when the volume is removed, and kept when its removal fails", async () => {
+    const { sessionId } = await claimed();
+    const store = createPostgresSchedulerStore(db, {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      connectForLock: async () => {
+        throw new Error("not used");
+      },
+    });
+    const finish = async (outcome: "removed" | "retained") => {
+      await stamped(sessionId, { workspaceReclaimId: "claim" });
+      await store.finishWorkspaceReclaim({
+        sessionId,
+        claimId: "claim",
+        outcome,
+      });
+      return (await row(sessionId)).workspaceStamp;
+    };
+
+    expect(await finish("retained")).toEqual(STAMP);
+    expect(await finish("removed")).toBeNull();
+  });
+
+  test("by a recovery decision, whichever it is", async () => {
+    const { sessionId } = await claimed();
+    await stamped(sessionId, {
+      admissionState: "stopped",
+      status: "stopped",
+      executionId: null,
+      podId: null,
+    });
+    const held = await row(sessionId);
+
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
+      {
+        principal: { ownerId: held.ownerId as string },
+        sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: held.revision,
+          reason: "the volume is not to be trusted",
+        },
+        now: new Date(),
+      },
+    );
+
+    expect(decided.outcome).toBe("accepted");
+    expect((await row(sessionId)).workspaceStamp).toBeNull();
+  });
+});

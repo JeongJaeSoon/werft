@@ -710,6 +710,7 @@ export async function advanceCheckpointPointer(
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
         workspaceRestoreRevision: null,
+        workspaceStamp: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -2093,6 +2094,8 @@ export function createPostgresWorkerUnitOfWork(
             executionId: launch.executionId,
             podId: launch.executionId,
             restoreAttemptId: input.attemptId,
+            // Good for one claim: this worker writes to the volume from here.
+            workspaceStamp: null,
             updatedAt: input.now,
           })
           .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))

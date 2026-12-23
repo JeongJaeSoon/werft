@@ -1332,7 +1332,9 @@ export function createPostgresSchedulerStore(
           workspaceReclaimClaimedAt: null,
           workspaceReclaimId: null,
           workspaceReclaimWorkspaceId: null,
-          ...(outcome === "removed" ? { workspaceReclaimedAt: DB_NOW } : {}),
+          ...(outcome === "removed"
+            ? { workspaceReclaimedAt: DB_NOW, workspaceStamp: null }
+            : {}),
         })
         .where(
           and(

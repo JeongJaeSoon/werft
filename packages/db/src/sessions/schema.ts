@@ -211,6 +211,14 @@ export const sessions = pgTable(
     workspaceReclaimedAt: timestamp("workspace_reclaimed_at", {
       withTimezone: true,
     }),
+    // Set by a worker on its way out: its workspace volume, which holds
+    // `nonce`, is what `revision` restores. Good for one claim, and cleared by
+    // whatever moves the pointer, removes the volume or ends the session.
+    workspaceStamp: jsonb("workspace_stamp").$type<{
+      nonce: string;
+      revision: number;
+      manifestSha256: string;
+    }>(),
     // A closed session's workspace is kept until then; reclaim reads only
     // this. Set when a task's rules close it undecided from recovery_required,
     // the one close that sets it, which is how the Slack closing line tells
