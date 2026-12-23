@@ -92,7 +92,14 @@ export type StandingWarmLaunch = StoredWarmLaunch & {
 export type GiveWarmInput = Omit<
   ReserveLaunchInput,
   "launchPlan" | "runtime" | "slotLimit"
-> & { launchPlan: { installed: InstalledIsolation } };
+> & {
+  launchPlan: { installed: InstalledIsolation };
+  /**
+   * Also to a session that could go on from its own volume as that is, and
+   * then restores its checkpoint instead, without what that leaves out.
+   */
+  leaveVolume?: boolean;
+};
 
 /** The scheduler store's part that keeps warm launches. */
 export interface WarmLaunchStore {

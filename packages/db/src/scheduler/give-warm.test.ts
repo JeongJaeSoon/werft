@@ -8,7 +8,10 @@ import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
+  attempts,
+  checkpoints,
   executions,
+  installationConfig,
   launchPlans,
   sessions,
   unassignedSessions,
@@ -257,6 +260,89 @@ describe("which session may take one: its files must not be on its volume alone"
 
     expect(await give(sessionId)).toBeNull();
     expect(await reserveFor(sessionId)).toMatchObject({ generation: 2 });
+  });
+
+  describe("one whose own volume can be gone on from as it is", () => {
+    async function sessionWithSealedVolume(image = SPEC.image) {
+      const sessionId = await sessionBackInLine(0);
+      const manifestSha256 = "a".repeat(64);
+      const [execution] = await db
+        .select()
+        .from(executions)
+        .where(eq(executions.sessionId, sessionId));
+      const attemptId = crypto.randomUUID();
+      await db.insert(attempts).values({
+        authRevision: 0,
+        executionGeneration: 1,
+        executionId: execution?.id as string,
+        id: attemptId,
+        leaseEpoch: 1,
+        leaseExpiresAt: WARMED_AT,
+        sessionId,
+        startedAt: WARMED_AT,
+        state: "exited",
+      });
+      await db.insert(checkpoints).values({
+        manifestRef: `manifests/${sessionId}/0`,
+        manifestSha256,
+        revision: 0,
+        sessionId,
+      });
+      await db
+        .update(sessions)
+        .set({
+          workspaceStamp: {
+            attemptId,
+            fingerprint: "f",
+            image,
+            manifestSha256,
+            nonce: "n",
+            revision: 0,
+            sessionRevision: 0,
+          },
+        })
+        .where(eq(sessions.id, sessionId));
+      return sessionId;
+    }
+
+    test("takes none unless told to leave its volume", async () => {
+      await warmUp();
+      const sessionId = await sessionWithSealedVolume();
+
+      expect(await give(sessionId)).toBeNull();
+      expect(await give(sessionId, { leaveVolume: true })).toMatchObject({
+        generation: 2,
+        warm: true,
+      });
+    });
+
+    test("takes one where its worker would not go on from it: another image, a session stopped since, or reuse switched off", async () => {
+      await warmUp();
+      await warmUp();
+      await warmUp();
+      expect(
+        await give(await sessionWithSealedVolume("sha256:older")),
+      ).not.toBeNull();
+
+      const stopped = await sessionWithSealedVolume();
+      await db
+        .update(sessions)
+        .set({ revision: 1 })
+        .where(eq(sessions.id, stopped));
+      expect(await give(stopped)).not.toBeNull();
+
+      const sessionId = await sessionWithSealedVolume();
+      await db
+        .insert(installationConfig)
+        .values({ key: "workspace_reuse", value: false });
+      expect(await give(sessionId)).not.toBeNull();
+    });
+
+    test("told to leave it, a session with no checkpoint still takes none", async () => {
+      await warmUp();
+      const sessionId = await sessionBackInLine(null);
+      expect(await give(sessionId, { leaveVolume: true })).toBeNull();
+    });
   });
 });
 

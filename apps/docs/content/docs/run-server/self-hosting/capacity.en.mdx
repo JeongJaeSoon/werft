@@ -94,6 +94,7 @@ A new session waits for its worker Pod to start. With warm seats (`warm_seats`) 
 - Warm seats are counted apart from slots. With 20 slots and 2 warm seats, up to 22 worker Pods run. A warm Pod requests the same memory and CPU as any other worker Pod, so it takes that much more room on your nodes.
 - A new session takes a warm seat even when every slot is taken. From then on its Pod counts as a slot.
 - Only a session that never started, or one with a checkpoint, takes one. A session whose files are only on its own volume, one that uses Docker, or one whose image or isolation level differs from the warm Pod's starts in a new Pod as before.
+- A session that can go on from the work folder it left starts on its own volume in a free slot. It takes a warm seat only when every slot is taken and no other session in line can take the seat. It is then restored from its checkpoint, without the files `.gitignore` leaves out, and the agent is told so.
 - When the nodes run out of room, warm Pods go first and leave their room to sessions' Pods.
 - A new warm Pod starts only while a slot is free. A warm Pod that got no session is replaced with a new one every 10 minutes. One that failed to start or died is started again after 10 minutes.
 - A warm Pod's workspace goes with the Pod. If a new session in a warm seat dies suddenly before its first save, the files it had until then are lost. In an ordinary seat they stay on the session's volume. After the first save it carries on from its checkpoint.

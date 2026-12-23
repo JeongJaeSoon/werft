@@ -171,8 +171,8 @@ export async function reusableStamp(
     restore: CheckpointRef | null;
     image: string | null;
     asked: boolean;
-    /** The attempt this claim has just opened. */
-    attemptId: string;
+    /** The attempt this claim has just opened; none is before a claim. */
+    attemptId?: string;
   },
 ): Promise<WorkerBinding["workspaceReuse"]> {
   const stamp = session.workspaceStamp;
@@ -192,7 +192,12 @@ export async function reusableStamp(
     .select({ id: attempts.id })
     .from(attempts)
     .where(
-      and(eq(attempts.sessionId, session.id), ne(attempts.id, input.attemptId)),
+      and(
+        eq(attempts.sessionId, session.id),
+        input.attemptId === undefined
+          ? undefined
+          : ne(attempts.id, input.attemptId),
+      ),
     )
     .orderBy(desc(attempts.leaseEpoch))
     .limit(1);

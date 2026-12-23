@@ -26,6 +26,7 @@ import {
   sessions,
   turns,
   unassignedSessions,
+  workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
@@ -399,6 +400,35 @@ describe("keeping workers up", () => {
     expect(summary.warmStarted).toEqual([]);
     expect(summary.warmRetired).toEqual([]);
     expect(backend.warm()).toHaveLength(1);
+  });
+
+  test("starts none on an image no session launches on: one that does not resolve, or one its worker contradicted", async () => {
+    const imageRuntime = {
+      engine: "claude",
+      sdkVersion: "0.3.1",
+      cliVersion: "2.1.1",
+      profileDigestScheme: 1,
+    };
+    const resolveImage = backend.resolveImage.bind(backend);
+    backend.resolveImage = async () => {
+      throw new Error("the registry is away");
+    };
+    expect((await warmPass(1, { imageRuntime })).warmStarted).toEqual([]);
+
+    backend.resolveImage = resolveImage;
+    await db.insert(workerImageRefusals).values({
+      assumedCliVersion: imageRuntime.cliVersion,
+      assumedEngine: imageRuntime.engine,
+      assumedProfileScheme: imageRuntime.profileDigestScheme,
+      assumedSdkVersion: imageRuntime.sdkVersion,
+      claimed: {},
+      executionId: "exec-refused",
+      image: "sha256:worker:test",
+    });
+    expect((await warmPass(1, { imageRuntime })).warmStarted).toEqual([]);
+
+    await db.delete(workerImageRefusals);
+    expect((await warmPass(1, { imageRuntime })).warmStarted).toHaveLength(1);
   });
 
   const changes: Record<string, Partial<SchedulerOptions>> = {

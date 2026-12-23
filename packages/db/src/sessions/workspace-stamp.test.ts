@@ -198,6 +198,17 @@ describe("a workspace stamp is sealed", () => {
     expect(nonce !== null).toBe(seals);
   });
 
+  test("not by a worker started ahead of the session, whose volume goes with its Pod", async () => {
+    const worker = await claimed();
+    await commit(worker);
+    await db
+      .update(schema.workerLaunches)
+      .set({ warm: true })
+      .where(eq(schema.workerLaunches.executionId, worker.executionId));
+
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
+  });
+
   test("not for a session launched with Docker", async () => {
     const worker = await claimed();
     await commit(worker);

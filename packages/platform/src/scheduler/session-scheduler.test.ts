@@ -10180,6 +10180,10 @@ describe("turns that hold a slot while they wait on a person", () => {
     };
 
     expect((await h.run()).parksHastened).toEqual([]);
+    // Nor with a warm seat up that it does not take.
+    h.store.warm = 1;
+    h.store.giveWarm = async () => null;
+    expect((await h.run()).parksHastened).toEqual([]);
     // Once that time has passed it is counted as anyone is.
     h.store.inspectDemand = inspect;
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
@@ -10823,6 +10827,86 @@ describe("idle workers whose session left background work running", () => {
       h.store.giveWarm = async () => null;
 
       expect((await h.run()).seatHandoversAsked).toEqual([ref]);
+    });
+
+    /** Each of `sessionIds` would go on from its own volume as that is. */
+    function keepVolumes(h: ReturnType<typeof harness>, sessionIds: string[]) {
+      const give = h.store.giveWarm.bind(h.store);
+      h.store.giveWarm = async (input) =>
+        sessionIds.includes(input.sessionId) && !input.leaveVolume
+          ? null
+          : give(input);
+    }
+
+    test("a session that would go on from its own volume takes a free slot, and with none a warm seat only once nobody behind it takes it", async () => {
+      const free = harness(1, IDLE);
+      const [keeps] = free.store.addUnassigned(1) as [string];
+      keepVolumes(free, [keeps]);
+      free.store.warm = 1;
+      const own = await free.run();
+      expect(launchedSessions(free, own.launched)).toEqual([keeps]);
+      expect(own.warmGiven).toEqual([]);
+
+      for (const warm of [1, 2]) {
+        const full = harness(1, IDLE);
+        backgroundWorker(full, "bg", MINUTE);
+        const [ahead, behind] = full.store.addUnassigned(2) as [string, string];
+        keepVolumes(full, [ahead]);
+        full.store.warm = warm;
+        const summary = await full.run();
+        expect(launchedSessions(full, summary.warmGiven)).toEqual(
+          [behind, ahead].slice(0, warm),
+        );
+        expect(summary.launched).toEqual([]);
+      }
+    });
+
+    test("no idle worker is stopped for a session that left its volume for a warm seat", async () => {
+      const setUp = (warm: number, waiting = 1) => {
+        const h = harness(1);
+        const row = h.store.seedActive({
+          claimed: true,
+          executionId: "idle-a",
+          image: "sha256:worker:test",
+          observedState: "running",
+        });
+        h.backend.containers.set("idle-a#1", {
+          exited: false,
+          generation: 1,
+          operationId: row.operationId ?? "op",
+          sessionId: row.sessionId,
+        });
+        h.store.idleSince.set(row.sessionId, 1_000);
+        const line = h.store.addUnassigned(waiting);
+        keepVolumes(h, line);
+        h.store.warm = warm;
+        return { h, line };
+      };
+      expect((await setUp(1).h.run()).idleWorkersStopped).toEqual([]);
+      expect((await setUp(0).h.run()).idleWorkersStopped).toHaveLength(1);
+
+      // The one given it was not counted, as it just gave its slot back for
+      // room: the one ahead of it, which takes no warm seat, still is.
+      const { h, line } = setUp(1, 2);
+      const [unfit, returned] = line;
+      const give = h.store.giveWarm.bind(h.store);
+      h.store.giveWarm = async (input) =>
+        input.sessionId === unfit ? null : give(input);
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          waiting: demand.waiting.map((session) =>
+            session.sessionId === returned
+              ? { ...session, returnedForRoom: true }
+              : session,
+          ),
+        };
+      };
+      const summary = await h.run();
+      expect(launchedSessions(h, summary.warmGiven)).toEqual([returned]);
+      expect(summary.idleWorkersStopped).toHaveLength(1);
     });
 
     test("warm seats are a person's beside a handover's slot, after the seats the line's yields keep", async () => {

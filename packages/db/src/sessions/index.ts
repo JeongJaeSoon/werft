@@ -11,6 +11,7 @@ export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
+export { reusableStamp } from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
@@ -357,6 +358,7 @@ export {
 } from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
+  restoreRef,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
 export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

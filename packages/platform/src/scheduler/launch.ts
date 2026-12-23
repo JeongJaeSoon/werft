@@ -40,7 +40,7 @@ import type {
   ReplaceReason,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
-import { warmSeats } from "./ports/warm-launch-store.ts";
+import { type GiveWarmInput, warmSeats } from "./ports/warm-launch-store.ts";
 import { keepWarmSeats, markGiven } from "./warm-pass.ts";
 import {
   imageIdentity,
@@ -935,10 +935,22 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       summary.orphansStopping.length,
   );
   // Workers up with no session, given in line order beside the slots: with
-  // none free too. The first page of the line holds everyone a warm seat goes
-  // to, so the line is never read on for them.
+  // none free too.
   let warm = warmSeats(demand.warm);
   const warmUnfit = new Set<string>();
+  const giveWarmTo = async (reservation: GiveWarmInput): Promise<boolean> => {
+    const given = await store.giveWarm(reservation);
+    if (given === null) return false;
+    warm -= 1;
+    free = Math.max(0, free - 1);
+    summary.warmGiven.push(refOf(given));
+    logger.info("Session given a worker started ahead", {
+      ...fieldsOf(refOf(given)),
+      session_id: reservation.sessionId,
+    });
+    ctx.starts.send(markGiven(ctx, given));
+    return true;
+  };
   // Once every slot is taken the line is read on only to count the sessions
   // that would launch in a slot an idle worker or a turn waiting on a person
   // gave back, as many as all of them together could give.
@@ -1001,7 +1013,10 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
         yield launch;
       }
       if (launches.length === page.waiting.length && !page.truncated) return;
-      limit = free > 0 ? free : await stillToCount();
+      if (free > 0) limit = free;
+      // Read to its end for a warm seat: whom it goes to may stand behind
+      // sessions that take none.
+      else limit = warm > 0 ? options.slotLimit : await stillToCount();
       if (limit <= 0) return;
       lock.throwIfAborted();
       page = await store.inspectDemand({ limit, excluding: seen, longWork });
@@ -1014,6 +1029,8 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
   // Reserved one at a time in line order; each start then goes out while the
   // next is reserved, beside any of step 1's still out (`PassStarts`).
   const starts: { ref: ExecutionRef; started: Promise<Started> }[] = [];
+  /** Those no slot was free for, and no warm seat as they would go on. */
+  const passedOver: GiveWarmInput[] = [];
   let cut = false;
   let settled: PromiseSettledResult<Started>[] = [];
   try {
@@ -1062,23 +1079,13 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       };
       lock.throwIfAborted();
       if (warm > 0) {
-        const given = await store.giveWarm(reservation);
-        if (given !== null) {
-          warm -= 1;
-          free = Math.max(0, free - 1);
-          summary.warmGiven.push(refOf(given));
-          logger.info("Session given a worker started ahead", {
-            ...fieldsOf(refOf(given)),
-            session_id: sessionId,
-          });
-          ctx.starts.send(markGiven(ctx, given));
-          continue;
-        }
+        if (await giveWarmTo(reservation)) continue;
         warmUnfit.add(sessionId);
         lock.throwIfAborted();
       }
       if (free <= 0) {
         if (!returnedForRoom.has(sessionId)) blocked += 1;
+        passedOver.push(reservation);
         continue;
       }
       const stored = await store.reserveLaunch({
@@ -1099,6 +1106,14 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       const started = startOf(ctx, stored, launch);
       ctx.starts.send(started);
       starts.push({ ref: refOf(stored), started });
+    }
+    // Nobody else in line takes what is left: rather than wait for a slot, a
+    // session that would go on from its own volume leaves it.
+    for (const reservation of passedOver) {
+      if (warm <= 0 || ctx.starts.stopped) break;
+      lock.throwIfAborted();
+      if (!(await giveWarmTo({ ...reservation, leaveVolume: true }))) continue;
+      if (!returnedForRoom.has(reservation.sessionId)) blocked -= 1;
     }
   } finally {
     // However the loop ended, every start out answers before the pass goes

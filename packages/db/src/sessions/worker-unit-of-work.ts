@@ -522,9 +522,10 @@ async function probeFinalize(
  * checkpoint the context verdict was judged against — not the newest row,
  * which a blocker or a start_fresh decision may have left untrusted.
  */
-async function restoreRef(
+export async function restoreRef(
   tx: Database,
-  session: SessionRow,
+  session: Parameters<typeof hasRestorePoint>[0] &
+    Parameters<typeof readCheckpointPointer>[1],
 ): Promise<CheckpointRef | null> {
   if (!hasRestorePoint(session)) return null;
   const pointer = await readCheckpointPointer(tx, session);

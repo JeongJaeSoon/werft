@@ -26,6 +26,8 @@ import {
   launchRuntimeColumns,
   lockLaunchReservations,
   recordEvent,
+  restoreRef,
+  reusableStamp,
   type WorkerSources,
 } from "../sessions/index.ts";
 import { announceLowered } from "./isolation-lowered.ts";
@@ -48,25 +50,38 @@ export const RESERVE_FACTS = {
 };
 
 /** What a launch for the session starts from, read under the session's lock. */
-type Launchable = Parameters<typeof hasRestorePoint>[0] & {
-  generation: number;
-  launchedBefore: boolean;
-  partition: string;
-  plan: OpenPlan | undefined;
-};
+type Launchable = Parameters<typeof restoreRef>[1] &
+  Parameters<typeof reusableStamp>[1] & {
+    generation: number;
+    launchedBefore: boolean;
+    partition: string;
+    plan: OpenPlan | undefined;
+  };
 
 /**
- * Whether a session may take a warm worker, which starts on an empty volume
- * of its own and not the session's: only one whose files are in a checkpoint,
- * or that never had any. Any condition on which session takes one goes here.
+ * The plan of a session that may take a warm worker, which starts on an empty
+ * volume of its own and not the session's: only one whose files are in a
+ * checkpoint, or that never had any, and that would not go on from its own
+ * volume as that is. Any condition on which session takes one goes here.
  */
-function takesWarm(
+async function warmPlanOf(
+  tx: Database,
   session: Launchable,
-): session is Launchable & { plan: OpenPlan } {
-  return (
-    session.plan?.docker === false &&
-    (!session.launchedBefore || hasRestorePoint(session))
-  );
+  input: GiveWarmInput,
+): Promise<OpenPlan | null> {
+  const { plan } = session;
+  if (plan?.docker !== false) return null;
+  if (!session.launchedBefore) return plan;
+  if (!hasRestorePoint(session)) return null;
+  if (input.leaveVolume === true || session.workspaceStamp === null) {
+    return plan;
+  }
+  const reuses = await reusableStamp(tx, session, {
+    asked: true,
+    image: input.image,
+    restore: await restoreRef(tx, session),
+  });
+  return reuses === undefined ? plan : null;
 }
 
 /** Reserves launches for sessions: a new one, or a warm one already up. */
@@ -92,9 +107,13 @@ export function reservationStore(
     const [session] = await tx
       .select({
         ...RESERVE_FACTS,
+        id: sessions.id,
         partition: sessions.partition,
         executionGeneration: sessions.executionGeneration,
+        revision: sessions.revision,
+        workspaceStamp: sessions.workspaceStamp,
         checkpointRevision: sessions.checkpointRevision,
+        checkpointCommittedAt: sessions.checkpointCommittedAt,
         checkpointPendingReason: sessions.checkpointPendingReason,
         contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
       })
@@ -270,8 +289,9 @@ export function reservationStore(
         // a reservation from counting the slots while this one takes its own.
         await lockLaunchReservations(tx);
         return reserveFor(tx, input, budget, async (session) => {
-          if (!takesWarm(session)) return null;
-          const { generation, plan } = session;
+          const plan = await warmPlanOf(tx, session, input);
+          if (plan === null) return null;
+          const { generation } = session;
           const resources = parseExecutionResources(input.resources);
           const runtime = launchRuntimeColumns(input.imageRuntime);
           const same = (Object.keys(runtime) as (keyof typeof runtime)[]).map(
