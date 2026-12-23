@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { WorkerCapabilities } from "@werft-ai/contracts";
 import type { EgressPurpose } from "./ports/worker-unit-of-work.ts";
 
 // Prefixes say which route a token is for when one turns up in a log or an
@@ -17,6 +18,12 @@ export function generateEgressToken(purpose: EgressPurpose): string {
 
 // Not an EgressPurpose: the token is a lookup key the proxy reports a
 // refusal with, and no route authorizes it.
-export function generateEgressReportToken(): string {
-  return `wed_${randomBytes(32).toString("base64url")}`;
+// Issued only to a worker that binds it to its own address before its engine
+// starts; any other runs without the allowed addresses.
+export function issueEgressReportToken(
+  capabilities: WorkerCapabilities | undefined,
+): string | undefined {
+  return capabilities?.egress_start_bind === true
+    ? `wed_${randomBytes(32).toString("base64url")}`
+    : undefined;
 }

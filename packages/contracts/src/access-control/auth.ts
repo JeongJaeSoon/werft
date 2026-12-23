@@ -26,6 +26,8 @@ import {
   displayNameSchema,
   emailSchema,
   inviteTokenSchema,
+  isPlainDisplayName,
+  photoUrlSchema,
   workspaceNameInputSchema,
   workspaceSchema,
   workspaceSlugSchema,
@@ -275,6 +277,7 @@ export const authMeResponseSchema = z
         id: userIdSchema,
         email: emailSchema,
         display_name: displayNameSchema,
+        photo_url: photoUrlSchema,
         /** Null until the person picks one; the console then sets it. */
         locale: userLocaleSchema.nullable(),
         /**
@@ -315,6 +318,13 @@ export const authMeResponseSchema = z
       .object({ share_scope: newSessionShareScopeSchema })
       .strict()
       .exactOptional(),
+    /**
+     * Why the person's linked Slack account could not be checked, while the
+     * workspace's guest setting applies to them for it: `unconfirmed` for now,
+     * `unreadable` when Slack refuses the installed apps' tokens. Absent
+     * otherwise.
+     */
+    slack_account: z.enum(["unconfirmed", "unreadable"]).exactOptional(),
   })
   .strict()
   .superRefine((response, ctx) => {
@@ -377,10 +387,17 @@ export const authMeResponseSchema = z
     }
   });
 
-/** A cookie session's own settings. */
+/** A cookie session's own settings; a field left out stays as it is. */
 export const updateAuthMeRequestSchema = z
-  .object({ locale: userLocaleSchema })
-  .strict();
+  .object({
+    locale: userLocaleSchema.optional(),
+    display_name: displayNameInputSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (body) => body.locale !== undefined || body.display_name !== undefined,
+    { message: "name at least one of locale and display_name" },
+  );
 
 /**
  * Redeeming an invite. It never touches an existing account's password: a known
@@ -397,6 +414,10 @@ export const acceptInviteRequestSchema = z
       .string()
       .trim()
       .max(DISPLAY_NAME_MAX)
+      .refine(
+        (name) => name === "" || isPlainDisplayName(name),
+        "must be visible text on one line",
+      )
       .transform((name) => name || undefined)
       .optional(),
   })

@@ -16,6 +16,7 @@ import type {
   InviteStore,
   MemberRecord,
 } from "./ports/identity-store.ts";
+import { photoUrlOf } from "./ports/profile-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
   EMERGENCY_ADMIN,
@@ -195,6 +196,7 @@ export function createInviteService(deps: {
         items: page.items.map((row) => ({
           ...memberView(row),
           primary_owner: row.primaryOwner,
+          ...photoUrlOf(row.userId, row.photoVersion),
           actions: memberActions(viewer, row),
           administered_agents: row.administeredAgents,
           last_active_at: row.lastActiveAt?.toISOString() ?? null,

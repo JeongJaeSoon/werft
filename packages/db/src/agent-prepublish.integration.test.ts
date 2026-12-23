@@ -418,7 +418,12 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   // The reader does not judge shares; the policy asks visibleTo first.
   async function sessionPaths(w: World, caller: Caller, sessionId: string) {
-    const viewer = { userId: idOf(caller), apiKeyId: null, keyAgentId: null };
+    const viewer = {
+      userId: idOf(caller),
+      apiKeyId: null,
+      keyAgentId: null,
+      agentIds: [],
+    };
     const visible = await createPostgresSessionShareStore(db).visibleTo(
       w.ws,
       sessionId,
@@ -657,6 +662,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         userId: idOf(who),
         apiKeyId: null,
         keyAgentId: null,
+        agentIds: [],
       });
     expect(await visibleTo(w.owner)).toBe(true);
     expect(await visibleTo(w.lead)).toBe(false);

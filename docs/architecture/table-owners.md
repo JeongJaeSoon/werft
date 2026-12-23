@@ -38,6 +38,7 @@
 | `password_resets` | `access-control` | Musterrolle |
 | `session_share_targets` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
+| `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |
 | `web_sessions` | `access-control` | Musterrolle |
@@ -238,7 +239,7 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
-| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다 |
+| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |

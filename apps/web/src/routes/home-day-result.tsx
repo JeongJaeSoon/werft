@@ -103,7 +103,8 @@ function DayResult({
         <Text variant="meta">
           {t("home.day.description", {
             since: formatTimestamp(result.ended_at, locale),
-          })}
+          })}{" "}
+          {t("slack.judgments.visibleOnly")}
         </Text>
         <dl className="m-0 grid grid-cols-3 gap-4">
           {counts.map(([key, value]) => (

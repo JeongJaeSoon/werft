@@ -1,9 +1,9 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps, JSX } from "react";
+import { type ComponentProps, type JSX, useState } from "react";
 
 import { cn } from "../foundations/cn.ts";
 
-/** Initials on a fill, no image. */
+/** Initials on a fill, under the photo when there is one. */
 export const avatarVariants = cva(
   "inline-grid flex-none select-none place-items-center font-medium tracking-[-0.02em]",
   {
@@ -44,6 +44,8 @@ export type AvatarProps = Omit<ComponentProps<"span">, "children"> &
      * it, so the visible name is not read twice.
      */
     readonly label?: string | undefined;
+    /** A photo's address. The initials show until it loads, or when it fails. */
+    readonly photo?: string | undefined;
   };
 
 export function Avatar({
@@ -53,13 +55,20 @@ export function Avatar({
   tone,
   initials,
   label,
+  photo,
   ...props
 }: AvatarProps): JSX.Element {
   const named = label !== undefined && label !== "";
+  // The address that failed, not a flag: the next photo gets its own try.
+  const [failed, setFailed] = useState<string>();
   return (
     <span
       data-slot="avatar"
-      className={cn(avatarVariants({ size, shape, tone }), className)}
+      className={cn(
+        avatarVariants({ size, shape, tone }),
+        photo && "relative",
+        className,
+      )}
       {...props}
       // After the rest, so a stray role or aria-* cannot undo the rule.
       {...(named
@@ -77,6 +86,15 @@ export function Avatar({
           })}
     >
       {initials}
+      {photo && photo !== failed ? (
+        <img
+          src={photo}
+          // The name is the avatar's label or the text beside it.
+          alt=""
+          className="absolute inset-0 size-full rounded-[inherit] object-cover"
+          onError={() => setFailed(photo)}
+        />
+      ) : null}
     </span>
   );
 }

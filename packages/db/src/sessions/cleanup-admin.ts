@@ -6,7 +6,7 @@ import {
   type SessionCleanupRow,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { behindPrivateChannel } from "../access-control/index.ts";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
@@ -25,11 +25,11 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
 /** The receipt of a deleted session an admin brought back. */
 export const RESTORE_INACTIVE_SESSION = "restore_inactive_session";
 
-/** What the list needs from the folders that know titles and DMs. */
+/** What the list needs from the folder that knows titles. */
 export type SessionCleanupAdminParts = Pick<
   SessionSourceParticipation,
   "servedTitle"
-> & { conversationIsDm: (conversationId: SQL) => SQL };
+>;
 
 // Put back by the cleanup and not told again since; one an admin restored
 // has no deferred_at.
@@ -99,7 +99,8 @@ export function createPostgresSessionCleanupAdmin(
   parts: SessionCleanupAdminParts,
 ): SessionCleanupAdminStore {
   return {
-    async list({ workspaceId, list, cursor, limit }) {
+    async list({ workspaceId, viewer, list, cursor, limit }) {
+      const visible = sessionVisibleTo(db, viewer);
       const counts = await countsOf(db, workspaceId);
       const { rows: which, at } = LISTS[list];
       const after =
@@ -114,14 +115,14 @@ export function createPostgresSessionCleanupAdmin(
               c.delete_after, c.slack_notice, c.deleted_at, c.purge_after,
               (c.state = 'deleted' AND c.purge_after > now()) AS restorable,
               c.deferred_at, c.deferred_reason,
-              CASE WHEN ${behindPrivateChannel}
-                  OR ${parts.conversationIsDm(sql`${sessions}.parent_conversation_id`)}
-                THEN NULL ELSE ${parts.servedTitle("sessions")} END AS title,
+              CASE WHEN ${visible}
+                THEN ${parts.servedTitle("sessions")} END AS title,
               ${agentIdOfRelease(sql`${sessions}.agent_release_id`)} AS agent_id,
               ${sessions}.created_by_user_id AS requested_by_user_id,
-              (SELECT ft.slack_message->>'permalink' FROM turns ft
+              CASE WHEN ${visible} THEN (
+                SELECT ft.slack_message->>'permalink' FROM turns ft
                 WHERE ft.session_id = c.session_id
-                ORDER BY ft.sequence LIMIT 1) AS slack_permalink,
+                ORDER BY ft.sequence LIMIT 1) END AS slack_permalink,
               CASE WHEN ${at} IS NULL THEN 'infinity'
                 ELSE ${microsecondText(at)} END AS at_text
             FROM session_cleanups c

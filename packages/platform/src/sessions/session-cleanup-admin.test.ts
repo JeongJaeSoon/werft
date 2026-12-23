@@ -72,12 +72,16 @@ const ROW: SessionCleanupRow = {
 
 function service(restored: SessionCleanupRestore) {
   const asked: Parameters<SessionCleanupAdminStore["restore"]>[0][] = [];
+  const viewers: (string | null)[] = [];
   const store: SessionCleanupAdminStore = {
-    list: async () => ({
-      counts: { notified: 0, deleted: 1, purging: 0, purged: 2, deferred: 0 },
-      items: [ROW],
-      nextCursor: null,
-    }),
+    list: async ({ viewer }) => {
+      viewers.push(viewer.userId);
+      return {
+        counts: { notified: 0, deleted: 1, purging: 0, purged: 2, deferred: 0 },
+        items: [ROW],
+        nextCursor: null,
+      };
+    },
     restore: async (input) => {
       asked.push(input);
       return restored;
@@ -85,6 +89,7 @@ function service(restored: SessionCleanupRestore) {
   };
   return {
     asked,
+    viewers,
     cleanups: createSessionCleanupAdminService({
       authorization: policy,
       store,
@@ -101,9 +106,12 @@ const codeOf = (promise: Promise<unknown>) =>
 
 describe("the admin's list of the unused-session cleanup", () => {
   test("is an admin's alone, and answers the contract's shape", async () => {
-    const { cleanups } = service({ outcome: "not_found" });
+    const { cleanups, viewers } = service({ outcome: "not_found" });
     const query = { state: "deleted", limit: 50 } as const;
-    const listed = await cleanups.list(person("admin"), query);
+    const admin = person("admin");
+    const listed = await cleanups.list(admin, query);
+    // Read as that admin, whose role opens no title.
+    expect(viewers).toEqual([admin.actor?.userId as string]);
     expect(listSessionCleanupsResponseSchema.parse(listed)).toEqual(listed);
     expect(listed.items[0]).toMatchObject({
       session_id: SESSION,

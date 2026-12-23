@@ -1009,7 +1009,7 @@ describe("에이전트 목록", () => {
     [
       "역할에",
       {},
-      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
+      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 구성원.",
     ],
     [
       "어드민이 막아",
@@ -1094,23 +1094,6 @@ describe("에이전트 목록", () => {
     expect(api.calls.some((call) => call.path === "/v1/sessions/counts")).toBe(
       false,
     );
-  });
-
-  test("에이전트 목록 응답이 비공개 채널을 확인 중이면 한 번 말한다", async () => {
-    const server = agentServer();
-    const list = server.routes["GET /v1/agents"];
-    if (!list) throw new Error("agentServer has no GET /v1/agents");
-    renderAt("/agents", {
-      ...meOk,
-      ...server.routes,
-      "GET /v1/agents": async () =>
-        json(200, {
-          ...(await (await list()).json()),
-          private_channels_pending: true,
-        }),
-    });
-    await screen.findByRole("table");
-    expect(await screen.findAllByText("비공개 채널 확인 중…")).toHaveLength(1);
   });
 });
 

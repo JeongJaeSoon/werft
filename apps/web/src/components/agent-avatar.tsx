@@ -1,4 +1,5 @@
 import { Avatar, avatarInitials, avatarTone } from "@werft-ai/ui";
+import { useMe } from "../auth/guard.tsx";
 
 /**
  * A person's two letters. A Korean name is written family name first and read
@@ -9,6 +10,33 @@ export function personInitials(name: string) {
   return /^\p{Script=Hangul}{3,4}$/u.test(whole)
     ? whole.slice(-2)
     : avatarInitials(whole);
+}
+
+/** The signed-in person's photo or letters, beside their name. */
+export function MyAvatar() {
+  const me = useMe();
+  return (
+    <Avatar
+      tone={2}
+      initials={personInitials(
+        me?.user?.display_name ?? me?.workspace?.name ?? "",
+      )}
+      photo={me?.user?.photo_url}
+    />
+  );
+}
+
+/** A member's photo before their name in a table; nothing without one. */
+export function MemberPhoto({
+  name,
+  photo,
+}: {
+  readonly name: string;
+  readonly photo: string | undefined;
+}) {
+  return photo ? (
+    <Avatar initials={personInitials(name)} photo={photo} />
+  ) : null;
 }
 
 /** The sidebar's small agent tile: one colour for every agent, as designed. */

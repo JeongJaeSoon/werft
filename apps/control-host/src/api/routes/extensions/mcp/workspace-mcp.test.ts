@@ -123,7 +123,12 @@ describe("workspaceMcpOutbound", () => {
     const seen: { url: string; init: unknown; policy: NetworkPolicy }[] = [];
     const request: PinnedRequest = async (url, init, policy) => {
       seen.push({ url, init, policy });
-      return { status: 200, text: "{}", headers: new Headers({ "x-a": "1" }) };
+      return {
+        status: 200,
+        text: "{}",
+        bytes: Buffer.from("{}"),
+        headers: new Headers({ "x-a": "1" }),
+      };
     };
     const response = await workspaceMcpOutbound(request)({
       url: "https://mcp.example.com/mcp",
