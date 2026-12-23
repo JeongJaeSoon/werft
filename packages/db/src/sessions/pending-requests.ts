@@ -102,6 +102,7 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 
 const ANSWER = "answer";
@@ -203,6 +204,20 @@ export async function parkTurnRequests(
     .where(unsettled)
     .returning({ requestId: pendingRequests.requestId });
   return parked.map((row) => row.requestId).sort();
+}
+
+/** parkTurnRequests, then a redraw of the cards that name the old expiry. */
+export async function parkAndRedraw(
+  tx: Database,
+  notices: Pick<SessionThreadNotices, "redrawParkedCards">,
+  input: Parameters<typeof parkTurnRequests>[1],
+): Promise<string[]> {
+  const parked = await parkTurnRequests(tx, input);
+  await notices.redrawParkedCards(tx, {
+    sessionId: input.sessionId,
+    requestIds: parked,
+  });
+  return parked;
 }
 
 /**

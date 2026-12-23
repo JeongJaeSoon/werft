@@ -245,7 +245,7 @@ import {
   settleContinuationInputs,
 } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
-import { parkTurnRequests } from "./pending-requests.ts";
+import { parkAndRedraw } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
@@ -918,14 +918,10 @@ async function parkOnApprovalCheckpoint(
         eq(queueMessages.turnId, turn.id),
       ),
     );
-  const parked = await parkTurnRequests(tx, {
+  const parked = await parkAndRedraw(tx, input.notices, {
     sessionId: session.id,
     turnRowId: turn.id,
     now,
-  });
-  await input.notices.redrawParkedCards(tx, {
-    sessionId: session.id,
-    requestIds: parked,
   });
   await recordInputWaitStage(tx, {
     sessionId: session.id,
@@ -2831,16 +2827,12 @@ export function createPostgresWorkerUnitOfWork(
           terminal !== undefined &&
           input.terminal.status === "interrupted" &&
           input.terminal.reason === TURN_INPUT_WAIT_PARKED_REASON
-            ? await parkTurnRequests(tx, {
+            ? await parkAndRedraw(tx, notices, {
                 sessionId: fence.sessionId,
                 turnRowId: terminal.id,
                 now,
               })
             : [];
-        await notices.redrawParkedCards(tx, {
-          sessionId: fence.sessionId,
-          requestIds: parked,
-        });
         const boundary =
           terminal !== undefined && input.terminal.status === "interrupted"
             ? await endTurnAtBoundary(tx, {
