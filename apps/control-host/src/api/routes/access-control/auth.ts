@@ -137,7 +137,7 @@ export interface AuthRouteDeps {
   /** Absent: nobody renames themselves, and nobody has a photo. */
   profiles?: ProfileStore;
   /** Started after a Google sign-in, which does not wait for it. */
-  syncPhoto?:ReturnType<typeof createGooglePhotoSync>;
+  syncPhoto?: ReturnType<typeof createGooglePhotoSync>;
 }
 
 /**
