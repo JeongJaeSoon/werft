@@ -18,15 +18,15 @@ export const inboxKo = {
   "inbox.stopped.needs_person":
     "{repository} {pr}에서 기다리던 일이 끝났습니다. 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_budget":
-    "이번 달 에이전트 예산이 모자라 {repository} {pr} 일을 세 번 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "이번 달 에이전트 예산이 모자라 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_session_limit":
-    "세션 한도에 닿아 {repository} {pr} 일을 세 번 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "세션 한도에 닿아 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_unknown_price":
-    "모델의 단가를 알 수 없어 {repository} {pr} 일을 세 번 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "모델의 단가를 알 수 없어 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_limits":
-    "예산이나 한도에 닿아 {repository} {pr} 일을 세 번 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "예산이나 한도에 닿아 {repository} {pr} 일을 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.refused_mixed":
-    "{repository} {pr} 일을 세 번 이어 가지 못해 멈췄습니다. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있습니다. 예산이나 한도를 확인한 뒤 세션에 글을 쓰면 이어서 합니다.",
+    "{repository} {pr} 일을 이어 가지 못해 멈췄습니다. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있습니다. 예산이나 한도를 확인한 뒤 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.unknown":
     "{repository} {pr} 일이 멈췄습니다. 까닭은 세션에서 확인하세요.",
   "inbox.stopped.not_opened":
@@ -96,15 +96,15 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.needs_person":
     "What the agent waited for on {repository} {pr} happened. Write in the session and it carries on.",
   "inbox.stopped.refused_budget":
-    "The agent's budget for this month ran short, so work on {repository} {pr} could not carry on three times and stopped. Once the monthly budget is raised, write in the session and it carries on.",
+    "The agent's budget for this month ran short, so work on {repository} {pr} could not carry on and stopped. Once the monthly budget is raised, write in the session and it carries on.",
   "inbox.stopped.refused_session_limit":
-    "The session's limit was reached, so work on {repository} {pr} could not carry on three times and stopped. Once the session's limit is raised, write in the session and it carries on.",
+    "The session's limit was reached, so work on {repository} {pr} could not carry on and stopped. Once the session's limit is raised, write in the session and it carries on.",
   "inbox.stopped.refused_unknown_price":
-    "The model's price is not known, so work on {repository} {pr} could not carry on three times and stopped. Let a workspace admin know. Once that is fixed, write in the session and it carries on.",
+    "The model's price is not known, so work on {repository} {pr} could not carry on and stopped. Let a workspace admin know. Once that is fixed, write in the session and it carries on.",
   "inbox.stopped.refused_limits":
-    "A budget or limit was reached, so work on {repository} {pr} could not carry on three times and stopped. Once the budget or limit is raised, write in the session and it carries on.",
+    "A budget or limit was reached, so work on {repository} {pr} could not carry on and stopped. Once the budget or limit is raised, write in the session and it carries on.",
   "inbox.stopped.refused_mixed":
-    "Work on {repository} {pr} could not carry on three times and stopped. Some of those times a budget or limit was reached, and some failed for another reason. Check the budget or limit, then write in the session and it carries on.",
+    "Work on {repository} {pr} could not carry on and stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then write in the session and it carries on.",
   "inbox.stopped.unknown":
     "Work on {repository} {pr} stopped. Open the session to see why.",
   "inbox.stopped.not_opened":
@@ -174,15 +174,15 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.needs_person":
     "{repository} {pr} で待っていたことが終わりました。セッションに書き込むと続けます。",
   "inbox.stopped.refused_budget":
-    "今月のエージェント予算が足りず、{repository} {pr} の対応を3回続けられなかったため止めました。月間予算を上げたあと、セッションに書き込むと続けます。",
+    "今月のエージェント予算が足りず、{repository} {pr} の対応を続けられなかったため止めました。月間予算を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_session_limit":
-    "セッションの上限に達し、{repository} {pr} の対応を3回続けられなかったため止めました。セッションの上限を上げたあと、セッションに書き込むと続けます。",
+    "セッションの上限に達し、{repository} {pr} の対応を続けられなかったため止めました。セッションの上限を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_unknown_price":
-    "モデルの単価がわからず、{repository} {pr} の対応を3回続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、セッションに書き込むと続けます。",
+    "モデルの単価がわからず、{repository} {pr} の対応を続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_limits":
-    "予算または上限に達し、{repository} {pr} の対応を3回続けられなかったため止めました。予算または上限を上げたあと、セッションに書き込むと続けます。",
+    "予算または上限に達し、{repository} {pr} の対応を続けられなかったため止めました。予算または上限を上げたあと、セッションに書き込むと続けます。",
   "inbox.stopped.refused_mixed":
-    "{repository} {pr} の対応を3回続けられなかったため止めました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、セッションに書き込むと続けます。",
+    "{repository} {pr} の対応を続けられなかったため止めました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、セッションに書き込むと続けます。",
   "inbox.stopped.unknown":
     "{repository} {pr} の対応が止まりました。理由はセッションで確認してください。",
   "inbox.stopped.not_opened":

@@ -270,8 +270,7 @@ describe("a wait that goes no further", () => {
   );
 
   describe("whose woken turns were refused the model", () => {
-    const COUNTS =
-      "so work on PR #412 could not carry on three times and has stopped.";
+    const COUNTS = "so work on PR #412 could not carry on and has stopped.";
     const SHORT = "I can't answer right now. Please call me again in a moment.";
 
     test.each([
@@ -293,7 +292,7 @@ describe("a wait that goes no further", () => {
       [
         "twice, and failing once",
         [BUDGET_REFUSAL, BUDGET_REFUSAL, null],
-        "Some of those times a budget or limit was reached, and some failed for another reason.",
+        "At times a budget or limit was reached, and at times it failed for another reason.",
       ],
     ])("%s, the line says that and no amount", async (_, refusals, text) => {
       await membersAlone();

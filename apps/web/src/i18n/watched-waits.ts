@@ -24,23 +24,23 @@ export const watchedWaitsKo = {
   "waits.end.place_gone": "세션이 닫힘",
   "waits.end.asker_gone": "요청한 사람의 권한이 없어짐",
   "waits.end.needs_person": "구성원이 글을 쓰면 이어 감",
-  "waits.cause.budget": "월 예산이 모자라 세 번 이어 가지 못함",
-  "waits.cause.session_limit": "세션 한도에 닿아 세 번 이어 가지 못함",
-  "waits.cause.unknown_price": "모델 단가를 몰라 세 번 이어 가지 못함",
-  "waits.cause.limits": "예산이나 한도에 닿아 세 번 이어 가지 못함",
-  "waits.cause.mixed": "세 번 이어 가지 못함",
+  "waits.cause.budget": "월 예산이 모자라 이어 가지 못함",
+  "waits.cause.session_limit": "세션 한도에 닿아 이어 가지 못함",
+  "waits.cause.unknown_price": "모델 단가를 몰라 이어 가지 못함",
+  "waits.cause.limits": "예산이나 한도에 닿아 이어 가지 못함",
+  "waits.cause.mixed": "이어 가지 못함",
   "waits.next.needs_person":
     "기다리던 일이 끝났고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 구성원이 글을 쓰면 이어서 합니다.",
   "waits.next.refused.budget":
-    "이번 달 에이전트 예산이 모자라 세 번 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    "이번 달 에이전트 예산이 모자라 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.session_limit":
-    "세션 한도에 닿아 세 번 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    "세션 한도에 닿아 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.unknown_price":
-    "모델의 단가를 알 수 없어 세 번 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    "모델의 단가를 알 수 없어 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.limits":
-    "예산이나 한도에 닿아 세 번 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    "예산이나 한도에 닿아 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.next.refused.mixed":
-    "세 번 이어 가지 못해 멈췄습니다. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있습니다. 예산이나 한도를 확인한 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+    "이어 가지 못해 멈췄습니다. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있습니다. 예산이나 한도를 확인한 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.detail.pullRequest": "기다리는 PR",
   "waits.detail.note": "이어서 할 일",
   "waits.detail.setAt": "건 때",
@@ -130,23 +130,23 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.place_gone": "Session closed",
   "waits.end.asker_gone": "The person who asked lost access",
   "waits.end.needs_person": "Goes on once a member writes",
-  "waits.cause.budget": "monthly budget ran short three times",
-  "waits.cause.session_limit": "session limit reached three times",
-  "waits.cause.unknown_price": "model price unknown three times",
-  "waits.cause.limits": "a budget or limit reached three times",
-  "waits.cause.mixed": "could not go on three times",
+  "waits.cause.budget": "monthly budget ran short",
+  "waits.cause.session_limit": "session limit reached",
+  "waits.cause.unknown_price": "model price unknown",
+  "waits.cause.limits": "a budget or limit reached",
+  "waits.cause.mixed": "could not go on",
   "waits.next.needs_person":
     "What it waited for happened, and the person who asked was told. A guest or someone who could not be confirmed took part in this session, so the agent does not go on by itself. It goes on once a member writes.",
   "waits.next.refused.budget":
-    "The agent's budget for this month ran short, so it could not go on three times and stopped. Raise the monthly budget, then call the agent again in the thread.",
+    "The agent's budget for this month ran short, so it could not go on and stopped. Raise the monthly budget, then call the agent again in the thread.",
   "waits.next.refused.session_limit":
-    "The session's limit was reached, so it could not go on three times and stopped. Raise the session's limit, then call the agent again in the thread.",
+    "The session's limit was reached, so it could not go on and stopped. Raise the session's limit, then call the agent again in the thread.",
   "waits.next.refused.unknown_price":
-    "The model's price is not known, so it could not go on three times and stopped. Let a workspace admin know. Once that is fixed, call the agent again in the thread.",
+    "The model's price is not known, so it could not go on and stopped. Let a workspace admin know. Once that is fixed, call the agent again in the thread.",
   "waits.next.refused.limits":
-    "A budget or limit was reached, so it could not go on three times and stopped. Raise the budget or limit, then call the agent again in the thread.",
+    "A budget or limit was reached, so it could not go on and stopped. Raise the budget or limit, then call the agent again in the thread.",
   "waits.next.refused.mixed":
-    "It could not go on three times and stopped. Some of those times a budget or limit was reached, and some failed for another reason. Check the budget or limit, then call the agent again in the thread.",
+    "It could not go on and stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then call the agent again in the thread.",
   "waits.detail.pullRequest": "Pull request",
   "waits.detail.note": "What it does next",
   "waits.detail.setAt": "Set",
@@ -238,23 +238,23 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.place_gone": "セッションが閉じられた",
   "waits.end.asker_gone": "依頼した人の権限がなくなった",
   "waits.end.needs_person": "メンバーが書き込むと続ける",
-  "waits.cause.budget": "月間予算が足りず3回続けられなかった",
-  "waits.cause.session_limit": "セッションの上限に達し3回続けられなかった",
-  "waits.cause.unknown_price": "モデルの単価がわからず3回続けられなかった",
-  "waits.cause.limits": "予算または上限に達し3回続けられなかった",
-  "waits.cause.mixed": "3回続けられなかった",
+  "waits.cause.budget": "月間予算が足りず続けられなかった",
+  "waits.cause.session_limit": "セッションの上限に達し続けられなかった",
+  "waits.cause.unknown_price": "モデルの単価がわからず続けられなかった",
+  "waits.cause.limits": "予算または上限に達し続けられなかった",
+  "waits.cause.mixed": "続けられなかった",
   "waits.next.needs_person":
     "待っていたことが終わり、依頼した人に知らせました。このセッションにはゲストまたは確認できない人が参加したため、エージェントは自分では続けません。メンバーが書き込むと続けます。",
   "waits.next.refused.budget":
-    "今月のエージェント予算が足りず、3回続けられなかったため止まりました。月間予算を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+    "今月のエージェント予算が足りず、続けられなかったため止まりました。月間予算を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.session_limit":
-    "セッションの上限に達し、3回続けられなかったため止まりました。セッションの上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+    "セッションの上限に達し、続けられなかったため止まりました。セッションの上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.unknown_price":
-    "モデルの単価がわからず、3回続けられなかったため止まりました。ワークスペースの管理者に知らせてください。直したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+    "モデルの単価がわからず、続けられなかったため止まりました。ワークスペースの管理者に知らせてください。直したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.limits":
-    "予算または上限に達し、3回続けられなかったため止まりました。予算または上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+    "予算または上限に達し、続けられなかったため止まりました。予算または上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.next.refused.mixed":
-    "3回続けられなかったため止まりました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+    "続けられなかったため止まりました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.detail.pullRequest": "待っているPR",
   "waits.detail.note": "続けて行うこと",
   "waits.detail.setAt": "設定日時",

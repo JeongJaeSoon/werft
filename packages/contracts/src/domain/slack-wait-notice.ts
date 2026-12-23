@@ -104,15 +104,15 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     refused: {
       budget:
-        "이번 달 에이전트 예산이 모자라 {pr} 일을 세 번 이어 가지 못해 멈췄어요. 워크스페이스 어드민이 월 예산을 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "이번 달 에이전트 예산이 모자라 {pr} 일을 이어 가지 못해 멈췄어요. 워크스페이스 어드민이 월 예산을 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       session_limit:
-        "세션 한도에 닿아 {pr} 일을 세 번 이어 가지 못해 멈췄어요. 세션 한도를 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "세션 한도에 닿아 {pr} 일을 이어 가지 못해 멈췄어요. 세션 한도를 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       unknown_price:
-        "모델의 단가를 알 수 없어 {pr} 일을 세 번 이어 가지 못해 멈췄어요. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "모델의 단가를 알 수 없어 {pr} 일을 이어 가지 못해 멈췄어요. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       limits:
-        "예산이나 한도에 닿아 {pr} 일을 세 번 이어 가지 못해 멈췄어요. 예산이나 한도를 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "예산이나 한도에 닿아 {pr} 일을 이어 가지 못해 멈췄어요. 예산이나 한도를 올린 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
       mixed:
-        "{pr} 일을 세 번 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
+        "{pr} 일을 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
     },
     newPullRequest: "새 PR",
     resumed: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
@@ -171,15 +171,15 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     refused: {
       budget:
-        "今月のエージェント予算が足りず、{pr} の対応を3回続けられなかったため止めました。ワークスペースの管理者が月間予算を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "今月のエージェント予算が足りず、{pr} の対応を続けられなかったため止めました。ワークスペースの管理者が月間予算を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       session_limit:
-        "セッションの上限に達し、{pr} の対応を3回続けられなかったため止めました。セッションの上限を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "セッションの上限に達し、{pr} の対応を続けられなかったため止めました。セッションの上限を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       unknown_price:
-        "モデルの単価がわからず、{pr} の対応を3回続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "モデルの単価がわからず、{pr} の対応を続けられなかったため止めました。ワークスペースの管理者に知らせてください。直したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       limits:
-        "予算または上限に達し、{pr} の対応を3回続けられなかったため止めました。予算または上限を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "予算または上限に達し、{pr} の対応を続けられなかったため止めました。予算または上限を上げたあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
       mixed:
-        "{pr} の対応を3回続けられなかったため止めました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
+        "{pr} の対応を続けられなかったため止めました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
     },
     newPullRequest: "新しい PR",
     resumed:
@@ -242,15 +242,15 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     refused: {
       budget:
-        "The agent's budget for this month ran short, so work on {pr} could not carry on three times and has stopped. Once a workspace admin raises its monthly budget, call me again in this thread and it carries on, until {until}.",
+        "The agent's budget for this month ran short, so work on {pr} could not carry on and has stopped. Once a workspace admin raises its monthly budget, call me again in this thread and it carries on, until {until}.",
       session_limit:
-        "The session's limit was reached, so work on {pr} could not carry on three times and has stopped. Once the session's limit is raised, call me again in this thread and it carries on, until {until}.",
+        "The session's limit was reached, so work on {pr} could not carry on and has stopped. Once the session's limit is raised, call me again in this thread and it carries on, until {until}.",
       unknown_price:
-        "The model's price is not known, so work on {pr} could not carry on three times and has stopped. Let a workspace admin know. Once that is fixed, call me again in this thread and it carries on, until {until}.",
+        "The model's price is not known, so work on {pr} could not carry on and has stopped. Let a workspace admin know. Once that is fixed, call me again in this thread and it carries on, until {until}.",
       limits:
-        "A budget or limit was reached, so work on {pr} could not carry on three times and has stopped. Once the budget or limit is raised, call me again in this thread and it carries on, until {until}.",
+        "A budget or limit was reached, so work on {pr} could not carry on and has stopped. Once the budget or limit is raised, call me again in this thread and it carries on, until {until}.",
       mixed:
-        "Work on {pr} could not carry on three times and has stopped. Some of those times a budget or limit was reached, and some failed for another reason. Check the budget or limit, then call me again in this thread and it carries on, until {until}.",
+        "Work on {pr} could not carry on and has stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then call me again in this thread and it carries on, until {until}.",
     },
     newPullRequest: "the new PR",
     resumed:
