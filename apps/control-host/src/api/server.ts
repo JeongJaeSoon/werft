@@ -471,6 +471,7 @@ import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-inst
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
+import { registerSlackOverduePurgeRoutes } from "./routes/surface/slack-overdue-purges.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
@@ -2241,6 +2242,7 @@ const app = createApiApp({
       }),
     );
     registerSlackSecretRoutes(router, slackSecrets);
+    registerSlackOverduePurgeRoutes(router, authorization, db);
     registerGitHubAppRoutes(router, githubApps, logger);
     registerGitHubRepositoryRoutes(router, githubRepositories);
     registerGitHubSettingsRoutes(router, githubSettings);

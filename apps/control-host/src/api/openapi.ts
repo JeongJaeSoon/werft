@@ -484,6 +484,7 @@ import {
   slackAppSettingsSchema,
   slackBindingParamsSchema,
   slackConfigTokenSummarySchema,
+  slackOverduePurgesSchema,
   slackEventEnvelopeSchema,
   slackEventsParamsSchema,
   slackEventsResponseSchema,
@@ -894,6 +895,7 @@ const responseComponents = {
   PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
   SlackConfigTokenSummary: slackConfigTokenSummarySchema,
+  SlackOverduePurges: slackOverduePurgesSchema,
   PutSlackConfigTokenResponse: putSlackConfigTokenResponseSchema,
   SlackSettings: slackSettingsSchema,
   UpdateSlackSettingsResponse: updateSlackSettingsResponseSchema,
@@ -2978,6 +2980,31 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspaces/{id}/slack/overdue-purges",
+    operationId: "getSlackOverduePurges",
+    tag: "Workspace settings",
+    summary: "Removed Slack installs whose delete is past its deadline (admin)",
+    description:
+      "A removed Slack app's content is deleted within 14 business days. This lists the installs where that deadline has passed and the delete has not finished, oldest first: the install, its Slack team and the deadline, and nothing of what was in them. Empty when none is overdue. API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SlackOverduePurges",
+      description: "The overdue deletions.",
+      example: {
+        items: [
+          {
+            installation_id: "0b9c6f3e-2b0a-4f7e-9d6a-1c2b3a4d5e6f",
+            team_id: "T0EXAMPLE",
+            due_at: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "get",

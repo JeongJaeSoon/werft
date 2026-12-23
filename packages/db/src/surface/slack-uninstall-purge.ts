@@ -35,6 +35,38 @@ type Booking = {
   counts: SlackUninstallPurgeCounts;
 };
 
+/** A workspace's bookings past their deadline and not finished, oldest first. */
+export async function overdueSlackUninstallsOf(
+  db: Database,
+  workspaceId: string,
+  now: Date,
+) {
+  return rowsOf<{
+    installationId: string;
+    teamId: string;
+    agentName: string | null;
+    dueAt: string;
+  }>(
+    await db.execute(sql`
+      SELECT p.installation_id AS "installationId", i.team_id AS "teamId",
+        p.due_at AS "dueAt",
+        (SELECT g.name FROM agents g
+          WHERE g.workspace_id = p.workspace_id AND g.id IN (
+            SELECT a.agent_id FROM slack_apps a
+            WHERE a.workspace_id = p.workspace_id AND a.app_id = i.app_id
+            UNION
+            SELECT n.agent_id FROM agent_identities n
+            WHERE n.installation_id = p.installation_id)
+          ORDER BY g.id LIMIT 1) AS "agentName"
+      FROM slack_uninstall_purges p
+      JOIN slack_installations i ON i.id = p.installation_id
+      WHERE p.workspace_id = ${workspaceId}::uuid
+        AND p.cancelled_at IS NULL AND p.finished_at IS NULL
+        AND p.due_at < ${now.toISOString()}::timestamptz
+      ORDER BY p.due_at LIMIT 100`),
+  ).map((row) => ({ ...row, dueAt: new Date(row.dueAt) }));
+}
+
 const dueBookings = (now: Date, only: SQL) => sql`
   SELECT p.id, p.installation_id, p.workspace_id, i.app_id, i.team_id, p.counts
   FROM slack_uninstall_purges p

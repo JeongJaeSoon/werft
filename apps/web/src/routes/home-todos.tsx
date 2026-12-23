@@ -34,6 +34,7 @@ import {
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
@@ -189,6 +190,7 @@ export function useHomeTodos(now: number, live = true) {
   const skills = useQuery(skillsQuery(client, manages));
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const limits = useInstallationLimits(operator);
+  const overdue = useSlackOverduePurges();
   const waits = useWaits(now, live);
   const keys = useQuery(apiKeysQuery(client));
   // A key an admin gave an expiry shows from then, not only in its last week.
@@ -231,6 +233,19 @@ export function useHomeTodos(now: number, live = true) {
   });
 
   const todos: Todo[] = [];
+
+  // A legal deadline already passed leads the list.
+  for (const line of overdue.lines)
+    todos.push({
+      id: `slack-overdue:${line.id}`,
+      title: line.title,
+      note: line.note,
+      link: (
+        <Link to="/settings/workspace/integrations/slack">
+          {t("workspace.slackOverdue.open")}
+        </Link>
+      ),
+    });
 
   if (waits.known && waits.stale > 0 && waits.oldest)
     todos.push({
@@ -467,6 +482,7 @@ export function useHomeTodos(now: number, live = true) {
     egressRead,
     limits,
     keys,
+    overdue.read,
     costs,
     ...budgets,
   ];
