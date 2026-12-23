@@ -2,6 +2,7 @@ import type { TimelineQuery, TimelineResponse } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
+  conversationViewerFor,
   wouldAllow,
 } from "../access-control/index.ts";
 import type {
@@ -29,8 +30,8 @@ const before = (a: TimelinePosition, b: TimelinePosition): number =>
 /**
  * What happened in a workspace, newest first, for a person signed in.
  * Sessions show as the session list shows them; a conversation's replies
- * only to those who may read the agent's conversation turns. Nothing from a
- * private channel or a DM, whoever reads.
+ * only to the agent's admins and the workspace's, where they see the
+ * conversation. Nothing from a private channel or a DM, whoever reads.
  */
 export function createTimelineService(deps: {
   authorization: AuthorizationPolicy;
@@ -61,9 +62,19 @@ export function createTimelineService(deps: {
         { kind: "workspace", id: caller.ownerId },
       );
       const { viewer } = await viewerFor(authorization, caller);
+      const { agentIds, guest } = viewer;
       const [sessions, replies] = await Promise.all([
         store.sessionEvents({ ...window, viewer }),
-        store.conversationReplies({ ...window, userId, everyAgent }),
+        store.conversationReplies({
+          ...window,
+          userId,
+          everyAgent,
+          // viewer's guest doors are of the channels a session came from; a
+          // reply's channel may have none.
+          viewer: guest
+            ? await conversationViewerFor(authorization, caller, agentIds)
+            : { userId: viewer.userId, agentIds, presentIn: [] },
+        }),
       ]);
       const merged: TimelineEvent[] = [...sessions, ...replies].sort((a, b) =>
         before(a.position, b.position),
