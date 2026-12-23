@@ -32,7 +32,6 @@ export function parseTurnSequence(turnId: string): number | null {
   return sequence <= SEQUENCE_MAX ? sequence : null;
 }
 
-// An open turn is one in flight.
 export const OPEN_TURN_STATUSES: string[] = IN_FLIGHT_STATUSES;
 
 // Receipts written for the inputs a decision or a cancellation settles.

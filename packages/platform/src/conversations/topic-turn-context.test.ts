@@ -282,6 +282,25 @@ describe("topicTurnContexts", () => {
     });
   });
 
+  test("instructions with room of their own take none of the context's: the longest come whole beside it, and without that room they are left out", async () => {
+    const contexts = topicTurnContexts(sourceOf([line, answer(1, 3)]).source);
+    const instructions = "가".repeat(40_000);
+    const context = fenced(
+      "| [channel summary] the summary",
+      "| [your earlier answer] answer 1",
+    );
+    const assembled = (room: number) =>
+      contexts.assemble(topic, { instructions, room, current: now });
+    expect(await assembled(120_000)).toMatchObject({
+      text: `${conversationInstructions(instructions)}\n\n${context}`,
+      instructionsLeftOut: false,
+    });
+    expect(await assembled(0)).toMatchObject({
+      text: context,
+      instructionsLeftOut: true,
+    });
+  });
+
   test("assembles the topic's context, its earlier answers asked for by its topic", async () => {
     const s = sourceOf([line, answer(1, 3)]);
     const assembled = await topicTurnContexts(s.source).assemble(topic, {

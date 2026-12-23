@@ -391,6 +391,7 @@ domains:
       - packages/adapters/execution/local-docker/src/isolation-contract.
       - packages/adapters/execution/local-docker/src/workspace
       - tests/backup-restore.
+      - tests/docker-slot.integration.
       - tests/images.
       - tests/scheduler-launch-claim.
   # What a worker may reach: the egress proxy and the isolated worker
@@ -417,6 +418,7 @@ domains:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
+      - tests/package-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
