@@ -416,6 +416,13 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const on = github.data?.enabled === true;
   const app = useGitHubSettings(manages && on).data;
   const appMissing = app !== undefined && githubAppState(app) === "pending";
+  // The agent's settings, which its connections are, are not this reader's.
+  if (
+    isApiError(identities.error, "NOT_FOUND") ||
+    isApiError(identities.error, "FORBIDDEN")
+  ) {
+    return null;
+  }
   const unread = {
     dot: "idle",
     text: t("agents.cards.unavailable"),
