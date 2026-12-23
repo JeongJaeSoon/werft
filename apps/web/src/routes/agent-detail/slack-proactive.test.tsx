@@ -516,7 +516,7 @@ describe("Slack first-suggestion line", () => {
         ),
       ).toBe(true),
     );
-    expect(screen.queryByText(TITLE)).toBe(null);
+    expect(screen.queryByText(TITLE) === null).toBe(true);
   });
 
   test("a turn on refused for want of a conversation runtime says so", async () => {

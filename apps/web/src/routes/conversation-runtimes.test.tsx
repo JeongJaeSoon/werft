@@ -154,7 +154,7 @@ describe("답하지 못하는 에이전트", () => {
   test("값이 없으면 줄이 없다", async () => {
     renderAt(PAGE, server());
     await screen.findByText("등록된 응답 서버가 없습니다.");
-    expect(screen.queryByText(TITLE)).toBe(null);
+    expect(screen.queryByText(TITLE) === null).toBe(true);
   });
 
   test("관리 현황은 읽지 못하면 그렇다고 말한다", async () => {
@@ -183,7 +183,7 @@ describe("답하지 못하는 에이전트", () => {
       "warn",
     );
     await screen.findByRole("link", { name: "사용량 자세히" });
-    expect(screen.queryByText(TITLE)).toBe(null);
+    expect(screen.queryByText(TITLE) === null).toBe(true);
     expect(calls(api, "GET", LIST)).toHaveLength(0);
   });
 });
@@ -284,8 +284,9 @@ describe("응답 서버", () => {
     expect(env.getByText("등록 방식: API의 env 값")).toBeDefined();
     // Only a live env token is worth the notice.
     expect(
-      screen.queryByText(/API의 env 값으로 연결한 응답 서버가 있습니다/),
-    ).toBe(null);
+      screen.queryByText(/API의 env 값으로 연결한 응답 서버가 있습니다/) ===
+        null,
+    ).toBe(true);
   });
 
   test("이 화면이 모르는 끊은 까닭은 모른다고 보인다", async () => {
@@ -327,8 +328,10 @@ describe("응답 서버", () => {
     await waitFor(async () => {
       const [first] = await rows();
       expect(
-        within(first as HTMLElement).queryByText("끊은 까닭: 운영자가 끊음"),
-      ).not.toBe(null);
+        within(first as HTMLElement).queryByText(
+          "끊은 까닭: 운영자가 끊음",
+        ) === null,
+      ).toBe(false);
     });
     expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2);
   });
@@ -373,13 +376,13 @@ describe("응답 서버", () => {
     expect(
       within(liveRow as HTMLElement).queryByRole("button", {
         name: /지우기/,
-      }),
-    ).toBe(null);
+      }) === null,
+    ).toBe(true);
     expect(
       within(holdingRow as HTMLElement).queryByRole("button", {
         name: /지우기/,
-      }),
-    ).toBe(null);
+      }) === null,
+    ).toBe(true);
     expect(
       within(holdingRow as HTMLElement).getByText(
         "처리 중인 턴이 끝나면 지울 수 있습니다.",
@@ -434,7 +437,9 @@ describe("응답 서버", () => {
     });
     await screen.findByText("찾을 수 없는 화면입니다");
     expect(calls(api, "GET", LIST)).toHaveLength(0);
-    expect(screen.queryByRole("link", { name: "응답 서버" })).toBe(null);
+    expect(screen.queryByRole("link", { name: "응답 서버" }) === null).toBe(
+      true,
+    );
   });
 
   test("서버가 목록을 403으로 거절하면 볼 권한이 없다고 보인다", async () => {
