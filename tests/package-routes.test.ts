@@ -317,7 +317,7 @@ test("the checksum database Go is given answers through the worker's relay", asy
   );
 });
 
-test.skipIf(Bun.which("bundle") === null)(
+test.skipIf(missing("bundle"))(
   "Bundler installs a public gem and a GitHub Packages one through the worker's relay",
   async () => {
     for (const [name, base] of [

@@ -564,6 +564,10 @@ jobs:
         run: .github/scripts/ci-services.sh start
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      # tests/package-routes.test.ts installs with Bundler, which the runner
+      # image ships off PATH.
+      - if: matrix.domain == 'egress'
+        run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
       # Unset rather than empty where the service is absent: a test reading
       # `?? default` would take an empty string as a value.
       - name: Opt-in variables of this job's services
