@@ -33,6 +33,7 @@ const state: WorkspaceMcpSessionState = {
   turnId: "3",
   place: "internal",
   requesterSlackKind: null,
+  attemptRequesters: "inside",
   actor: {
     principal: { kind: "user", id: "user-1" },
     actor_user_id: "user-1",

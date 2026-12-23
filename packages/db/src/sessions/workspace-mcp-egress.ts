@@ -2,9 +2,7 @@ import {
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
-  requesterAuthSchema,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
-  type SlackUserKind,
   type WorkspaceMcpLeftOut,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
@@ -43,66 +41,15 @@ import {
 import type { Database } from "../queries.ts";
 import {
   sessions,
-  turns,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { attemptRequestersOf } from "./attempt-requesters.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 import { sessionMcpAudience } from "./session-mcp-audience.ts";
-
-/**
- * Who a turn's Slack requester is to the workspace: its own credential's,
- * or for a push decision or a turn a wait woke the requester of the turn it
- * follows: a guest's wait wakes a guest's turn. Null when the requester is
- * no Slack person; `unknown` when the turn did not keep it, and for a push
- * decision that names no turn's requester to follow.
- */
-export function requesterSlackKindOf(
-  value: unknown,
-): SlackUserKind | "unknown" | null {
-  const parsed = requesterAuthSchema.safeParse(value);
-  const method = (value as { method?: unknown } | null)?.method;
-  if (!parsed.success) return method === "slack_link" ? "unknown" : null;
-  if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
-    const root = parsed.data.root?.requester_auth;
-    return root === undefined || root === null
-      ? "unknown"
-      : requesterSlackKindOf(root);
-  }
-  return parsed.data.method === "slack_link"
-    ? (parsed.data.slack_user_kind ?? "unknown")
-    : null;
-}
-
-/** The turn the attempt is running: its public id and its requester's kind. */
-async function runningTurnOf(
-  db: Database,
-  input: { sessionId: string; attemptId: string },
-): Promise<{
-  turnId: string | null;
-  requesterSlackKind: SlackUserKind | "unknown" | null;
-}> {
-  const [turn] = await db
-    .select({ sequence: turns.sequence, auth: turns.requesterAuth })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        eq(turns.attemptId, input.attemptId),
-        eq(turns.status, "running"),
-      ),
-    )
-    .limit(1);
-  return turn === undefined
-    ? { turnId: null, requesterSlackKind: null }
-    : {
-        turnId: String(turn.sequence),
-        requesterSlackKind: requesterSlackKindOf(turn.auth),
-      };
-}
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -418,7 +365,8 @@ export function createPostgresWorkspaceMcpEgressStore(
       const kept = started.tools.filter((tool) => stored.has(tool));
       // The running turn is read once: the actor and the routine are those of
       // the turn the record names.
-      const { turnId, requesterSlackKind } = await runningTurnOf(db, input);
+      const { turnId, requesterSlackKind, attemptRequesters } =
+        await attemptRequestersOf(db, input);
       const cause =
         turnId === null
           ? null
@@ -514,6 +462,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         turnId,
         place,
         requesterSlackKind,
+        attemptRequesters,
         actor: await actorOf(
           db,
           { ...session, agentId: release.agentId },

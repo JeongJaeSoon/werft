@@ -8501,6 +8501,36 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
+    test("a refusal for who took part in the work tells the agent so and when to call again, never who; an unknown reason adds nothing", async () => {
+      const up = upstream(() => new Response("ok"));
+      const receipt = "0a1b2c3d-0000-5000-8000-000000000001";
+      const said = `egress denied: credential_unbound (receipt ${receipt})`;
+      const told =
+        ": connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session";
+      for (const [reason, more] of [
+        ["attempt_outside_requester", told],
+        ["something_new", ""],
+      ]) {
+        const auth = authorizer(() =>
+          Response.json(
+            {
+              code: "CREDENTIAL_UNBOUND",
+              message: "x",
+              details: { reason_code: reason, receipt_id: receipt },
+              receipt_id: receipt,
+            },
+            { status: 403 },
+          ),
+        );
+        const refused = await call(proxy(auth.url, up.port).port, TOOLS_CALL);
+        expect([refused.status, await refused.text()]).toEqual([
+          403,
+          `${said}${more}\n`,
+        ]);
+      }
+      expect(up.seen).toEqual([]);
+    });
+
     test("a refusal's receipt reads the same in either shape", async () => {
       const up = upstream(() => new Response("ok"));
       const receipt = "0a1b2c3d-0000-5000-8000-000000000001";
