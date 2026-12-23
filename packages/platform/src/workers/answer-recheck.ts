@@ -1,5 +1,5 @@
 import type { AuthorizationPolicy } from "../access-control/index.ts";
-import { allowStillStands } from "../action/tools/approval.ts";
+import { allowStillStands } from "../action/index.ts";
 import type { DeliveredAnswer } from "../sessions/ports/pending-requests.ts";
 
 /** What the model is told in place of an allow that no longer stands. */

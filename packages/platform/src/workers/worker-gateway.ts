@@ -83,13 +83,13 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
+import { giverMayApprove } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
   SessionAttributionRecord,
   SessionAttributionStore,
 } from "../action/ports/session-attribution.ts";
-import { giverMayApprove } from "../action/tools/approval.ts";
 import {
   type CatalogConnection,
   type ClaimedMcpServer,
