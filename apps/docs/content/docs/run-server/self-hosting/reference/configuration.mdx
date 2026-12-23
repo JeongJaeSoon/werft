@@ -62,7 +62,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | --- | --- | --- | --- |
 | 사람 응답 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
 | 턴 시간 (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`초 | 다음 도구 앞 `interrupted(ran_long)` 후 새 `queued` 턴으로 자동 연속 |
-| 멈춘 턴 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)` |
+| 멈춘 턴 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle)) |
 | 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
 | 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
 | 세션 비용 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
@@ -197,6 +197,15 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 수준 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
+| `EXECUTION_K8S_DOCKER_NAMESPACE` | 없음 | docker 세션 Pod의 namespace(values `worker.vm.docker`, [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). 비어 있으면 아래 docker 값을 읽지 않음. 있으면 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`도 있어야 함 |
+| `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | 없음 | docker를 끄거나 이름을 바꾼 뒤 남은 namespace. 그 안의 worker와 workspace를 계속 읽고 거둠 |
+| `EXECUTION_K8S_DOCKER_IMAGE` | 없음 | docker 칸 이미지, `<image>@sha256:<digest>`(values `worker.vm.docker.image`) |
+| `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | 없음 | docker 칸 시작 스크립트의 ConfigMap 이름. chart가 내용 hash를 넣어 짓는다. 바뀌면 떠 있는 docker Pod를 교체 |
+| `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | 없음 | chart가 그린 docker 거부 규칙의 hash. 바뀌면 떠 있는 docker Pod를 교체 |
+| `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | docker 디스크 크기(MiB, values `worker.vm.docker.diskMb`) |
+| `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | 클러스터 기본값 | docker 디스크 StorageClass |
+| `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 칸 memory requests·limits(MiB) |
+| `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 칸 CPU requests·limits |
 | `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([격리](/run-server/self-hosting/explanation/isolation)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
@@ -339,12 +348,13 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 대화 런타임
 
-대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다(단일 서버 설치는 `scripts/test-ops.sh`의 `--conversation-runtime`).
+대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. 단일 서버 설치(`scripts/test-ops.sh`)도 기본으로 켜져 있고 `--no-conversation-runtime`으로 끈다. 직접 돌리는 Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 선택. 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용). 없어도 런타임이 등록할 수 있는 설치(Kubernetes, 등록 소켓을 붙인 Compose)는 api가 런타임 경로를 열고, 등록으로 받은 bearer만 통한다. 런타임은 등록을 모르는 옛 api일 때만 이 값을 쓴다 |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
+| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 대화 런타임 컨테이너 수. 컨테이너마다 메모리 `2560m`를 쓴다. `scripts/test-ops.sh`의 `upgrade`와 `start`는 바뀐 컨테이너를 하나씩 바꾼다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |

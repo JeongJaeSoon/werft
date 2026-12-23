@@ -1,8 +1,12 @@
-import type {
-  ModelCutCause,
-  ReleaseUnappliedReason,
-  UserLocale,
-  WerftConfigFailureReason,
+import {
+  type ModelCutCause,
+  type ReleaseUnappliedReason,
+  type ReplacedBase,
+  type StashLeftOut,
+  stoppedBackgroundCommands,
+  stoppedForSeatHandover,
+  type UserLocale,
+  type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
 import type {
   ActionNotice,
@@ -144,9 +148,58 @@ export type SessionThreadNotices = {
       unrestored: { paths: readonly string[]; count: number };
     },
   ): Promise<number>;
+  enqueueSeatStopNotices(
+    tx: Database,
+    input: { sessionId: string; attemptId: string },
+  ): Promise<number>;
+  enqueueCheckpointStashNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      stashLeftOut: StashLeftOut;
+    },
+  ): Promise<number>;
+  enqueueWorkspaceReplacedNotices(
+    tx: Database,
+    input: {
+      sessionId: string;
+      restoredRevision: number;
+      replacedBase: ReplacedBase;
+    },
+  ): Promise<number>;
+  enqueueRemoteBaseRefusedNotices(
+    tx: Database,
+    input: { sessionId: string; checkpointRevision: number },
+  ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(
     tx: Database,
     input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
+  /** Every thread, a muted one too, whatever it reports. */
+  enqueueDrainHeldNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
+  ): Promise<number>;
 };
+
+/**
+ * Has the thread told when a worker's new events say it stopped background
+ * work to hand its slot to someone waiting.
+ */
+export async function tellSeatStop(
+  tx: Database,
+  notices: SessionThreadNotices,
+  at: { sessionId: string; attemptId: string },
+  events: readonly { data: unknown }[],
+): Promise<void> {
+  for (const { data } of events) {
+    if (stoppedBackgroundCommands(data) === null) continue;
+    if (!stoppedForSeatHandover(data)) continue;
+    await notices.enqueueSeatStopNotices(tx, {
+      sessionId: at.sessionId,
+      attemptId: at.attemptId,
+    });
+  }
+}

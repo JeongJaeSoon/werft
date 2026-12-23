@@ -164,11 +164,7 @@ import {
   contiguousThrough,
   turnWroteEvents,
 } from "./attempt-stream.ts";
-import {
-  carriedOnUnsaved,
-  carryStoppedTurnOn,
-  endedAtBoundary,
-} from "./boundary-stop.ts";
+import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -184,7 +180,7 @@ import {
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
-  restartsContext,
+  restoreUnmet,
   workspaceRestoreOf,
 } from "./context-restart.ts";
 import {
@@ -261,8 +257,9 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   boundedReason,
+  noticeIfRefused,
   RESTORE_FAILURES_CLEARED,
-  recordUnrestoredPaths,
+  recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
@@ -278,7 +275,7 @@ import {
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import type { SessionThreadNotices } from "./thread-notices.ts";
+import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
@@ -286,7 +283,6 @@ import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
-  turnStopAccepted,
 } from "./turn-interrupts.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
@@ -624,6 +620,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
+    remoteBaseCommit?: string | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -662,6 +659,7 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    remoteBaseCommit: input.remoteBaseCommit ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -1525,12 +1523,12 @@ async function workerCannotCarry(
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
     | "workspaceRestore"
+    | "remoteBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  if (input.workspaceRestore !== true && restartsContext(session)) {
-    return { outcome: "workspace_restore_unsupported" };
-  }
+  const unmet = await restoreUnmet(tx, input, session);
+  if (unmet !== null) return unmet;
   const servers = await sessionWorkspaceMcpOf(tx, session);
   // A config kept from another release is handed over with the servers it ran
   // with there, so the worker's claim schema has to take those as well.
@@ -2747,6 +2745,7 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
+          await tellSeatStop(tx, notices, fence, fresh);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);
           }
@@ -2890,6 +2889,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointOutputsDigest === undefined
               ? {}
               : { outputsDigest: input.checkpointOutputsDigest }),
+            remoteBaseCommit: input.checkpointRemoteBaseCommit,
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
@@ -2975,27 +2975,22 @@ export function createPostgresWorkerUnitOfWork(
                 now,
               })
             : [];
-        // A turn stopped at a boundary goes on in a turn queued here.
-        // Not one a person also stopped: their stop stands.
-        const carriedOn =
-          terminal !== undefined &&
-          input.terminal.status === "interrupted" &&
-          endedAtBoundary(ended.reason) &&
-          !(await turnStopAccepted(tx, turn.id));
-        if (carriedOn) {
-          await carryStoppedTurnOn(tx, {
-            fence,
-            session: fenced.session,
-            turnRowId: turn.id,
-            checkpointed: checkpointRevision !== null,
-            sources,
-            at: await dbNow(tx),
-          });
-        }
+        const boundary =
+          terminal !== undefined && input.terminal.status === "interrupted"
+            ? await endTurnAtBoundary(tx, {
+                fence,
+                session: fenced.session,
+                turn,
+                reason: ended.reason,
+                checkpointed: checkpointRevision !== null,
+                sources,
+                notices,
+              })
+            : null;
         // A park waits for a person, a boundary stop for a slot or for none:
         // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
-          parked.length > 0 || carriedOn
+          parked.length > 0 || boundary !== null
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
@@ -3036,9 +3031,9 @@ export function createPostgresWorkerUnitOfWork(
           now,
         });
         const settled =
-          parked.length > 0
+          parked.length > 0 || boundary === "held"
             ? "idle"
-            : carriedOn
+            : boundary === "carried"
               ? "queued"
               : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         expectFenced(
@@ -3190,6 +3185,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointOutputsDigest === undefined
             ? {}
             : { outputsDigest: input.checkpointOutputsDigest }),
+          remoteBaseCommit: input.checkpointRemoteBaseCommit,
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
@@ -3523,18 +3519,11 @@ export function createPostgresWorkerUnitOfWork(
         })();
         // Told only of a restore the session goes on from: one refused as
         // the wrong revision fails the resume instead.
-        if (
-          result.outcome === "ok" &&
-          input.unrestoredPaths !== undefined &&
-          input.unrestoredPaths.count > 0 &&
-          input.restoredRevision !== null
-        ) {
-          await recordUnrestoredPaths(tx, notices, {
+        if (result.outcome === "ok") {
+          await recordRestoreLeftOut(tx, notices, {
+            ...input,
             sessionId: session.id,
             attemptId: fence.attemptId,
-            restoredRevision: input.restoredRevision,
-            unrestored: input.unrestoredPaths,
-            now,
           });
         }
         return result;
@@ -3658,6 +3647,7 @@ export function confirmExecutionGone(
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
+      await noticeIfRefused(tx, sources.notices, session.id, startupOutcome);
       // Stamped no earlier than the observation it rests on.
       const observedAt =
         observed?.observedAt && observed.observedAt > now

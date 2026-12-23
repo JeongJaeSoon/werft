@@ -28,6 +28,7 @@ import {
   type ConversationCallResult,
   providerLimited,
 } from "./conversation-call-executor.ts";
+import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "./data-block.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
@@ -59,12 +60,6 @@ export function askAgainAfter(streak: number, askedMs: number): number {
     M1_ASK_AGAIN_LONGEST_MS,
   );
 }
-
-const DATA_OPEN = "<<<DATA";
-const DATA_CLOSE = "DATA>>>";
-// Every line of the block starts so; the close line does not, so nothing a
-// message says can end the block early.
-const DATA_LINE = "| ";
 
 const REASONS: Record<M1ModelReason, string> = {
   not_for_agent: "the messages are addressed to someone else, not to the agent",
@@ -119,15 +114,6 @@ export function m1System(instructions: string, grade?: JudgmentGrade): string {
     );
   }
   return lines.join("\n");
-}
-
-/**
- * Text as one block of material: each of its lines prefixed, between the
- * open and close lines, so nothing in it can close the block.
- */
-export function dataBlock(text: string): string {
-  const lines = text.split("\n").map((line) => `${DATA_LINE}${line}`);
-  return [DATA_OPEN, ...lines, DATA_CLOSE].join("\n");
 }
 
 /**

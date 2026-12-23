@@ -5,6 +5,7 @@ import {
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnId,
+  MESSAGE_MAX_BYTES,
   newSessionGitHubPolicy,
   parseSessionId,
   type SessionId,
@@ -29,6 +30,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
@@ -379,7 +381,10 @@ async function openPendingTask(
 
   const caller = callerOf(subject.subject, task, requestId);
   const opened = await openThreadTask(deps, caller, link, {
-    message: requestText,
+    message: withReading(requestText, task.draft, () =>
+      deps.logger.info("Conversation task's reading left out: too long", ids),
+    ),
+    titleFrom: requestText,
     ...(task.draft.repository === null
       ? {}
       : {
@@ -456,6 +461,37 @@ export async function draftRepositoryId(
 ): Promise<string> {
   const repositories = await repositoriesOf(agent.workspaceId, agent.agentId);
   return repositoryIdOf(named, repositories) ?? named;
+}
+
+/** Whether the text is within a session message's size. */
+export function fitsSessionMessage(text: string): boolean {
+  return new TextEncoder().encode(text).length <= MESSAGE_MAX_BYTES;
+}
+
+/**
+ * A draft's goal, and when it is done, as a block of material: a model wrote
+ * them, and no line of theirs passes for the person's or for a label.
+ */
+export function draftBlock(draft: { goal: string; doneWhen?: string }) {
+  const done =
+    draft.doneWhen === undefined ? "" : `\nDone when: ${draft.doneWhen}`;
+  return dataBlock(`Goal: ${draft.goal}${done}`);
+}
+
+/**
+ * The task's first message: the person's words, then how the conversation
+ * read them. The reading is left out when it would take the message past a
+ * session message's size, so the task still opens.
+ */
+function withReading(
+  requestText: string,
+  draft: ConversationTaskDraft,
+  leftOut: () => void,
+) {
+  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n${draftBlock(draft)}`;
+  if (fitsSessionMessage(message)) return message;
+  leftOut();
+  return requestText;
 }
 
 /** A task session's terms: its request, the draft read of it, the defaults. */

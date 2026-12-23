@@ -144,7 +144,50 @@ test("reads the opening routine and hides deleted routine details", async () => 
   expect(
     (await reader.getSession(world.workspaceId, world.sessionId))
       ?.startingRoutine,
-  ).toBeNull();
+  ).toMatchObject({ id: routine.id, deleted: true });
+});
+
+test("a routine's turn reads that routine, deleted or not, none from another workspace", async () => {
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput(world),
+  );
+  const reader = createPostgresSessionReader(db);
+  await db
+    .update(sessions)
+    .set({ ownerId: world.workspaceId })
+    .where(eq(sessions.id, world.sessionId));
+  await runs(1, { kind: "routine", id: routine.id });
+  await runs(2, { kind: "user", id: await person() });
+  const read = async () => {
+    const page = await reader.listTurns(world.workspaceId, world.sessionId, {
+      limit: 10,
+    });
+    const one = await reader.getTurn(world.workspaceId, world.sessionId, "1");
+    return [...(page?.items ?? []), one].map((turn) => turn?.startingRoutine);
+  };
+  const opening = { id: routine.id, name: routine.name, deleted: false };
+  expect(await read()).toMatchObject([opening, undefined, opening]);
+
+  // Left unchecked instead of making a second workspace and its install.
+  await client.exec("SET session_replication_role = replica");
+  await db
+    .update(routines)
+    .set({ workspaceId: crypto.randomUUID() })
+    .where(eq(routines.id, routine.id));
+  await client.exec("SET session_replication_role = DEFAULT");
+  expect(await read()).toEqual([null, undefined, null]);
+
+  await db
+    .update(routines)
+    .set({
+      workspaceId: world.workspaceId,
+      state: "deleted",
+      deletedAt: new Date(),
+      nextRunAt: null,
+    })
+    .where(eq(routines.id, routine.id));
+  const gone = { ...opening, deleted: true };
+  expect(await read()).toMatchObject([gone, undefined, gone]);
 });
 
 test("list and detail withhold a starting routine from another workspace", async () => {

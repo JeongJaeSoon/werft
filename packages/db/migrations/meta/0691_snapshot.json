@@ -1,6 +1,11 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0691_snapshot.json
   "id": "1ed4af20-e016-4eef-aef1-cf167b1f0365",
   "prevId": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
+========
+  "id": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
+  "prevId": "276ff9e8-9578-4a09-8eb9-29b057b28549",
+>>>>>>>> origin/main:packages/db/migrations/meta/0693_snapshot.json
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6761,6 +6766,12 @@
         "lines_deleted": {
           "name": "lines_deleted",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remote_base_commit": {
+          "name": "remote_base_commit",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -18552,7 +18563,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -21471,6 +21482,12 @@
         "task_closed_reason": {
           "name": "task_closed_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_closed_at": {
+          "name": "task_closed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

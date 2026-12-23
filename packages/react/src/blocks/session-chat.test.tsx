@@ -27,6 +27,7 @@ const turn = (
   channel: "slack",
   created_by: null,
   requester: null,
+  routine: null,
   slack_permalink: null,
   slack_channel: null,
   source_deleted_at,
@@ -540,6 +541,23 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
+test("a session held after repeated server shutdowns says so as a notice line", () => {
+  expect(
+    chatItems(
+      [
+        frame("5", "1", "1", {
+          event: "system",
+          data: { type: "system", subtype: "turn_drain_held" },
+        }),
+      ],
+      [],
+      (part) => part.key,
+    ),
+  ).toMatchObject([
+    { kind: "notice", id: "5", text: "session.event.drainHeld" },
+  ]);
+});
+
 describe("chatItems for a turn's wait on an answer", () => {
   const waited = (id: string, stage: string) =>
     frame(id, "1", "1", {
@@ -669,6 +687,37 @@ describe("chatItems for paths a restore left out when none may be shown", () => 
         kind: "notice",
         id: "6",
         text: "session.event.workspacePathsNotRestoredUnnamed(2)",
+      },
+    ]);
+  });
+});
+
+describe("chatItems for stash entries a restore did not bring back", () => {
+  test("is one notice line with the count of each reason", () => {
+    expect(
+      chatItems(
+        [
+          frame("7", "1", "1", {
+            event: "system",
+            data: {
+              type: "system",
+              subtype: "workspace_stash_not_restored",
+              restored_revision: 2,
+              ignored: 1,
+              over_limit: 2,
+              skipped: 0,
+            },
+          }),
+        ],
+        [],
+        (part) =>
+          `${part.key}(${part.params?.count}|${part.params?.ignored}|${part.params?.overLimit}|${part.params?.skipped})`,
+      ),
+    ).toMatchObject([
+      {
+        kind: "notice",
+        id: "7",
+        text: "session.event.workspaceStashNotRestored(3|1|2|0)",
       },
     ]);
   });

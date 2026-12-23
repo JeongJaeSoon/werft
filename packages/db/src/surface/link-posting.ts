@@ -62,6 +62,27 @@ export const reportsProgress = (link: SQL) => sql`(
   NOT ${unmovedSummary(link)} AND ${reportModeOf(link)} = 'progress'
 )`;
 
+// Whether link `link` keeps a progress message (progressDue): a primary
+// link with a thread whose report mode is progress.
+export const keepsProgressMessage = (link: SQL) => sql`(
+  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
+)`;
+
+// Whether link `link` has a progress message up (Slack took it, or may be
+// taking it) that it no longer keeps: its mode moved off progress mid-work
+// (a channel's pick, an agent's rollout). The message takes no more
+// updates, but still the work's end (idle, then closed), so it never stays
+// at running. The end is only ever an edit (beginSend): one never up gets
+// none.
+export const endsProgressMessage = (link: SQL) => sql`(
+  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsTurns(link)}
+  AND EXISTS (
+    SELECT 1 FROM slack_outbox pm
+    WHERE pm.installation_id = ${link}.installation_id
+      AND pm.progress_key = 'progress:' || ${link}.id
+      AND pm.status IN ('sent', 'sending'))
+)`;
+
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,
  * `progress`): the reply once nothing is left to run, each failure, a
@@ -85,7 +106,8 @@ export const mirrorsInstructions = (link: SQL) =>
 // `instruction` row yet, or, `settled`, none past its sends: an answer waits
 // for it, a backoff included, so it never goes first. A platform turn has no
 // channel; NULL here would make `NOT owesInstruction` drop its answer. A
-// cut-off turn's run again repeats an input the thread was shown.
+// cut-off turn's run again repeats an input the thread was shown. A muted link
+// is shown no input, so nothing waits for one.
 export const owesInstruction = (
   alias: WaitingTurnAlias,
   link: SQL,
@@ -97,6 +119,7 @@ export const owesInstruction = (
   AND NOT ${turnIsRetry(alias)}
   AND ${turn.createdAt} >= ${link}.created_at
   AND ${mirrorsInstructions(link)}
+  AND NOT ${link}.muted
   AND NOT EXISTS (
     SELECT 1 FROM slack_outbox oi
     WHERE oi.dedupe_key = 'instruction:' || ${link}.id || ':' || ${turn.sequence}

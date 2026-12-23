@@ -659,7 +659,6 @@ function sharedChannelHandler(options: {
       },
     },
     slackGuests: { enabled: async () => false },
-    credentials: { unboundRefs: async () => [] },
     agents: {
       agentOf: async () => agentId,
       agentOfRelease: async () => agentId,

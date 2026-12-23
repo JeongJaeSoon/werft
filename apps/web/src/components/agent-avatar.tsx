@@ -1,5 +1,16 @@
 import { Avatar, avatarInitials, avatarTone } from "@werft-ai/ui";
 
+/**
+ * A person's two letters. A Korean name is written family name first and read
+ * by the given name, so one of three or four syllables gives its last two.
+ */
+export function personInitials(name: string) {
+  const whole = name.trim();
+  return /^\p{Script=Hangul}{3,4}$/u.test(whole)
+    ? whole.slice(-2)
+    : avatarInitials(whole);
+}
+
 /** The sidebar's small agent tile: one colour for every agent, as designed. */
 export function AgentTile({ name }: { readonly name: string }) {
   return (

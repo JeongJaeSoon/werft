@@ -156,6 +156,8 @@ export const sessionsKo = {
   "session.blocked.noWorkerImage":
     "이 엔진의 작업 이미지가 모두 내려져 실행할 수 없습니다.",
   "session.blocked.restoreFailed": "체크포인트에서 복원하지 못했습니다.",
+  "session.blocked.remoteBaseRefused":
+    "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 체크포인트에 그대로 있습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
@@ -222,7 +224,8 @@ export const sessionsKo = {
   "session.input.tool": "도구",
   "session.input.change": "바뀌는 것",
   "session.input.branch": "브랜치",
-  "session.input.reason": "까닭",
+  "session.input.reason": "이유",
+  "session.input.raw": "원본 JSON",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
   "session.answer.allowFor": "허용: {tool} · {session}",
@@ -287,7 +290,7 @@ export const sessionsKo = {
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.denyReason": "거절하는 이유 (선택)",
-  "session.answer.denyReasonOpen": "까닭 쓰기",
+  "session.answer.denyReasonOpen": "이유 쓰기",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -313,6 +316,7 @@ export const sessionsKo = {
   "session.composer.send": "보내기",
   "session.composer.hint":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 지금 턴이 끝나면 다음 턴으로 이어집니다.",
+  "session.composer.drained": "답하면 하던 곳에서 이어 갑니다.",
   "session.composer.hintParked":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
@@ -409,6 +413,8 @@ export const sessionsKo = {
   "session.event.storageUnavailable":
     "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
   "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
+  "session.event.drainHeld":
+    "서버가 거듭 내려가 일이 나아가지 않아 이어 가기를 멈췄습니다. 답하면 하던 곳에서 이어 갑니다.",
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
@@ -444,6 +450,10 @@ export const sessionsKo = {
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
+  "session.event.workspaceBaseMissing":
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개입니다.",
+  "session.event.workspaceStashNotRestored":
+    "체크포인트에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -631,6 +641,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Every worker image for this engine was withdrawn, so it cannot run.",
   "session.blocked.restoreFailed":
     "The session could not be restored from its checkpoint.",
+  "session.blocked.remoteBaseRefused":
+    "The session could not be restored because its repository cannot be reached. The changed files are still in the checkpoint.",
   "session.blocked.startupFailed": "The work environment could not start.",
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
@@ -703,6 +715,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.input.change": "Change",
   "session.input.branch": "Branch",
   "session.input.reason": "Why",
+  "session.input.raw": "Raw JSON",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
   "session.answer.allowFor": "Allow: {tool} · {session}",
@@ -794,6 +807,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.send": "Send",
   "session.composer.hint":
     "Enter sends; Shift+Enter starts a new line. It runs as the next turn once this one ends.",
+  "session.composer.drained": "Reply to go on from where it stopped.",
   "session.composer.hintParked":
     "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
@@ -890,6 +904,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.storageUnavailable":
     "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
   "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
+  "session.event.drainHeld":
+    "Servers kept shutting down before any step finished, so the work no longer carries on by itself. Reply to go on from where it stopped.",
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
@@ -927,6 +943,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} files with a name that cannot be shown",
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
+  "session.event.workspaceBaseMissing":
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}.",
+  "session.event.workspaceStashNotRestored":
+    "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1112,6 +1132,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.noWorkerImage":
     "このエンジンのワーカーイメージがすべて取り下げられたため、実行できません。",
   "session.blocked.restoreFailed": "チェックポイントから復元できませんでした。",
+  "session.blocked.remoteBaseRefused":
+    "リポジトリにアクセスできないため復元できませんでした。変更したファイルはチェックポイントに残っています。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
@@ -1180,6 +1202,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.input.change": "変わるもの",
   "session.input.branch": "ブランチ",
   "session.input.reason": "理由",
+  "session.input.raw": "元の JSON",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
   "session.answer.allowFor": "許可: {tool} · {session}",
@@ -1272,6 +1295,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.send": "送信",
   "session.composer.hint":
     "Enterで送信、Shift+Enterで改行します。現在のターンが終わると、次のターンとして実行されます。",
+  "session.composer.drained": "返信すると中断したところから続けます。",
   "session.composer.hintParked":
     "Enterで送信、Shift+Enterで改行します。セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
@@ -1363,6 +1387,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
   "session.event.cutTurnRetrying":
     "作業中のターンが途切れたため、再試行します。",
+  "session.event.drainHeld":
+    "サーバーの停止が続いて作業が進まないため、自動の再開を止めました。返信すると中断したところから続けます。",
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
@@ -1400,6 +1426,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
+  "session.event.workspaceBaseMissing":
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件です。",
+  "session.event.workspaceStashNotRestored":
+    "チェックポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

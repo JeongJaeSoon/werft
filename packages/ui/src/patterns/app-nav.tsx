@@ -113,6 +113,17 @@ export type AppNavHeadProps = Omit<ComponentProps<"div">, "children"> & {
   readonly mark: string;
   /** The workspace's name, beside the tile. */
   readonly name: ReactNode;
+  /**
+   * An empty link to the first screen, e.g. a router link. The tile and the
+   * name go inside it. Left out, they are plain text.
+   */
+  readonly home?:
+    | ReactElement<{
+        className?: string;
+        title?: string | undefined;
+        children?: ReactNode;
+      }>
+    | undefined;
   /** The fold button's name while the sidebar is open, e.g. "사이드바 접기". */
   readonly collapseLabel: string;
   /** Its name while folded, e.g. "사이드바 펼치기". */
@@ -122,6 +133,7 @@ export type AppNavHeadProps = Omit<ComponentProps<"div">, "children"> & {
 export function AppNavHead({
   mark,
   name,
+  home,
   collapseLabel,
   expandLabel,
   className,
@@ -129,6 +141,22 @@ export function AppNavHead({
 }: AppNavHeadProps): JSX.Element {
   const { collapsed, onCollapsedChange } = useContext(AppNavContext);
   const label = collapsed ? expandLabel : collapseLabel;
+  const brand = {
+    title: typeof name === "string" ? name : undefined,
+    className:
+      "flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium text-inherit no-underline",
+    children: (
+      <>
+        <span
+          aria-hidden="true"
+          className="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground"
+        >
+          {mark}
+        </span>
+        <span className={cn("truncate", FADE)}>{name}</span>
+      </>
+    ),
+  };
   return (
     <div
       data-slot="app-nav-head"
@@ -140,20 +168,7 @@ export function AppNavHead({
       )}
       {...props}
     >
-      <div
-        title={typeof name === "string" ? name : undefined}
-        className="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium"
-      >
-        <span
-          aria-hidden="true"
-          className={cn(
-            "grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground",
-          )}
-        >
-          {mark}
-        </span>
-        <span className={cn("truncate", FADE)}>{name}</span>
-      </div>
+      {home ? cloneElement(home, brand) : <div {...brand} />}
       {onCollapsedChange ? (
         <Button
           type="button"

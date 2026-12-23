@@ -226,6 +226,7 @@ describe("the thread session router", () => {
     const { router, calls } = routerOf({});
     const made = await router.open(caller, link(), {
       message: "fix the build",
+      titleFrom: "the build",
       repositoryId: "repo-1",
       shareScope: "private",
       parent: { conversationId: "conv-1" as never },
@@ -244,6 +245,7 @@ describe("the thread session router", () => {
             message: "fix the build",
             repository_id: "repo-1",
           },
+          titleFrom: "the build",
           shareScope: "private",
           parentConversationId: "conv-1",
           origin: { kind: "origin" },

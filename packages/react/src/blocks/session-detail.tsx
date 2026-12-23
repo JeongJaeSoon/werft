@@ -11,6 +11,7 @@ import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
   ENDED_SESSION_STATUSES,
   isCutOffTurnReason,
+  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
   Avatar,
@@ -322,7 +323,9 @@ export function SessionDetail({
     detail.status === "needs_input";
   // The last turn cut off (a lost lease, an emergency stop), while nothing
   // follows it but input cancelled before it ran:
-  // the session rests, but on work cut short, which the head says.
+  // the session rests, but on work cut short, which the head says. The session
+  // also says so of a turn held after repeated shutdowns, which no press takes
+  // (lostTurnId).
   const last = turns.data?.items
     .filter((turn) => turn.status !== "cancelled")
     .at(-1);
@@ -330,7 +333,9 @@ export function SessionDetail({
     last?.status === "failed" && isCutOffTurnReason(last.terminal_reason)
       ? last.turn_id
       : null;
-  const cutOff = lostTurnId !== null && detail.status === "idle";
+  const cutOff =
+    detail.status === "idle" &&
+    (lostTurnId !== null || detail.last_turn_cut_off);
   // While the platform opens the work again the stored status still reads as
   // rest, so the head says what the line under it says.
   const reopening = blockedReason(t, detail.attention)?.pending === true;
@@ -502,6 +507,11 @@ export function SessionDetail({
           refusal={refusal}
           draft={draft}
           onDraftChange={setDraft}
+          waitsAfterDrain={
+            detail.status === "idle" &&
+            last?.status === "interrupted" &&
+            last.terminal_reason === TURN_WORKER_DRAINED_REASON
+          }
         />
       </div>
     </div>
@@ -697,7 +707,7 @@ export function SessionDetail({
                     initials={avatarInitials(detail.agent.name)}
                   />
                 ) : null}
-                {title}
+                <span data-page-name="">{title}</span>
               </span>
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-normal text-control">
                 {finished ? (

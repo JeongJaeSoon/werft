@@ -36,6 +36,7 @@ import type {
   McpAccountAskStore,
   PendingRequestService,
   RequesterCloseReason,
+  RoutineProposalStartResult,
   SurfaceBindingLookup,
   SurfaceConversationScope,
   SurfaceOutboxCards,
@@ -137,7 +138,7 @@ export type SlackInteractionDeps = {
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
-  routineProposals?: TaskProposalStarter;
+  routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
@@ -165,7 +166,7 @@ export type SlackInteractionDeps = {
  * Judges the presser as the task's requester and starts it, or says why not.
  * The press is only read here; the judgment and the start are behind it.
  */
-export type TaskProposalStarter = {
+export type TaskProposalStarter<Result = TaskProposalStartResult> = {
   start(input: {
     agentId: string;
     workspaceId: string;
@@ -178,7 +179,7 @@ export type TaskProposalStarter = {
     threadTs: string;
     messageTs: string;
     proposalId: string;
-  }): Promise<TaskProposalStartResult>;
+  }): Promise<Result>;
 };
 
 // What the presser alone is told when [Start] started nothing. A refused
@@ -196,13 +197,14 @@ export const PROPOSAL_NOTICES: Record<
 
 // Told to the presser alone; a routine turned on shows on its card.
 export const ROUTINE_PROPOSAL_NOTICES: Record<
-  TaskProposalStartResult,
+  RoutineProposalStartResult,
   SlackNoticeMessage | null
 > = {
   started: null,
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
   refused: "routineProposalNoRight",
+  sharing_unconfirmed: "routineProposalSharingUnconfirmed",
   unavailable: "proposalUnavailable",
 };
 
@@ -881,13 +883,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
    * then the presser's language is read and the proposal's starter called
    * once; a press it did not start tells the presser why, in its `notices`.
    */
-  async function pressProposalStart(
+  async function pressProposalStart<Result extends string>(
     agentId: string,
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
-    starter: TaskProposalStarter | undefined,
-    notices: Record<TaskProposalStartResult, SlackNoticeMessage | null>,
+    starter: TaskProposalStarter<Result> | undefined,
+    notices: Record<NoInfer<Result> | "unavailable", SlackNoticeMessage | null>,
   ): Promise<SlackInteractionOutcome> {
     let proposalId: string;
     try {
@@ -906,7 +908,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     defer(async () => {
       const locale = await localeOf(agentId, app, input);
       const pressed = { agentId, ...app, ...input, botToken, locale };
-      let result: TaskProposalStartResult;
+      let result: Result | "unavailable";
       try {
         result =
           starter === undefined

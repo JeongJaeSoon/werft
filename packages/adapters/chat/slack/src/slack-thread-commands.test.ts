@@ -34,6 +34,7 @@ describe("slackWorkStatus", () => {
         {
           on: { startedAt: new Date(0), run: 1 },
           lastEndedAt: null,
+          lastInterrupted: false,
           muted: false,
         },
         new Date(0),
@@ -42,6 +43,34 @@ describe("slackWorkStatus", () => {
         pending === 0 ? { message } : { message, count: pending },
       );
       expect(rest).toEqual([]);
+    },
+  );
+
+  test.each([
+    [false, "statusCutOff"],
+    [true, "statusHeld"],
+  ] as const)(
+    "cut-off work whose last turn is interrupted: %p, says %s",
+    (lastInterrupted, message) => {
+      expect(
+        slackWorkStatus(
+          {
+            admission_state: "active",
+            pause_reason: null,
+            pending_request_count: 0,
+            last_turn_cut_off: true,
+            current_turn_id: null,
+            queued_turn_count: 0,
+          },
+          {
+            on: null,
+            lastEndedAt: new Date(0),
+            lastInterrupted,
+            muted: false,
+          },
+          new Date(0),
+        ),
+      ).toEqual([{ message }]);
     },
   );
 });
@@ -110,6 +139,118 @@ function statusAsked(
   );
   return { notices, done };
 }
+
+describe("`!status` in a thread whose progress lines are muted", () => {
+  const said = async (
+    work: boolean,
+    muted: boolean,
+    turn: unknown,
+  ): Promise<unknown[]> => {
+    const notices: unknown[] = [];
+    const deps = {
+      threadConversations: {
+        conversationOf: async () => ({ turn, muted }),
+      },
+      authorization: { authorize: async () => ({ outcome: "allow" }) },
+      links: { resolveLinkedSubject: async () => ({ status: "unlinked" }) },
+      buffer: {
+        place: async () => ({
+          rollout: "off",
+          agentActive: true,
+          channelState: "active",
+        }),
+      },
+      bindings: {
+        ensureDmBinding: async () => ({ mode: "on", status: "ready" }),
+        resolveSlackChannel: async () => null,
+      },
+      agents: {
+        resolveSlackEvent: async () => ({
+          status: "resolved",
+          workspaceId: "workspace",
+          agentId: "agent",
+          installationId: "installation",
+        }),
+      },
+      sessions: {
+        getSession: async () => ({
+          admission_state: "active",
+          pause_reason: null,
+          pending_request_count: 0,
+          last_turn_cut_off: false,
+          current_turn_id: null,
+          queued_turn_count: 0,
+        }),
+      },
+      sessionLinks: {
+        statusOf: async () => ({
+          on: null,
+          lastEndedAt: null,
+          lastInterrupted: false,
+          muted,
+        }),
+      },
+      notices: {
+        record: async (line: { notice: unknown; more?: unknown[] }) => {
+          notices.push(line.notice, ...(line.more ?? []));
+        },
+      },
+      logger: { info: () => {}, warn: () => {} },
+      connectUrl: "",
+    } as unknown as ThreadCommandDeps;
+    await runThreadCommand(
+      deps,
+      { name: "status" },
+      {
+        workspaceId: "workspace",
+        agentId: "agent",
+        installationId: "installation",
+        claim: {
+          slackAppId: "A0APP",
+          appId: "app",
+          agentId: "agent",
+          teamId: "T0TEAM",
+        },
+        event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
+        user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
+        threadTs: "100.000100",
+        dm: true,
+        route: work
+          ? { link: { id: "link" }, sessionId: "session" }
+          : { link: null, sessionId: null },
+        ids: {},
+      },
+    );
+    return notices;
+  };
+  const retrying = { message: "statusRetrying", count: 2 };
+  const late = { message: "statusLate" };
+  const waiting = { state: "waiting", seconds: 0, retrying: 2, late: true };
+
+  test.each([
+    ["a conversation's thread", false],
+    ["a task's thread", true],
+  ])(
+    "%s names the try again and the lateness it was not told of",
+    async (_name, work) => {
+      expect(await said(work, true, waiting)).toEqual(
+        expect.arrayContaining([retrying, late, { message: "statusMuted" }]),
+      );
+    },
+  );
+
+  test.each([
+    ["a conversation's thread", false],
+    ["a task's thread", true],
+  ])(
+    "%s that is not muted, which got the lines, says neither",
+    async (_name, work) => {
+      const told = await said(work, false, waiting);
+      expect(told).not.toContainEqual(retrying);
+      expect(told).not.toContainEqual(late);
+    },
+  );
+});
 
 describe("`!status` of work its session then refuses", () => {
   test("a refusal says only that the writer can't see it", async () => {

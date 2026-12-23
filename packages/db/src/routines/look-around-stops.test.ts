@@ -164,7 +164,7 @@ describe("look-around runs as the console reads them", () => {
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
       size: 10,
     });
-    expect(page.runs.map((r) => [r.id, r.proposals])).toEqual([
+    expect(page.runs.map((r) => [r.id, r.proposals])).toMatchObject([
       [busy, { open: 2, started: 2, expired: 2, withdrawn: 1, unposted: 0 }],
       [quiet, { open: 0, started: 0, expired: 0, withdrawn: 0, unposted: 0 }],
     ]);
@@ -187,7 +187,14 @@ describe("look-around runs as the console reads them", () => {
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
         size: 1,
       });
-      expect(page.runs[0]?.id).toBe(runId);
+      // None was held back for who shares the channel.
+      expect(page.runs[0]).toMatchObject({
+        id: runId,
+        proposals: {
+          unposted_channel_shared: 0,
+          unposted_sharing_unconfirmed: 0,
+        },
+      });
       return page.runs[0]?.proposals.unposted;
     };
     // By the card's own send, the post it goes under being up.

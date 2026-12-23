@@ -69,9 +69,9 @@ export function draftCapabilities(
 
 /**
  * The card step. An edit passes the card it started from: the result keeps
- * every field the form has no input for (rules, tool_policy,
- * credential_refs, the MCP server, a card's earlier role and instructions,
- * anything added later) instead of the contract's defaults.
+ * every field the form has no input for (rules, tool_policy, the MCP server,
+ * a card's earlier role and instructions, anything added later) instead of
+ * the contract's defaults.
  */
 export function agentCardStep(base?: AgentCard) {
   return agentCardDraftSchema
