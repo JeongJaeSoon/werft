@@ -5560,6 +5560,40 @@ describe("새 에이전트: 브라우저 history", () => {
     ).toBe(CARD.model);
   });
 
+  test("월 예산만 고쳐도 새로고침 뒤에 남고 나갈 때 묻으며, 저장한 뒤에는 묻지 않는다", async () => {
+    const { reload } = openInBrowser("/agents/new", {
+      ...meOk,
+      ...agentServer().routes,
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    const field = () =>
+      screen.findByLabelText<HTMLInputElement>("월 예산 (USD)");
+    await user.clear(await field());
+    await user.type(await field(), "50");
+    await waitFor(() =>
+      expect(JSON.stringify(window.history.state)).toContain('"budget":"50"'),
+    );
+
+    reload();
+    await atStep("하는 일");
+    expect((await field()).value).toBe("50");
+    expect(unloadBlocked()).toBe(true);
+    await fillJob(user);
+    await atStep("시험");
+    expect(unloadBlocked()).toBe(false);
+
+    reload();
+    await atStep("시험");
+    expect(unloadBlocked()).toBe(false);
+    await back();
+    await atStep("하는 일");
+    expect((await field()).value).toBe("50");
+    await user.clear(await field());
+    await user.type(await field(), "70");
+    expect(unloadBlocked()).toBe(true);
+  });
+
   test("담당 팀을 묻기 전에 남겨 둔 하는 일 단계는 새로고침 뒤 처음부터 연다", async () => {
     const { api, reload } = openInBrowser("/agents/new", {
       ...meOk,
