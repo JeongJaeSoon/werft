@@ -50,22 +50,17 @@ Members must link their Slack account to their Werft web account to request work
 | 409 `LINK_EXISTS` | You already have a link for that Slack team |
 | 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, recover via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
 
-## Enable guest use
+## Guest use
 
-A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and is changed only in the console under **Settings > Connections & tools > App integrations > Slack** (API keys and scripts get `403`).
+Slack multi-channel and single-channel guests cannot use agents. This includes workspaces that had turned guest use on before.
 
-Even when enabled, guests must link their Slack accounts. External organization users on Slack Connect cannot use agents regardless of this setting.
-
-The setting applies alike in Slack, the console and the API, personal keys included. Whether someone is a guest is known from the Slack account they linked.
-
-| Setting | What a guest can do |
-| --- | --- |
-| Off | Cannot use agents, and cannot see conversations or sessions that came from Slack. |
-| On | Can use agents, and sees only the conversations and sessions of the channels they are in now, and their own DMs. |
+In Slack, on the console and over the API, personal keys included, a guest cannot give an agent work or answer its requests, and cannot see conversations or sessions that came from Slack. Whether someone is a guest is known from the Slack account they linked. A guest who calls an agent in Slack is told they cannot use it, in a message only they see. Members use agents as usual in a channel that has guests. External organization users on Slack Connect cannot use agents in Slack either.
 
 - A session started on the console has no channel, so its share decides who sees it.
-- When Slack cannot confirm whether a linked account is a guest's, the person follows the guest setting until it is confirmed. A workspace admin is not blocked meanwhile.
-- A console user who has not linked a Slack account is treated as a member.
+- When Slack cannot confirm whether a linked account is a guest's, the person is treated as a guest until it is confirmed. A workspace admin is not blocked meanwhile.
+- A console user whose Slack account belongs to another company is treated as a guest too. A workspace admin is not blocked.
+- Someone confirmed as a guest, or as belonging to another company, stays so after disconnecting Slack. Linking again and being confirmed as a member clears it.
+- A console user who has never linked a Slack account is treated as a member.
 
 ## Channel settings and permission boundaries
 
