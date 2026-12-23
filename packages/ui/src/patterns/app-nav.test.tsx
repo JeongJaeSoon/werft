@@ -260,6 +260,12 @@ describe("AppNav", () => {
     expect(badge?.getAttribute("data-tone")).toBe("attention");
   });
 
+  test("머리의 워크스페이스 이름은 접어도 툴팁으로 읽힌다", () => {
+    const { container } = render(<Sidebar collapsed />);
+    const head = container.querySelector("[data-slot=app-nav-head]");
+    expect(head?.querySelector('[title="한빛랩"]')).toBeTruthy();
+  });
+
   test("접어도 줄의 이름이 읽히고, 배지는 아이콘 귀퉁이의 작은 꼴이 된다", () => {
     const { getByRole, container } = render(<Sidebar collapsed />);
     expect(
