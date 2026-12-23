@@ -17,6 +17,7 @@ import type {
 import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -52,8 +53,10 @@ import type { WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
 import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
 
-/** Where the claim's object store token goes. */
-export type ObjectStoreAccess = { useToken(token: string): void };
+/** Where the claim's object store token and prefix go. */
+export type ObjectStoreAccess = {
+  useToken(token: string, prefix?: string): void;
+};
 
 /** The gateway client plus the one thing a claim changes about it. */
 export interface WorkerGatewaySession extends WorkerGatewayClient {
@@ -382,6 +385,12 @@ export type Turn = {
 
 export const TELEMETRY_SHUTDOWN_MS = 1_500;
 export const CLAIM_RETRY_MS = 1_000;
+/** Whether a refused claim says the worker was started ahead of its session. */
+export const waitsForSession = ({ details }: WorkerGatewayRequestError) =>
+  typeof details === "object" &&
+  details !== null &&
+  "reason_code" in details &&
+  details.reason_code === WAITS_FOR_SESSION_REASON;
 export const GATEWAY_RETRY_MS = 500;
 // How long a turn's memory harvest is waited for. The turn is finalized by
 // then; past this the folder is put back and the next input is asked for.

@@ -138,7 +138,7 @@ export function createWorkerHost(
       config.attachLimits,
       egressBind.bound,
     );
-  const objectToken = new ObjectStoreToken();
+  const objectToken = new ObjectStoreToken(config.objectStore.scope);
   // Built before the host that learns the claim's secrets, so it asks the
   // host for them at each line.
   let host: WorkerHost | undefined;
@@ -171,7 +171,7 @@ export function createWorkerHost(
             }
           : {}),
         logger: checkpointLogger,
-        objectPrefix: config.objectStore.scope,
+        objectPrefix: () => objectToken.prefix(),
         objects:
           overrides.objectStore ??
           createWorkerObjectStore(
@@ -179,6 +179,7 @@ export function createWorkerHost(
             () => objectToken.current(),
             () => host?.ownershipUnconfirmed,
             (message, fields) => checkpointLogger.warn(message, fields),
+            () => objectToken.prefix(),
           ),
         transcriptWrites: {
           answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,

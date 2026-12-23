@@ -157,8 +157,8 @@ export type SessionCheckpointsOptions = {
   logger: WorkerLogger;
   /** Scoped to the session: every key it takes starts with `objectPrefix`. */
   objects: CheckpointObjectStore;
-  /** `sessions/<id>/`, as the launcher configured the store. */
-  objectPrefix: string;
+  /** `sessions/<id>/`; known once the claim is in. */
+  objectPrefix: () => string;
   /** What this worker runs, recomputed from the claim. */
   fingerprint: (claim: BootstrapClaimResponse) => RuntimeFingerprint;
   /**
@@ -349,11 +349,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly inputSent = () => this.#bound?.instructions.inputSent();
 
   constructor(options: SessionCheckpointsOptions) {
-    if (!options.objectPrefix.endsWith("/")) {
-      throw new Error(
-        `Object prefix ${options.objectPrefix} must end in "/"; it is a key prefix`,
-      );
-    }
     this.#options = options;
     this.#codec = options.runtime.checkpointCodec;
   }
@@ -937,7 +932,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       manifest.workspace.bundle,
       ...manifest.workspace.untracked,
     ]) {
-      if (!ref.key.startsWith(this.#options.objectPrefix)) {
+      if (!ref.key.startsWith(this.#options.objectPrefix())) {
         throw refuse(`${ref.key} is outside this session's objects`);
       }
     }
@@ -957,7 +952,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   #transcriptPrefix(): string {
-    return `${this.#options.objectPrefix}${TRANSCRIPT_MIRROR_DIRECTORY}`;
+    return `${this.#options.objectPrefix()}${TRANSCRIPT_MIRROR_DIRECTORY}`;
   }
 
   mirror(): { persistedAt: Date | null } | undefined {
@@ -1375,7 +1370,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   ): Promise<CheckpointRef> {
     const manifestRef = request.manifest_ref;
     if (
-      !manifestRef.startsWith(this.#options.objectPrefix) ||
+      !manifestRef.startsWith(this.#options.objectPrefix()) ||
       !manifestRef.endsWith("/manifest.json")
     ) {
       throw new PublishFailure(

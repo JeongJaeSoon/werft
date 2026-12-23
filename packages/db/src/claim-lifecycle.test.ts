@@ -818,7 +818,7 @@ describe("a warm worker, started before any session", () => {
     return { executionId: launch.executionId, generation: launch.generation };
   }
 
-  test("does not take the head of the line: it is told there is no session, and its first ask is kept", async () => {
+  test("does not take the head of the line: it is told to wait for its session, and its first ask is kept", async () => {
     const backend = new NonceHoldingBackend();
     const ref = await warmed(backend);
     const sessionId = await queuedSession();
@@ -826,10 +826,10 @@ describe("a warm worker, started before any session", () => {
     const firstAsk = async () =>
       (await db.select().from(workerLaunches))[0]?.warmFirstPolledAt;
 
-    expect((await ask()).outcome).toBe("no_session");
+    expect((await ask()).outcome).toBe("waits_for_session");
     const asked = await firstAsk();
     expect(asked).toBeInstanceOf(Date);
-    expect((await ask()).outcome).toBe("no_session");
+    expect((await ask()).outcome).toBe("waits_for_session");
     expect(await firstAsk()).toEqual(asked as Date);
     expect(
       await db
@@ -858,12 +858,9 @@ describe("a warm worker, started before any session", () => {
     }
   });
 
-  test("a pass leaves its container alone, with no session and with one", async () => {
+  test("a pass leaves its container alone once it was given a session", async () => {
     const backend = new NonceHoldingBackend();
     const ref = await warmed(backend);
-    await pass(backend);
-    expect([...backend.containers.keys()]).toEqual([keyOf(ref)]);
-
     const sessionId = await queuedSession();
     await given(sessionId);
     const summary = await pass(backend);

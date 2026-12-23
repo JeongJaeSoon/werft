@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type BootstrapClaimRequest,
   runtimeConfigSchema,
@@ -64,6 +67,56 @@ describe("createWorkerHost", () => {
   test("builds a host from the environment the launcher provides", () => {
     expect(createWorkerHost(config)).toBeInstanceOf(WorkerHost);
   });
+});
+
+test("a worker started with no object prefix keeps to the one its claim names", async () => {
+  type Options = ConstructorParameters<
+    typeof sessionCheckpoints.SessionCheckpoints
+  >[0];
+  const Checkpoints = sessionCheckpoints.SessionCheckpoints;
+  const built: Options[] = [];
+  const checkpoints = spyOn(sessionCheckpoints, "SessionCheckpoints");
+  checkpoints.mockImplementation(((options: Options) => {
+    built.push(options);
+    return new Checkpoints(options);
+  }) as never);
+  const gateway = new FakeWorkerGateway();
+  const claim = gateway.bootstrapClaim.bind(gateway);
+  gateway.bootstrapClaim = async (request) => ({
+    ...(await claim(request)),
+    object_prefix: "sessions/given/",
+  });
+  const home = await mkdtemp(join(tmpdir(), "worker-home-"));
+  try {
+    const host = createWorkerHost(
+      {
+        ...config,
+        objectStore: { ...config.objectStore, scope: null },
+        runtime: { ...config.runtime, home },
+      },
+      {
+        gateway,
+        workspace: {
+          prepare: () => Promise.reject(new Error("no workspace here")),
+          committedInstructions: () => null,
+          instructionsCommit: () => null,
+        },
+      },
+    );
+    const [options] = built;
+    if (options === undefined) throw new Error("no checkpoints built");
+    expect(() => options.objectPrefix()).toThrow("No claim");
+
+    await host.runLoop();
+
+    expect(options.objectPrefix()).toBe("sessions/given/");
+    await expect(options.objects.get("sessions/other/a")).rejects.toThrow(
+      "outside the scope sessions/given/",
+    );
+  } finally {
+    checkpoints.mockRestore();
+    await rm(home, { force: true, recursive: true });
+  }
 });
 
 describe("the claim's bound egress report token, as the assembled worker's own git takes it", () => {

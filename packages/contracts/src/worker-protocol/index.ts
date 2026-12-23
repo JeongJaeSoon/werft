@@ -615,6 +615,13 @@ export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
   }
 }
 
+/**
+ * `details.reason_code` of the claim's 404 to a worker started ahead of any
+ * session that was given none yet: it keeps asking, where any other worker
+ * told there is no session gives up and exits.
+ */
+export const WAITS_FOR_SESSION_REASON = "waits_for_session";
+
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   session_environment: sessionEnvironmentSchema.optional(),
   // Absent from an older API: the worker traces nothing. Top-level so an
@@ -639,6 +646,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // object store credential, only this token, which reaches its session's
   // prefix for as long as the attempt owns the session.
   object_store: z.object({ access: egressTokenAuthSchema }).strict(),
+  // That prefix, for a worker started ahead of its session: its launcher had
+  // none to name. Top-level so an older worker drops it; an older API names none.
+  object_prefix: z.string().min(1).optional(),
   // The packages route's capability: public package registries, read
   // through the egress proxy with no credential.
   // `github` names the GitHub Packages owners the workspace allows, so the

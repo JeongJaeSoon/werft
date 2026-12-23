@@ -423,6 +423,8 @@ export type ClaimResult =
   // session is untouched; the launch was asked to go and the image refused
   // under that assumption (`WorkerImageRefusal`).
   | { outcome: "image_mismatch"; assumed: ImageRuntime }
+  // The worker was started ahead of any session and was given none yet.
+  | { outcome: "waits_for_session" }
   | { outcome: "no_session" };
 
 // The fence as it stood when the token was issued. A request body may not

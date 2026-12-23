@@ -69,7 +69,7 @@ worker コンテナ（`WORKER_IMAGE`）には Docker socket やホスト `HOME` 
 
 - **bootstrap・制御**: `WORKER_EXECUTION_ID`、`WORKER_EXECUTION_GENERATION`、`WORKER_BOOTSTRAP_NONCE`、`WORKER_GATEWAY_URL`
 - **プロキシ・credential route**: `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`（大文字・小文字の両表記、proxy 自身のホスト名を含む）、`NODE_USE_ENV_PROXY=1`、`WORKER_EGRESS_CREDENTIAL_URL`
-- **object store 範囲**: `S3_BUCKET`、`AWS_REGION`、`WORKER_OBJECT_PREFIX`（`sessions/<sessionId>/`）。object store の資格情報と endpoint は渡さず（bucket・region 未設定だと scheduler は起動拒否）、worker は proxy の object store route のみ経由します。worker 内の `scopedCheckpointObjectStore` は prefix 外 key を早期拒否する補助検査であり、`@werft-ai/storage` を import できるファイルは 1 つに制限されています。backend は create エラーメッセージから nonce を除去します。
+- **object store 範囲**: `S3_BUCKET`、`AWS_REGION`、`WORKER_OBJECT_PREFIX`（`sessions/<sessionId>/`）。ウォーム worker はセッションなしで起動するため `WORKER_OBJECT_PREFIX` を受け取らず、セッションを割り当てられたときの claim 応答で自分の範囲を受け取ります。それまで object store は使えません。object store の資格情報と endpoint は渡さず（bucket・region 未設定だと scheduler は起動拒否）、worker は proxy の object store route のみ経由します。worker 内の `scopedCheckpointObjectStore` は prefix 外 key を早期拒否する補助検査であり、`@werft-ai/storage` を import できるファイルは 1 つに制限されています。backend は create エラーメッセージから nonce を除去します。
 
 worker は claim 応答を受けると最初に heartbeat を送り、API に受理されてからファイル書き込みと engine 起動を行います。それ以降 `WORKER_BOOTSTRAP_NONCE` で再 claim しても `401` で拒否されるため、コンテナ init 環境に残る nonce をツールコマンドが読んでも再利用できません。初回 heartbeat が `401` または `409 STALE_EPOCH` で拒否された場合は claim を 1 回だけ再試行し、再度拒否されれば engine を起動せず終了します。
 

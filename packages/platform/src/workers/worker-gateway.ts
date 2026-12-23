@@ -67,6 +67,7 @@ import {
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
   sanitizeToolDecision,
+  WAITS_FOR_SESSION_REASON,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
@@ -1794,11 +1795,17 @@ export function createWorkerGateway(deps: {
             "Launch nonce is unknown, expired or bound to another execution",
           );
         case "no_session":
+        case "waits_for_session":
           throw new WorkerGatewayError(
             404,
             "NOT_FOUND",
             "No session is waiting in this partition",
             true,
+            undefined,
+            // Started ahead of its session: it asks on until it is given one.
+            result.outcome === "waits_for_session"
+              ? WAITS_FOR_SESSION_REASON
+              : undefined,
           );
         case "connection_unavailable":
           throw new WorkerGatewayError(
@@ -1985,6 +1992,7 @@ export function createWorkerGateway(deps: {
             object_store: {
               access: { kind: "egress_token", token: objectStoreToken },
             },
+            object_prefix: sessionObjectPrefix(binding.sessionId),
             repository_access: {
               kind: "egress_token",
               token: repositoryToken,

@@ -64,7 +64,7 @@ worker 컨테이너(`WORKER_IMAGE`)에는 Docker socket과 host `HOME`을 마운
 
 - **bootstrap·제어**: `WORKER_EXECUTION_ID`, `WORKER_EXECUTION_GENERATION`, `WORKER_BOOTSTRAP_NONCE`, `WORKER_GATEWAY_URL`
 - **프록시·credential route**: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`(대소문자 양쪽, proxy 자신 이름 포함), `NODE_USE_ENV_PROXY=1`, `WORKER_EGRESS_CREDENTIAL_URL`
-- **object store 범위**: `S3_BUCKET`, `AWS_REGION`, `WORKER_OBJECT_PREFIX`(`sessions/<sessionId>/`). object store 자격 증명과 endpoint는 넘기지 않으며(scheduler는 bucket·region 미설정 시 기동 거부), worker는 proxy의 object store route로만 접근한다. worker 안의 `scopedCheckpointObjectStore`는 prefix 밖 key를 빠르게 거절하는 보조 검사이며, `@werft-ai/storage`를 import하는 파일은 하나로 고정된다. backend는 create 오류 메시지에서 nonce를 제거한다.
+- **object store 범위**: `S3_BUCKET`, `AWS_REGION`, `WORKER_OBJECT_PREFIX`(`sessions/<sessionId>/`). 데운 worker는 세션 없이 뜨므로 `WORKER_OBJECT_PREFIX`를 받지 않고, 세션을 받을 때 claim 응답에서 자기 범위를 받는다. 그전에는 object store를 쓸 수 없다. object store 자격 증명과 endpoint는 넘기지 않으며(scheduler는 bucket·region 미설정 시 기동 거부), worker는 proxy의 object store route로만 접근한다. worker 안의 `scopedCheckpointObjectStore`는 prefix 밖 key를 빠르게 거절하는 보조 검사이며, `@werft-ai/storage`를 import하는 파일은 하나로 고정된다. backend는 create 오류 메시지에서 nonce를 제거한다.
 
 worker는 claim 응답을 받은 뒤 가장 먼저 heartbeat를 보내 API가 수락한 뒤에만 파일을 쓰고 engine을 띄운다. 그 이후 `WORKER_BOOTSTRAP_NONCE`로 claim을 다시 보내도 `401`로 거절되므로 컨테이너 init 환경에 남은 nonce를 도구 명령이 읽어도 재사용할 수 없다. 첫 heartbeat가 `401`이나 `409 STALE_EPOCH`로 거절되면 claim을 한 번 재시도하고, 다시 거절되면 engine을 띄우지 않고 종료한다.
 

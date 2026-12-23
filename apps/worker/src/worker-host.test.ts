@@ -1290,6 +1290,80 @@ describe("WorkerHost turn loop", () => {
     expect(gateway.releases).toEqual([]);
   });
 
+  describe("started ahead of its session", () => {
+    const refused = (
+      status: number,
+      code: "NOT_FOUND" | "BACKEND_UNAVAILABLE" | "UNAUTHORIZED",
+      details?: unknown,
+    ) =>
+      new WorkerGatewayRequestError(
+        status,
+        code,
+        code,
+        code !== "UNAUTHORIZED",
+        details,
+      );
+    const waits = () =>
+      refused(404, "NOT_FOUND", { reason_code: "waits_for_session" });
+
+    /** Told to wait for twice the claim timeout, then answered `last`. */
+    function waiting(last: (() => Error)[]) {
+      const gateway = new FakeWorkerGateway();
+      const claim = gateway.bootstrapClaim.bind(gateway);
+      const waitedUntil = performance.now() + 400;
+      gateway.bootstrapClaim = async (request) => {
+        await Bun.sleep(2);
+        if (performance.now() < waitedUntil) throw waits();
+        const refusal = last.shift();
+        if (refusal !== undefined) throw refusal();
+        return claim(request);
+      };
+      return harness([], {
+        gateway,
+        sleep: () => Bun.sleep(1),
+        timeouts: { claimTimeoutMs: 200 },
+      });
+    }
+
+    test("it asks past the claim timeout, an unanswered ask included, until it is given one", async () => {
+      const { gateway, host } = waiting([
+        () => refused(503, "BACKEND_UNAVAILABLE"),
+      ]);
+
+      await host.runLoop();
+
+      expect(gateway.releases).toHaveLength(1);
+    });
+
+    test("given none while its credential lived, it leaves with nothing claimed", async () => {
+      const { gateway, host } = waiting([
+        () => refused(401, "UNAUTHORIZED"),
+        () => refused(401, "UNAUTHORIZED"),
+      ]);
+
+      expect((await host.runLoop()).outcome).toBe("unclaimed");
+      expect(gateway.calls).not.toContain("useCredential");
+    });
+
+    test("told to stop while it waits, it leaves at once with nothing claimed", async () => {
+      const gateway = new FakeWorkerGateway();
+      gateway.bootstrapClaim = async () => {
+        await Bun.sleep(2);
+        throw waits();
+      };
+      const { host } = harness([], { gateway });
+      const running = host.runLoop();
+      await Bun.sleep(20);
+      host.drain("received SIGTERM");
+
+      expect(await running).toMatchObject({
+        outcome: "unclaimed",
+        reason: "received SIGTERM",
+      });
+      expect(gateway.calls).not.toContain("useCredential");
+    });
+  });
+
   test("leaves at once, unclaimed, when the session waits on an operator instead", async () => {
     const gateway = new FakeWorkerGateway();
     let claims = 0;

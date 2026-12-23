@@ -1894,11 +1894,15 @@ export function createPostgresWorkerUnitOfWork(
         if (launch.warm && launch.sessionId === null) {
           await tx
             .update(workerLaunches)
-            .set({
-              warmFirstPolledAt: sql`coalesce(${workerLaunches.warmFirstPolledAt}, ${DB_NOW})`,
-            })
-            .where(eq(workerLaunches.executionId, launch.executionId));
-          return { outcome: "no_session" };
+            .set({ warmFirstPolledAt: DB_NOW })
+            // Once: it asks every second for as long as it waits.
+            .where(
+              and(
+                eq(workerLaunches.executionId, launch.executionId),
+                isNull(workerLaunches.warmFirstPolledAt),
+              ),
+            );
+          return { outcome: "waits_for_session" };
         }
         // A worker runs one engine: only sessions of its kinds bind here.
         const runnable = runnableOfEngine(
