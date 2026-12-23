@@ -633,6 +633,28 @@ describe("the provider's busy answer that names no wait in seconds, its 529 and 
     ).toEqual([{ status: "503", errorType: "overloaded_error" }]);
   }, 15_000);
 
+  test("a 403 is handed on as it came and reported with the type its body named, or with none when something in front of the provider wrote it", async () => {
+    for (const [body, errorType] of [
+      [
+        '{"type":"error","error":{"type":"permission_error"}}',
+        "permission_error",
+      ],
+      ["<html>blocked</html>", null],
+    ] as const) {
+      const up = provider([() => failed5xx(403, null, body)]);
+      const auth = authorizer(() => callGrant(up.port, "second"));
+      const server = proxy(auth.url, up.port);
+
+      const response = await messages(server.port);
+
+      expect(response.status).toBe(403);
+      expect(await response.text()).toBe(body);
+      expect(up.bodies.length).toBe(1);
+      await until(() => auth.reported.length === 1);
+      expect(auth.reported[0]).toMatchObject({ status: "403", errorType });
+    }
+  });
+
   test("a 503 that neither says when to come back nor names the overload or a rate limit is a failure: handed to the worker as it came, body and all, once, and reported as before", async () => {
     for (const [name, body, errorType] of [
       [

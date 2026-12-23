@@ -195,6 +195,19 @@ export const settingsConnectionSchema = z
     ...entryTimes,
     /** Each of `models`, in its order; an older API leaves it out. */
     model_billing: z.array(settingsModelBillingSchema).optional(),
+    /**
+     * What the provider refuses the connection's key, and since when: with
+     * `model` null the key itself (401), else the use of that model (403).
+     * While one stands the agents make no call there that no one asked for.
+     * An older API leaves it out.
+     */
+    refusals: z
+      .array(
+        z
+          .object({ model: z.string().min(1).nullable(), since: z.string() })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

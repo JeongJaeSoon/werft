@@ -672,6 +672,7 @@ export function createPostgresTaskProposalStore(
           place_id: ConversationId;
           routine_id: string | null;
           routine_name: string;
+          routine_run_id: string | null;
           repository_reads: (Omit<RepositoryReadLocation, "kind"> & {
             kind: string;
             read_at: string;
@@ -721,7 +722,11 @@ export function createPostgresTaskProposalStore(
           routine:
             row.routine_id === null
               ? null
-              : { id: row.routine_id, name: row.routine_name },
+              : {
+                  id: row.routine_id,
+                  name: row.routine_name,
+                  runId: row.routine_run_id,
+                },
           conversationId: row.place_id,
           openedAt: new Date(row.opened_at),
           expiresAt: new Date(row.expires_at),

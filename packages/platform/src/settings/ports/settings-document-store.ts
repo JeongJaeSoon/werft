@@ -171,6 +171,8 @@ export interface SettingsDocumentStore {
     id: string,
     actor: TeamActor,
   ): Promise<SettingsConsoleResult>;
+  /** Clears what the connection's provider refused, so calls go out again. */
+  retryConnection(id: string, actor: TeamActor): Promise<SettingsConsoleResult>;
 }
 
 export type SettingsRow = {
@@ -189,6 +191,11 @@ export type SettingsRow = {
   models?: readonly string[];
   /** A connection's per-model charges an operator set; absent, none. */
   billingOverrides?: Readonly<Record<string, StoredModelBilling>>;
+  /**
+   * What a connection's provider refuses now: its key (`model` null), or one
+   * model to it.
+   */
+  refusals?: readonly { model: string | null; since: Date }[];
 };
 
 /**
