@@ -225,30 +225,74 @@ export class GitWorkspace implements WorkspacePreparer {
     return this.instructions.commit;
   }
 
-  async prepare(input: {
+  /**
+   * A fresh clone in place of whatever the root holds, which stays as it is
+   * until the clone has arrived.
+   */
+  async replace(input: {
     descriptor: WorkspaceDescriptor;
-    restore: CheckpointRef | null;
     signal: AbortSignal;
-  }): Promise<WorkspacePlan["action"]> {
-    if (input.descriptor.repository === null) return this.prepareLocal(input);
-    const { access, url } = input.descriptor.repository;
+  }): Promise<void> {
+    const { repository } = input.descriptor;
+    if (repository === null) throw new Error("The session has no repository");
+    const { git, remote } = this.repositoryGit(repository, [], input.signal);
+    this.instructions = NOTHING_PINNED;
+    await this.clone(git, remote, repository.branch, input.signal, true);
+    await this.pinCloned(git, repository.branch, input.signal);
+  }
+
+  private repositoryGit(
+    repository: NonNullable<WorkspaceDescriptor["repository"]>,
+    overrides: Array<[string, string]>,
+    signal: AbortSignal,
+  ): { git: Git; remote: Remote } {
+    const { access, url } = repository;
     const remote = routed(splitSecret(url), access, this.repositoryTransport);
     const redact = redactor(
       url,
       remote.secret,
       access === undefined ? [] : [access.token],
     );
-    // Filled in once the checkout's filter drivers are known.
-    const neutralized: Array<[string, string]> = [];
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
         egressReportToken: this.egressReportToken(),
         network: options.network === true ? remote : null,
-        overrides: neutralized,
+        overrides,
         redact,
-        signal: input.signal,
+        signal,
       });
+    return { git, remote };
+  }
+
+  /** A fresh clone nothing has run in yet. */
+  private async pinCloned(
+    git: Git,
+    branch: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    this.instructions = await pinInstructions(
+      git,
+      this.root,
+      `refs/remotes/origin/${branch}`,
+      this.instructionFiles,
+      signal,
+    );
+  }
+
+  async prepare(input: {
+    descriptor: WorkspaceDescriptor;
+    restore: CheckpointRef | null;
+    signal: AbortSignal;
+  }): Promise<WorkspacePlan["action"]> {
+    if (input.descriptor.repository === null) return this.prepareLocal(input);
+    // Filled in once the checkout's filter drivers are known.
+    const neutralized: Array<[string, string]> = [];
+    const { git, remote } = this.repositoryGit(
+      input.descriptor.repository,
+      neutralized,
+      input.signal,
+    );
     this.instructions = NOTHING_PINNED;
     if (input.restore !== null) {
       // Decided before anything reads the checkout: the restorer replaces it
@@ -276,14 +320,7 @@ export class GitWorkspace implements WorkspacePreparer {
       case "recreate":
       case "clone":
         await this.clone(git, remote, plan.branch, input.signal);
-        // A fresh clone nothing has run in yet.
-        this.instructions = await pinInstructions(
-          git,
-          this.root,
-          `refs/remotes/origin/${plan.branch}`,
-          this.instructionFiles,
-          input.signal,
-        );
+        await this.pinCloned(git, plan.branch, input.signal);
         return plan.action;
       case "reuse": {
         // Before the first write: a killed worker's scratch may hold the
@@ -677,29 +714,78 @@ export class GitWorkspace implements WorkspacePreparer {
    * tree to the root, the clone's git directory into the root's `.git`, the
    * staging directory last. It is made before anything at the root is
    * deleted, so an attempt stopped at any point leaves `interrupted`.
+   *
+   * With `keepUntilCloned` nothing is deleted before the clone has arrived,
+   * unless the volume cannot hold both.
    */
   private async clone(
     git: Git,
     remote: Remote,
     branch: string,
     signal: AbortSignal,
+    keepUntilCloned = false,
   ): Promise<void> {
     signal.throwIfAborted();
     const gitDirectory = join(this.root, ".git");
     const staging = join(gitDirectory, CLONE_STAGING);
     await mkdir(this.root, { recursive: true });
-    // As for a reuse: the staging could not go in it, and what it points at
-    // is not the root's to empty.
     const found = await lstat(gitDirectory).catch(() => null);
     if (found !== null && !found.isDirectory()) {
-      throw new Error(
-        `Workspace ${this.root} refused: its .git is not a directory`,
+      // As for a reuse: the staging could not go in it, and what it points at
+      // is not the root's to empty.
+      if (!keepUntilCloned) {
+        throw new Error(
+          `Workspace ${this.root} refused: its .git is not a directory`,
+        );
+      }
+      await rm(gitDirectory, { force: true });
+    }
+    const download = async () => {
+      await mkdir(staging, { recursive: true });
+      if (!(await lstat(staging)).isDirectory()) {
+        throw new Error(`Workspace ${this.root} refused: ${staging} is a link`);
+      }
+      for (const entry of await readdir(staging)) {
+        await rm(join(staging, entry), { force: true, recursive: true });
+      }
+      await check(
+        git(
+          [
+            "clone",
+            "--quiet",
+            "--branch",
+            branch,
+            "--",
+            remote.route ?? remote.url,
+            staging,
+          ],
+          // `/`, read-only: the mount above the root is the engine's to write
+          // (the Kubernetes backend), so a git looking for a repository from
+          // there could find a config the last engine planted.
+          { network: true, cwd: "/" },
+        ),
+        "clone",
       );
+    };
+    let downloaded = false;
+    if (keepUntilCloned) {
+      try {
+        await download();
+        downloaded = true;
+      } catch (error) {
+        if (!isDiskFull(error)) {
+          await rm(found?.isDirectory() ? staging : gitDirectory, {
+            force: true,
+            recursive: true,
+          });
+          throw error;
+        }
+      }
     }
-    await mkdir(staging, { recursive: true });
-    if (!(await lstat(staging)).isDirectory()) {
-      throw new Error(`Workspace ${this.root} refused: ${staging} is a link`);
-    }
+    await mkdir(staging, { recursive: true }).catch((error: unknown) => {
+      // A full volume takes no new directory until the root is emptied.
+      if (!keepUntilCloned || !isDiskFull(error)) throw error;
+    });
     // The root is the backend's mount point: empty it, keep it.
     for (const entry of await readdir(this.root)) {
       if (entry === ".git") continue;
@@ -709,27 +795,7 @@ export class GitWorkspace implements WorkspacePreparer {
       if (entry === CLONE_STAGING) continue;
       await rm(join(gitDirectory, entry), { force: true, recursive: true });
     }
-    for (const entry of await readdir(staging)) {
-      await rm(join(staging, entry), { force: true, recursive: true });
-    }
-    await check(
-      git(
-        [
-          "clone",
-          "--quiet",
-          "--branch",
-          branch,
-          "--",
-          remote.route ?? remote.url,
-          staging,
-        ],
-        // `/`, read-only: the mount above the root is the engine's to write
-        // (the Kubernetes backend), so a git looking for a repository from
-        // there could find a config the last engine planted.
-        { network: true, cwd: "/" },
-      ),
-      "clone",
-    );
+    if (!downloaded) await download();
     // Cloned through the proxy's route, origin names the route; the
     // repository's own URL is what a reuse compares and what the engine
     // should see.
@@ -797,6 +863,13 @@ export class GitWorkspace implements WorkspacePreparer {
       signal,
     );
   }
+}
+
+/** Whether `error` is the volume running out, from Node or from git's own words. */
+export function isDiskFull(error: unknown): boolean {
+  return /ENOSPC|EDQUOT|No space left on device|Disk quota exceeded/i.test(
+    String(error),
+  );
 }
 
 /**

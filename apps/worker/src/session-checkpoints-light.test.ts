@@ -83,6 +83,8 @@ const git = isolatedGit(() => scratch);
 let failingAsk = 0;
 /** How many more requests for the refs are answered before access is gone. */
 let granted = Number.POSITIVE_INFINITY;
+/** Which request for the refs, counted from now, meets a full volume. */
+let fullOnAsk = 0;
 /** The repository the claim names, when not the served one as it is. */
 let claimed: WorkspaceDescriptor | undefined;
 
@@ -94,6 +96,13 @@ const served = () =>
       if (request.url.includes("/info/refs")) {
         if (--failingAsk === 0) return new Response("no", { status: 503 });
         if (--granted < 0) return new Response("no", { status: 403 });
+        // git repeats a plain-text error body, as it would its own ENOSPC.
+        if (--fullOnAsk === 0) {
+          return new Response("No space left on device", {
+            status: 500,
+            headers: { "content-type": "text/plain" },
+          });
+        }
       }
       return status === undefined ? undefined : new Response("no", { status });
     },
@@ -120,6 +129,7 @@ beforeEach(async () => {
   status = undefined;
   failingAsk = 0;
   granted = Number.POSITIVE_INFINITY;
+  fullOnAsk = 0;
   claimed = undefined;
   await git(
     scratch,
@@ -208,7 +218,7 @@ function worker(
     remoteBase: {
       repositoryTransport,
       clone: (given, stop) =>
-        preparer.prepare({ descriptor: given, restore: null, signal: stop }),
+        preparer.replace({ descriptor: given, signal: stop }),
     },
     runtime: {
       checkpointCodec: claude.checkpointCodec,
@@ -424,6 +434,23 @@ describe("a light checkpoint", () => {
     expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
   });
 
+  test("empties the workspace first when the volume cannot hold both", async () => {
+    const from = await session(everyKindOfChange);
+    let waits = 0;
+    const next = await replacement(from, {
+      sleep: async () => {
+        waits += 1;
+      },
+    });
+    fullOnAsk = 2;
+
+    await next.restore();
+
+    expect(waits).toBe(0);
+    expect(await read("edited.txt")).toBe("staged\n");
+    expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
+  });
+
   test("leaves the workspace alone when the claim has no repository", async () => {
     const from = await session(everyKindOfChange);
     claimed = { repository: null };
@@ -571,6 +598,19 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     await expect(next.restore()).rejects.toThrow("403");
     expect(await readdir(workspace)).toEqual(["left-behind.txt"]);
+  });
+
+  test("empties the workspace before the clone when the volume cannot hold both", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const next = await replacement(from);
+    fullOnAsk = 3;
+
+    const plan = await next.restore();
+
+    expect(plan.replacedBase).toBeDefined();
+    expect(await read("edited.txt")).toBe("staged\n");
+    expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {

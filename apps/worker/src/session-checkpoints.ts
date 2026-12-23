@@ -91,6 +91,8 @@ import {
   RemoteBaseRefused,
   RemoteBaseUnreachable,
   remoteHolds,
+  repositoryGit,
+  type RepositoryAccess,
 } from "./remote-base.ts";
 import {
   mergeOntoClone,
@@ -114,7 +116,9 @@ import {
 import { StageTimer } from "./stage-timer.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
+  check,
   committedInstructionsOf,
+  isDiskFull,
   storableRepositoryUrl,
   workerScratch,
 } from "./workspace.ts";
@@ -613,14 +617,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     if (!workspaceOnly) await store.verifyInherited(signal);
 
     // On the workspace volume, the only disk a worker has, and so only once the
-    // tree it replaces is gone: the volume's quota must not have to hold both.
-    // Nothing reads that tree after a restore has a plan — this one replaces
-    // it, and so does any restore after one that fails from here. The restore
-    // moves the spool into the new `.git`, where its staged repository outlives
-    // it: later captures take the instructions commit's objects from it.
+    // tree it replaces is gone: the volume's quota must not have to hold both
+    // that tree and the checkpoint. The restore moves the spool into the new
+    // `.git`, where its staged repository outlives it: later captures take the
+    // instructions commit's objects from it.
     signal.throwIfAborted();
-    // A light checkpoint needs the remote, asked before the tree goes: one
-    // that refuses or does not answer leaves the workspace as it is.
+    // What a light checkpoint takes from the remote comes before the tree goes:
+    // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
     const remote = light && this.#remoteOptions(claim);
     const access = remote && repositoryAccess(remote, claim);
@@ -631,12 +634,18 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       light !== undefined &&
       !(await remoteHolds(access, light.commits, signal));
     signal.throwIfAborted();
-    await clearWorkspace(workspaceRoot, signal);
+    const fetched =
+      access === undefined || light === undefined || replaced
+        ? undefined
+        : await this.#fetchBaseBesideTree(access, light.commits, signal);
     if (replaced) await remote?.clone(claim.workspace, signal);
+    else await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
-    let spool = await mkdtemp(
-      join(workspaceRoot, replaced ? ".git" : "", RESTORE_SPOOL_PREFIX),
-    );
+    let spool =
+      fetched ??
+      (await mkdtemp(
+        join(workspaceRoot, replaced ? ".git" : "", RESTORE_SPOOL_PREFIX),
+      ));
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -683,10 +692,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           gitCommit: manifest.workspace.gitCommit,
           repository: join(spool, "checkpoint.git"),
           signal,
-          ...(access && {
-            prerequisites: (into: string) =>
-              fetchRemoteBase(access, into, light?.commits ?? [], signal),
-          }),
+          ...(access &&
+            fetched === undefined && {
+              prerequisites: (into: string) =>
+                fetchRemoteBase(access, into, light?.commits ?? [], signal),
+            }),
         });
         // Staged, so their disk is free before the workspace fetches a copy.
         await Promise.all(
@@ -841,6 +851,37 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       } else {
         await rm(spool, { force: true, recursive: true });
       }
+    }
+  }
+
+  /**
+   * A new spool holding the base history beside the tree. Undefined when the
+   * volume cannot hold both: the tree goes first then, and the fetch follows.
+   */
+  async #fetchBaseBesideTree(
+    access: RepositoryAccess,
+    commits: readonly string[],
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    let spool: string | undefined;
+    try {
+      spool = await mkdtemp(
+        join(this.#options.workspaceRoot, RESTORE_SPOOL_PREFIX),
+      );
+      const into = join(spool, "checkpoint.git");
+      await check(
+        repositoryGit(access, into, signal).git(
+          ["init", "--quiet", "--bare", "--template=", into],
+          { cwd: spool },
+        ),
+        "init",
+      );
+      await fetchRemoteBase(access, into, commits, signal);
+      return spool;
+    } catch (error) {
+      if (spool) await rm(spool, { force: true, recursive: true });
+      if (isDiskFull(error)) return undefined;
+      throw error;
     }
   }
 

@@ -129,15 +129,14 @@ export function createWorkerHost(
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
   const credentialRelay = new CredentialRelay(config.egressCredentialUrl);
-  const workspace =
-    overrides.workspace ??
-    new GitWorkspace(
-      config.runtime.cwd,
-      instructionFiles,
-      credentialRelay.originFor,
-      config.attachLimits,
-      egressBind.bound,
-    );
+  const checkout = new GitWorkspace(
+    config.runtime.cwd,
+    instructionFiles,
+    credentialRelay.originFor,
+    config.attachLimits,
+    egressBind.bound,
+  );
+  const workspace = overrides.workspace ?? checkout;
   const objectToken = new ObjectStoreToken();
   // Built before the host that learns the claim's secrets, so it asks the
   // host for them at each line.
@@ -166,7 +165,7 @@ export function createWorkerHost(
                 repositoryTransport: credentialRelay.originFor,
                 egressReportToken: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
-                  workspace.prepare({ descriptor, restore: null, signal }),
+                  checkout.replace({ descriptor, signal }),
               },
             }
           : {}),
