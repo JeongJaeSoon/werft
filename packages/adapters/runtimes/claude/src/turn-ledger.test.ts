@@ -380,6 +380,31 @@ describe("checkpoint quiescence", () => {
     expect(ledger.prepareCheckpoint()).toEqual(ready);
   });
 
+  test("a task the engine was asked to stop opens no answer, as the engine gives none", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.observe({
+      type: "system",
+      subtype: "task_notification",
+      status: "stopped",
+      session_id: "s1",
+    });
+    expect(ledger.prepareCheckpoint()).toEqual(ready);
+  });
+
+  test("only the shell commands among the live background tasks are offered to be stopped", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.observe({
+      type: "system",
+      subtype: "background_tasks_changed",
+      session_id: "s1",
+      tasks: [
+        { task_id: "sh", task_type: "local_bash", description: "serve" },
+        { task_id: "sub", task_type: "local_agent", description: "look" },
+      ],
+    });
+    expect(ledger.backgroundShellTaskIds()).toEqual(["sh"]);
+  });
+
   test("an init with no input pending opens the engine's answer before a word of it", () => {
     const ledger = new TurnLedger("s1");
     // A wakeup's answer: no notification comes ahead of it.

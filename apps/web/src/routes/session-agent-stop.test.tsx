@@ -607,6 +607,58 @@ const cancelledQuestion = (
   ...over,
 });
 
+describe("삭제된 에이전트의 세션", () => {
+  const deleted = session({ pause_reason: null });
+  test("이어 갈 수 없다고 말하고, 입력과 다시 시작을 끄고, 취소된 요청의 까닭도 삭제라고 한다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...routes(agentServer().routes, {
+        ...deleted,
+        agent: { ...deleted.agent, archived: true },
+      } as SessionDetail),
+      // As the server answers for a deleted agent.
+      [`GET /v1/agents/${AGENT_ID}`]: () => apiError(404, "NOT_FOUND", "no"),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, {
+          answerable: true,
+          items: [],
+          cancelled: [cancelledQuestion({ closed_reason: "agent_deleted" })],
+        }),
+    });
+    await screen.findByText("에이전트가 삭제되어 취소됨");
+    expect(
+      document.querySelector("[data-status=agent-deleted]")?.textContent,
+    ).toBe("삭제된 에이전트라 이어 갈 수 없습니다.");
+    const field = screen.getByRole("textbox", { name: "다음 지시" });
+    expect(field.hasAttribute("disabled")).toBe(true);
+    for (const resume of screen.getAllByRole("button", { name: /다시 시작/ })) {
+      expect(
+        resume.hasAttribute("disabled") ||
+          resume.getAttribute("aria-disabled") === "true",
+      ).toBe(true);
+    }
+  });
+
+  test("화면을 연 뒤에 삭제됐으면 거절된 글 아래에 같은 말을 한다", async () => {
+    const user = await setupUser();
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(
+        agentServer().routes,
+        session({ admission_state: "active", pause_reason: null }),
+      ),
+      [`POST /v1/sessions/${SESSION_ID}/messages`]: () =>
+        apiError(403, "FORBIDDEN", "no", undefined, {
+          reason_code: "agent_deleted",
+        }),
+    });
+    await user.type(
+      await screen.findByRole("textbox", { name: "다음 지시" }),
+      "이어서",
+    );
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    await screen.findByText("삭제된 에이전트라 이어 갈 수 없습니다.");
+  });
+});
+
 describe("긴급 정지가 취소한 요청", () => {
   const withCancelled = (cancelled: Record<string, unknown>[]) => ({
     ...routes(

@@ -20,9 +20,8 @@ import type {
   GitHubSettingsStore,
   GitHubWorkStore,
 } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
-import { lockedRole } from "../access-control/index.ts";
+import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -381,6 +380,7 @@ export function createPostgresGitHubGateStore(
           agentId: agents.id,
           workspaceId: agents.workspaceId,
           githubEnabled: agents.githubEnabled,
+          agentStatus: agents.status,
           releaseId: agentReleases.id,
           ...githubPolicyColumns,
           // The ceiling comes in the statement that reads the agent's
@@ -434,6 +434,7 @@ export function createPostgresGitHubGateStore(
                 workspaceId: row.workspaceId,
                 // Off now, or off as the session started: both close it.
                 githubEnabled: row.githubEnabled && policy.enabledAtStart,
+                deleted: row.agentStatus === "archived",
               },
         release: row.releaseId === null ? null : { id: row.releaseId },
         policy,
@@ -704,11 +705,7 @@ export function createPostgresGitHubSettingsStore(
     putCeiling(input) {
       return db.transaction(async (tx) => {
         // A demotion or disable committed after the policy's check wins.
-        const role = await lockedRole(tx, input.workspaceId, input.updatedBy);
-        if (
-          role === null ||
-          !(MANAGEMENT_ROLES["workspace.manage"] ?? []).includes(role)
-        ) {
+        if (!(await lockManager(tx, input.workspaceId, input.updatedBy))) {
           return { outcome: "actor_inactive" as const };
         }
         const [held] = await tx

@@ -31,6 +31,8 @@ import {
 } from "../schema.ts";
 import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { acting } from "../testing/people.ts";
+import { queuedSession } from "../testing/sessions.ts";
+import { fixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 import { createPostgresPermissionStore } from "./permission-store.ts";
 import { turnSubmitter } from "./turn-submission.ts";
@@ -165,6 +167,110 @@ test("only the current primary owner can reach the audit justification check", a
   expect(await audit(admin)).toBe("unset");
 });
 
+test("a member's denial outlives other saves while they are disabled, and applies again once they are back", async () => {
+  await service.replace(manager, draft);
+  const disable = (disabledAt: Date | null) =>
+    db
+      .update(memberships)
+      .set({ disabledAt })
+      .where(eq(memberships.userId, userId));
+  await disable(new Date());
+  const [theirs, teams] = draft.policy.assignments;
+  if (!theirs || !teams) throw new Error("no fixture assignments");
+  // An edit of something else, the removal of the denial, and its undo.
+  for (const [revision, assignments] of [
+    [1, [theirs]],
+    [2, []],
+    [3, [theirs]],
+  ] as const) {
+    const policy = { ...draft.policy, assignments: [...assignments] };
+    await service.preview(manager, { revision, document: policy });
+    expect(await service.replace(manager, { revision, policy })).toEqual({
+      revision: revision + 1,
+      policy,
+    });
+  }
+  await disable(null);
+  expect(await store.sources(workspaceId, userId)).toMatchObject([
+    { action: "session.submit", effect: "deny" },
+  ]);
+});
+
+test("a denial naming whoever is the primary owner now does not apply, though no other bar is lifted, and applies again once another is", async () => {
+  const next = id();
+  await insertInstallationManager(db, workspaceId, next);
+  const denied = {
+    ...draft.policy,
+    assignments: [managerId, next].map((who) => ({
+      target: { kind: "user" as const, id: who },
+      roles: [],
+      groups: [],
+      permissions: [{ action: "session.submit", effect: "deny" } as const],
+    })),
+  };
+  // Written past the store, which refuses to add the owner's.
+  await db
+    .insert(workspacePermissionPolicies)
+    .values({ workspaceId, revision: 1, policy: denied, changedBy: managerId });
+  const effects = async () =>
+    Promise.all(
+      [managerId, next].map(async (who) => {
+        const { permissions } = await service.effective(manager, who);
+        const judged = (await store.sources(workspaceId, who)).length;
+        const shown = permissions.find((p) => p.action === "session.submit");
+        return `${judged} ${shown?.result}`;
+      }),
+    );
+  const own = (who: string) =>
+    db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: who })
+      .where(eq(workspaces.id, workspaceId));
+  const bound = "1 deny";
+  const free = "0 conditional";
+  expect(await effects()).toEqual([bound, bound]);
+  await own(managerId);
+  expect(await effects()).toEqual([free, bound]);
+
+  const start = async () =>
+    queuedSession(db, {
+      principal: manager,
+      agentReleaseId: await fixtureRelease(db, workspaceId),
+    });
+  await start();
+  await db
+    .update(workspaces)
+    .set({ settings: { kill_switch: true } })
+    .where(eq(workspaces.id, workspaceId));
+  await expect(start()).rejects.toThrow("not_runnable");
+
+  await own(next);
+  expect(await effects()).toEqual([bound, free]);
+  // Both denials are still stored, and are no bar to the next save.
+  const other = {
+    ...denied,
+    groups: [{ id: id(), name: "Later", permissions: [] }],
+  };
+  expect(
+    (await service.replace(manager, { revision: 1, policy: other })).policy,
+  ).toEqual(other);
+  await expect(
+    service.replace(manager, {
+      revision: 2,
+      policy: {
+        ...other,
+        assignments: denied.assignments.map((entry) => ({
+          ...entry,
+          permissions: [
+            ...entry.permissions,
+            { action: "agent.create", effect: "deny" },
+          ],
+        })),
+      },
+    }),
+  ).rejects.toMatchObject({ details: { reason_code: "primary_owner_denied" } });
+});
+
 test("a manager denied agent creation between authorization and insert cannot take ownership", async () => {
   await service.replace(manager, {
     revision: 0,
@@ -186,7 +292,7 @@ test("a manager denied agent creation between authorization and insert cannot ta
     createdBy: managerId,
     slug: "late",
     name: "Late",
-    managingTeam: { id: teamId, managerRoles: ["admin"] },
+    managingTeam: { id: teamId },
     card: agentCardRequestSchema.parse({
       role: "Test",
       instructions: "Test",

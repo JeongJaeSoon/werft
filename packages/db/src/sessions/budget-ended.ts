@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { SessionRow } from "./fence.ts";
+import { revocationEnded } from "./turn-interrupts.ts";
 import { budgetRefusedOnTurn } from "./turn-projections.ts";
 
 /**
@@ -30,4 +31,15 @@ export async function budgetEnded(
     ),
   );
   return row?.refused === true ? budgetEndedTerminal(terminal) : terminal;
+}
+
+/** The terminal a finished turn keeps: what ended it, over the engine's word. */
+export async function turnEnded(
+  tx: Database,
+  input: Pick<FinalizeInput, "terminal" | "budget">,
+  session: SessionRow,
+  turnRowId: number,
+): Promise<FinalizeInput["terminal"]> {
+  const terminal = await budgetEnded(tx, input, session, turnRowId);
+  return revocationEnded(tx, turnRowId, terminal);
 }

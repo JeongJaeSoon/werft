@@ -418,6 +418,7 @@ domains:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
       - tests/credential-routes.
+      - tests/package-routes.
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
@@ -711,6 +712,7 @@ domains:
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.
+      - tests/docs-permission-tables.
       - tests/docs-reader-contract.
       - tests/docs-self-hosting-commands.
       - tests/docs-self-hosting-facts.

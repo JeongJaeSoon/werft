@@ -27,6 +27,7 @@ import {
   lte,
   sql,
 } from "drizzle-orm";
+import { readRepositoryReadTallies } from "../conversations/index.ts";
 import {
   type ProviderThrottleRow,
   providerLineAsking,
@@ -39,7 +40,6 @@ import {
   agents,
   attempts,
   conversationInputs,
-  conversationRepositoryReadTallies,
   conversationTurnQueue,
   egressDenials,
   executions,
@@ -78,20 +78,6 @@ async function readOverheardUnlistenedDropped(db: Database) {
     })
     .from(judgmentChannelTallies);
   return row?.count ?? 0;
-}
-
-function readRepositoryReads(db: Database) {
-  return db
-    .select({
-      tool: conversationRepositoryReadTallies.tool,
-      outcome: conversationRepositoryReadTallies.outcome,
-      count: conversationRepositoryReadTallies.count,
-    })
-    .from(conversationRepositoryReadTallies)
-    .orderBy(
-      conversationRepositoryReadTallies.tool,
-      conversationRepositoryReadTallies.outcome,
-    );
 }
 
 const withinRecentRefusals = (column: AnyColumn) =>
@@ -388,7 +374,7 @@ export async function readPlatformMetrics(
     readInputQueueOldestAge(db),
     readConversationTurns(db),
     readOverheardUnlistenedDropped(db),
-    readRepositoryReads(db),
+    readRepositoryReadTallies(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),

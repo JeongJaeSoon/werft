@@ -27,7 +27,6 @@ const PIN = {
   features: { ...GITHUB_FEATURES_NONE, actions: true },
   actions_allow: [{ workflow: "ci.yml" }],
 };
-const MANAGERS = ["admin"] as const;
 
 integration("turning one repository on or off on PostgreSQL", () => {
   let database: TempDatabase;
@@ -177,7 +176,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
       target: { kind: "catalog", id: f.other },
       userId: f.userId,
       principal: f.principal,
-      managerRoles: MANAGERS,
       check: () => {},
       ...over,
     });
@@ -823,7 +821,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
             },
             userId: f.userId,
             principal: f.principal,
-            managerRoles: MANAGERS,
             check: () => {},
           }),
         ),

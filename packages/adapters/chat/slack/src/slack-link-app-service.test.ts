@@ -85,7 +85,6 @@ async function setup(
       await tokens.register(workspace, slack.issueRefresh(), {
         principal: user("admin", { workspace }),
         receiptId: crypto.randomUUID(),
-        roles: ["admin"],
       });
     }
   }

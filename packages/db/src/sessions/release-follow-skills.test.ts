@@ -34,6 +34,7 @@ import {
   releaseAgent,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 
 /**
  * A session runs the skills its agent gives it as they are when each turn
@@ -238,7 +239,9 @@ describe("a session whose agent's skills changed while its worker ran a turn", (
     expect(second.claimed.runtime_config.extensions).toEqual([
       claimed(research),
     ]);
-    expect((await poll(second.worker)).input?.message).toBe("second input");
+    expect((await poll(second.worker)).input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nsecond input`,
+    );
     // The checkpoint of the first turn was made with no skill: the config it
     // ran is offered as it was.
     expect(second.claimed.restore).toMatchObject({ revision: 0 });
@@ -297,7 +300,9 @@ describe("a session with no worker when its agent's skills changed", () => {
 
     const second = await claim(sessionId);
     expect(second.claimed.runtime_config.extensions).toEqual([claimed(after)]);
-    expect((await poll(second.worker)).input?.message).toBe("second input");
+    expect((await poll(second.worker)).input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nsecond input`,
+    );
     expect((await held(sessionId)).extensions).toEqual([after]);
     expect(await attemptsOf(sessionId)).toHaveLength(2);
     // The config the first turn ran is kept with the version it ran.

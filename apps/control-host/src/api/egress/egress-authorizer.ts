@@ -40,8 +40,9 @@ import {
 } from "./mcp-server-refusals.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
+import { noteRefusal } from "./refusal.ts";
 import { noteThrottle } from "./throttle.ts";
-import { recordUsage, usageReportSchema } from "./usage.ts";
+import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
 
 export type { EgressAuthorizerDeps } from "./deps.ts";
 export {
@@ -363,8 +364,14 @@ export function createEgressAuthorizer(
           report.usage.model,
           report.exchange_id,
         );
+        await noteRefusal(deps, request.headers, {
+          conversationCallId: report.conversation_call_id,
+        });
       }
       const status = request.headers.get(EGRESS_PROVIDER_STATUS_HEADER);
+      if (status === null && !report.usage.estimated) {
+        await deps.providerCallWorked?.(endedCallOf(report)).catch(lineFailed);
+      }
       if (status === "413" && "conversation_call_id" in report) {
         await deps
           .callTooLarge?.(report.conversation_call_id)
@@ -396,6 +403,12 @@ export function createEgressAuthorizer(
       }
       if ("judgment_id" in body) {
         const judgment = body;
+        if (judgment.op === "release") {
+          await noteRefusal(deps, request.headers, {
+            exchangeId: judgment.exchange_id,
+            judgmentId: judgment.judgment_id,
+          });
+        }
         return answerWithin(
           () => recordJudgmentExchange(deps, deps.judgmentExchanges, judgment),
           { purpose: "exchange" },
@@ -409,6 +422,10 @@ export function createEgressAuthorizer(
           body.reserve.model,
           body.exchange_id,
         );
+        void noteRefusal(deps, request.headers, {
+          exchangeId: body.exchange_id,
+          sessionId: body.session_id,
+        });
       }
       const title =
         request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";

@@ -15,7 +15,17 @@ import type {
   ReceiptActor,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
+import { AGENT_DELETED_REFUSAL } from "../../github/ports/github-gate.ts";
 import { GITHUB_SETTINGS_UNSUPPORTED } from "./pull-requests.ts";
+
+/** PUSH_REFUSAL_ERRORS, in the gate's words when the agent was deleted. */
+export const pushRefusalError = (
+  refusal: PushRefusal,
+  reasonCode?: PushReasonCode | null,
+): { code: ApiErrorCode; message: string } =>
+  reasonCode === "agent_deleted"
+    ? { code: "GITHUB_REFUSED", message: AGENT_DELETED_REFUSAL }
+    : PUSH_REFUSAL_ERRORS[refusal];
 
 /** What every refused push operation answers, and its receipt records. */
 export const PUSH_REFUSAL_ERRORS: Record<
@@ -302,6 +312,7 @@ export interface PushRequestStore {
     sessionId: string,
   ): Promise<{
     repositoryId: string | null;
+    agentDeleted?: boolean;
     stopped?: boolean;
     /** The session's checkpoint pointer; absent or null when unknown. */
     checkpointRevision?: number | null;
