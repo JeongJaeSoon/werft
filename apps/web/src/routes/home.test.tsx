@@ -1299,6 +1299,10 @@ describe("현황", () => {
       const { api } = renderAt("/", {
         ...routes(),
         "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/administered-agents": () =>
+          json(200, {
+            items: [{ id: budgetAgent, name: "배포 지기", via: "user" }],
+          }),
         "GET /v1/limits": forbidden,
         "GET /v1/usage/breakdown": () => json(200, breakdown([...rows])),
         "GET /v1/agent-budget-alerts": budgetAlerts(80),
