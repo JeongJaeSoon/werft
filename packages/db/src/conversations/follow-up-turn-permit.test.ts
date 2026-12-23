@@ -87,6 +87,7 @@ describe("the permit of a turn a follow-up woke", () => {
       followUp,
       block: null,
       asker: null,
+      sharing: "internal",
       claimMs: MINUTE,
       turnId: randomUUID() as ConversationTurnId,
       releaseId: null,

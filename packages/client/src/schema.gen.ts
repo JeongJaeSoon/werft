@@ -10416,6 +10416,11 @@ export interface components {
                 /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
                 total_ms: number | null;
             } | null;
+            /**
+             * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.
+             * @enum {string}
+             */
+            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed";
         };
         TurnDetail: {
             turn_id: string;
@@ -10537,6 +10542,11 @@ export interface components {
                 /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
                 total_ms: number | null;
             } | null;
+            /**
+             * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.
+             * @enum {string}
+             */
+            workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed";
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -11385,6 +11395,11 @@ export interface components {
                         /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
                         total_ms: number | null;
                     } | null;
+                    /**
+                     * @description Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.
+                     * @enum {string}
+                     */
+                    workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed";
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false
@@ -20654,7 +20669,7 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 state: "pending" | "woken" | "cancelled" | "replaced" | "dropped" | "held";
-                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "conversation_off" | "budget_refused" | "waits_for_person" | "server_down" | "thread_quiet") | null;
+                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "channel_shared" | "sharing_unconfirmed" | "conversation_off" | "budget_refused" | "provider_refused" | "waits_for_person" | "server_down" | "thread_quiet") | null;
                 /** Format: date-time */
                 due_at: string;
                 /** Format: date-time */
@@ -20694,7 +20709,7 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 state: "pending" | "woken" | "cancelled" | "replaced" | "dropped" | "held";
-                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "conversation_off" | "budget_refused" | "waits_for_person" | "server_down" | "thread_quiet") | null;
+                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "channel_shared" | "sharing_unconfirmed" | "conversation_off" | "budget_refused" | "provider_refused" | "waits_for_person" | "server_down" | "thread_quiet") | null;
                 /** Format: date-time */
                 due_at: string;
                 /** Format: date-time */
@@ -21536,7 +21551,7 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
+                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "channel_shared" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
@@ -21557,6 +21572,8 @@ export interface components {
                     unposted_channel_shared: number;
                     /** @description Those of `unposted` held back because Slack did not say, try after try, whether another organization shares the channel. */
                     unposted_sharing_unconfirmed: number;
+                    /** @description Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field. */
+                    unposted_refused?: number;
                 } | null;
                 /**
                  * @deprecated

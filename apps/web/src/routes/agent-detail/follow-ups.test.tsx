@@ -282,6 +282,12 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
                   ended_at: "2026-12-16T05:00:00.000Z",
                   note: null,
                 }),
+                followUp({
+                  state: "dropped",
+                  end_reason: "provider_refused",
+                  ended_at: "2026-12-16T06:00:00.000Z",
+                  note: null,
+                }),
               ],
               0,
             )
@@ -301,7 +307,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["어떻게 끝났나", "끝난 때", "청한 사람", "스레드", "동작"]);
-    const rows = await bodyRows(list, 3);
+    const rows = await bodyRows(list, 4);
+    expect(rows[3]?.textContent).toContain(
+      "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
+    );
     expect(rows[0]?.textContent).toContain("꺼짐");
     expect(rows[0]?.textContent).toContain("사람이 껐습니다");
     expect(rows[1]?.textContent).toContain("다시 보지 못함");

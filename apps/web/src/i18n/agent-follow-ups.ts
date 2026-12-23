@@ -32,9 +32,15 @@ export const agentFollowUpsKo = {
   "agent.followUps.reason.agent_stopped": "에이전트가 정지되어 있었습니다",
   "agent.followUps.reason.no_admin": "에이전트에 관리자가 없었습니다",
   "agent.followUps.reason.channel_unreachable": "채널에 닿지 못했습니다",
+  "agent.followUps.reason.channel_shared":
+    "다른 조직에 공유했거나 초대 중인 채널이었습니다",
+  "agent.followUps.reason.sharing_unconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
   "agent.followUps.reason.conversation_off":
     "에이전트의 대화가 꺼져 있었습니다",
   "agent.followUps.reason.budget_refused": "에이전트 예산이 모자랐습니다",
+  "agent.followUps.reason.provider_refused":
+    "모델 연결에 문제가 있어 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
   "agent.followUps.reason.waits_for_person":
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
@@ -82,9 +88,15 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.no_admin": "The agent had no admin",
   "agent.followUps.reason.channel_unreachable":
     "The channel could not be reached",
+  "agent.followUps.reason.channel_shared":
+    "The channel was shared with another organization, or an invitation was pending",
+  "agent.followUps.reason.sharing_unconfirmed":
+    "Could not check whether another organization shares the channel",
   "agent.followUps.reason.conversation_off":
     "The agent's conversations were off",
   "agent.followUps.reason.budget_refused": "The agent's budget ran short",
+  "agent.followUps.reason.provider_refused":
+    "Skipped because of a problem with the model connection. Please let a workspace admin know.",
   "agent.followUps.reason.waits_for_person":
     "The same answer came three times in a row; it waits for a person",
   "agent.followUps.reason.server_down":
@@ -132,9 +144,15 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.agent_stopped": "エージェントが停止していました",
   "agent.followUps.reason.no_admin": "エージェントに管理者がいませんでした",
   "agent.followUps.reason.channel_unreachable": "チャンネルに届きませんでした",
+  "agent.followUps.reason.channel_shared":
+    "他の組織と共有中、または招待中のチャンネルでした",
+  "agent.followUps.reason.sharing_unconfirmed":
+    "チャンネルが他の組織と共有されているか確認できませんでした",
   "agent.followUps.reason.conversation_off": "エージェントの会話がオフでした",
   "agent.followUps.reason.budget_refused":
     "エージェントの予算が足りませんでした",
+  "agent.followUps.reason.provider_refused":
+    "モデル接続に問題があるためスキップしました。ワークスペース管理者に知らせてください。",
   "agent.followUps.reason.waits_for_person":
     "同じ返答が 3 回続いたため、人を待っています",
   "agent.followUps.reason.server_down":

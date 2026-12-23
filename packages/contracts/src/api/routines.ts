@@ -182,6 +182,10 @@ const routineRunProposalsSchema = z
       description:
         "Those of `unposted` held back because Slack did not say, try after try, whether another organization shares the channel.",
     }),
+    unposted_refused: z.int().min(0).optional().meta({
+      description:
+        "Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field.",
+    }),
   })
   .strict();
 
@@ -203,6 +207,7 @@ export const routineRunSchema = z
         "budget_zero",
         "provider_refused",
         "membership_unconfirmed",
+        "channel_shared",
         "sharing_unconfirmed",
         "unchanged",
         "source_unreadable",

@@ -432,6 +432,7 @@ describe("the read tools' store on PostgreSQL", () => {
         body: "The deploy keeps failing. I can look into it.",
         goal: "find why the deploy fails",
         done_when: "the cause is written up in the thread",
+        changes: false,
         evidence: ["41.0"],
         reason: "three reports of the same failure",
       };
@@ -457,6 +458,7 @@ describe("the read tools' store on PostgreSQL", () => {
             goal: decision.goal,
             doneWhen: decision.done_when,
             repository: null,
+            changes: false,
           },
           task_effect: null,
         },
@@ -554,6 +556,8 @@ describe("the read tools' store on PostgreSQL", () => {
       // sources of a read admitted before it.
       expect(await admit(turn)).toEqual({ outcome: "not_holder" });
       expect(await store().addDirectSources(turn.turnId, [read])).toBe(false);
+      expect(await store().markInternalRead(turn.turnId)).toBe(false);
+      expect((await permitOf(turn.turnId))?.readInternal).toBe(false);
       const live = (await permitOf(turn.turnId))?.expiresAt.getTime() ?? 0;
       expect(live).toBeGreaterThan(Date.now());
       // Whatever its runtime reports of a decision, the end leaves the record.
@@ -1396,10 +1400,18 @@ describe("the read tools' store on PostgreSQL", () => {
     });
     const admitted = await admit(turn);
     if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
-    const records = await store().endedTurns({
-      turn: admitted.turn,
-      limit: 20,
-    });
+    const listed = (topicId: typeof kept.topicId, topicOnly: boolean) =>
+      store().endedTurns({
+        turn: { ...admitted.turn, topicId },
+        topicOnly,
+        limit: 20,
+      });
+    // Each turn here is of a topic of its own.
+    expect(await listed(turn.topicId, true)).toEqual([]);
+    expect(
+      (await listed(kept.topicId, true)).map((record) => record.turnId),
+    ).toEqual([kept.turnId]);
+    const records = await listed(turn.topicId, false);
     expect(records.map((record) => record.turnId)).toEqual([kept.turnId]);
     expect(records[0]).toMatchObject({
       topicId: kept.topicId,
@@ -1583,7 +1595,12 @@ describe("the read tools' store on PostgreSQL", () => {
       ended: false,
       sources: [read],
       overflow: false,
+      readInternal: false,
     });
+    expect(await store_.markInternalRead(first.turnId)).toBe(true);
+    expect(
+      (await store_.previousTurn({ ...ask, turnId: second }))?.readInternal,
+    ).toBe(true);
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })

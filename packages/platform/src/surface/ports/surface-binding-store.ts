@@ -4,6 +4,7 @@ import type {
   MemoryWritePolicy,
   ReportModeChoice,
   SessionShareScope,
+  SlackChannelSharing,
   SurfaceBindingStatus,
   SurfaceCeiling,
   SurfaceChannelKind,
@@ -490,14 +491,15 @@ export interface SurfaceBindingStore {
    * share at an equal time passes, so a retried channel_shared runs again; an
    * unshare at an equal time does not undo a share. Shared, the channel's
    * held posts are removed in the same transaction, and no post of it is held
-   * until an answer says otherwise. False when nothing was written.
+   * until an answer says otherwise. What the binding holds then: this answer,
+   * or a newer one it kept; null with no live binding.
    */
   recordExternalShared(
     agentId: string,
     channelId: string,
     shared: boolean,
     at: Date,
-  ): Promise<boolean>;
+  ): Promise<SlackChannelSharing | null>;
   /**
    * Slack could not say, as of `at`, whether another organization shares the
    * channel: an "internal" recorded before then is no longer taken as known,

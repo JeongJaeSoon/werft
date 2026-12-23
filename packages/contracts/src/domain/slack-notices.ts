@@ -235,7 +235,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
   // A mention's try no runtime took for its whole wait: said once to its
   // caller, with no try after it. The short one is for a guest, and for a
-  // channel another organization shares.
+  // channel not known to be free of another organization.
   mentionExpired:
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
   mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
@@ -253,10 +253,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
-  // Under a turn's answer, once: the workspace's MCP servers were not
+  // To whoever asked for a turn, once: the workspace's MCP servers were not
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
-    "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+    "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -319,11 +319,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
   // A look-around run's post over what it proposed, `{name}` its routine and
-  // `{count}` the proposals, each a card in its thread; and a card's line
-  // before how a person would know the task is done.
+  // `{count}` the proposals, each a card in its thread.
   lookAroundPostHeading:
     "'{name}' 둘러보기에서 할 만한 일을 {count}개 찾았어요. 스레드의 제안마다 [시작]을 누르면 작업을 열어요.",
-  lookAroundDoneWhen: "끝났다고 볼 때:",
   // Werft's post a task started from a card in a look-around run's list
   // works under.
   lookAroundStartPost:
@@ -432,7 +430,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   listenNoRight: "에이전트 관리자나 워크스페이스 관리자만 바꿀 수 있어요.",
   listenAlready: "이 채널에서는 이미 먼저 제안하지 않아요",
   listenUndoAlready: "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
-  listenUndoShared: "다른 조직과 공유한 채널이라 여기서는 되돌릴 수 없어요",
+  listenUndoShared:
+    "다른 조직에 공유했거나 초대 중인 채널이라 여기서는 되돌릴 수 없어요",
   listenUnavailable:
     "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
 } as const;
@@ -615,7 +614,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
-      "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+      "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
@@ -660,7 +659,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     lookAroundPostHeading:
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
-    lookAroundDoneWhen: "完了の目安:",
     lookAroundStartPost:
       "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
@@ -752,7 +750,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoAlready:
       "このチャンネルの設定はすでに変わっているため、元に戻すものがありません",
     listenUndoShared:
-      "他の組織と共有しているチャンネルのため、ここでは元に戻せません",
+      "他の組織と共有中、または招待中のチャンネルのため、ここでは元に戻せません",
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
   },
@@ -925,7 +923,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
-      "This channel is shared with another organization, so tools connected to the workspace were not used",
+      "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
@@ -969,7 +967,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     lookAroundPostHeading:
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
-    lookAroundDoneWhen: "Done when:",
     lookAroundStartPost:
       "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
@@ -1063,7 +1060,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUndoAlready:
       "This channel's setting has already changed, so there is nothing to change back",
     listenUndoShared:
-      "This channel is shared with another organization, so it can't be changed back here",
+      "This channel is shared with another organization or has a pending invitation to one, so it can't be changed back here",
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
   },

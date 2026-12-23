@@ -1482,6 +1482,7 @@ describe("a routine's runs", () => {
       unposted: 0,
       unposted_channel_shared: 0,
       unposted_sharing_unconfirmed: 0,
+      unposted_refused: 0,
     },
     endedAt: NOW,
     ...over,
@@ -1505,6 +1506,7 @@ describe("a routine's runs", () => {
       unposted: 5,
       unposted_channel_shared: 2,
       unposted_sharing_unconfirmed: 1,
+      unposted_refused: 1,
     };
     runs.push(run({ proposals }));
     const read = (id: string) => service.get(person(READER), id, { limit: 20 });

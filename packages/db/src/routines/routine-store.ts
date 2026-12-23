@@ -6,6 +6,7 @@ import {
   type RoutineSkipReason,
   type RoutineTimeZone,
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
@@ -477,12 +478,17 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     },
 
     async lastMarks(routineId) {
-      const [row] = rowsOf<{ marks: LookAroundRunMark[] }>(
+      const [row] = rowsOf<{ marks: LookAroundRunMark[] | null }>(
         await db.execute(sql`
-          SELECT marks FROM routine_runs
-          WHERE routine_id = ${routineId}::uuid AND state = 'ended'
-            AND marks IS NOT NULL
-          ORDER BY scheduled_at DESC
+          SELECT CASE WHEN NOT EXISTS (
+              SELECT 1 FROM task_proposals p
+              WHERE p.routine_run_id = u.id
+                AND p.withdrawn_reason = 'unposted')
+            THEN u.marks END AS marks
+          FROM routine_runs u
+          WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'
+            AND u.marks IS NOT NULL
+          ORDER BY u.scheduled_at DESC
           LIMIT 1`),
       );
       return row?.marks ?? null;
@@ -692,7 +698,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   'unposted_channel_shared', count(*) FILTER (WHERE
                     ${failedAs(LOOK_AROUND_CHANNEL_SHARED_CODE)}),
                   'unposted_sharing_unconfirmed', count(*) FILTER (WHERE
-                    ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}))
+                    ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}),
+                  'unposted_refused', count(*) FILTER (WHERE
+                    p.withdrawn_reason = 'unposted'
+                    -- Closed by Werft, never offered to Slack.
+                    AND coalesce(card.error_code, post.error_code, '')
+                      NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')))
                 FROM task_proposals p
                 LEFT JOIN slack_outbox card
                   ON card.dedupe_key = 'look_around_proposal:' || p.id::text

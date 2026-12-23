@@ -69,10 +69,9 @@
       "listenUnavailable": "I couldn't change this channel's setting just now. Press again in a moment",
       "listenUndo": "Undo",
       "listenUndoAlready": "This channel's setting has already changed, so there is nothing to change back",
-      "listenUndoShared": "This channel is shared with another organization, so it can't be changed back here",
+      "listenUndoShared": "This channel is shared with another organization or has a pending invitation to one, so it can't be changed back here",
       "listenUndone": "{person} changed it back · I'll suggest things here again",
       "listenUndoneAgentOff": "{person} changed it back · Speaking first is off for this agent, so no suggestions will go out",
-      "lookAroundDoneWhen": "Done when:",
       "lookAroundPostHeading": "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
       "lookAroundStartPost": "Started work from a look-around proposal. It goes on in this thread.",
       "mcpAskAlreadyChosen": "This question has already been answered",
@@ -229,7 +228,7 @@
       "workerGoneNote": "Work done after the last save may still be there.",
       "workspaceStopped": "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin",
       "workspaceToolsRequester": "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
-      "workspaceToolsSharedChannel": "This channel is shared with another organization, so tools connected to the workspace were not used",
+      "workspaceToolsSharedChannel": "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
       "workspaceToolsUnconfirmed": "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used"
     },
     "ja": {
@@ -301,10 +300,9 @@
       "listenUnavailable": "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
       "listenUndo": "元に戻す",
       "listenUndoAlready": "このチャンネルの設定はすでに変わっているため、元に戻すものがありません",
-      "listenUndoShared": "他の組織と共有しているチャンネルのため、ここでは元に戻せません",
+      "listenUndoShared": "他の組織と共有中、または招待中のチャンネルのため、ここでは元に戻せません",
       "listenUndone": "{person}さんが元に戻しました · このチャンネルでまた先に提案します",
       "listenUndoneAgentOff": "{person}さんが元に戻しました · エージェントの先に提案する設定がオフのため、提案は出ません",
-      "lookAroundDoneWhen": "完了の目安:",
       "lookAroundPostHeading": "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
       "lookAroundStartPost": "見回りの提案から作業を始めました。このスレッドで進めます。",
       "mcpAskAlreadyChosen": "この質問にはすでに答えています",
@@ -461,7 +459,7 @@
       "workerGoneNote": "最後の保存の後に行った作業は残っている場合があります。",
       "workspaceStopped": "ワークスペースの管理者がこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースの管理者にお問い合わせください",
       "workspaceToolsRequester": "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
-      "workspaceToolsSharedChannel": "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+      "workspaceToolsSharedChannel": "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
       "workspaceToolsUnconfirmed": "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした"
     },
     "ko": {
@@ -533,10 +531,9 @@
       "listenUnavailable": "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
       "listenUndo": "되돌리기",
       "listenUndoAlready": "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
-      "listenUndoShared": "다른 조직과 공유한 채널이라 여기서는 되돌릴 수 없어요",
+      "listenUndoShared": "다른 조직에 공유했거나 초대 중인 채널이라 여기서는 되돌릴 수 없어요",
       "listenUndone": "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
       "listenUndoneAgentOff": "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",
-      "lookAroundDoneWhen": "끝났다고 볼 때:",
       "lookAroundPostHeading": "'{name}' 둘러보기에서 할 만한 일을 {count}개 찾았어요. 스레드의 제안마다 [시작]을 누르면 작업을 열어요.",
       "lookAroundStartPost": "둘러보기 제안에서 작업을 시작했어요. 이 스레드에서 진행해요.",
       "mcpAskAlreadyChosen": "이 물음에는 이미 답했어요",
@@ -693,7 +690,7 @@
       "workerGoneNote": "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
       "workspaceStopped": "워크스페이스 관리자가 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 관리자에게 문의하세요",
       "workspaceToolsRequester": "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
-      "workspaceToolsSharedChannel": "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+      "workspaceToolsSharedChannel": "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
       "workspaceToolsUnconfirmed": "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요"
     }
   },

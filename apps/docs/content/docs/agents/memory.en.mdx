@@ -19,7 +19,7 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel not shared with outside organizations); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
+The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel neither shared with an outside organization nor with a pending invitation to one); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
 
 ### Configure access levels
 
