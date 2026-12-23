@@ -367,6 +367,11 @@ export type SurfaceOutboxBody = {
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
   /**
+   * On the same: what its card says pressing [Start] opens. `changes` as the
+   * draft has it; `new_thread` when its task works under a post of its own.
+   */
+  starts?: { changes?: boolean | undefined; new_thread: boolean };
+  /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
    * when the card was written, and the proposal its [Start] names.
    */
@@ -622,13 +627,19 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   sessionLimit?: SessionRefusedLimit | null;
   /**
-   * Why the turn did not use the workspace's MCP servers, said under its
-   * answer: `shared_channel`, its place is shared with another organization;
+   * Why the turn did not use the workspace's MCP servers, said to whoever
+   * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
-   * for it; `unconfirmed`, Slack could not tell either. Null or absent when
-   * none of its exchanges was refused so.
+   * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
+   * such a person asked for another turn of the same work. Null or absent
+   * when none of its exchanges was refused so.
    */
-  workspaceToolsSkipped?: "shared_channel" | "requester" | "unconfirmed" | null;
+  workspaceToolsSkipped?:
+    | "shared_channel"
+    | "requester"
+    | "unconfirmed"
+    | "earlier_requester"
+    | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none
@@ -1023,6 +1034,8 @@ export type SurfaceCardProposal = {
   sessionId: string | null;
   /** Its starter's linked Slack account in the post's team, if any. */
   starterSlackUserId: string | null;
+  /** The post its task works under, when that is not the card's thread. */
+  startPostTs?: string | undefined;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */

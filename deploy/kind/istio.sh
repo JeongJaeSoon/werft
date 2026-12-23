@@ -14,8 +14,8 @@
 #                namespaces: the isolation check, whose Pod carries the worker
 #                labels, still says isolated (a sidecar would answer its
 #                control address and make it unproven).
-#   4. egress-proxy  rolled out again under injection: no istio-proxy, both
-#                labels.
+#   4. egress-proxy  rolled out again under injection: every Ready Pod has no
+#                istio-proxy and both labels.
 #   5. worker    a session's worker Pod, launched under injection: no
 #                istio-proxy, both labels, and its turn completes.
 #
@@ -77,21 +77,6 @@ finish() {
 }
 trap finish EXIT
 
-# out_of_mesh <namespace> <pod>: fails unless the Pod has no istio-proxy
-# container, init or not (1.31 and later inject it as a native sidecar), and
-# carries both labels that keep it out.
-out_of_mesh() {
-  local spec
-  spec="$(kubectl -n "$1" get pod "$2" -o json)"
-  echo "$2 containers: $(jq -c '[.spec.initContainers[]?.name, .spec.containers[].name]' <<<"$spec")"
-  echo "$2 mesh labels: $(jq -c '.metadata.labels | {"sidecar.istio.io/inject", "istio.io/dataplane-mode"}' <<<"$spec")"
-  jq -e '[.spec.initContainers[]?.name, .spec.containers[].name] | index("istio-proxy") == null' <<<"$spec" >/dev/null ||
-    fail "$2 in $1 was given an istio-proxy sidecar"
-  jq -e '.metadata.labels["sidecar.istio.io/inject"] == "false" and
-    .metadata.labels["istio.io/dataplane-mode"] == "none"' <<<"$spec" >/dev/null ||
-    fail "$2 in $1 lacks the labels that keep it out of the mesh"
-}
-
 step install
 began=$SECONDS
 "$here/up.sh"
@@ -114,12 +99,9 @@ kubectl create namespace k8s-istio-control --dry-run=client -o yaml | kubectl ap
 kubectl label namespace k8s-istio-control --overwrite istio-injection=enabled >/dev/null
 # istiod's rollout is done before its webhook Service has an endpoint; until
 # then the API server refuses the Pod ("failed calling webhook").
-deadline=$((SECONDS + 120))
-until injected="$(kubectl -n k8s-istio-control run k8s-istio-control --image="$PROBE_IMAGE" \
-  --restart=Never --dry-run=server -o json -- sleep 60)"; do
-  [ "$SECONDS" -lt "$deadline" ] || fail "the sidecar injector webhook did not answer within 120s"
-  sleep 3
-done
+injected="$(webhook_retry kubectl -n k8s-istio-control run k8s-istio-control --image="$PROBE_IMAGE" \
+  --restart=Never --dry-run=server -o json -- sleep 60)" ||
+  fail "the plain Pod was refused, or the sidecar injector webhook did not answer within 120s"
 echo "a plain Pod's containers: $(jq -c '[.spec.initContainers[]?.name, .spec.containers[].name]' <<<"$injected")"
 jq -e '[.spec.initContainers[]?.name, .spec.containers[].name] | index("istio-proxy") != null' <<<"$injected" >/dev/null ||
   fail "the injector gave a plain Pod no istio-proxy: nothing below would be proven"
@@ -128,6 +110,10 @@ pass
 
 step hooks
 helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" --reuse-values --timeout 10m
+# After the upgrade, which could have rewritten a namespace the chart owns.
+for namespace in $(printf '%s\n' "$NAMESPACE" "$worker_namespace" | sort -u); do
+  injection_on "$namespace"
+done
 isolation_verdict isolated
 check_pod="$(kubectl -n "$worker_namespace" get pods -l "job-name=${fullname}-isolation-check" -o jsonpath='{.items[0].metadata.name}')"
 out_of_mesh "$worker_namespace" "$check_pod"
@@ -136,9 +122,7 @@ pass
 step egress-proxy
 k rollout restart "deploy/${fullname}-egress-proxy"
 k rollout status "deploy/${fullname}-egress-proxy" --timeout=300s
-proxy_pod="$(k get pods -l "app.kubernetes.io/component=egress-proxy" \
-  --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-out_of_mesh "$NAMESPACE" "$proxy_pod"
+all_out_of_mesh "$NAMESPACE" "app.kubernetes.io/component=egress-proxy"
 pass
 
 step worker

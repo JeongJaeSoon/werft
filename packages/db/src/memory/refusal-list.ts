@@ -4,7 +4,10 @@ import {
   type MemoryHeldRevisionItem,
   memoryIndexSize,
 } from "@werft-ai/contracts";
-import type { MemoryRefusalListStore } from "@werft-ai/platform";
+import type {
+  DeletionRecords,
+  MemoryRefusalListStore,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { userDisplayName } from "../access-control/index.ts";
 import {
@@ -88,6 +91,7 @@ const heldItem = (row: HeldRow): MemoryHeldRevisionItem => ({
 
 export function createPostgresMemoryRefusalListStore(
   db: Database,
+  deletions: DeletionRecords,
 ): MemoryRefusalListStore {
   return {
     async page(input) {
@@ -196,6 +200,6 @@ export function createPostgresMemoryRefusalListStore(
       return row === undefined ? null : memoryIndexSize(row.body);
     },
 
-    erase: (input) => eraseMemoryRevision(db, input),
+    erase: (input) => eraseMemoryRevision(db, deletions, input),
   };
 }

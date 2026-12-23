@@ -830,11 +830,11 @@ describe("InstallationLimits", () => {
       <InstallationLimits limits={LIMITS} timeZone="Asia/Seoul" />,
     );
     const rows = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+      ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
     ]
       .slice(1)
       .map((row) =>
-        [...row.querySelectorAll("[role=cell]")]
+        [...row.querySelectorAll("td")]
           .slice(0, 3)
           .map((cell) => cell.textContent),
       );
@@ -858,11 +858,11 @@ describe("InstallationLimits", () => {
         <InstallationLimits limits={limits} timeZone="Asia/Seoul" />,
       );
       const cells = [
-        ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+        ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
       ]
         .slice(2, 4)
         .map((row) =>
-          [...row.querySelectorAll("[role=cell]")]
+          [...row.querySelectorAll("td")]
             .filter((_, i) => i !== 2)
             .map((cell) => cell.textContent),
         );
@@ -917,12 +917,10 @@ describe("InstallationLimits", () => {
     },
   };
   const tableRows = (getByRole: (role: string, o: object) => HTMLElement) =>
-    [...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]")]
+    [...getByRole("table", { name: "한도" }).querySelectorAll("tr")]
       .slice(1)
       .map((row) =>
-        [...row.querySelectorAll("[role=cell]")].map(
-          (cell) => cell.textContent,
-        ),
+        [...row.querySelectorAll("td")].map((cell) => cell.textContent),
       );
   // The "—" is hidden from screen readers, which read the words after it.
   const STATIC_MEMBER_ROWS = [
@@ -984,11 +982,11 @@ describe("InstallationLimits", () => {
     // The value cell holds a decorative skeleton and no value yet; the one
     // status below is what a screen reader hears.
     const pending = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+      ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
     ]
       .slice(1 + STATIC_MEMBER_ROWS.length)
       .map((row) => {
-        const cells = row.querySelectorAll("[role=cell]");
+        const cells = row.querySelectorAll("td");
         return [
           cells[1]?.textContent,
           cells[2]?.querySelector(".werft-skeleton") !== null,

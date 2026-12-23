@@ -14,6 +14,7 @@ import {
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
+import { sanitizeText } from "@werft-ai/system";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
@@ -342,6 +343,10 @@ export function createPostgresRepositoryCommandStore(
             outcome:
               input.outcome === "failed" ? "command_failed" : input.outcome,
             reportedAt: await dbNow(tx),
+            reason:
+              input.outcome === "refused" && input.reason?.trim()
+                ? sanitizeText(input.reason.trim()).slice(0, 500)
+                : null,
           })
           .where(
             and(
@@ -407,6 +412,7 @@ export async function finishRepositoryCommands(
         repository,
         moment,
         outcome,
+        ...(row.reason ? { reason: row.reason } : {}),
       },
     });
     const failed =

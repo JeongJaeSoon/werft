@@ -216,6 +216,7 @@ export function SlackConnect({
                 type="button"
                 disabled={!active || busy || tokenBlock !== null}
                 aria-describedby={tokenBlock ? tokenBlockId : undefined}
+                once={true}
                 onClick={() => connect.mutate()}
               >
                 {connect.isPending

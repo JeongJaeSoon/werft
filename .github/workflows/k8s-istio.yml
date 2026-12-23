@@ -30,6 +30,10 @@ concurrency:
   group: k8s-istio-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # The istio job installs it; report-failure names it.
+  ISTIO_VERSION: 1.32.2
+
 jobs:
   istio:
     runs-on: ubuntu-24.04
@@ -41,7 +45,6 @@ jobs:
       KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       KUBECTL_VERSION: v1.37.0
       KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
-      ISTIO_VERSION: 1.32.2
       ISTIOCTL_SHA256: c227513cc33f90c84c303d50642eee987c3a9081a1a07ed8a989625503abc9e1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,6 +98,8 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Open or update the failure issue
         env:
           GH_REPO: ${{ github.repository }}
@@ -106,7 +111,7 @@ jobs:
             echo "<!-- ci-k8s-istio-failure -->"
             echo "worker and egress-proxy Pods out of an Istio mesh, on kind ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
             echo
-            echo "Reproduce with \`deploy/kind/istio.sh\` (istioctl ${ISTIO_VERSION:-1.32.2} on PATH)."
+            echo "Reproduce with \`deploy/kind/istio.sh\` (istioctl ${ISTIO_VERSION} on PATH)."
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-k8s-istio-failure \
             "CI: K8s Istio failed (nightly)" body.md

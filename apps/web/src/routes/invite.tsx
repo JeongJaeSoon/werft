@@ -93,6 +93,7 @@ export function InviteScreen() {
               type="button"
               variant="outline"
               disabled={logout.isPending}
+              once={true}
               onClick={() => logout.mutate()}
             >
               {t("invite.member.switch")}
@@ -464,6 +465,7 @@ function ProviderSignUp({
           type="button"
           variant="outline"
           disabled={held}
+          once={true}
           onClick={() => start.mutate(provider.id)}
         >
           {held && start.variables === provider.id

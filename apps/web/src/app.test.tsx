@@ -604,6 +604,13 @@ describe("권한 없는 버튼", () => {
     expect(pressed).toEqual([]);
   });
 
+  test("누를 수 있을 때 두 번 눌러도 한 번만 보낸다", async () => {
+    const user = await setupUser();
+    const { button, pressed } = await renderButton(["sessions:recover"]);
+    await user.dblClick(button);
+    expect(pressed).toEqual(["click", "submit"]);
+  });
+
   test("Tab으로 닿으면 이유가 보이고, Escape로 닫혀도 포커스는 버튼에 남는다", async () => {
     const user = await setupUser();
     const { button } = await renderButton(["sessions:read"]);

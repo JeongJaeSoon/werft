@@ -270,6 +270,7 @@ function ChoiceRow({
               )}
               disabled={blocked && !pending}
               aria-disabled={pending || undefined}
+              once={true}
               onClick={() => {
                 if (blocked) return;
                 setPicked(option.option_id);

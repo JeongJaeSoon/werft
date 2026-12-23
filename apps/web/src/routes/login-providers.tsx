@@ -28,11 +28,6 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -40,9 +35,17 @@ import {
   PageBreadcrumb,
   PageBreadcrumbLink,
   RelativeTime,
+  RowLines,
   SettingRow,
   SettingsSection,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   Link as TextLink,
   Tooltip,
@@ -176,13 +179,6 @@ function StateBadge({ state }: { readonly state: LoginProviderState }) {
 const isOn = (provider: LoginProviderView) =>
   provider.state === "enabled" || provider.state === "enabled_secret_pending";
 
-// Name and issuer, state, last test; narrow, the name and the state. The
-// short columns are as wide as their content and the name takes the rest.
-const COLUMNS = [
-  "minmax(0,1fr) max-content max-content",
-  "minmax(0,1fr) max-content",
-] as const;
-
 export function LoginProvidersScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -237,58 +233,65 @@ export function LoginProvidersScreen() {
         ) : list.data.providers.length === 0 ? (
           <EmptyState framed title={t("loginProviders.empty")} />
         ) : (
-          <GridTable
-            // The settings layout zeroes the row inset; a framed table needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
-            aria-label={t("loginProviders.title")}
-            columns={COLUMNS[0]}
-            narrowAt={760}
-            narrowColumns={COLUMNS[1]}
-            framed
-          >
-            <GridTableHeader>
-              <GridTableColumnHeader>
-                {t("loginProviders.column.name")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader>
-                {t("loginProviders.column.state")}
-              </GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
-                {t("loginProviders.column.tested")}
-              </GridTableColumnHeader>
-            </GridTableHeader>
-            {list.data.providers.map((provider) => (
-              <GridTableRow key={provider.id}>
-                <GridTableCell lines>
-                  <TextLink asChild>
-                    <Link
-                      to="/settings/workspace/login/$providerId"
-                      params={{ providerId: provider.id }}
-                    >
-                      {provider.display_name}
-                    </Link>
-                  </TextLink>
-                  <Code title={provider.issuer}>{provider.issuer}</Code>
-                </GridTableCell>
-                <GridTableCell>
-                  <StateBadge state={provider.state} />
-                </GridTableCell>
-                <GridTableCell hideNarrow>
-                  <Text as="span" variant="meta">
-                    {provider.tested_at ? (
-                      <RelativeTime
-                        value={provider.tested_at}
-                        locale={locale}
-                        now={now}
-                      />
-                    ) : (
-                      t("loginProviders.neverTested")
-                    )}
-                  </Text>
-                </GridTableCell>
-              </GridTableRow>
-            ))}
-          </GridTable>
+          <TableContainer label={t("loginProviders.title")} framed>
+            <Table aria-label={t("loginProviders.title")}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" ratio={1}>
+                    {t("loginProviders.column.name")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0} variant="nowrap">
+                    {t("loginProviders.column.state")}
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    ratio={0}
+                    variant="nowrap"
+                    className="max-md:hidden"
+                  >
+                    {t("loginProviders.column.tested")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.data.providers.map((provider) => (
+                  <TableRow key={provider.id}>
+                    <TableCell className="whitespace-normal py-2">
+                      <RowLines>
+                        <TextLink asChild>
+                          <Link
+                            to="/settings/workspace/login/$providerId"
+                            params={{ providerId: provider.id }}
+                          >
+                            {provider.display_name}
+                          </Link>
+                        </TextLink>
+                        <Code className="truncate" title={provider.issuer}>
+                          {provider.issuer}
+                        </Code>
+                      </RowLines>
+                    </TableCell>
+                    <TableCell variant="nowrap">
+                      <StateBadge state={provider.state} />
+                    </TableCell>
+                    <TableCell variant="nowrap" className="max-md:hidden">
+                      <Text as="span" variant="meta">
+                        {provider.tested_at ? (
+                          <RelativeTime
+                            value={provider.tested_at}
+                            locale={locale}
+                            now={now}
+                          />
+                        ) : (
+                          t("loginProviders.neverTested")
+                        )}
+                      </Text>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
         {/* Ahead of the password section, whose danger zone ends the page. */}
         <CredentialLifetimeSettings />

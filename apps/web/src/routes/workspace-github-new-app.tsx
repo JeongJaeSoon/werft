@@ -475,6 +475,7 @@ export function GitHubNewAppCallback() {
                 <Button
                   type="button"
                   aria-disabled={busy || undefined}
+                  once={true}
                   onClick={() => {
                     if (!busy) retry.mutate();
                   }}
@@ -486,6 +487,7 @@ export function GitHubNewAppCallback() {
                 type="button"
                 variant={canRetry ? "outline" : "default"}
                 aria-disabled={busy || undefined}
+                once={true}
                 onClick={() => {
                   if (!busy && complete.data) install.mutate(complete.data);
                 }}
