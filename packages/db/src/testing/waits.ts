@@ -152,7 +152,7 @@ export async function askedPush(
   const push = { sessionId, intentId: randomUUID(), branch };
   await db.insert(pushIntents).values({
     id: push.intentId,
-    ownerId: "owner",
+    ownerId: "wait-fixture",
     sessionId,
     turnId: askedIn.id,
     attemptId: "attempt",
@@ -187,7 +187,7 @@ export async function requestedPush(
   await unlinked(db, async (tx) => {
     await tx.insert(pushRequests).values({
       id,
-      ownerId: "owner",
+      ownerId: "wait-fixture",
       sessionId: push.sessionId,
       repositoryId: "acme/api",
       checkpointRevision: 1,

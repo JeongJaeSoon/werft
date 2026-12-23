@@ -86,6 +86,8 @@ const REVIEW_LABEL = {
 
 /** What happens next, or why nothing will; a cancelled one needs no more. */
 const NEXT_LABEL = {
+  waiting: "waits.next.waiting",
+  waking: "waits.next.waking",
   same_failure: "waits.next.same_failure",
   budget: "waits.next.budget",
   work_stopped: "waits.next.work_stopped",
@@ -237,25 +239,26 @@ function expiredKey(target: Wait["target"]): MessageKey {
 }
 
 function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
-  const reason = wait.end_reason ?? wait.held_reason;
+  const at =
+    wait.state === "waiting" || wait.state === "waking"
+      ? wait.state
+      : (wait.end_reason ?? wait.held_reason);
   const key = wait.connection_refused
     ? "waits.next.connection"
-    : wait.state === "waiting" || wait.state === "waking"
-      ? (`waits.next.${wait.state}` as const)
-      : reason === "expired"
-        ? expiredKey(wait.target)
-        : reason && labelOf(NEXT_LABEL, reason);
+    : at === "expired"
+      ? expiredKey(wait.target)
+      : at && labelOf(NEXT_LABEL, at);
   return key && t(key, { date: dayOf(wait.expires_at, locale) });
 }
 
 /** One width of labels for both lists, narrow enough to hold on a phone. */
-const DETAIL_COLUMNS = "grid-cols-[7rem_minmax(0,1fr)]";
+const DETAIL_COLUMNS = "grid-cols-[--spacing(28)_minmax(0,1fr)]";
 
 /**
  * What stands under an opened row: what it waits for and does next, what came
  * in, and one sentence on what happens now. `narrowOnly` holds what the row's
- * own columns say while it is wide, shown here once a container of 640px or
- * less drops them.
+ * own columns say while it is wide, shown here from a little before the table
+ * drops them.
  */
 export function WaitDetails({
   wait,
@@ -316,7 +319,7 @@ export function WaitDetails({
         />
         <KeyValueList
           variant="grid"
-          className={cn(DETAIL_COLUMNS, "[@container(width>640px)]:hidden")}
+          className={cn(DETAIL_COLUMNS, "@2xl:hidden")}
           items={[
             {
               label: t("waits.detail.until"),
@@ -340,12 +343,12 @@ export function WaitDetails({
         ) : (
           <ol
             aria-label={t("waits.events.title")}
-            className="m-0 grid list-none grid-cols-[max-content_max-content_minmax(0,max-content)_max-content_minmax(max-content,1fr)] gap-x-6 border-t p-0 text-control [@container(max-width:640px)]:block"
+            className="m-0 grid list-none grid-cols-[max-content_max-content_minmax(0,max-content)_max-content_minmax(max-content,1fr)] gap-x-6 border-t p-0 text-control @max-2xl:block"
           >
             {wait.events.map((event) => (
               <li
                 key={event.id}
-                className="col-span-full grid grid-cols-subgrid items-baseline border-b py-2 [@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-wrap [@container(max-width:640px)]:gap-x-2"
+                className="col-span-full grid grid-cols-subgrid items-baseline border-b py-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:gap-x-2"
               >
                 <TableTime
                   value={event.received_at}
@@ -355,7 +358,7 @@ export function WaitDetails({
                 <span className="text-subtle-foreground">
                   {event.push_failure === null ? "GitHub" : "Werft"}
                 </span>
-                <span className="min-w-0 wrap-anywhere [@container(max-width:640px)]:basis-full">
+                <span className="min-w-0 wrap-anywhere @max-2xl:basis-full">
                   <EventWhat event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
