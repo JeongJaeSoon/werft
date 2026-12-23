@@ -2,6 +2,7 @@ import {
   type AgentRelease,
   type ConversationTurnId,
   SCHEDULED_TURN_GRACE_MS,
+  type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import { dataBlock } from "./data-block.ts";
@@ -48,18 +49,17 @@ export type FollowUpPlaceRead = {
   block: FollowUpBlock | null;
   /** Whether the one who asked is in the channel, where that was asked. */
   asker: ChannelMembership | null;
+  /** Whether another organization shares the channel now; null: not known. */
+  sharing: SlackChannelSharing | null;
   /** The release the woken turn runs on; null when the agent has none. */
   release: AgentRelease | null;
 };
 
 /** What judging a due follow-up, and queueing the turn it wakes, did. */
 export type FollowUpWoke =
-  | Exclude<FollowUpWake, { outcome: "issued" } | { outcome: "wait" }>
-  // `connection`: the release's connection or runtime is not here now.
-  | {
-      outcome: "wait";
-      on: "arming_turn" | "asker" | "writer" | "connection";
-    }
+  // A wait on `connection` is also for a release's connection or runtime that
+  // is not here now.
+  | Exclude<FollowUpWake, { outcome: "issued" }>
   | { outcome: "queued"; turnId: ConversationTurnId };
 
 export type FollowUpPassDeps = {

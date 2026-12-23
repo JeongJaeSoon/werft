@@ -148,6 +148,7 @@ export function slackStartCardBlocks(
       proposalId: claim.body.proposal_id,
       text: claim.body.text,
       lookAround: claim.kind === "look_around_proposal",
+      starts: claim.body.starts,
     }).blocks;
   }
   return claim.kind === "channel_introduction" &&

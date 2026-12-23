@@ -570,6 +570,8 @@ export const conversationTurnPermits = pgTable(
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
     readTools: text("read_tools").array().default(sql`'{}'::text[]`),
+    // One of its tools read what only an internal channel's turn is given.
+    readInternal: boolean("read_internal").notNull().default(false),
     // When GitHub refused one of its repository reads for its rate limit:
     // GitHub is not asked again in the turn. Null: not refused so.
     repositoryReadsClosedAt: timestamp("repository_reads_closed_at", {

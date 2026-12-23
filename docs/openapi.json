@@ -12154,6 +12154,15 @@
                 "type": "null"
               }
             ]
+          },
+          "workspace_tools_skipped": {
+            "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+            "type": "string",
+            "enum": [
+              "shared_channel",
+              "requester",
+              "unconfirmed"
+            ]
           }
         },
         "required": [
@@ -12682,6 +12691,15 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "workspace_tools_skipped": {
+            "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+            "type": "string",
+            "enum": [
+              "shared_channel",
+              "requester",
+              "unconfirmed"
             ]
           },
           "result": {
@@ -15775,6 +15793,15 @@
                         {
                           "type": "null"
                         }
+                      ]
+                    },
+                    "workspace_tools_skipped": {
+                      "description": "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either. Absent when none was held back so, and from a server before the field.",
+                      "type": "string",
+                      "enum": [
+                        "shared_channel",
+                        "requester",
+                        "unconfirmed"
                       ]
                     },
                     "message_hidden": {
@@ -63751,8 +63778,11 @@
                         "agent_stopped",
                         "no_admin",
                         "channel_unreachable",
+                        "channel_shared",
+                        "sharing_unconfirmed",
                         "conversation_off",
                         "budget_refused",
+                        "provider_refused",
                         "waits_for_person",
                         "server_down",
                         "thread_quiet"
@@ -63982,8 +64012,11 @@
                       "agent_stopped",
                       "no_admin",
                       "channel_unreachable",
+                      "channel_shared",
+                      "sharing_unconfirmed",
                       "conversation_off",
                       "budget_refused",
+                      "provider_refused",
                       "waits_for_person",
                       "server_down",
                       "thread_quiet"
@@ -68089,6 +68122,7 @@
                         "budget_zero",
                         "provider_refused",
                         "membership_unconfirmed",
+                        "channel_shared",
                         "sharing_unconfirmed",
                         "unchanged",
                         "source_unreadable",
@@ -68192,6 +68226,12 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Those of `unposted` held back because Slack did not say, try after try, whether another organization shares the channel."
+                        },
+                        "unposted_refused": {
+                          "description": "Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
