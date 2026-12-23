@@ -236,9 +236,9 @@ The grey line under the title runs the agent, who asked, where it started, and h
 
 On a wide screen the panel stays open beside the conversation; on a narrow one, open it with **Open side panel** in the header. Add `?tab=activity` or `?tab=info` to the address to open that tab.
 
-## Home timeline
+## Overview timeline
 
-On web console Home, **Since your last visit** (`GET /v1/timeline`, web login only, `403` for API keys) lists one line per agent for changes since your last visit: session starts, turn endings, approval requests/questions, and public channel replies. First visits show 7 days; loading the unfiltered first page advances the marker (items behind **Show more** are not replayed next visit, and message bodies are omitted).
+On web console Overview, **Since your last visit** (`GET /v1/timeline`, web login only, `403` for API keys) is a table (when, event, agent, where) of changes since your last visit: session starts, turn endings, approval requests/questions, and public channel replies. A session's title shows to those who can read the session. First visits show 7 days; loading the unfiltered first page advances the marker (items behind **Show more** are not replayed next visit, and message bodies are omitted).
 
 Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversations** tab instead, where the **One-to-one conversations** toggle is visible to all and editable by admins. In detail views, private/DM text and reasoning are visible only to participants (non-participants see "Only the people in this conversation can see what was said", while admins still see read tool names); Slack text is never stored by Werft and is fetched on demand or linked to Slack.
 

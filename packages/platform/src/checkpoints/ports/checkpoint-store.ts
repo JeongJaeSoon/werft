@@ -61,9 +61,15 @@ export interface CheckpointStore {
    * Finalize counts the candidate's changes against that parent. Without
    * it no changes are counted.
    */
-  checkpointBasis?(
-    fence: CheckpointFence,
-  ): Promise<{ parentRevision: number | null; repository: boolean } | null>;
+  checkpointBasis?(fence: CheckpointFence): Promise<{
+    parentRevision: number | null;
+    repository: boolean;
+    /**
+     * The parent's changes were merged onto a new base, so counting from the
+     * parent would count the whole repository.
+     */
+    replacedBase?: boolean;
+  } | null>;
   /**
    * The committed checkpoints below `belowRevision`, newest first, at most
    * `limit` of them: the generations a restore may fall back to when the

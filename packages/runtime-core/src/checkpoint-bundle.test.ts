@@ -28,10 +28,59 @@ describe("checkpoint bundle refs", () => {
         index: null,
         instructions: null,
         sources: [],
+        stashes: [],
         upstream: null,
         worktree,
       },
     });
+  });
+
+  test("reads the stash entries, newest first", () => {
+    // Listed backwards and past ten, so a text sort would put 10 before 2.
+    const commitOf = (number: number) => number.toString(16).repeat(40);
+    const verdict = checkpointBundleRefs(
+      [
+        ["refs/checkpoint/head", head],
+        ["refs/checkpoint/worktree", worktree],
+        ...Array.from(
+          { length: 12 },
+          (_, at) =>
+            [`refs/checkpoint/stash/${11 - at}`, commitOf(11 - at)] as const,
+        ),
+      ],
+      worktree,
+    );
+
+    expect(verdict.status === "valid" && verdict.refs.stashes).toEqual(
+      Array.from({ length: 12 }, (_, at) => commitOf(at)),
+    );
+  });
+
+  test("refuses stash refs that skip a number, are not commits, or are named oddly", () => {
+    const stash = "3".repeat(40);
+    const refsOf = (...extra: Array<readonly [string, string | null]>) =>
+      checkpointBundleRefs(
+        [
+          ["refs/checkpoint/head", head],
+          ["refs/checkpoint/worktree", worktree],
+          ...extra,
+        ],
+        worktree,
+      );
+
+    expect(refsOf(["refs/checkpoint/stash/0", stash]).status).toBe("valid");
+    for (const extra of [
+      [["refs/checkpoint/stash/1", stash]],
+      [
+        ["refs/checkpoint/stash/0", stash],
+        ["refs/checkpoint/stash/2", stash],
+      ],
+      [["refs/checkpoint/stash/00", stash]],
+      [["refs/checkpoint/stash/a", stash]],
+      [["refs/checkpoint/stash/0", null]],
+    ] as const) {
+      expect(refsOf(...extra).status).toBe("invalid");
+    }
   });
 
   test("reads the index commit, and refuses one that does not build on HEAD", () => {

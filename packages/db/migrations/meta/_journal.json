@@ -3599,6 +3599,27 @@
       "when": 1797968791269,
       "tag": "0688_look_around_posts_and_stops",
       "breakpoints": true
+    },
+    {
+      "idx": 689,
+      "version": "7",
+      "when": 1797976481630,
+      "tag": "0689_public_web_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 690,
+      "version": "7",
+      "when": 1797980643907,
+      "tag": "0690_approval_spends",
+      "breakpoints": true
+    },
+    {
+      "idx": 691,
+      "version": "7",
+      "when": 1797983307312,
+      "tag": "0691_checkpoint_remote_base",
+      "breakpoints": true
     }
   ]
 }

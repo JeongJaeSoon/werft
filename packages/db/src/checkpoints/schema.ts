@@ -81,6 +81,11 @@ export const checkpoints = pgTable(
     changedFiles: integer("changed_files"),
     linesAdded: integer("lines_added"),
     linesDeleted: integer("lines_deleted"),
+    // The first commit of a version 3 manifest's remote base, which a restore
+    // fetches from the session's remote: a claim reads it to leave such a
+    // session to a worker that can. Null is a version 2 checkpoint, which
+    // needs no remote.
+    remoteBaseCommit: text("remote_base_commit"),
   },
   (table) => [
     primaryKey({ columns: [table.sessionId, table.revision] }),
