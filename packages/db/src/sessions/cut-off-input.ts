@@ -40,10 +40,25 @@ export const NEW_REQUEST_LINE = "The new request:";
  * The line a turn's input starts with when the idle worker before it stopped
  * the background work the session had left running. Command names only.
  */
-export function stoppedBackgroundLine(commands: readonly string[]): string {
+export function stoppedBackgroundLine(
+  commands: readonly string[],
+  onNewWorker = false,
+): string {
   const named = commands.length === 0 ? "" : `: ${commands.join(", ")}`;
-  return `While this session was idle, the background work it had left running was stopped${named}. Start it again if it is still needed.`;
+  const stopped = `While this session was idle, the background work it had left running was stopped${named}.`;
+  // NEW_WORKER_LINE, said ahead of it, already asks for it to be started.
+  return onNewWorker
+    ? stopped
+    : `${stopped} Start it again if it is still needed.`;
 }
+
+/**
+ * The line before the first input a new worker takes of a session another one
+ * ran: its checkpoint restores the workspace folder and no process. Ignored
+ * paths in the folder are the worker's to name (unrestored-input.ts).
+ */
+export const NEW_WORKER_LINE =
+  "This session goes on in a new machine. Files outside the workspace folder (your home folder, /tmp) and the programs that were running are not there any more: make or start them again if you need them.";
 
 // How far back from the newest event of the notice's attempt it is looked
 // for. Only what the engine says while the exiting worker waits for it to
@@ -53,7 +68,12 @@ const STOPPED_BACKGROUND_LOOKBACK = 2_000;
 type TurnInputRow = Pick<typeof turns.$inferSelect, "message" | "sources">;
 type DeliveredTurn = Pick<
   typeof turns.$inferSelect,
-  "id" | "sessionId" | "sequence" | "prependedTurn" | "prependSkipReason"
+  | "id"
+  | "sessionId"
+  | "sequence"
+  | "prependedTurn"
+  | "prependSkipReason"
+  | "deliveryStartedAt"
 > &
   TurnInputRow;
 
@@ -95,6 +115,7 @@ export async function deliveredTurnInput(
   tx: Database,
   input: {
     turn: DeliveredTurn;
+    attemptId: string;
     workspaceId: string | null;
     redelivery: boolean;
   },
@@ -110,11 +131,43 @@ export async function deliveredTurnInput(
     text === null
       ? own
       : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
+  const moved = await onNewWorker(tx, input.turn, input.attemptId);
   const lines = [
+    ...(moved ? [NEW_WORKER_LINE] : []),
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
-    ...(stopped === null ? [] : [stoppedBackgroundLine(stopped)]),
+    ...(stopped === null ? [] : [stoppedBackgroundLine(stopped, moved)]),
   ];
   return { message: [...lines, message].join("\n\n"), record };
+}
+
+/**
+ * Whether the input handed to an engine right before this one was another
+ * attempt's, so another worker's: an attempt is one worker's, and takes no
+ * other's files or processes. In the order inputs went out, so it says the
+ * same on every delivery and only for the first turn of the new worker.
+ */
+async function onNewWorker(
+  tx: Database,
+  turn: DeliveredTurn,
+  attemptId: string,
+): Promise<boolean> {
+  const [before] = await tx
+    .select({ attemptId: turns.attemptId })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        ne(turns.id, turn.id),
+        isNotNull(turns.deliveryStartedAt),
+        turn.deliveryStartedAt === null
+          ? undefined
+          : lt(turns.deliveryStartedAt, turn.deliveryStartedAt),
+        notBeforeInput,
+      ),
+    )
+    .orderBy(desc(turns.deliveryStartedAt))
+    .limit(1);
+  return before !== undefined && before.attemptId !== attemptId;
 }
 
 /**

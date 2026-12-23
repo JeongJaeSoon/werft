@@ -39,7 +39,12 @@ export async function prepareTurnHandoff(
 ) {
   const delivered = await deliveredTurnInput(
     tx,
-    { turn, workspaceId: session.workspaceId, redelivery },
+    {
+      turn,
+      attemptId: attempt.id,
+      workspaceId: session.workspaceId,
+      redelivery,
+    },
     sources,
   );
   const memoryAccess = redelivery

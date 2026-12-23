@@ -11,7 +11,11 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import { deliveredTurnInput, stoppedBackgroundLine } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  NEW_WORKER_LINE,
+  stoppedBackgroundLine,
+} from "./cut-off-input.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
 
 /*
@@ -732,16 +736,66 @@ describe("the thread of a session whose idle worker stopped background work", ()
 });
 
 describe("the next turn's input after an idle worker stopped background work", () => {
-  async function delivered(sessionId: string, sequence: number) {
+  async function delivered(sessionId: string, sequence: number, by = A) {
     const next = await turn(sessionId, sequence, "queued", null);
     return (
       await deliveredTurnInput(
         db,
-        { turn: next, workspaceId: null, redelivery: false },
+        {
+          turn: next,
+          attemptId: `${by}-${sessionId}`,
+          workspaceId: null,
+          redelivery: false,
+        },
         conversationSessionSourceParticipation,
       )
     ).message;
   }
+
+  test("a new worker's first input says what the last one had and this one does not, once", async () => {
+    const sessionId = await sessionWith(A);
+    await turn(sessionId, 1, "completed", A);
+
+    expect(await delivered(sessionId, 2, B)).toBe(
+      `${NEW_WORKER_LINE}\n\nturn 2`,
+    );
+    // Turn 2 is now the last one handed out, and the new worker took it.
+    await db
+      .update(turns)
+      .set({
+        status: "completed",
+        attemptId: `${B}-${sessionId}`,
+        deliveryStartedAt: new Date(AT.getTime() + 1_000),
+      })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    const [second] = await db
+      .select()
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    if (!second) throw new Error("no turn 2");
+    // A redelivery says what the first delivery did.
+    const again = await deliveredTurnInput(
+      db,
+      {
+        turn: second,
+        attemptId: `${B}-${sessionId}`,
+        workspaceId: null,
+        redelivery: true,
+      },
+      conversationSessionSourceParticipation,
+    );
+    expect(again.message).toBe(`${NEW_WORKER_LINE}\n\nturn 2`);
+    expect(await delivered(sessionId, 3, B)).toBe("turn 3");
+  });
+
+  test("neither the same worker's next input nor a new session's first says it", async () => {
+    const same = await sessionWith(A);
+    await turn(same, 1, "completed", A);
+    expect(await delivered(same, 2)).toBe("turn 2");
+
+    const fresh = await sessionWith(A);
+    expect(await delivered(fresh, 1)).toBe("turn 1");
+  });
 
   test("starts with one line naming the commands, and only what is shaped like a command name", async () => {
     const sessionId = await sessionWith(A);
@@ -753,6 +807,19 @@ describe("the next turn's input after an idle worker stopped background work", (
     expect(await delivered(sessionId, 2)).toBe(
       `${stoppedBackgroundLine(["sleep", "node"])}\n\nturn 2`,
     );
+  });
+
+  test("leaves asking for it to be started to the new worker's line, said ahead of it", async () => {
+    const sessionId = await sessionWith(A);
+    await turn(sessionId, 1, "completed", A);
+    await append(fenceOf(sessionId, A), [stopped(1, ["npm"])]);
+
+    const said = await delivered(sessionId, 2, B);
+
+    expect(said).toBe(
+      `${NEW_WORKER_LINE}\n\n${stoppedBackgroundLine(["npm"], true)}\n\nturn 2`,
+    );
+    expect(said).not.toContain("Start it again");
   });
 
   test("starts with the same line when the work was stopped to give the slot to a waiting person", async () => {

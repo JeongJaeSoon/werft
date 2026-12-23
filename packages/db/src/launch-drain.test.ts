@@ -16,6 +16,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
+import { NEW_WORKER_LINE } from "./sessions/cut-off-input.ts";
 import {
   executions,
   sessions,
@@ -504,7 +505,9 @@ describe("idle stop", () => {
       },
     );
     expect(delivered.input?.turn_id).toBe("2");
-    expect(delivered.input?.message).toBe("after the stop");
+    expect(delivered.input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nafter the stop`,
+    );
     const [session] = await db
       .select({ admission: sessions.admissionState })
       .from(sessions)
