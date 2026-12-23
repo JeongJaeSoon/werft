@@ -58,22 +58,37 @@ import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 
-async function routineSource(
+/**
+ * What the caller may know of the routine that opened a session or a turn;
+ * null when none did. That it was deleted is told only to who may read its
+ * agent, so a hidden routine never reads as deleted.
+ */
+async function routineShown(
   startingRoutine: StartingRoutine | null | undefined,
   canReadAgent: (id: string) => Promise<boolean>,
-): Promise<NonNullable<SessionSummary["routine_source"]> | null> {
+) {
   if (startingRoutine === undefined) return null;
   if (
     startingRoutine === null ||
     !(await canReadAgent(startingRoutine.agentId))
   ) {
-    return { withheld: true };
+    return { withheld: true as const };
   }
-  return {
-    id: startingRoutine.id,
-    name: startingRoutine.name,
-    schedule_text: startingRoutine.scheduleText,
-  };
+  return startingRoutine.deleted ? { deleted: true as const } : startingRoutine;
+}
+
+async function sessionRoutine(
+  startingRoutine: StartingRoutine | null | undefined,
+  canReadAgent: (id: string) => Promise<boolean>,
+): Promise<Pick<SessionSummary, "routine_source" | "routine_deleted">> {
+  const shown = await routineShown(startingRoutine, canReadAgent);
+  if (shown !== null && "id" in shown) {
+    const { id, name, scheduleText } = shown;
+    return { routine_source: { id, name, schedule_text: scheduleText } };
+  }
+  if (shown === null || "withheld" in shown) return { routine_source: shown };
+  // An older web reads no third shape in `routine_source`.
+  return { routine_source: { withheld: true }, routine_deleted: true };
 }
 
 /** Whether the caller may read each routine's agent, asked once per agent. */
@@ -95,18 +110,17 @@ function routineAgentReader(
   };
 }
 
-// A turn names its routine only where the session list would.
 async function withRoutine<T extends TurnRecord>(
   { startingRoutine, ...turn }: T,
   canReadAgent: (id: string) => Promise<boolean>,
 ) {
-  const source = await routineSource(startingRoutine, canReadAgent);
+  const shown = await routineShown(startingRoutine, canReadAgent);
   return {
     ...turn,
     routine:
-      source === null || "withheld" in source
-        ? null
-        : { id: source.id, name: source.name },
+      shown !== null && "id" in shown
+        ? { id: shown.id, name: shown.name }
+        : shown,
   };
 }
 
@@ -239,9 +253,9 @@ export function sessionDetails(
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
-      routine_source: await routineSource(startingRoutine, (id) =>
+      ...(await sessionRoutine(startingRoutine, (id) =>
         wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
-      ),
+      )),
       // Who stopped the agent and why are the agent's to show (GET
       // /v1/agents/{id}); a reader of the session alone learns when.
       ...(detail.agent_emergency_stop &&
@@ -356,10 +370,7 @@ export function sessionReads(
               );
               return {
                 ...item,
-                routine_source: await routineSource(
-                  startingRoutine,
-                  canReadAgent,
-                ),
+                ...(await sessionRoutine(startingRoutine, canReadAgent)),
                 slack_channel: channels[index] ?? null,
                 ...(attached === undefined
                   ? {}

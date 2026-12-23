@@ -565,8 +565,12 @@ export const sessionSummarySchema = z.object({
     .optional()
     .meta({
       description:
-        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.",
     }),
+  routine_deleted: z.boolean().optional().meta({
+    description:
+      "True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise.",
+  }),
   // Defaults so a reader ahead of its server, during a rollout, reads a
   // summary from before titles as having none.
   title: z

@@ -144,10 +144,10 @@ test("reads the opening routine and hides deleted routine details", async () => 
   expect(
     (await reader.getSession(world.workspaceId, world.sessionId))
       ?.startingRoutine,
-  ).toBeNull();
+  ).toMatchObject({ id: routine.id, deleted: true });
 });
 
-test("a routine's turn reads that routine, none once deleted or from another workspace", async () => {
+test("a routine's turn reads that routine, deleted or not, none from another workspace", async () => {
   const routine = await createPostgresRoutineStore(db).create(
     routineInput(world),
   );
@@ -165,7 +165,7 @@ test("a routine's turn reads that routine, none once deleted or from another wor
     const one = await reader.getTurn(world.workspaceId, world.sessionId, "1");
     return [...(page?.items ?? []), one].map((turn) => turn?.startingRoutine);
   };
-  const opening = { id: routine.id, name: routine.name };
+  const opening = { id: routine.id, name: routine.name, deleted: false };
   expect(await read()).toMatchObject([opening, undefined, opening]);
 
   // Left unchecked instead of making a second workspace and its install.
@@ -186,7 +186,8 @@ test("a routine's turn reads that routine, none once deleted or from another wor
       nextRunAt: null,
     })
     .where(eq(routines.id, routine.id));
-  expect(await read()).toEqual([null, undefined, null]);
+  const gone = { ...opening, deleted: true };
+  expect(await read()).toMatchObject([gone, undefined, gone]);
 });
 
 test("list and detail withhold a starting routine from another workspace", async () => {

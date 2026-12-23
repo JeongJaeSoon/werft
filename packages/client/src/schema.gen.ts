@@ -9449,7 +9449,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.
              * @default null
              */
             routine_source: ({
@@ -9462,6 +9462,8 @@ export interface components {
                 /** @constant */
                 withheld: true;
             }) | null;
+            /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
+            routine_deleted?: boolean;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -9643,7 +9645,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.
              * @default null
              */
             routine_source: ({
@@ -9656,6 +9658,8 @@ export interface components {
                 /** @constant */
                 withheld: true;
             }) | null;
+            /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
+            routine_deleted?: boolean;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -10105,14 +10109,20 @@ export interface components {
                 carried: boolean;
             } | null;
             /**
-             * @description The routine that opened this turn, by its name now. Set only when `requester.kind` is `routine` and the caller may read that routine's agent. Null for any other turn, for a deleted routine, and from a server before the field.
+             * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
              * @default null
              */
-            routine: {
+            routine: ({
                 /** Format: uuid */
                 id: string;
                 name: string;
-            } | null;
+            } | {
+                /** @constant */
+                deleted: true;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
             /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
              * @default null
@@ -10220,14 +10230,20 @@ export interface components {
                 carried: boolean;
             } | null;
             /**
-             * @description The routine that opened this turn, by its name now. Set only when `requester.kind` is `routine` and the caller may read that routine's agent. Null for any other turn, for a deleted routine, and from a server before the field.
+             * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
              * @default null
              */
-            routine: {
+            routine: ({
                 /** Format: uuid */
                 id: string;
                 name: string;
-            } | null;
+            } | {
+                /** @constant */
+                deleted: true;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
             /**
              * @description The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.
              * @default null

@@ -286,6 +286,7 @@ export type StartingRoutine = {
   name: string;
   agentId: string;
   scheduleText: string;
+  deleted: boolean;
 };
 
 export type SessionRecord = Omit<
