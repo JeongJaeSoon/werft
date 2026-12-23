@@ -657,6 +657,7 @@ integration("repository attachments on PostgreSQL", () => {
     expect(await store.activeRelease(s.sessionId)).toEqual({
       id: pinned,
       github: github(["sample-app"]),
+      follows: true,
     });
 
     const newer = await release({ github: pin(["sample-app", "docs"]) });
@@ -664,13 +665,35 @@ integration("repository attachments on PostgreSQL", () => {
     expect(await store.activeRelease(s.sessionId.toUpperCase())).toEqual({
       id: newer,
       github: github(["sample-app", "docs"]),
+      follows: true,
     });
+
+    // The session takes the active release at its next turn, unless it is a
+    // preview or this very release could not be applied to it.
+    const followsWith = async (preview: boolean, unapplied: string | null) => {
+      await pool.query(
+        `UPDATE sessions SET preview = $2, release_unapplied_id = $3,
+           release_unapplied_reason = $4 WHERE id = $1`,
+        [
+          s.sessionId,
+          preview,
+          unapplied,
+          unapplied === null ? null : "model_removed",
+        ],
+      );
+      return (await store.activeRelease(s.sessionId))?.follows;
+    };
+    expect(await followsWith(true, null)).toBe(false);
+    expect(await followsWith(false, newer)).toBe(false);
+    expect(await followsWith(false, pinned)).toBe(true);
+    expect(await followsWith(false, null)).toBe(true);
 
     const bare = await release({});
     await activate(bare, 2);
     expect(await store.activeRelease(s.sessionId)).toEqual({
       id: bare,
       github: null,
+      follows: true,
     });
 
     const broken = await release({ github: { repositories: "docs" } });
@@ -678,6 +701,7 @@ integration("repository attachments on PostgreSQL", () => {
     expect(await store.activeRelease(s.sessionId)).toEqual({
       id: broken,
       github: "invalid",
+      follows: true,
     });
   });
 });
