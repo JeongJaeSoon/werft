@@ -108,6 +108,7 @@ const TARGETS = [
   on("surface_binding"),
   on("artifact"),
   on("mcp_server"),
+  on("user"),
 ];
 
 /** Workspace admin, agent admin, member, whether it can be assigned. */

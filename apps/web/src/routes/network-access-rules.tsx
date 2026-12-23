@@ -273,8 +273,27 @@ function Choice({ choice }: { readonly choice: MethodChoice }) {
 
 type ListedRow = Pick<
   EgressDestination,
-  "agent_id" | "host" | "port" | "methods" | "path_patterns"
+  "agent_id" | "host" | "port" | "kind" | "methods" | "path_patterns"
 >;
+
+/**
+ * Whether a block shuts everything an allow row opens: the same port, its
+ * host or a wildcard above it, and every agent the row is for.
+ */
+export function blockedOver(
+  row: Pick<ListedRow, "agent_id" | "host" | "port">,
+  rows: readonly ListedRow[],
+): boolean {
+  return rows.some(
+    (other) =>
+      other.kind === "block" &&
+      other.port === row.port &&
+      (other.host === row.host ||
+        (other.host.startsWith("*.") &&
+          row.host.endsWith(other.host.slice(1)))) &&
+      (other.agent_id === null || other.agent_id === row.agent_id),
+  );
+}
 
 const narrowedRow = (row: Pick<ListedRow, "methods" | "path_patterns">) =>
   (row.methods ?? null) !== null || (row.path_patterns ?? []).length > 0;
@@ -294,6 +313,7 @@ export function narrowsNothing(
     narrowedRow(row) &&
     rows.some(
       (other) =>
+        other.kind !== "block" &&
         !narrowedRow(other) &&
         other.host === row.host &&
         other.port === row.port &&

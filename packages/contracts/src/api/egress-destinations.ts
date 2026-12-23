@@ -65,8 +65,14 @@ export const egressDestinationSchema = z
      */
     host: z.string(),
     port: portSchema,
-    /** `private` only once an owner or admin acknowledged it. */
-    network: egressDestinationNetworkSchema,
+    /**
+     * `block`: an admin shuts the address to sessions' own connections, over
+     * every allow and public web read. Credential routes are not read
+     * against it. Absent for an allow.
+     */
+    kind: z.literal("block").optional(),
+    /** `private` only once an owner or admin acknowledged it; null for a block. */
+    network: egressDestinationNetworkSchema.nullable(),
     /**
      * `env_import`: carried once by an earlier release from the
      * installation's old forward allow lists, which nothing reads now. An api
@@ -123,6 +129,11 @@ export const createEgressDestinationRequestSchema = z
       message: "must hold no control character or lone surrogate",
     }),
     port: portSchema.optional(),
+    /**
+     * Left out: an allow. A block names a whole host:port: `methods`,
+     * `path_patterns` and `preset` with it are 400 `block_narrowed`.
+     */
+    kind: z.enum(["allow", "block"]).optional(),
     /** Left out or null: the whole workspace. */
     agent_id: z.uuid().nullable().optional(),
     /**

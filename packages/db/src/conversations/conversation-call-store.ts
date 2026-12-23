@@ -44,6 +44,7 @@ import {
   insertIssuedCallIn,
   insertTurnCallIn,
   lockBudgetCall,
+  providerRefused,
   requesterUserOf,
   reserveBudgetIn,
   turnCallOfExchangeIn,
@@ -399,6 +400,7 @@ export function createPostgresConversationCalls(
 ): ConversationCallStore {
   return {
     ...createPostgresCallLedger(db, { unknownEnded: tellPlaceFreed }),
+    providerRefused: (call) => providerRefused(db, call),
     issueAtomic: (input) => issueIn(db, input),
 
     issueTurnPermitAtomic(input) {

@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  hiddenFromAudit,
   NOT_FOUND,
   requirePermitted,
   requireSessionRead,
@@ -447,7 +448,76 @@ export function sessionReads(
       if (!turns) {
         throw NOT_FOUND();
       }
-      return { session, turns: await shownTurns(actor, turns) };
+      const page = await shownTurns(actor, turns);
+      const hiddenTitles = await reader.auditHiddenTitles(actor.ownerId, [
+        sessionId,
+        ...[session.forked_from, ...(session.forks ?? [])].flatMap(
+          (fork) => (fork && ("id" in fork ? fork.id : fork.session_id)) ?? [],
+        ),
+      ]);
+      // What Slack deleted stays on record, and an audit read shows it.
+      const deleted = await reader.auditDeletedTexts(
+        actor.ownerId,
+        sessionId,
+        page.items.flatMap((turn) =>
+          turn.source_deleted_at === null ? [] : [turn.turn_id],
+        ),
+      );
+      // A turn that carries answers on holds what was typed where they were
+      // given, whatever channel its request came from.
+      const answeredInSlack =
+        hiddenTitles === null
+          ? new Map<string, boolean>()
+          : await reader.auditAnsweredInSlack(
+              actor.ownerId,
+              sessionId,
+              page.items.map((turn) => turn.turn_id),
+            );
+      const shownTitle = (id: string | null, title: string | null) =>
+        id !== null && hiddenTitles?.has(id) ? null : title;
+      return {
+        session: {
+          ...session,
+          title: shownTitle(sessionId, session.title),
+          ...(session.forked_from && {
+            forked_from: {
+              ...session.forked_from,
+              title: shownTitle(
+                session.forked_from.session_id,
+                session.forked_from.title,
+              ),
+            },
+          }),
+          ...(session.forks && {
+            forks: session.forks.map((fork) => ({
+              ...fork,
+              title: shownTitle(fork.id, fork.title),
+            })),
+          }),
+        },
+        turns: {
+          ...page,
+          items: page.items.map((turn) => {
+            // A platform rerun keeps the channel and drops the link.
+            const fromSlack =
+              answeredInSlack.get(turn.turn_id) ??
+              (turn.channel === "slack" || turn.slack_permalink !== null);
+            const hidden = hiddenFromAudit(
+              hiddenTitles !== null,
+              fromSlack ? "slack_instruction" : "web_text",
+            );
+            const kept = deleted.get(turn.turn_id);
+            return {
+              ...turn,
+              ...kept,
+              // The setting wins over what was deleted.
+              message: hidden ? "" : (kept?.message ?? turn.message),
+              message_hidden: hidden,
+            };
+          }),
+        },
+        title_hidden: hiddenTitles?.has(sessionId) === true,
+      };
     },
 
     async listTurns(

@@ -154,6 +154,7 @@ function service(
     setConnectionModelBilling: record("setConnectionModelBilling"),
     disable: record("disable"),
     enableConnection: record("enableConnection"),
+    retryConnection: record("retryConnection"),
   };
   const settings = createSettingsConsoleService({
     authorization: createAuthorizationPolicy({
@@ -531,21 +532,25 @@ describe("settings console service", () => {
     }
   });
 
-  test("enabling a connection is a signed-in admin's, writes through the store and rereads", async () => {
-    const { settings, writes, rereads } = service();
-    for (const who of [caller("member"), apiKey]) {
-      expect(
-        (await refusal(settings.enableConnection(who, "console"))).code,
-      ).toBe("FORBIDDEN");
-    }
-    expect(writes).toEqual([]);
-    expect(rereads()).toBe(0);
-    expect(await settings.enableConnection(caller("admin"), "console")).toEqual(
-      { id: "console", receipt_id: RECEIPT },
-    );
-    expect(writes).toEqual([["enableConnection", "console"]]);
-    expect(rereads()).toBe(1);
-  });
+  test.each(["enableConnection", "retryConnection"] as const)(
+    "%s is a signed-in admin's, writes through the store and rereads",
+    async (act) => {
+      const { settings, writes, rereads } = service();
+      for (const who of [caller("member"), apiKey]) {
+        expect((await refusal(settings[act](who, "console"))).code).toBe(
+          "FORBIDDEN",
+        );
+      }
+      expect(writes).toEqual([]);
+      expect(rereads()).toBe(0);
+      expect(await settings[act](caller("admin"), "console")).toEqual({
+        id: "console",
+        receipt_id: RECEIPT,
+      });
+      expect(writes).toEqual([[act, "console"]]);
+      expect(rereads()).toBe(1);
+    },
+  );
 
   test("an enable the store refuses says why, and the settings are not read again", async () => {
     for (const [result, code, reason, message] of [

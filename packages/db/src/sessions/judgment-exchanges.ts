@@ -21,6 +21,7 @@ import {
   achievementJudgmentExchanges,
   achievementJudgments,
   achievementJudgmentUsage,
+  workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { recordJudgmentUsageIn } from "./achievement-judgments.ts";
@@ -101,6 +102,11 @@ export function createJudgmentExchangeLedger(
         await tx.insert(achievementJudgmentExchanges).values({
           exchangeId: input.exchangeId,
           judgmentId: input.judgmentId,
+          connectionId: sql`(
+            SELECT ${workspaces.settings} -> 'achievement_judge' ->> 'connection_id'
+            FROM ${workspaces} JOIN ${achievementJudgments}
+              ON ${achievementJudgments.workspaceId} = ${workspaces.id}
+            WHERE ${achievementJudgments.id} = ${input.judgmentId}::uuid)`,
           reserve: input.reserve,
           leaseExpiresAt: fromDbNow(PROVIDER_EXCHANGE_LEASE_MS),
         });
