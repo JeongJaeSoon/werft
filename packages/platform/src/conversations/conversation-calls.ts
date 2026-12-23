@@ -162,10 +162,13 @@ export type ConversationCallIssued =
  * Why a call cannot go out: the connection is not one the catalog holds
  * (disabled or removed) or serves no Messages, or the model is off its list.
  * No successor stands in for a removed model, as one does for a session's.
+ * `provider_refused`, of a call no one asked for alone: the provider refused
+ * the connection's key or the model to it, and nothing has changed since.
  */
 export type ConversationCallUnavailable =
   | "connection_missing"
-  | "model_removed";
+  | "model_removed"
+  | "provider_refused";
 
 function callConnection(
   catalog: Pick<SessionCatalog, "connections">,
@@ -259,6 +262,8 @@ export function createConversationCalls(deps: {
     const found = callConnection(deps.catalog, input.connectionId, input.model);
     if ("reason" in found)
       return { outcome: "unavailable", reason: found.reason };
+    if (input.root.kind === "none" && (await deps.store.providerRefused(input)))
+      return { outcome: "unavailable", reason: "provider_refused" };
     const { connection } = found;
     const callId = conversationCallIdSchema.parse(crypto.randomUUID());
     const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
@@ -509,6 +514,8 @@ export function createConversationCalls(deps: {
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
       const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      if (await deps.store.providerRefused(input))
+        return { outcome: "unavailable", reason: "provider_refused" };
       const issued = await deps.store.issueUnsolicitedTurnAtomic({
         ...input,
         tokenHash: hashConversationCallToken(token),

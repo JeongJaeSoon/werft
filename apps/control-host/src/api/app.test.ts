@@ -92,6 +92,17 @@ test("serves the API reference with same-origin test requests and no authenticat
   expect(body).toContain("&quot;telemetry&quot;:false");
   expect(body).not.toContain("proxyUrl");
   expect(body).not.toMatch(/(?:src|href)="https?:\/\//);
+  // The console's face, inline because the CSP allows images from data: only.
+  expect(csp).toContain("img-src data:;");
+  const icon = await Bun.file(
+    join(
+      import.meta.dir,
+      "../../../../assets/branding/favicon/werft-face-32.png",
+    ),
+  ).bytes();
+  expect(body).toContain(
+    `<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,${Buffer.from(icon).toString("base64")}">`,
+  );
 
   const scalar = await app.request("/docs/scalar.js");
   expect(scalar.status).toBe(200);

@@ -35,6 +35,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { applyContextRestart } from "./context-restart.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
@@ -549,7 +550,10 @@ describe("a worker bound before a restart", () => {
     };
     expect(
       (await gateway.nextInput(fresh.principal, fresh.scope)).input,
-    ).toMatchObject({ turn_id: "2", message: "after the restart" });
+    ).toMatchObject({
+      turn_id: "2",
+      message: `${NEW_WORKER_LINE}\n\nafter the restart`,
+    });
   });
 
   test("is handed the next input as before where nobody restarted", async () => {

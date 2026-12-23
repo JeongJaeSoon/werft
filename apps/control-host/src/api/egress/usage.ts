@@ -1,7 +1,7 @@
 import type { ProviderUsage } from "@werft-ai/platform";
 import { z } from "zod";
 import { withChargedIds } from "./billing-ref.ts";
-import type { EgressAuthorizerDeps } from "./deps.ts";
+import type { EgressAuthorizerDeps, EndedProviderCall } from "./deps.ts";
 
 const tokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
@@ -74,6 +74,19 @@ export function countedOf(usage: z.infer<typeof usageSchema>): ProviderUsage {
     codeExecutionRequests: usage.code_execution_requests,
     estimated: usage.estimated,
   };
+}
+
+/** The call a report ends, named as the refusals' store takes it. */
+export function endedCallOf(
+  report: z.infer<typeof usageReportSchema>,
+): EndedProviderCall {
+  if ("conversation_call_id" in report) {
+    return { conversationCallId: report.conversation_call_id };
+  }
+  const exchangeId = report.exchange_id;
+  return "judgment_id" in report
+    ? { exchangeId, judgmentId: report.judgment_id }
+    : { exchangeId, sessionId: report.session_id };
 }
 
 export async function recordUsage(

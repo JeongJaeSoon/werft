@@ -488,7 +488,7 @@ export const agentSummarySchema = z
     // value it no longer knows would fail the whole list.
     engine: z.string().min(1).nullable().meta({
       description:
-        "The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release.",
+        "The runtime kind the active settings run, as stored, or null when the agent has no active settings. Settings an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such settings.",
     }),
     /**
      * Where people reach the agent, in this order: `slack` once its Slack app
@@ -533,7 +533,7 @@ export const agentListItemSchema = agentSchema
     }),
     activation: agentActivationSchema.meta({
       description:
-        "Whether people can talk to the agent, by the buckets of `GET /v1/agents/counts`: `active` once a release is active and the agent is not paused (counted in `active`), `draft` before any release (counted in `draft`), `inactive` for a paused agent that has a release or an archived one (counted in neither). More values may come within v1: read a value you do not know as not switched on.",
+        "Whether people can talk to the agent, by the buckets of `GET /v1/agents/counts`: `active` once settings are active and the agent is not paused (counted in `active`), `draft` before any settings are active (counted in `draft`), `inactive` for a paused agent that has active settings or an archived one (counted in neither). More values may come within v1: read a value you do not know as not switched on.",
     }),
     summary: agentSummarySchema.optional(),
   })
@@ -559,7 +559,7 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     }),
   connection_id: z.string().min(1).max(128).optional().meta({
     description:
-      "Keeps the agents whose active release runs on this provider connection. An agent with no active release is left out, and so is one whose settings the caller does not read: the connection is one of them.",
+      "Keeps the agents whose active settings run on this provider connection. An agent with no active settings is left out, and so is one whose settings the caller does not read: the connection is one of them.",
   }),
   ownerless: z.literal("true").optional().meta({
     description:
@@ -624,7 +624,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the release it makes. Omitted, true. False is for an agent not published yet, one with no active release, which only its admins and the workspace's admins see: the release is made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
+    "Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
 });
 
 /** Creates the agent and its first version; nothing is released. */

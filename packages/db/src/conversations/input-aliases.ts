@@ -1,9 +1,29 @@
-import type { ConversationInputId } from "@werft-ai/contracts";
+import type {
+  ConversationInputId,
+  ConversationTopicId,
+} from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
+
+export async function linkIntroductionThread(
+  tx: Database,
+  post: {
+    topicId: ConversationTopicId;
+    teamId: string;
+    channelId: string;
+    ts: string;
+  },
+) {
+  await tx.execute(sql`
+    UPDATE conversation_topics SET
+      slack_team_id = ${post.teamId},
+      slack_channel_id = ${post.channelId},
+      slack_thread_ts = ${post.ts}
+    WHERE id = ${post.topicId}::uuid AND slack_thread_ts IS NULL`);
+}
 
 /**
  * Gives a web input the Slack post that mirrored it as its alias, and its

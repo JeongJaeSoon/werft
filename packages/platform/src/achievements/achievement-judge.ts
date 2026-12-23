@@ -8,6 +8,7 @@ import {
 import { startPolling } from "../polling.ts";
 import type { SessionOutputSource } from "../sessions/index.ts";
 import {
+  ACHIEVEMENT_JUDGMENT_REFUSED_MS,
   ACHIEVEMENT_JUDGMENT_RETRY_MS,
   type AchievementJudgmentStore,
   type ClaimedJudgment,
@@ -182,7 +183,8 @@ function failureCodeOf(error: unknown): AchievementJudgmentError | null {
  * evidence at no cost. A `luna` rule's pairs wait for the next UTC day once
  * the workspace's judgments have spent the day's budget, and are skipped
  * for a session at its cap (`session_limit`) or without a judge it can
- * reach (`judge_unavailable`). Otherwise each pair is one choice question
+ * reach (`judge_unavailable`); while the judge's provider refuses it they
+ * wait without a call. Otherwise each pair is one choice question
  * to Luna through the egress proxy, unless the same rule versions and
  * inputs were judged last time. A try that fails is tried again 1, 5 and
  * 30 minutes later, then ends `failed`. The lease is renewed as each
@@ -388,6 +390,18 @@ export function createAchievementJudge(deps: {
     }
     if (judge.sessionJudgments >= judge.maxPerSession) {
       return { status: "skipped", errorCode: "session_limit", ...paired };
+    }
+    // A person who asked for the judgment has it tried once all the same.
+    if (
+      judge.refused &&
+      (claimed.trigger !== "manual" || claimed.errorCode !== null)
+    ) {
+      return {
+        status: "deferred",
+        until: new Date(Date.now() + ACHIEVEMENT_JUDGMENT_REFUSED_MS),
+        errorCode: "judge_http_error",
+        ...paired,
+      };
     }
     const luna = deps.luna;
     if (
