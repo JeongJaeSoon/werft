@@ -245,6 +245,14 @@ export type CheckpointRemoteBase = {
    * file contents.
    */
   readonly needs: readonly string[];
+  /**
+   * The newest commits of HEAD's history that the session had from the
+   * remote beyond `commits`, so a restore onto a replaced base does not take
+   * them for the session's own. The engine can move the refs they are read
+   * from, which only changes its own session's restore; nothing is
+   * authorized by them.
+   */
+  readonly merged?: readonly string[];
 };
 
 /**

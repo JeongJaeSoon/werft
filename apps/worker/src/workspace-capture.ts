@@ -14,6 +14,7 @@ import {
   CHECKPOINT_WORKTREE_REF,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
+  MAX_CHECKPOINT_MERGED,
   MAX_CHECKPOINT_SOURCES,
   OutsideError,
   openWorkspaceFile,
@@ -78,7 +79,12 @@ export type WorkspaceCapture = {
    * Set when the bundle leaves out the remote's history: what the manifest's
    * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
    */
-  remoteBase?: { carried: string[]; commits: string[]; needs: string[] };
+  remoteBase?: {
+    carried: string[];
+    commits: string[];
+    needs: string[];
+    merged?: string[];
+  };
   /** Stash entries left behind: some held ignored files, some did not fit. */
   stashLeftOut?: { ignored: number; overLimit: number };
   /** Local branches kept so a push can name them, newest commit first. */
@@ -378,7 +384,12 @@ type WorkspaceCaptureInput = {
    * opened (`light-bundle.ts`). Commits this workspace no longer holds are
    * dropped; with none left the bundle is a whole one.
    */
-  remoteBase?: { carried?: readonly string[]; commits: readonly string[] };
+  remoteBase?: {
+    carried?: readonly string[];
+    commits: readonly string[];
+    /** The last capture's, whose refs a restore may not have brought back. */
+    merged?: readonly string[];
+  };
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
   /**
@@ -996,6 +1007,15 @@ async function captureWorkspaceOnce(
       }
     }
     const { light, ...bundle } = built;
+    const merged =
+      light === undefined
+        ? []
+        : await mergedTips(
+            workspace,
+            headCommit,
+            remote,
+            await stillHere(input.remoteBase?.merged ?? []),
+          );
     return {
       status: "captured",
       capture: {
@@ -1005,7 +1025,13 @@ async function captureWorkspaceOnce(
         ignored,
         ...(light === undefined
           ? {}
-          : { remoteBase: { ...light, commits: remote } }),
+          : {
+              remoteBase: {
+                ...light,
+                commits: remote,
+                ...(merged.length === 0 ? {} : { merged }),
+              },
+            }),
         ...(stashes.ignored + overLimit === 0
           ? {}
           : { stashLeftOut: { ignored: stashes.ignored, overLimit } }),
@@ -1304,6 +1330,47 @@ async function workspaceMarker(
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
+}
+
+/**
+ * Where HEAD's history meets what origin has (or `known` had), past what
+ * `remote` already covers. None when there are too many to list.
+ */
+async function mergedTips(
+  workspace: Git,
+  head: string,
+  remote: readonly string[],
+  known: readonly string[],
+): Promise<string[]> {
+  const listed = await required(
+    workspace([
+      "rev-list",
+      "--boundary",
+      head,
+      "--not",
+      "--remotes=origin",
+      ...known,
+    ]),
+    "rev-list",
+  );
+  const lines = listed.split("\n").filter((line) => line !== "");
+  const met =
+    lines.length === 0
+      ? [head]
+      : lines
+          .filter((line) => line.startsWith("-"))
+          .map((line) => line.slice(1));
+  if (met.length === 0) return [];
+  const beyond = new Set(
+    (
+      await required(
+        workspace(["rev-list", ...met, "--not", ...remote]),
+        "rev-list",
+      )
+    ).split("\n"),
+  );
+  const tips = met.filter((oid) => beyond.has(oid));
+  return tips.length > MAX_CHECKPOINT_MERGED ? [] : tips;
 }
 
 async function localSources(

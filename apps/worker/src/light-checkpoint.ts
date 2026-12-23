@@ -71,10 +71,12 @@ export async function captureOntoChain(
   ) => Promise<WorkspaceCaptureResult>,
   {
     commits,
+    merged,
     previous,
     maxBundleBytes,
   }: {
     commits: readonly string[] | undefined;
+    merged?: readonly string[] | undefined;
     previous:
       | {
           links: ReadonlyArray<{ bytes: number }>;
@@ -101,6 +103,7 @@ export async function captureOntoChain(
     remoteBase: {
       commits,
       ...(carried === undefined ? {} : { carried }),
+      ...(merged === undefined ? {} : { merged }),
     },
     ...(carried === undefined ? {} : chain),
   });

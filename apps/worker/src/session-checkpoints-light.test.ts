@@ -207,6 +207,8 @@ function worker(
   objects: MemoryCheckpointObjectStore,
   sleep?: () => Promise<void>,
   repositoryTransport: ((token: string) => string) | null = null,
+  /** Write the index and stash whatever the gateway asks. */
+  forced = true,
 ) {
   const preparer = new GitWorkspace(workspace, ["CLAUDE.md"]);
   const port = new SessionCheckpoints({
@@ -221,9 +223,10 @@ function worker(
     objects,
     workspaceRoot: workspace,
     instructionFiles: ["CLAUDE.md"],
-    // Off until the turn-on; on here so a staged edit can be told apart.
-    captureWorkspace: (input) =>
-      captureWorkspace({ ...input, writeIndex: true, writeStash: true }),
+    ...(forced && {
+      captureWorkspace: (input) =>
+        captureWorkspace({ ...input, writeIndex: true, writeStash: true }),
+    }),
     instructionsCommit: () => preparer.instructionsCommit(),
     remoteBase: {
       repositoryTransport,
@@ -278,11 +281,11 @@ async function publish(
 /** A session that cloned the remote, worked, and was checkpointed once. */
 async function session(
   work: () => Promise<unknown>,
-  { light = true } = {},
+  { light = true, forced = true } = {},
 ): Promise<Published & { objects: MemoryCheckpointObjectStore }> {
   const objects = createMemoryCheckpointObjectStore();
   const gateway = new Gateway(light);
-  const { port, preparer } = worker(gateway, objects);
+  const { port, preparer } = worker(gateway, objects, undefined, null, forced);
   await preparer.prepare({
     descriptor: descriptor(),
     restore: null,
@@ -398,6 +401,31 @@ describe("a light checkpoint", () => {
     expect(await state()).toEqual(before as NonNullable<typeof before>);
     await untrackedIsBack();
     expect(existsSync(join(workspace, "left-behind.txt"))).toBe(false);
+  });
+
+  test("carries the index and stash with the remote base, and not without", async () => {
+    for (const light of [true, false]) {
+      await rm(workspace, { force: true, recursive: true });
+      await mkdir(workspace);
+      const from = await session(
+        async () => {
+          await writeFile(join(workspace, "both.txt"), "put aside\n");
+          await git(workspace, "stash", "push", "--quiet");
+          await writeFile(join(workspace, "edited.txt"), "staged\n");
+          await git(workspace, "add", "edited.txt");
+        },
+        { light, forced: false },
+      );
+
+      await (await replacement(from)).restore();
+
+      expect(await git(workspace, "stash", "list")).toMatch(
+        light ? /stash@\{0\}/ : /^$/,
+      );
+      expect(await git(workspace, "diff", "--cached", "--name-only")).toBe(
+        light ? "edited.txt\n" : "",
+      );
+    }
   });
 
   test("is not written when the gateway does not take a remote base", async () => {
@@ -733,6 +761,166 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     expect(await readlink(join(workspace, "untouched.txt"))).toBe("edited.txt");
     expect(plan.replacedBase?.kept).toContain("untouched.txt");
+  });
+
+  /** Pushes what someone else did and merges it into the session's branch. */
+  async function mergeSomeoneElses(
+    files: Record<string, string>,
+    deleted: string[] = [],
+    branch = "main",
+  ) {
+    await git(other, "switch", "--quiet", "--force-create", branch);
+    for (const path of deleted) await rm(join(other, path));
+    await git(other, "add", "--all");
+    await commit(other, files);
+    await git(other, "push", "--quiet", origin, branch);
+    await git(workspace, "fetch", "--quiet", "origin");
+    await git(
+      workspace,
+      "merge",
+      "--quiet",
+      "--no-ff",
+      "--no-edit",
+      `origin/${branch}`,
+    );
+  }
+
+  test("does not take what was merged from the remote for the session's own", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "local.txt": "the session's own\n" });
+      await mergeSomeoneElses({ "theirs.txt": "someone else's\n" }, [
+        "gone.txt",
+      ]);
+    });
+    expect(from.manifest.workspace.remoteBase?.merged).toHaveLength(1);
+    await rewriteRemote(rewritten, ["theirs.txt"]);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+    expect(await read("local.txt")).toBe("the session's own\n");
+    expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
+    expect(await read("gone.txt")).toBe("to be deleted\n");
+  });
+
+  test("keeps how the session settled a conflict with what it merged", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "clash.txt": "the session's\n" });
+      await git(other, "switch", "--quiet", "main");
+      await commit(other, { "clash.txt": "someone else's\n" });
+      await git(other, "push", "--quiet", origin, "main");
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(workspace, "merge", "--quiet", "origin/main").catch(() => {});
+      await commit(workspace, { "clash.txt": "settled by the session\n" });
+    });
+    await rewriteRemote(rewritten);
+
+    await (await replacement(from)).restore();
+
+    expect(await read("clash.txt")).toContain("settled by the session");
+  });
+
+  test("still knows a merged commit at the checkpoint after a restore", async () => {
+    const from = await session(async () => {
+      await commit(workspace, { "local.txt": "the session's own\n" });
+      await mergeSomeoneElses({ "theirs.txt": "someone else's\n" }, [], "side");
+    });
+    const next = await replacement(from);
+    await next.restore();
+
+    const published = await publish(next.port, next.gateway, from.objects, 2);
+
+    expect(published.manifest.workspace.remoteBase?.merged).toEqual(
+      from.manifest.workspace.remoteBase?.merged as string[],
+    );
+  });
+
+  test("lists no merged commit when the session merged none, or too many", async () => {
+    const own = await session(everyKindOfChange);
+    expect(own.manifest.workspace.remoteBase).not.toHaveProperty("merged");
+
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+    const many = await session(async () => {
+      const names = Array.from({ length: 33 }, (_, at) => `side-${at}`);
+      for (const name of names) {
+        await git(other, "switch", "--quiet", "--create", name, "main");
+        await commit(other, { [`${name}.txt`]: "theirs\n" });
+      }
+      await git(other, "push", "--quiet", origin, ...names);
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(
+        workspace,
+        "merge",
+        "--quiet",
+        "--no-edit",
+        ...names.map((name) => `origin/${name}`),
+      );
+    });
+    expect(many.manifest.workspace.remoteBase).not.toHaveProperty("merged");
+  });
+
+  /** `from`, its manifest's `remoteBase` given what a capture did not write. */
+  async function withRemoteBase(
+    from: Awaited<ReturnType<typeof session>>,
+    fields: Record<string, unknown>,
+  ) {
+    const stored = JSON.parse(
+      new TextDecoder().decode(
+        (await from.objects.get(
+          from.ref.manifest_ref,
+          from.ref.manifest_version,
+        )) as Uint8Array,
+      ),
+    );
+    Object.assign(stored.workspace.remoteBase, fields);
+    const bytes = new TextEncoder().encode(JSON.stringify(stored));
+    const key = `${from.ref.manifest_ref}-later`;
+    const { version } = (await from.objects.putImmutable(key, bytes)) as {
+      version?: string;
+    };
+    return {
+      ...from,
+      ref: {
+        ...from.ref,
+        manifest_ref: key,
+        manifest_sha256: new Bun.CryptoHasher("sha256")
+          .update(bytes)
+          .digest("hex"),
+        ...(version === undefined ? {} : { manifest_version: version }),
+      },
+    };
+  }
+
+  // What a build from before a field does with a manifest that has it.
+  test("stops on a manifest field it does not know, leaving the workspace", async () => {
+    const from = await session(everyKindOfChange);
+    const next = await replacement(await withRemoteBase(from, { later: true }));
+
+    await expect(next.restore()).rejects.toThrow("later");
+
+    expect(await read("left-behind.txt")).toBe("stale\n");
+  });
+
+  test("restores past a listed merged commit that is not in the history", async () => {
+    const from = await session(everyKindOfChange);
+    await rewriteRemote(rewritten);
+    const next = await replacement(
+      await withRemoteBase(from, { merged: ["0".repeat(40)] }),
+    );
+
+    const plan = await next.restore();
+
+    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+  });
+
+  test("refuses a listed merged commit that is not a commit id", async () => {
+    const from = await session(everyKindOfChange);
+    const next = await replacement(
+      await withRemoteBase(from, { merged: ["--all"] }),
+    );
+
+    await expect(next.restore()).rejects.toThrow("merged");
   });
 
   test("names the local branch the session was on", async () => {

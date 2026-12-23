@@ -2899,6 +2899,43 @@ describe("finalize", () => {
     });
   });
 
+  // A rollback past a manifest field: nothing earlier stands in for it.
+  test("does not fall back past a checkpoint its build cannot decode", async () => {
+    for (const [revision, resume] of ["older", "newer"].entries()) {
+      await finalizeWith(service, {
+        ...(await upload(manifest({ revision, resume }))),
+        fence: fence(),
+        now: new Date(),
+        sessionId,
+        turnId: `${revision + 1}`,
+      });
+    }
+    expect(checkpoints.pointer()).toMatchObject({ revision: 1 });
+    const older = createCheckpointService({
+      codecs: {
+        [runtime.engine]: {
+          ...codec,
+          decode: (bytes) => {
+            const read = codec.decode(bytes);
+            if (read.resume === "newer") throw new Error("unrecognized key");
+            return read;
+          },
+        },
+      },
+      objectProtection: "unversioned",
+      newPublishId: () => PUBLISH_ID,
+      objects,
+      store: checkpoints.store,
+      workspaceBundles: structuralBundleVerifier,
+    });
+
+    expect(await older.getRestorePlan({ runtime, sessionId })).toEqual({
+      status: "unavailable",
+      code: "CHECKPOINT_UNAVAILABLE",
+      reason: "unrecognized key",
+    });
+  });
+
   test("answers a conflict when the pointer has already moved past this revision", async () => {
     const zero = await upload(manifest());
     await finalizeWith(service, {

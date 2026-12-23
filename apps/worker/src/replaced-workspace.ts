@@ -177,6 +177,8 @@ export async function mergeOntoClone(input: {
   scratch: string;
   bundles: readonly string[];
   needs: readonly string[];
+  /** The manifest's `remoteBase.merged`: commits that are not the session's. */
+  merged?: readonly string[];
   gitCommit: string;
   untracked: ReadonlyArray<{
     path: string;
@@ -204,6 +206,45 @@ export async function mergeOntoClone(input: {
     (await required(opened.git(["log", "--format=%s", ...range]), "log"))
       .split("\n")
       .filter((line) => line !== "");
+  const diff = async (from: string, to: string) =>
+    changesOf(
+      await required(
+        opened.git([
+          "diff-tree",
+          "-r",
+          "-z",
+          "--no-renames",
+          "--no-abbrev",
+          from,
+          to,
+        ]),
+        "diff-tree",
+      ),
+    );
+  const same = ({ path, after }: Change) =>
+    `${path}\0${after?.mode} ${after?.oid}`;
+  // What the merged commits changed. A file the checkpoint has exactly as one
+  // of them does is the remote's, not the session's.
+  const theirs: string[] = [];
+  const remoteChanges = new Set<string>();
+  for (const tip of input.merged ?? []) {
+    // One that is not in this history is not taken at the manifest's word.
+    const held = await opened.git([
+      "merge-base",
+      "--is-ancestor",
+      tip,
+      staged.head,
+    ]);
+    if (held.code !== 0) continue;
+    theirs.push(`^${tip}`);
+    const fork = await opened.git(["merge-base", base, tip]);
+    if (fork.code !== 0) continue;
+    for (const change of await diff(fork.stdout.trim(), tip)) {
+      remoteChanges.add(same(change));
+    }
+  }
+  // Without their commits, merging them left nothing to name either.
+  const own = theirs.length === 0 ? [] : ["--no-merges", ...theirs];
 
   const alternates = {
     GIT_DIR: join(root, ".git"),
@@ -216,7 +257,7 @@ export async function mergeOntoClone(input: {
     conflicts: 0,
     kept: [],
     staged: [],
-    commits: await log(`${base}..${staged.head}`),
+    commits: await log(`${base}..${staged.head}`, ...own),
     branches: [],
     stashes: staged.stashes.length,
   };
@@ -228,7 +269,7 @@ export async function mergeOntoClone(input: {
   }
   for (const source of staged.sources) {
     if (`refs/heads/${source.name}` === staged.branch) continue;
-    if ((await log(source.commit, `^${base}`)).length > 0) {
+    if ((await log(source.commit, `^${base}`, ...own)).length > 0) {
       result.branches.push(source.name);
     }
   }
@@ -309,22 +350,9 @@ export async function mergeOntoClone(input: {
     written.set(path, { mode, oid: merged.stdout.trim() });
   };
 
-  const diff = async (from: string, to: string) =>
-    changesOf(
-      await required(
-        opened.git([
-          "diff-tree",
-          "-r",
-          "-z",
-          "--no-renames",
-          "--no-abbrev",
-          from,
-          to,
-        ]),
-        "diff-tree",
-      ),
-    );
-  for (const change of await diff(base, staged.worktree)) await merge(change);
+  for (const change of await diff(base, staged.worktree)) {
+    if (!remoteChanges.has(same(change))) await merge(change);
+  }
 
   // Untracked files the branch now has a file at are merged like any other;
   // the rest are written back byte for byte, after the tracked ones.

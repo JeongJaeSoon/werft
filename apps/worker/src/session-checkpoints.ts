@@ -233,6 +233,8 @@ type Bound = {
   judgedTip?: string | undefined;
   /** Commits this worker fetched from the remote, which a bundle may leave out. */
   remote?: readonly string[];
+  /** The last capture's `remoteBase.merged`. */
+  merged?: readonly string[] | undefined;
 };
 
 /** A checkpoint's workspace bundles as its manifest names them. */
@@ -686,6 +688,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           scratch: spool,
           bundles: [...baseFiles, join(spool, "workspace.bundle")],
           needs: light.needs,
+          ...(light.merged && { merged: light.merged }),
           gitCommit: manifest.workspace.gitCommit,
           untracked: files.map(({ path, executable, parts }) => ({
             path,
@@ -797,6 +800,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
+        ...(light?.merged && { merged: light.merged }),
         committed: {
           revision: restoring.revision,
           // What a light chain holds of the remote's objects is not in its
@@ -1524,11 +1528,14 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             : {}),
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
+          // One server setting turns on all of the light checkpoint.
+          ...(request.remote_base && { writeIndex: true, writeStash: true }),
           ...extra,
         });
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
           commits: request.remote_base ? bound.remote : undefined,
+          merged: bound.merged,
           previous,
           maxBundleBytes,
         }),
@@ -1802,6 +1809,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               remoteBase: {
                 commits: capture.remoteBase.commits,
                 needs: capture.remoteBase.needs,
+                ...(capture.remoteBase.merged && {
+                  merged: capture.remoteBase.merged,
+                }),
               },
             }),
         ...(capture.sources.length === 0
@@ -1863,6 +1873,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         `${manifestRef} already holds another manifest`,
       );
     }
+    bound.merged = capture.remoteBase?.merged;
     bound.published = {
       revision: request.revision,
       links: [...bases, manifest.workspace.bundle],
