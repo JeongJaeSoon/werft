@@ -1,4 +1,4 @@
-import { cn } from "@werft-ai/ui";
+import { cn, Text } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useId } from "react";
 
 /**
@@ -43,6 +43,8 @@ export type UsageCardProps = UsageCardViews & {
   readonly description?: ReactNode | undefined;
   /** Laid edge to edge: a table pads its own rows, other content `px-4`. */
   readonly children: ReactNode;
+  /** One meta line under the content. */
+  readonly note?: ReactNode | undefined;
   readonly className?: string | undefined;
 };
 
@@ -59,6 +61,7 @@ export function UsageCard({
   title,
   description,
   children,
+  note,
   className,
 }: UsageCardProps): JSX.Element {
   const titleId = useId();
@@ -99,6 +102,11 @@ export function UsageCard({
         ) : null}
       </div>
       {children}
+      {note ? (
+        <Text as="p" variant="meta" className="m-0 px-4">
+          {note}
+        </Text>
+      ) : null}
     </section>
   );
 }

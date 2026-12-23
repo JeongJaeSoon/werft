@@ -30,14 +30,6 @@ import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
 import { UsageMeter } from "./usage-meter.tsx";
 
-function Note({ children }: { readonly children: ReactNode }) {
-  return (
-    <Text as="p" variant="meta" className="m-0 px-4">
-      {children}
-    </Text>
-  );
-}
-
 export interface QueueLineCardProps {
   /** `GET /v1/execution-queue`; undefined while it is read. */
   readonly flow: ExecutionQueueFlow | undefined;
@@ -166,7 +158,12 @@ export function SeatSessionsCard({
       Math.max(0, Date.parse(readAt ?? since) - Date.parse(since)),
     );
   return (
-    <UsageCard card="seatSessions" title={messages.title}>
+    <UsageCard
+      card="seatSessions"
+      title={messages.title}
+      // Always here: words that came and went would tell of a hidden session.
+      note={messages.note}
+    >
       <TableContainer label={messages.title}>
         <Table compact stackOnPhone aria-busy={sessions === undefined}>
           <TableHeader>
@@ -218,8 +215,6 @@ export function SeatSessionsCard({
           </TableBody>
         </Table>
       </TableContainer>
-      {/* Always here: words that came and went would tell of a hidden session. */}
-      <Note>{messages.note}</Note>
     </UsageCard>
   );
 }
@@ -312,7 +307,16 @@ export function AgentsNowCard({
           ],
     );
   return (
-    <UsageCard card="agentsNow" title={messages.title}>
+    <UsageCard
+      card="agentsNow"
+      title={messages.title}
+      // An api from before the counts lists the waiting agents only.
+      note={
+        agents?.some((row) => row.sessions === undefined)
+          ? undefined
+          : messages.note
+      }
+    >
       <TableContainer label={messages.title}>
         <Table compact stackOnPhone aria-busy={agents === undefined}>
           <TableHeader>
@@ -397,10 +401,6 @@ export function AgentsNowCard({
           </TableBody>
         </Table>
       </TableContainer>
-      {/* An api from before the counts lists the waiting agents only. */}
-      {agents?.some((row) => row.sessions === undefined) ? null : (
-        <Note>{messages.note}</Note>
-      )}
     </UsageCard>
   );
 }

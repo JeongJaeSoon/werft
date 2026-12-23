@@ -170,6 +170,7 @@ export function BudgetTrendCard({
     <UsageCard
       card="budget"
       title={messages.title}
+      note={messages.note(timeZone)}
       views={
         <ChartTableSwitch view={view} onViewChange={setView} icon={ChartLine} />
       }
@@ -269,9 +270,6 @@ export function BudgetTrendCard({
           usd={format.usd}
         />
       )}
-      <Text as="p" variant="meta" className="m-0 px-4">
-        {messages.note(timeZone)}
-      </Text>
     </UsageCard>
   );
 }

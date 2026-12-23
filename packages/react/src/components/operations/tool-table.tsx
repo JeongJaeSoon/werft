@@ -7,7 +7,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
@@ -89,6 +88,7 @@ export function ToolTable({
           )}
         </span>
       }
+      note={messages.note}
     >
       <div className="px-4">{filter}</div>
       {error ?? (
@@ -148,9 +148,6 @@ export function ToolTable({
           </Table>
         </TableContainer>
       )}
-      <Text as="p" variant="meta" className="m-0 px-4">
-        {messages.note}
-      </Text>
     </UsageCard>
   );
 }

@@ -88,6 +88,7 @@ export function CostReviewCard({
           ) : null}
         </>
       }
+      note={messages.note}
     >
       {error ? (
         <div className="px-4">{error}</div>
@@ -129,9 +130,6 @@ export function CostReviewCard({
           ) : null}
         </ul>
       )}
-      <Text as="p" variant="meta" className="m-0 px-4">
-        {messages.note}
-      </Text>
     </UsageCard>
   );
 }
@@ -157,7 +155,7 @@ export function CostliestSessionsCard({
     day: "numeric",
   });
   return (
-    <UsageCard card="topSessions" title={messages.title}>
+    <UsageCard card="topSessions" title={messages.title} note={messages.note}>
       {error ? (
         <div className="px-4">{error}</div>
       ) : (
@@ -227,9 +225,6 @@ export function CostliestSessionsCard({
           </Table>
         </TableContainer>
       )}
-      <Text as="p" variant="meta" className="m-0 px-4">
-        {messages.note}
-      </Text>
     </UsageCard>
   );
 }
@@ -292,19 +287,10 @@ export interface SeatTimeCardProps {
 const secondsOf = (rows: readonly SeatTimeRow[]) =>
   rows.reduce((sum, row) => sum + row.seat_seconds, 0);
 
-/** Whole seat hours, and minutes under an hour so a short use is no "0". */
-function useSeatHours(): (seconds: number) => string {
-  const { locale } = useWerft();
-  const { format } = OPERATIONS_MESSAGES[locale];
-  return (seconds) =>
-    seconds > 0 && seconds < 3600
-      ? format.duration(seconds)
-      : COST_CARDS_MESSAGES[locale].seatTime.hours(
-          format.count(Math.round(seconds / 3600)),
-        );
-}
-
-/** A share of the whole time as a bar, with the time after it. */
+/**
+ * A share of the whole time as a bar, with the time after it: whole hours, and
+ * minutes under an hour so a short use is no "0".
+ */
 function SeatHours({
   name,
   seconds,
@@ -315,15 +301,20 @@ function SeatHours({
   readonly whole: number;
 }) {
   const { locale } = useWerft();
-  const hours = useSeatHours();
+  const messages = COST_CARDS_MESSAGES[locale].seatTime;
+  const { format } = OPERATIONS_MESSAGES[locale];
   return (
     <span className="grid min-w-40 grid-cols-[minmax(--spacing(12),1fr)_--spacing(18)] items-center gap-2">
       <UsageMeter
         value={seconds}
         max={whole || 1}
-        label={COST_CARDS_MESSAGES[locale].seatTime.share(name)}
+        label={messages.share(name)}
       />
-      <span className="text-right tabular-nums">{hours(seconds)}</span>
+      <span className="text-right tabular-nums">
+        {seconds > 0 && seconds < 3600
+          ? format.duration(seconds)
+          : messages.hours(format.count(Math.round(seconds / 3600)))}
+      </span>
     </span>
   );
 }
@@ -344,7 +335,7 @@ export function SeatTimeByLevelCard({
     ...(at("reduced").length > 0 ? ["reduced" as const] : []),
   ];
   return (
-    <UsageCard card="seatLevels" title={messages.byLevel}>
+    <UsageCard card="seatLevels" title={messages.byLevel} note={messages.note}>
       {error ? (
         <div className="px-4">{error}</div>
       ) : (
@@ -379,9 +370,6 @@ export function SeatTimeByLevelCard({
           </Table>
         </TableContainer>
       )}
-      <Text as="p" variant="meta" className="m-0 px-4">
-        {messages.note}
-      </Text>
     </UsageCard>
   );
 }
