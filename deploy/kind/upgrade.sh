@@ -477,7 +477,10 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
     fail "S1's pending request changed across the control phase"
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
-  [ "$(runtime_pods)" = "$runtimes_before" ] || fail "the runtimes changed before the worker phase: $(runtime_pods)"
+  # A new chart can change the runtime's Pod template, which replaces the Pods
+  # in the first phase too, beside the egress proxy.
+  runtimes_control="$(runtime_pods)"
+  [ "$runtimes_control" = "$runtimes_before" ] || printf 'runtimes already replaced before the worker phase:\n%s\n' "$runtimes_control"
   echo "control plane on this checkout; S1 still waits on ${request_before} in ${worker_before}"
   echo workers >"$work/dm-phase"
 
@@ -554,12 +557,15 @@ if [ -n "$FROM_RELEASE" ]; then
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
   grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed' "$work"/pod-*.log || true
   [ -z "${UPGRADE_EVIDENCE_DIR:-}" ] || cp "$work"/dm-* "$work"/pod-*.log "$UPGRADE_EVIDENCE_DIR"/
-  # Only the worker phase replaces the runtimes. A replaced egress proxy cuts
-  # the model calls under way, so the earlier phases are printed, not judged.
+  # The worker phase replaces the runtimes and nothing else. A replaced egress
+  # proxy cuts the model calls under way, so the counts of the earlier phases
+  # are not judged; a turn lost with its runtime fails in any phase.
   tally="$(tally_of workers)"
-  jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
-    and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null ||
+  jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
     fail "a DM sent while the runtimes rolled was not answered exactly once: ${tally}"
+  tally="$(tally_of "")"
+  jq -e '.answered_twice == 0 and ((.ends.lease_expired // 0) + (.ends.not_taken // 0)) == 0' <<<"$tally" >/dev/null ||
+    fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
   pass
   exit 0
 fi
