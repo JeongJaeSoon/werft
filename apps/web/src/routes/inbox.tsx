@@ -47,6 +47,7 @@ import {
   useState,
 } from "react";
 import { AgentTile } from "../components/agent-avatar.tsx";
+import { ToastProvider, useNotify } from "../components/toast.tsx";
 import {
   useInboxDockerNotices,
   useInboxSetups,
@@ -132,7 +133,17 @@ function askedTab(search: unknown): InboxTab | undefined {
  * one's detail and answer beside it.
  */
 export function InboxScreen() {
+  const { t } = useI18n();
+  return (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <Inbox />
+    </ToastProvider>
+  );
+}
+
+function Inbox() {
   const { t, locale } = useI18n();
+  const notify = useNotify();
   const { client } = useWerft();
   const unavailable = useUnavailable();
   const navigate = useNavigate();
@@ -206,7 +217,6 @@ export function InboxScreen() {
   } | null>(null);
   // Where the pick goes once the answer is taken: the row after, else before.
   const nextRef = useRef<string | undefined>(undefined);
-  const [sent, setSent] = useState(0);
   const [focusId, setFocusId] = useState<string | null | undefined>();
   const emptyRef = useRef<HTMLParagraphElement>(null);
 
@@ -449,10 +459,6 @@ export function InboxScreen() {
       <DetailPanelRoot open={sheet} onOpenChange={setSheet}>
         <DetailLayout>
           <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
-            <output className="sr-only">
-              {/* A fresh node each time, so every answer is announced. */}
-              {sent ? <span key={sent}>{t("inbox.answered")}</span> : null}
-            </output>
             {body}
           </div>
           <DetailPanel
@@ -533,7 +539,7 @@ export function InboxScreen() {
                         setGoing(null);
                         if (!taken) return;
                         setPickedId(next);
-                        setSent((n) => n + 1);
+                        notify(t("inbox.answered"));
                         setSheet(false);
                         setFocusId(next ?? null);
                       }}

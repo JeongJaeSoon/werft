@@ -7,6 +7,7 @@ import {
   isRecord,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusalOf } from "../refusal.ts";
 import {
@@ -109,15 +110,24 @@ export type JsonRpcResponse = {
 export function createGitHubMcpServer(deps: {
   store: GitHubMcpStore;
   services: SessionServices;
+  /** The platform's policy, which a person's kept allow is judged on. */
+  authorization: AuthorizationPolicy;
   /** Where the exception behind an `internal_error` answer goes to be logged. */
   onInternalError?: (
     error: unknown,
     context: { tool: GitHubMcpTool; sessionId: string; requestId: string },
   ) => void;
+  /** Where a policy that throws while judging a kept allow is logged. */
+  onJudgeError?: (
+    error: unknown,
+    context: { sessionId: string; requestId: string },
+  ) => void;
 }) {
   const dispatchTool = createToolDispatcher({
     handlers: GITHUB_TOOL_HANDLERS,
     store: deps.store,
+    authorization: deps.authorization,
+    ...(deps.onJudgeError && { onJudgeError: deps.onJudgeError }),
     services: (sessionId) =>
       deps.services(sessionBoundAuthorization(sessionId)),
   });

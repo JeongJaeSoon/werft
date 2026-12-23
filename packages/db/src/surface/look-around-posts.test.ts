@@ -17,6 +17,8 @@ import { createPostgresTaskProposalStore } from "../conversations/task-proposals
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -74,7 +76,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         [claim.run.id],
       );
     }
-    return { runId: claim.run.id, name: routine.name };
+    return { runId: claim.run.id, routineId: routine.id, name: routine.name };
   }
 
   // Each proposal opens a millisecond after the one before, as it is posted.
@@ -241,16 +243,30 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect((await rows()).map((row) => row.kind)).toEqual(["look_around_post"]);
   });
 
-  const channelConversation = async () =>
-    (
-      await createPostgresConversationStore(db).findOrCreateConversation({
-        kind: "channel",
-        workspaceId: world.workspaceId,
-        agentId: world.agentId,
-        teamId: "T1",
-        channelId: "C1",
-      })
-    ).id;
+  /** The agent's in the routine's channel, made after its likes elsewhere. */
+  const channelConversation = async () => {
+    const other = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      managingTeamId: await fixtureTeam(db, world.workspaceId),
+      slug: "other",
+      name: "other",
+    });
+    const of = async (agentId: string, teamId: string, channelId: string) =>
+      (
+        await createPostgresConversationStore(db).findOrCreateConversation({
+          kind: "channel",
+          workspaceId: world.workspaceId,
+          agentId,
+          teamId,
+          channelId,
+        })
+      ).id;
+    await of(other, "T1", "C1");
+    await of(world.agentId, "T2", "C1");
+    await of(world.agentId, "T1", "C9");
+    return of(world.agentId, "T1", "C1");
+  };
   const startable = (id: string, agentId = world.agentId) =>
     createPostgresTaskProposalStore(db).startable({
       proposalId: id as TaskProposalId,
@@ -266,13 +282,6 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   };
 
   test("a card a press finds is the one in Slack, in its routine's channel, judged in the channel's conversation", async () => {
-    await createPostgresConversationStore(db).findOrCreateConversation({
-      kind: "channel",
-      workspaceId: world.workspaceId,
-      agentId: world.agentId,
-      teamId: "T1",
-      channelId: "C9",
-    });
     const conversationId = await channelConversation();
     const [binding] = (
       await client.query<{ id: string }>(
@@ -350,6 +359,83 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect((await startable(first))?.lookAround?.withdrawnReason).toBe(
       "target_closed",
     );
+  });
+
+  test("once its card is in Slack those inside the agent list it, under its routine and the channel's conversation, and may skip it", async () => {
+    const conversationId = await channelConversation();
+    const proposals = createPostgresTaskProposalStore(db);
+    const joined = async (role: "admin" | "member") => {
+      const userId = await person();
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+        [world.workspaceId, userId, role],
+      );
+      return userId;
+    };
+    const admin = await joined("admin");
+    const listed = async (userId: string, routineId?: string) =>
+      (
+        await proposals.openPage({
+          workspaceId: world.workspaceId,
+          userId,
+          ...(routineId === undefined ? {} : { routineId }),
+          limit: 10,
+        })
+      ).items;
+    const ids = async (userId: string, routineId?: string) =>
+      (await listed(userId, routineId)).map((item) => item.proposalId);
+
+    const { runId, routineId, name } = await run();
+    const id = (await proposal(runId, "fix the flaky test")) as TaskProposalId;
+    const skip = () =>
+      proposals.skip({
+        workspaceId: world.workspaceId,
+        userId: admin,
+        proposalId: id,
+      });
+    await post();
+    expect([await ids(admin), await skip()]).toEqual([[], false]);
+    await sent(lookAroundProposalKey(id), "100.000300");
+    expect(await listed(admin)).toMatchObject([
+      {
+        proposalId: id,
+        agentId: world.agentId,
+        routine: { id: routineId, name },
+        conversationId,
+        draft: draftOf("fix the flaky test"),
+        words: null,
+        reason: null,
+        repositoryReads: [],
+        thread: { teamId: "T1", channelId: "C1", threadTs: "100.000300" },
+      },
+    ]);
+    expect(await ids(await joined("member"))).toEqual([]);
+
+    const other = await run();
+    const first = await proposal(other.runId, "one");
+    await proposal(other.runId, "two");
+    await post();
+    await sent(lookAroundPostKey(other.runId), "100.000400");
+    await post();
+    await sent(lookAroundProposalKey(first), "100.000500");
+    expect(await ids(admin)).toEqual([id, first as TaskProposalId]);
+    const [inList, ...rest] = await listed(admin, other.routineId);
+    expect([inList?.proposalId, inList?.thread?.threadTs, rest]).toEqual([
+      first as TaskProposalId,
+      "100.000400",
+      [],
+    ]);
+
+    // Its page is gone with the routine; the proposal is still up in Slack.
+    await createPostgresRoutineStore(db).remove(other.routineId);
+    expect((await listed(admin)).map((item) => item.routine)).toEqual([
+      { id: routineId, name },
+      null,
+    ]);
+    expect([await skip(), await ids(admin)]).toEqual([
+      true,
+      [first as TaskProposalId],
+    ]);
   });
 
   test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {

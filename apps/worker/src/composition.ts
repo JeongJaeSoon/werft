@@ -162,6 +162,12 @@ export function createWorkerHost(
                   repositoryTransport: repositoryRelay.originFor,
                   egressReportToken: egressBind.bound(),
                 }),
+              remoteBase: {
+                repositoryTransport: repositoryRelay.originFor,
+                egressReportToken: () => egressBind.bound(),
+                clone: (descriptor, signal) =>
+                  workspace.prepare({ descriptor, restore: null, signal }),
+              },
             }
           : {}),
         logger: checkpointLogger,

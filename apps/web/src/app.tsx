@@ -6,7 +6,8 @@ import {
 } from "@tanstack/react-router";
 import { type RenderLink, WerftProvider } from "@werft-ai/react";
 import { cn } from "@werft-ai/ui";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useToast } from "./components/toast.tsx";
 import { I18nProvider, type Locale, useI18n } from "./i18n/i18n.tsx";
 import { createAppRouter } from "./router.tsx";
 import { createServices, type Services } from "./services.tsx";
@@ -76,6 +77,19 @@ function Platform({
   );
 }
 
+/** Says that a key in what the person wrote was masked, whichever screen sent it. */
+function MaskedNotice({ services }: { readonly services: Services }) {
+  const { t } = useI18n();
+  const { notify, toast } = useToast(t("common.dismiss"));
+  useEffect(() => {
+    services.onMasked = () => notify(t("common.reasonMasked"), { at: "top" });
+    return () => {
+      services.onMasked = () => {};
+    };
+  }, [services, notify, t]);
+  return toast;
+}
+
 export function App({ services: given, history, locale }: AppProps) {
   const [services] = useState(() => given ?? createServices());
   const [router] = useState(() => {
@@ -93,6 +107,7 @@ export function App({ services: given, history, locale }: AppProps) {
       <QueryClientProvider client={services.queryClient}>
         <Platform services={services}>
           <RouterProvider router={router} />
+          <MaskedNotice services={services} />
         </Platform>
       </QueryClientProvider>
     </I18nProvider>

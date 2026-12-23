@@ -134,6 +134,30 @@ export function InboxRequest({
           })}
         </Text>
       )}
+      {/* Below the answer's own messages, which would be far off under it. */}
+      {request.kind === "permission" ? (
+        <section
+          data-slot="inbox-input"
+          aria-label={labels.showInput}
+          className="mt-1 min-w-0 border-t pt-3"
+        >
+          <h3 className="my-1 font-medium text-control leading-5 in-data-[slot=sheet]:mt-4">
+            {labels.showInput}
+          </h3>
+          <div className="mt-2">
+            <InputView
+              request={request}
+              names={{
+                tool: t("session.input.tool"),
+                change: t("session.input.change"),
+                branch: t("session.input.branch"),
+                reason: t("session.input.reason"),
+              }}
+              rawLabel={t("session.input.raw")}
+            />
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -269,22 +293,6 @@ function PermissionBody({
           readOnly={pending}
         />
       )}
-      <details className="min-w-0">
-        <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
-          {labels.showInput}
-        </summary>
-        <div className="mt-2">
-          <InputView
-            request={request}
-            names={{
-              tool: t("session.input.tool"),
-              change: t("session.input.change"),
-              branch: t("session.input.branch"),
-              reason: t("session.input.reason"),
-            }}
-          />
-        </div>
-      </details>
     </>
   );
 }

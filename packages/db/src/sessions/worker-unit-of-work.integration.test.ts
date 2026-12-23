@@ -1605,6 +1605,24 @@ integration("worker gateway on PostgreSQL", () => {
     ).toEqual({ status: 403, code: "FORBIDDEN" });
   });
 
+  test("a session token whose attempt ended is refused though it is neither revoked nor expired", async () => {
+    for (const state of ["exited", "lost"] as const) {
+      const { claimed } = await claimAndDeliver();
+      const token = tokenOf(claimed);
+      expect(await gateway.authenticate(token)).toMatchObject({
+        kind: "session",
+      });
+      await db
+        .update(attempts)
+        .set({ state })
+        .where(eq(attempts.id, claimed.attempt_id));
+      expect(await failure(gateway.authenticate(token))).toEqual({
+        status: 401,
+        code: "UNAUTHORIZED",
+      });
+    }
+  });
+
   test("nextInput tells a turn queued with the old directive wording as facts whoever queued it, and keeps a message that only starts like it", async () => {
     const subject = "push request p1 (repository app, branch agent/s1)";
     const legacy = `Platform note: a person approved ${subject} in Slack. The push runs in the background: call open_pull_request now, and if it answers not_pushed, wait a few seconds and call it again. Then finish what you were asked to do.`;
