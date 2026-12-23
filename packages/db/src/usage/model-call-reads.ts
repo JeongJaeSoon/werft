@@ -131,9 +131,8 @@ const filters = (filter: ModelCallFilter) => {
 const ofSession = ({ sessionId }: ModelCallFilter): SQL =>
   sessionId === undefined ? sql`true` : sql`c.session_id = ${sessionId}::uuid`;
 
-const sessionSeen = (db: Database, viewer: SessionViewer, id: SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = ${id}
-    AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
+const listed = (ids: (string | null)[]): SQL =>
+  sql`${sql.param(ids.filter((id) => id !== null))}::uuid[]`;
 
 // Its subqueries push a plan's cost past jit_above_cost, and compiling then
 // takes longer than the read (statusCounts in session-fleet.ts).
@@ -147,30 +146,34 @@ const withoutJit = <T>(db: Database, statement: SQL): Promise<T[]> =>
  * `read`, kept to the calls whose session or conversation the viewer may see;
  * one that names neither is hidden. Every figure and list is of these alone,
  * so no number tells that a hidden call is there. Asked once a place, and in
- * a statement of its own: PostgreSQL shares the reading of the calls among
- * workers when it is handed a list, not when it joins them to this query.
+ * statements of their own: PostgreSQL shares the reading of the calls among
+ * workers when it is handed a list, not when it joins them to the rule.
  */
 async function seenOnly(
   db: Database,
   { viewer }: ModelCallReader,
   read: SQL,
 ): Promise<SQL> {
+  const asked = await withoutJit<{
+    session: string | null;
+    conversation: string | null;
+  }>(
+    db,
+    sql`SELECT c.session_id AS session,
+        CASE WHEN c.session_id IS NULL THEN c.conversation_id END AS conversation
+      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2`,
+  );
   const places = await withoutJit<{ place: string }>(
     db,
-    sql`WITH asked AS MATERIALIZED (
-      SELECT DISTINCT c.session_id, c.conversation_id
-      FROM ${modelCalls} c WHERE ${read}
-    )
-    SELECT session_id AS place
-    FROM (SELECT DISTINCT session_id FROM asked) asked
-    WHERE ${sessionSeen(db, viewer, sql`asked.session_id`)}
-    UNION ALL
-    SELECT conversation_id FROM asked
-    WHERE session_id IS NULL
-      AND ${conversationVisibleTo(viewer, sql`asked.conversation_id`)}`,
+    sql`SELECT ${sessions.id} AS place FROM ${sessions}
+      WHERE ${sessions.id} = ANY(${listed(asked.map((of) => of.session))})
+        AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)}
+      UNION ALL
+      SELECT place FROM unnest(${listed(asked.map((of) => of.conversation))}) place
+      WHERE ${conversationVisibleTo(viewer, sql`place`)}`,
   );
-  const ids = sql.param(places.map(({ place }) => place));
-  return sql`${read} AND COALESCE(c.session_id, c.conversation_id) = ANY(${ids}::uuid[])`;
+  return sql`${read} AND COALESCE(c.session_id, c.conversation_id)
+    = ANY(${listed(places.map(({ place }) => place))})`;
 }
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
@@ -385,7 +388,7 @@ export async function modelCallHealth(
       SELECT connection_id, model, max(failed_at) AS at, sum(picked) AS calls,
         sum(picked_busy) AS busy, sum(picked_failed) AS failed
       FROM hours GROUP BY 1, 2
-    ), waits AS (
+    ), waits AS MATERIALIZED (
       SELECT c.connection_id, ${WAIT} AS ms, count(*) AS calls
       FROM ${modelCalls} c
       WHERE ${read} AND ${within} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
