@@ -300,7 +300,7 @@ describe("a turn's preface", () => {
       await sendInput(db, OWNER, sessionId, "third input");
       const third = await next(worker);
       expect(third.preface).toEqual({ agents_md: after });
-      expect(third.message).toBe("third input");
+      expect(third.message).toBe(`${NEW_WORKER_LINE}\n\nthird input`);
       await finishTurn(gateway, worker, third.turn_id, false);
       await sendInput(db, OWNER, sessionId, "fourth input");
       expect((await next(worker)).preface).toBeUndefined();
@@ -349,7 +349,7 @@ describe("a turn's preface", () => {
       current = (await claimLaunch(db, gateway, sessionId, CAPABLE)).worker;
     }
     const reply = await next(current);
-    expect(reply.message).toBe("go on");
+    expect(reply.message).toBe(`${NEW_WORKER_LINE}\n\ngo on`);
     expect([...handed, reply.preface]).toEqual([
       { agents_md: after },
       undefined,
@@ -522,7 +522,7 @@ describe("a turn's preface", () => {
     const fresh = await claimLaunch(db, gateway, sessionId, CAPABLE);
     expect(fresh.claimed.runtime_config.agents_md).toBe("Be thorough.");
     const second = await next(fresh.worker);
-    expect(second.message).toBe("second input");
+    expect(second.message).toBe(`${NEW_WORKER_LINE}\n\nsecond input`);
     expect(second.preface).toBeUndefined();
   });
 
