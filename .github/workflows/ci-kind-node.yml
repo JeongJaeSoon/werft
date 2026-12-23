@@ -11,6 +11,7 @@ name: CI kind node
 # request and a dispatch from another ref build and stop there.
 on:
   pull_request:
+    branches: [main]
     paths:
       - .github/workflows/ci-kind-node.yml
       - .github/kind-node-crun/**
