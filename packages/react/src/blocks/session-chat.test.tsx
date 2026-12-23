@@ -541,6 +541,23 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
+test("a session held after repeated server shutdowns says so as a notice line", () => {
+  expect(
+    chatItems(
+      [
+        frame("5", "1", "1", {
+          event: "system",
+          data: { type: "system", subtype: "turn_drain_held" },
+        }),
+      ],
+      [],
+      (part) => part.key,
+    ),
+  ).toMatchObject([
+    { kind: "notice", id: "5", text: "session.event.drainHeld" },
+  ]);
+});
+
 describe("chatItems for a turn's wait on an answer", () => {
   const waited = (id: string, stage: string) =>
     frame(id, "1", "1", {

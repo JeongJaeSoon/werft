@@ -430,6 +430,18 @@ describe("readSessionSteps", () => {
     );
   });
 
+  test("a drained turn nothing carried on reads as stopped", () => {
+    const steps = read({
+      turns: [
+        turn("1", "interrupted", {
+          ended_at: AT,
+          terminal_reason: "worker_drained",
+        }),
+      ],
+    });
+    expect(steps.steps.map((step) => step.state)).toEqual(["stopped"]);
+  });
+
   test("a turn stopped to give its slot up, or by a person, still reads as stopped", () => {
     const steps = read({
       turns: [

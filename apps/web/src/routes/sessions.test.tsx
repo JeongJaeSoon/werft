@@ -4031,6 +4031,20 @@ describe("a turn its worker's lost lease cut off", () => {
     );
   });
 
+  test("a turn held after repeated shutdowns reads 중단됨 in the head, with no button", async () => {
+    render(
+      () => [
+        { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+      ],
+      undefined,
+      { ...resting, last_turn_cut_off: true } as SessionDetail,
+    );
+    await waitFor(async () =>
+      expect((await head()).textContent).toContain("중단됨"),
+    );
+    expect(screen.queryByRole("button", CONTINUE)).toBeNull();
+  });
+
   test("a message after the lost turn goes on in its place: no button", async () => {
     render(() => [
       lost,
@@ -4097,6 +4111,29 @@ describe("a turn its worker's lost lease cut off", () => {
     await user.click(await screen.findByRole("button", CONTINUE));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("button", CONTINUE)).toBeTruthy();
+  });
+
+  test("a turn server shutdowns held says by the input that a reply goes on from there", async () => {
+    render(() => [
+      { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+    ]);
+
+    // Seen, not only read out with the field.
+    const line = await screen.findByText("답하면 하던 곳에서 이어 갑니다.");
+    expect(line.tagName).toBe("OUTPUT");
+    expect(line.className).not.toContain("sr-only");
+  });
+
+  test("a drained turn the next one carries on says nothing of a reply", async () => {
+    render(() => [
+      { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+      { ...lost, turn_id: "2", status: "queued", terminal_reason: null },
+    ]);
+
+    expect(
+      await screen.findByText(/지금 턴이 끝나면 다음 턴으로 이어집니다/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/답하면 하던 곳에서/) === null).toBe(true);
   });
 });
 
