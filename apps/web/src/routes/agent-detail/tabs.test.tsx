@@ -320,6 +320,28 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
+  test("연 탭과 고른 탭을 탭 줄 안에서 보이게 스크롤한다", async () => {
+    const scrolled: (string | null)[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (this.getAttribute("role") === "tab") scrolled.push(this.textContent);
+    };
+    try {
+      renderAt(`${DETAIL}?tab=permissions`, {
+        ...meOk,
+        ...agentServer().routes,
+      });
+      await screen.findByRole("tablist");
+      await waitFor(() => expect(scrolled.at(-1)).toContain("권한"));
+      await (await setupUser()).click(
+        screen.getByRole("tab", { name: "설정" }),
+      );
+      await waitFor(() => expect(scrolled.at(-1)).toContain("설정"));
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   /**
    * Counts how often the old address's section is scrolled to. The page's
    * size changes, told by hand: the DOM here lays nothing out. Timers set for

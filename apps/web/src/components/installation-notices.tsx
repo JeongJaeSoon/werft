@@ -208,6 +208,7 @@ export function InstallationNotices() {
               variant="outline"
               size="sm"
               disabled={close.isPending}
+              once={true}
               onClick={() => close.mutate(notices.map((notice) => notice.id))}
             >
               {t("shell.lostCheckpoints.close")}
