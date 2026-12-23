@@ -6,6 +6,7 @@ import {
 import type {
   SurfaceInboundClaim,
   SurfaceInboundEventStore,
+  SurfaceInboundExpiry,
   SurfaceInboundReceipt,
 } from "@werft-ai/platform";
 

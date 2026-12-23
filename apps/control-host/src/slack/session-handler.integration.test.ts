@@ -5697,7 +5697,7 @@ describe.each(ENGINES)(
       "giving a task up while another try opens it, its thread %s, leaves one or the other",
       async (thread) => {
         let fixture: Fixture;
-        let turnId: string;
+        let turnId: ConversationTurnId;
         if (thread === "reserved") {
           const reserved = await reservedNotCommitted();
           fixture = reserved.fixture;
