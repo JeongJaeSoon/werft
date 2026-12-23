@@ -19,7 +19,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within, waitFor } = await appHarness();
+const { cleanup, renderAt, screen, within, waitFor } = await appHarness();
 // After the harness: Radix Popover portals only when it found a DOM at import.
 const {
   AUDIT_EXPORT_MEDIA_TYPE,
@@ -113,6 +113,28 @@ describe("설정 › 감사 기록", () => {
     await waitFor(() => expect(revoked?.textContent).toContain("Owner"));
     expect(revoked?.textContent).toContain("배포 점검");
     expect(revoked?.textContent).toContain("저장소에 올라감");
+  });
+
+  test("only the primary owner gets the way to the audit view", async () => {
+    renderAt(
+      PAGE,
+      routes(() => page([row({})])),
+    );
+    await table();
+    expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
+    cleanup();
+
+    const owner = me();
+    renderAt(PAGE, {
+      ...routes(() => page([row({})])),
+      "GET /v1/auth/me": () =>
+        json(200, { ...owner, user: { ...owner.user, primary_owner: true } }),
+    });
+    expect(
+      (await screen.findByRole("link", { name: "감사 보기" })).getAttribute(
+        "href",
+      ),
+    ).toContain("/audit-log/view");
   });
 
   test("audit log row shows the reason", async () => {
