@@ -38,8 +38,9 @@ const script = push.steps.at(-1)?.run ?? "";
 const tag = push.steps.at(-1)?.env?.TAG ?? "";
 
 describe("the kind node workflow", () => {
-  test("starts on main or by dispatch, never on a pull request", () => {
+  test("publishes from main: a pull request reaches only the build job", () => {
     expect(Object.keys(workflow.on).sort()).toEqual([
+      "pull_request",
       "push",
       "workflow_dispatch",
     ]);

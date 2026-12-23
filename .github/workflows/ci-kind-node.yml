@@ -7,10 +7,13 @@ name: CI kind node
 # write every package of this repository, the release images included. So the
 # build, which runs what it downloads, holds no write permission, and the push
 # job checks nothing out, runs nothing from the artifact, and names its
-# destination itself. tests/ci-kind-node.test.ts holds that shape. As in
-# ci-image-mirror.yml there is no pull_request trigger; a dispatch from another
-# ref builds and stops there.
+# destination itself. tests/ci-kind-node.test.ts holds that shape. A pull
+# request and a dispatch from another ref build and stop there.
 on:
+  pull_request:
+    paths:
+      - .github/workflows/ci-kind-node.yml
+      - .github/kind-node-crun/**
   push:
     branches: [main]
     paths:
@@ -23,7 +26,7 @@ permissions:
 
 # Latest wins: every main run builds from its own commit and pushes its tag only
 # when the registry lacks it, so one run at a time cannot race another over a
-# tag. A dispatch from another ref pushes nothing and gets a group of its own.
+# tag. A run off main pushes nothing and gets a group of its own.
 # tests/ci-concurrency.test.ts lists this group.
 concurrency:
   group: ci-kind-node-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
@@ -46,7 +49,9 @@ jobs:
       - name: Build
         run: |
           docker build -t kind-node-crun:built .github/kind-node-crun
-          docker run --rm --entrypoint crun kind-node-crun:built --version
+          version="$(docker run --rm --entrypoint crun kind-node-crun:built --version)"
+          echo "$version"
+          grep -qx 'crun version 1.32' <<<"$version"
           docker save -o node.tar kind-node-crun:built
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
