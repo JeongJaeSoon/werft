@@ -73,9 +73,9 @@ describe("the kind node workflow", () => {
       tag,
       recipe: new Bun.CryptoHasher("sha256").update(recipe).digest("hex"),
     }).toEqual({
-      tag: "v1.37.0-crun-1.32-r1",
+      tag: "v1.37.0-crun-1.32-r2",
       recipe:
-        "77b5a15394dbb7a337ec89601b415ae372e86a887120f5c1a68e489a29ee5dfe",
+        "459c0e4f1339058ab56caab7c62dbc2ae53982e2764535b8e3fe8b437cf95a1f",
     });
   });
 
