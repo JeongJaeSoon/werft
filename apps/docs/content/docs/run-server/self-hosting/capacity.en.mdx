@@ -86,6 +86,29 @@ These rules keep a yield from losing work.
 - If the save after the stop fails, does not finish within 30 seconds, or is refused, the slot does not move on. The same worker runs the turn that carries on in place, so no work is lost, and the waiting session waits for the next slot. If that worker dies before the next save, though, the session needs recovery (`recovery_required`) and an operator decides.
 - The workspace is checked before the stop too. If a process runs in the workspace (a development server started with `nohup` or `&`, for example), the workspace cannot be saved (it holds another git repository, for example), or the last save took over 30 seconds, the turn is not stopped and the ask is declined. The turn keeps its slot and runs to its own end, and the process keeps running. If the save is refused for something the check before the stop cannot fully see (the size of what it saves, the state of the store), the same worker carries on as above, and the turn has stopped once for nothing.
 
+<a id="설치에-필요한-최소-메모리" />
+#### Minimum memory for an installation
+
+With its defaults the chart requests 5376MiB of memory before any worker: two api Pods at 512MiB, two egress proxies at 512MiB, the scheduler, reconciler and slack at 256MiB each, and one conversation runtime at 2560MiB. That and the workers you want up at once must be free in your nodes' allocatable memory.
+
+```text
+free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
+```
+
+| Workers up at once | `worker.memoryMb` 4608 (default) | `worker.memoryMb` 2048 |
+|---|---|---|
+| 1 | 9984MiB | 7424MiB |
+| 2 | 14592MiB | 9472MiB |
+| 6 | 33024MiB | 17664MiB |
+| 10 (`EXECUTION_SLOT_LIMIT` default) | 51456MiB | 25856MiB |
+
+- The table adds up the chart's requests. It was not measured under load.
+- Workers up at once include idle ones waiting for input, not only working sessions ([Idle worker time and capacity](#쉬는-작업자-시간과-용량)).
+- A worker must fit on one node as a whole. Room left on several nodes that adds up to 4608MiB does not start one.
+- System Pods of the cluster, and a database or object store you run inside it, are not included. Add their requests.
+- During an upgrade, one new api Pod (512MiB) and the hook Jobs (256MiB each) request more for a short time. Scheduled Jobs also request 256MiB each while they run.
+- With `worker.memoryRequestMb` set, put it in place of `worker.memoryMb`. If you changed the chart's requests, add up the 5376MiB again.
+
 <a id="작은-노드와-시험-설치" />
 #### Small nodes and trial installs
 
@@ -172,9 +195,86 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 Turning it on makes the chart create a read-only ClusterRole for Nodes (`nodes` get and list) and bind it to the scheduler. An installer with namespace-only permissions cannot create a ClusterRole, and the install fails, so the default is off. Off creates no such ClusterRole. If the scheduler cannot read the nodes, it skips the warning, logs only `Node capacity check skipped`, and keeps running.
 
-#### Conversation runtime Pod
+<a id="worker-pod가-pending일-때" />
+#### When a worker Pod is Pending
 
-In an installation with `conversationRuntime.enabled: true`, the conversation runtime Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. On a single node, this much comes out of the workers' share.
+If a new session does not start, first see whether it has a worker Pod. The worker namespace is `<release namespace>-workers` on a new installation (`werft-workers` here) and can be the release namespace on an older one.
+
+```bash
+kubectl -n werft-workers get pods -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+- If the session has no Pod, it waits for a slot, not for a node. Look at the number of slots (`EXECUTION_SLOT_LIMIT`) and the slot order above.
+- If the Pod is `Pending`, read the reason Kubernetes gives.
+
+```bash
+kubectl -n werft-workers describe pod <pod>
+```
+
+The `FailedScheduling` line under Events at the end names what is short. `fields.unschedulable_reason` in the scheduler log is the same sentence.
+
+| Text in Events | Meaning | What to do |
+|---|---|---|
+| `Insufficient memory` | The memory left to request on each node is less than one worker's request | Follow the steps below |
+| `Insufficient cpu` | The CPU left is less than `worker.cpus` (default 1) | Follow the same steps, counting CPU requests |
+| Anything else (taint, node affinity, volume) | A placement condition does not match; room is not the problem | Correct `worker.nodeSelector`, `worker.tolerations`, or the PVC's zone |
+
+`Insufficient memory` is decided by the **sum of requests**, not by what is in use. A node can look quiet in `kubectl top` and still have no room. Compare each node's allocatable with what is already requested.
+
+```bash
+kubectl describe node <node>
+```
+
+1. If the allocatable of an empty node is less than one worker's request, waiting does not help. Lower `worker.memoryMb` or add a larger node.
+2. If idle workers hold the room, the scheduler brings them down. The next section shows how to check.
+3. If every worker is busy, wait for a turn to end or add nodes. If it keeps happening, work out the [minimum memory](#설치에-필요한-최소-메모리) again.
+
+The input does not fail while it waits. [Sessions waiting for room](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션) describes how a session returns its slot after 15 minutes and tries again.
+
+<a id="쉬는-worker-내리기" />
+#### Bringing down idle workers
+
+Usually there is nothing to do. When a worker Pod cannot start because no node has room, the scheduler asks the worker that has been idle longest to go, one at a time, and picks the next one if there is still no room. Its session is not closed: the next input carries on from the checkpoint. Check it in the log.
+
+```bash
+kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
+```
+
+If no line appears, no idle worker could be brought down. These are never picked:
+
+- a worker whose session has a turn running, waits for a person's answer, or has its next input in line
+- a worker that has not saved its last checkpoint yet, for example because background work is still running
+- any worker at all, when a session that waited 15 minutes and returned its slot starts again within the next 15 minutes
+
+If you still need the room, go in this order.
+
+1. In the `get pods` output above, find which session holds the room by `werft.session-id`.
+2. If the session is idle, wait for the idle worker time (default 120 seconds) to pass; the worker then goes by itself. A worker with background work left waits 30 more minutes, then stops that work and goes.
+3. If the session is no longer needed, close it. This cannot be undone. If you cannot close it in the console, use the command in [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기).
+
+There is no operator command that brings down only the worker at once and keeps the session.
+
+<a id="쉬는-작업자-시간과-용량" />
+#### Idle worker time and capacity
+
+After a turn ends, its worker stays up for the idle worker time (`worker_idle_sec`, default 120 seconds, 60–7200 seconds) in case more input comes. It holds one slot and its whole memory request all that time, so more workers are up than sessions are working. This formula is a generous estimate of how many.
+
+```text
+workers up at once ≲ turns started per second × (average turn seconds + worker_idle_sec)
+```
+
+| Change | What you gain | What it costs |
+|---|---|---|
+| Shorter (at least 60 seconds) | Room comes free soon after a turn ends | Input that comes a little later also starts a new worker and restores the checkpoint first |
+| Longer (at most 7200 seconds) | A continuing conversation starts at once on the worker that is up | Workers doing nothing hold room for longer, so you need more nodes |
+
+- When every slot is taken or no node has room, idle workers go before this time is up. A shorter time therefore does not raise the most sessions a node can hold. It shortens the wait for room, and lowers the memory held while things are quiet.
+- A new value applies to workers launched from then on. Workers already up keep the value they started with.
+- Change it under Settings > System > Session rules. The chart's `worker.idleTimeoutSeconds` is no longer read.
+
+#### Response server Pod [#conversation-runtime-pod]
+
+In an installation with `conversationRuntime.enabled: true`, the response server Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. On a single node, this much comes out of the workers' share.
 
 `conversationRuntime.replicas` (default 1) sets how many of these Pods run, and each requests the memory above. An upgrade replaces them one at a time without starting an extra one, so with 1 no runtime answers while its Pod is replaced. With 2 or more they are spread over zones and nodes, and a PodDisruptionBudget lets a node drain evict only one at a time.
 

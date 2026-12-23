@@ -36,7 +36,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 | 어디로 | 워크스페이스 전체 또는 에이전트 하나에 등록한 [허용 주소](/agents/network-access)의 `host:port` |
 | 어떤 길 | 컨테이너 직접: egress proxy의 `3128` 포트를 지나 대상에 연결합니다. |
 | 키는 누가 붙이나 | 아무도 붙이지 않습니다. 세션 안에 사람이 넣은 키가 있으면 에이전트가 그 키를 쓸 수 있습니다. |
-| 무엇이 기록되나(어디서 보나) | 허용된 접속은 [접속 기록 API](/agents/network-access)(`GET /v1/sessions/{id}/egress-accesses` 등), 막힌 접속은 콘솔의 **막힌 주소**, egress proxy 로그의 `Egress allowed`·`Egress denied` 줄. 경로·헤더·본문은 남지 않습니다. |
+| 무엇이 기록되나(어디서 보나) | 허용된 접속은 [접속 기록 API](/agents/network-access)(`GET /v1/sessions/{id}/egress-accesses` 등), 막힌 접속은 콘솔의 **막힌 기록**, egress proxy 로그의 `Egress allowed`·`Egress denied` 줄. 경로·헤더·본문은 남지 않습니다. |
 | 기본 켜짐·꺼짐 | 꺼짐. 등록한 주소가 없으면 나가지 못합니다. |
 | 관리자가 끄는 법 | **설정 > 시스템 설정 > 외부 사이트 접속**에서 줄을 뺍니다. |
 

@@ -6,6 +6,7 @@ import {
   createAuthorizationPolicy,
   type LoginProviderAdminStore,
   type LoginProviderRecord,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import { userPrincipal } from "@werft-ai/testkit/callers";
@@ -110,15 +111,25 @@ function service(
     answers?: Partial<Record<StoreMethod, unknown>>;
     consoleOrigin?: string | null;
     startTest?: ProviderLogin["startTest"];
+    /** The workspace is handed over before a write reaches the store. */
+    handOver?: boolean;
   } = {},
 ) {
   const rows = options.rows ?? [record()];
   const asked: Array<{ method: StoreMethod; input: unknown }> = [];
+  const denied: string[] = [];
+  let handedOver = false;
   const answering =
     (method: StoreMethod, fallback: unknown) => async (input: unknown) => {
       asked.push({ method, input });
+      if (options.handOver) {
+        handedOver = true;
+        throw new SessionServiceError("FORBIDDEN", "handed over");
+      }
       return options.answers?.[method] ?? fallback;
     };
+  const before = primaryOwnerIs(USERS.admin);
+  const after = primaryOwnerIs("");
   const store = {
     list: async () => rows,
     create: answering("create", { outcome: "created", provider: rows[0] }),
@@ -142,9 +153,15 @@ function service(
   const started: Parameters<ProviderLogin["startTest"]>[0][] = [];
   const admin = createProviderAdmin({
     authorization: createAuthorizationPolicy({
-      identity: primaryOwnerIs(USERS.admin),
+      identity: {
+        reread: (caller) => (handedOver ? after : before).reread(caller),
+      },
       agents: { agentOf: async () => null, isAdmin: async () => false },
-      decisions: { record: async () => {} },
+      decisions: {
+        record: async ({ request, decision }) => {
+          if (decision.outcome === "deny") denied.push(request.action);
+        },
+      },
     }),
     store,
     login: {
@@ -163,7 +180,7 @@ function service(
         ? CONSOLE_ORIGIN
         : options.consoleOrigin,
   });
-  return { admin, asked, started };
+  return { admin, asked, started, denied };
 }
 
 describe("sign-in provider settings service", () => {
@@ -188,6 +205,33 @@ describe("sign-in provider settings service", () => {
     }
     expect(asked).toEqual([]);
     expect(started).toEqual([]);
+  });
+
+  test("a write the store refuses after a handover is recorded as a denial", async () => {
+    type Admin = ReturnType<typeof service>["admin"];
+    const who = caller("admin");
+    const writes: Record<string, (admin: Admin) => Promise<unknown>> = {
+      create: (admin) =>
+        admin.create(who, { display_name: "Mock", issuer: idp.issuer }),
+      update: (admin) =>
+        admin.update(who, ID, "5", { display_name: "Renamed" }),
+      refreshDiscovery: (admin) => admin.refreshDiscovery(who, ID),
+      setClientSecret: (admin) =>
+        admin.setClientSecret(who, ID, crypto.randomUUID()),
+      enable: (admin) => admin.enable(who, ID),
+      disable: (admin) => admin.disable(who, ID),
+      remove: (admin) => admin.remove(who, ID),
+    };
+    const unrecorded: string[] = [];
+    for (const [name, write] of Object.entries(writes)) {
+      const { admin, denied } = service({
+        rows: [record({ issuer: idp.issuer })],
+        handOver: true,
+      });
+      expect((await refusal(write(admin))).code, name).toBe("FORBIDDEN");
+      if (denied.join() !== "login_method.manage") unrecorded.push(name);
+    }
+    expect(unrecorded).toEqual([]);
   });
 
   test("an admin who is not the primary owner writes to no provider, and reaches no store or sign-in", async () => {

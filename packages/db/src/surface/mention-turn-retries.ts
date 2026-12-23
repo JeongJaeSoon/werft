@@ -1,4 +1,7 @@
 import {
+  type BudgetZeroReader,
+  budgetReserveNotice,
+  budgetZeroNotice,
   type ConversationCallRefusedBy,
   type ConversationId,
   type ConversationInputId,
@@ -33,8 +36,10 @@ import {
   PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { budgetZeroReader } from "../access-control/index.ts";
 import {
   countedTries,
+  createPostgresConversationRuntimeTokenStore,
   forgetUnansweredInputs,
   inputTexts,
   keepUnansweredInput,
@@ -43,6 +48,7 @@ import {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -58,6 +64,7 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
+import { channelInside } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -143,6 +150,27 @@ const heldWithNothingOut = sql`q.state = 'leased'
     WHERE o.conversation_turn_id = t.id
       AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
         <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})`;
+
+/**
+ * Whether it is known that no runtime is there: none asked in the last minute
+ * or holds a turn. False when that cannot be read.
+ */
+async function noRuntimeThere(db: Database, at: Date): Promise<boolean> {
+  try {
+    const held = await turnsHeldByToken(db, at);
+    const rows = await createPostgresConversationRuntimeTokenStore(db).list();
+    return !rows.some(
+      (row) =>
+        row.revokedAt === null &&
+        ((held.get(row.id) ?? 0) > 0 ||
+          (row.reportedAt !== null &&
+            at.getTime() - row.reportedAt.getTime() <=
+              PERSON_TURN_RUNTIME_SEEN_MS)),
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A mention turn's tries: where each stands, the lines its thread
@@ -284,8 +312,10 @@ export function createPostgresMentionTurnRetries(
         input_id: ConversationInputId | null;
         refused_by: ConversationCallRefusedBy | null;
         unknown_price_too: boolean;
-        reserve_cost_usd: string | null;
+        budget_short: boolean;
         unasked_root: boolean;
+        budget_zero_reader: BudgetZeroReader | null;
+        budget_tellable: boolean;
         stopped: boolean;
         engaged: boolean;
         engaged_reply: boolean;
@@ -311,9 +341,25 @@ export function createPostgresMentionTurnRetries(
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
               AS unknown_price_too,
-            CASE WHEN p.refusal = 'budget' AND p.refused_by = 'budget'
-              THEN p.refused_reserve_cost_usd::text END AS reserve_cost_usd,
+            coalesce(p.refusal = 'budget' AND p.refused_by = 'budget'
+              AND p.refused_reserve_cost_usd IS NOT NULL, false)
+              AS budget_short,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
+            CASE WHEN p.refused_by = 'budget_zero'
+              AND t.requester_kind = 'user'
+            THEN ${budgetZeroReader(
+              db,
+              sql`t.workspace_id`,
+              sql`t.agent_id`,
+              sql`u.id`,
+            )} END AS budget_zero_reader,
+            -- Why a budget refused is said only where the workspace alone
+            -- reads, to a turn someone asked: the agent's own turn has no one.
+            (${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
+              AND t.requester_kind <> 'slack_user') AS budget_tellable,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -354,13 +400,12 @@ export function createPostgresMentionTurnRetries(
             -- empties the list) or a person of no kind is not that.
             (coalesce(t.slack_subject
                 #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND (left(tp.slack_channel_id, 1) = 'D' OR (EXISTS (
-                  SELECT 1 FROM surface_bindings b
-                  WHERE b.installation_id = t.slack_installation_id
-                    AND b.external_surface_id = tp.slack_channel_id
-                    AND b.revoked_at IS NULL
-                    AND b.external_shared_at IS NOT NULL)
-                AND EXISTS (SELECT 1 FROM slack_channel_member_cache mc
+              AND ${channelInside(
+                sql`t.slack_installation_id`,
+                sql`tp.slack_channel_id`,
+              )}
+              AND (tp.slack_channel_id LIKE 'D%'
+                OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
                   WHERE mc.installation_id = t.slack_installation_id
                     AND mc.channel_id = tp.slack_channel_id
                     AND cardinality(mc.member_ids) > 0
@@ -369,7 +414,7 @@ export function createPostgresMentionTurnRetries(
                       LEFT JOIN slack_people_kinds k
                         ON k.installation_id = mc.installation_id
                         AND k.slack_user_id = m.id
-                      WHERE k.kind IS DISTINCT FROM 'member'))))
+                      WHERE k.kind IS DISTINCT FROM 'member')))
             ) AS members_only
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -408,20 +453,27 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
+      const zeroNotice =
+        line === "budget" && turn.refused_by === "budget_zero"
+          ? budgetZeroNotice(
+              turn.budget_tellable && !turn.outsider
+                ? turn.budget_zero_reader
+                : null,
+            )
+          : null;
+      // In a channel, that it cannot be answered, or has no budget at all, is
+      // its caller's alone to see; in a DM no one else is there. A bot reads
+      // no such message.
+      const toCaller =
+        (line === "expired" || zeroNotice !== null) &&
+        !turn.channel_id.startsWith("D");
+      if (toCaller && turn.caller_id === null) return "silent";
       // A model of unknown price, which no budget limit lifts, else the
       // call's reserve alone when only that took the account over its line,
       // else the agent's account, which every call is held on, with the
       // unknown price beside it when it refused the call too.
-      const reserveCost =
-        line === "budget" &&
-        turn.reserve_cost_usd !== null &&
-        !turn.unknown_price_too
-          ? Number(turn.reserve_cost_usd)
-          : undefined;
-      // In a channel, that it cannot be answered is its caller's alone to
-      // see; in a DM no one else is there. A bot reads no such message.
-      const toCaller = line === "expired" && !turn.channel_id.startsWith("D");
-      if (toCaller && turn.caller_id === null) return "silent";
+      const short =
+        line === "budget" && turn.budget_short && !turn.unknown_price_too;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -445,15 +497,18 @@ export function createPostgresMentionTurnRetries(
                           : "mentionExpired"
                         : line === "unfinished"
                           ? "mentionUnfinished"
-                          : turn.refused_by === "unknown_price_tokens"
-                            ? "unknownPriceTokens"
-                            : reserveCost !== undefined
-                              ? turn.unasked_root
-                                ? "budgetReserveUnasked"
-                                : "budgetReserve"
-                              : turn.unknown_price_too
-                                ? "budgetAccountAgentAndUnknownPrice"
-                                : "budgetAccountAgent";
+                          : zeroNotice
+                            ? zeroNotice.message
+                            : turn.refused_by === "unknown_price_tokens"
+                              ? "unknownPriceTokens"
+                              : short
+                                ? budgetReserveNotice(
+                                    turn.budget_tellable && !turn.outsider,
+                                    turn.unasked_root,
+                                  )
+                                : turn.unknown_price_too
+                                  ? "budgetAccountAgentAndUnknownPrice"
+                                  : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -477,8 +532,8 @@ export function createPostgresMentionTurnRetries(
           body: asWerftNotice({
             text: inBudgetTimeZone(
               slackNoticeText(locale, {
+                ...zeroNotice,
                 message: text,
-                ...(reserveCost === undefined ? {} : { cost: reserveCost }),
               }),
               lift?.timeZone,
               lift?.liftsOn,
@@ -583,7 +638,9 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    waitedPast(waitMs, limit) {
+    async waitedPast(waitMs, limit) {
+      // "I'll answer soon" is not said while no runtime is there to.
+      if (await noRuntimeThere(db, now?.() ?? new Date())) return [];
       return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, clock());
     },
 

@@ -26,6 +26,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { followUpCancelledKey } from "./follow-up-notices.ts";
 import {
@@ -223,12 +224,72 @@ async function lineOf(turn: string, dedupeKey: string) {
   );
 }
 
-const waitedPast = (limit = 10) =>
+/** A runtime that last asked `agoMs` before AT. */
+async function runtimeAsked(agoMs: number) {
+  await client.query(
+    `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+       reported_at)
+     VALUES ($1, 'seat', $2, 'env', $3)`,
+    [randomUUID(), randomBytes(32), new Date(AT.getTime() - agoMs)],
+  );
+}
+
+const namedWaiting = (limit: number, read: Database = db) =>
   createPostgresMentionTurnRetries(
-    db,
+    read,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
     () => AT,
   ).waitedPast(WAIT_MS, limit);
+
+/** As `namedWaiting`, with a runtime there. */
+const waitedPast = async (limit = 10) => {
+  await client.query("DELETE FROM conversation_runtime_tokens");
+  await runtimeAsked(0);
+  return namedWaiting(limit);
+};
+
+test("a waiting line is named only while a runtime asked in the last minute or holds a turn, and when that cannot be read", async () => {
+  const waited = await tryOf({ ageMs: WAIT_MS });
+
+  expect(await namedWaiting(10)).toEqual([]);
+  await runtimeAsked(60_001);
+  expect(await namedWaiting(10)).toEqual([]);
+  await runtimeAsked(60_000);
+  expect(await namedWaiting(10)).toEqual([waited.turn]);
+
+  const unreadable = Object.create(db) as Database;
+  unreadable.select = (() => {
+    throw new Error("the runtimes cannot be read");
+  }) as Database["select"];
+  await client.query("DELETE FROM conversation_runtime_tokens");
+  expect(await namedWaiting(10, unreadable)).toEqual([waited.turn]);
+});
+
+test("a runtime just taken back is not there for the waiting line", async () => {
+  await tryOf({ ageMs: WAIT_MS });
+  await runtimeAsked(0);
+  await client.query(
+    `UPDATE conversation_runtime_tokens
+     SET revoked_at = $1, revoke_reason = 'operator'`,
+    [AT],
+  );
+
+  expect(await namedWaiting(10)).toEqual([]);
+});
+
+test("a runtime whose turns all run long, so that it does not ask, is there for the waiting line", async () => {
+  const waited = await tryOf({ ageMs: WAIT_MS });
+  const held = await tryOf({ ageMs: WAIT_MS, state: "leased" });
+  await runtimeAsked(600_000);
+  await client.query(
+    `UPDATE conversation_turn_queue SET lease_expires_at = $2,
+       runtime_token_id =(SELECT id FROM conversation_runtime_tokens)
+     WHERE turn_id = $1`,
+    [held.turn, new Date(AT.getTime() + 1_000)],
+  );
+
+  expect(await namedWaiting(10)).toEqual([waited.turn]);
+});
 
 test("a mention waiting in its queue is named to tell once 10 s have passed since it came in, not before, oldest first and no more than the limit", async () => {
   const waited = await tryOf({ ageMs: WAIT_MS });
@@ -327,6 +388,144 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
     "SELECT kind, body->>'look' AS look FROM slack_outbox",
   );
   expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
+});
+
+/** A member whose mentions a budget refuses. */
+async function refusedMentions() {
+  const topic = await threadOf();
+  await insertInstallationManager(db, WORKSPACE, randomUUID());
+  await client.query(
+    "INSERT INTO users (id, email, display_name, locale) VALUES ($1, 'asker@example.invalid', 'Asker', 'en')",
+    [PERSON],
+  );
+  await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [WORKSPACE, PERSON],
+  );
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  // Connected by a build that heard nothing of its sharing.
+  const connect = () =>
+    client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode,
+         ceiling_actions, ceiling_disclosure, status)
+       VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'on', '{}',
+         'full', 'ready')`,
+      [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+    );
+  const hear = (shared: boolean) =>
+    client.query(
+      "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
+      [shared],
+    );
+  const refused = async (
+    by: "budget_zero" | "budget",
+    slackUserKind?: "guest",
+  ) => {
+    const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
+    await client.query(
+      `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+         connection_id, path, model, max_tokens, max_request_bytes, call_key,
+         expires_at, refusal, refused_by, refused_reserve_cost_usd)
+       VALUES ($1, $2, 'user', 'main', '/v1/messages', 'claude-sonnet-5', 1, 1,
+         $3, now(), 'budget', $4, $5)`,
+      [
+        turn,
+        randomBytes(32),
+        `turn-${turn}:m2`,
+        by,
+        by === "budget" ? 2.8672 : null,
+      ],
+    );
+    await client.query(
+      "UPDATE conversation_turns SET slack_subject = $2 WHERE id = $1",
+      [
+        turn,
+        JSON.stringify({
+          slackUserId: "U0ASKER",
+          subject: { surface: { slack_user_kind: slackUserKind ?? "member" } },
+        }),
+      ],
+    );
+    return turn;
+  };
+  const told = async () =>
+    (
+      await client.query<Record<string, string | null>>(
+        `SELECT kind, slack_user_id AS "to", body->>'text' AS text
+         FROM slack_outbox ORDER BY created_at`,
+      )
+    ).rows;
+  return { retries, connect, hear, refused, told };
+}
+
+test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or where the channel is shared or not known", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  await connect();
+  expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
+    "enqueued",
+  );
+  await hear(false);
+  const member = await refused("budget_zero");
+  expect(await retries.tell(member, "budget")).toBe("enqueued");
+  expect(await retries.tell(member, "budget")).toBe("duplicate");
+  expect(
+    await retries.tell(await refused("budget_zero", "guest"), "budget"),
+  ).toBe("enqueued");
+  await hear(true);
+  expect(await retries.tell(await refused("budget_zero"), "budget")).toBe(
+    "enqueued",
+  );
+
+  const alone = { kind: "notice", to: "U0ASKER" };
+  expect(await told()).toEqual([
+    { ...alone, text: "Not available right now." },
+    {
+      ...alone,
+      text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
+    },
+    { ...alone, text: "Not available right now." },
+    { ...alone, text: "Not available right now." },
+  ]);
+});
+
+test("a mention refused with too little of the budget left is told so in its thread with no amount, and no reason to a guest, to a Slack account linked to no one or where the channel is shared or not known", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest" | "unlinked") => {
+    const turn = await refused("budget", kind === "guest" ? kind : undefined);
+    if (kind === "unlinked") {
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'slack_user', requester_id = 'U0ASKER' WHERE id = $1",
+        [turn],
+      );
+    }
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    return (await told()).at(-1);
+  };
+  const line = (text: string) => ({
+    kind: "conversation_reply",
+    to: null,
+    text,
+  });
+  const noReason = line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort);
+
+  // Its channel is connected to no agent any more.
+  expect(await tell()).toEqual(noReason);
+  await connect();
+  expect(await tell()).toEqual(noReason);
+  await hear(false);
+  expect(await tell()).toEqual(
+    line(
+      "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+    ),
+  );
+  expect(await tell("guest")).toEqual(noReason);
+  expect(await tell("unlinked")).toEqual(noReason);
+  await hear(true);
+  expect(await tell()).toEqual(noReason);
 });
 
 test.each([
@@ -1453,6 +1652,8 @@ test("how long a mention has waited is read by the database's clock, for the lat
   const ago = (ms: number) => AT.getTime() - (Date.now() - ms);
   const late = await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS + 60_000) });
   await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS - 60_000) });
+  // One that asked just now by that clock, so the waiting line is looked for.
+  await runtimeAsked(ago(0));
 
   expect(await byDatabase.latePast(MENTION_TURN_LATE_LINE_MS, 10)).toEqual([
     late.turn,

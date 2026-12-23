@@ -35,6 +35,7 @@ export type MeteredCalls = {
       rates: ModelRateBook;
     }): {
       costUsd: number;
+      convertedUsd?: number;
       pricedBy: MeteredCallPricedBy;
     };
   }): Promise<MeteredCallSettle>;
@@ -102,8 +103,8 @@ export type MeteredCallRefused =
       permitId: string;
       rootKind: BudgetRootKind;
       accountId: BudgetAccountId | null;
-      // The account's limit, or a model of unknown price.
-      by: "budget" | "unknown_price_tokens";
+      // The account's limit, an agent's budget of 0, or a model of unknown price.
+      by: "budget" | "budget_zero" | "unknown_price_tokens";
     }
   // One of the call's keys already has its limit of calls in progress.
   | {

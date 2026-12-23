@@ -15,6 +15,16 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
+export const setWorkspaceStopped = (
+  tx: Database,
+  workspaceId: string,
+  stopped: boolean,
+) =>
+  tx.execute(sql`
+    UPDATE workspaces
+    SET settings = jsonb_set(settings, '{kill_switch}', to_jsonb(${stopped}::boolean))
+    WHERE id = ${workspaceId}::uuid`);
+
 /**
  * Whether the workspace whose `settings` these are is emergency-stopped.
  * Every refusal the stop makes reads it here: a new session, a session's

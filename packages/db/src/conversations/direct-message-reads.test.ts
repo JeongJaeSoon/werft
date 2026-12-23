@@ -233,9 +233,9 @@ async function turn(
       `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
          requester_user_id, connection_id, path, model, max_tokens,
          max_request_bytes, call_key, expires_at, refusal, refused_by,
-         refused_reserve_cost_usd, unknown_price_too)
+         refused_reserve_cost_usd, unknown_price_too, refused_budget_left_usd)
        VALUES ($1, sha256(convert_to($5, 'UTF8')), 'user', $2, 'c', '/v1/messages',
-         'm', 1, 1, 'k:m2', $3, 'budget', $4, $6, $7)`,
+         'm', 1, 1, 'k:m2', $3, 'budget', $4, $6, $7, $8)`,
       [
         id,
         ME,
@@ -244,6 +244,7 @@ async function turn(
         id,
         options.reserveCost ?? null,
         options.unknownPriceToo ?? null,
+        options.reserveCost === undefined ? null : 0.01,
       ],
     );
   }
@@ -707,8 +708,17 @@ describe("a DM topic's messages", () => {
       messages.map((m) => [
         m.turns[0]?.end_reason,
         m.turns[0]?.refusal_reserve_cost_usd,
+        m.turns[0]?.budget_short,
+        m.turns[0]?.budget_left_usd,
       ]),
-    ).toEqual(cases.map(([, reason, cost]) => [reason, cost]));
+    ).toEqual(
+      cases.map(([, reason, cost]) => [
+        reason,
+        cost,
+        cost === null ? undefined : true,
+        cost === null ? null : "0.010000",
+      ]),
+    );
   });
 
   test("a turn the queue never named is a message of its own, with no input or try", async () => {

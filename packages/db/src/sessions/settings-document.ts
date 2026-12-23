@@ -40,7 +40,7 @@ import {
   zeroedModelsOfAdd,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
-import { lockManager } from "../access-control/index.ts";
+import { lockManager, setJudgeIfUnset } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/index.ts";
 import {
   clearProviderRefusals,
@@ -198,7 +198,7 @@ async function insertRow(
 
 /**
  * An added connection's per-model entries: a model with rates is `per_token`
- * with them, whether or not model_billing names it too.
+ * unless model_billing names it `none`.
  */
 function importedOverrides(
   add: Extract<SettingsImportAdd, { kind: "connection" }>,
@@ -210,10 +210,7 @@ function importedOverrides(
       (model) => {
         const rates = Object.hasOwn(rated, model) ? rated[model] : undefined;
         const billing = billings[model] ?? "per_token";
-        return [
-          model,
-          rates === undefined ? { billing } : { billing: "per_token", rates },
-        ];
+        return [model, rates === undefined ? { billing } : { billing, rates }];
       },
     ),
   );
@@ -361,8 +358,8 @@ export function createPostgresSettingsDocumentStore(
             }
             // A model the row no longer lists keeps its setting for when it
             // is listed again, but a document names only listed ones. A
-            // model with rates is named under `model_rates` alone, which
-            // makes it `per_token` again on import.
+            // `per_token` model with rates is named under `model_rates`
+            // alone, which makes it `per_token` again on import.
             const listed = Object.entries(row.billingOverrides).filter(
               ([model]) => row.models.includes(model),
             );
@@ -374,7 +371,9 @@ export function createPostgresSettingsDocumentStore(
               entries.connection_model_rates[row.id] =
                 Object.fromEntries(rated);
             }
-            const billing = listed.filter(([, set]) => set.rates === undefined);
+            const billing = listed.filter(
+              ([, set]) => set.rates === undefined || set.billing === "none",
+            );
             if (billing.length > 0) {
               entries.connection_model_billing ??= {};
               entries.connection_model_billing[row.id] = Object.fromEntries(
@@ -671,25 +670,15 @@ async function consoleReceipt(
 
 /**
  * The actor's workspace judge takes a new decision model while it names
- * none, so setting one up is enough to judge. One write that checks and
- * sets: a judge a person saved meanwhile is read again once that save
- * commits (the row lock), and is never overwritten. Lock order after the
- * catalog lock and the people: the workspace row, as a judge save takes it.
+ * none, so setting one up is enough to judge. The workspace row follows
+ * the catalog lock and the people, as a judge save takes it.
  */
 async function judgeWithFirstDecisionModel(
   tx: Database,
   actor: TeamActor,
   connectionId: string,
 ): Promise<void> {
-  const result = await tx.execute(sql`
-    UPDATE workspaces
-       SET settings = jsonb_set(settings, '{achievement_judge}',
-             coalesce(nullif(settings -> 'achievement_judge', 'null'::jsonb), '{}'::jsonb)
-               || jsonb_build_object('connection_id', ${connectionId}::text))
-     WHERE id = ${actor.workspaceId}
-       AND settings -> 'achievement_judge' ->> 'connection_id' IS NULL
-    RETURNING settings -> 'achievement_judge' AS judge`);
-  const [row] = rowsOf<{ judge: unknown }>(result);
+  const row = await setJudgeIfUnset(tx, actor.workspaceId, connectionId);
   if (row === undefined) return;
   await consoleReceipt(tx, actor, "set_achievement_judge", {
     achievement_judge:
@@ -901,10 +890,10 @@ function consoleWrites(
         }
         // A connection that charges nothing for a priced model it now lists
         // says so, as setting that model's charge would.
-        const zeroedModels = paidModelsZeroed(
-          models.models,
-          billingOf(held, stored?.overrides),
-        );
+        const zeroedModels = paidModelsZeroed(models.models, {
+          ...billingOf(held, stored?.overrides),
+          rates: undefined,
+        });
         const receiptId = await consoleReceipt(
           tx,
           actor,
@@ -963,6 +952,7 @@ function consoleWrites(
           .where(eq(providerConnections.id, id));
         const zeroedModels = paidModelsZeroed([set.model], {
           ...before,
+          rates: previous === "per_token" ? before.rates : undefined,
           billingOverrides: {
             ...before.billingOverrides,
             [set.model]: set.billing,

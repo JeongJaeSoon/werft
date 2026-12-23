@@ -30,8 +30,13 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
+export { recordIntroductionDrafts } from "./introduction-drafts.ts";
 export { reportsTurns } from "./link-posting.ts";
-export { repliesJudgedOnTopic } from "./m1-judgments.ts";
+export {
+  repliesJudgedOnTopic,
+  requestReplyJudgment,
+  takeJudgmentForTurn,
+} from "./m1-judgments.ts";
 export { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
 export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";

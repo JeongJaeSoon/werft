@@ -104,6 +104,12 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   /** Put into the engine's environment as it is; never into its arguments. */
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
+  /**
+   * Variables the agent's Bash commands see and the engine's own process, its
+   * MCP servers and its hooks do not. A name the engine already has is left
+   * as it is.
+   */
+  shellEnvironment?: Readonly<Record<string, string>>;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */
   egressReportToken?: string;
   /**
