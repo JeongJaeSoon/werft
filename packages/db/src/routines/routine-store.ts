@@ -687,7 +687,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   'unposted_channel_shared', count(*) FILTER (WHERE
                     ${failedAs(LOOK_AROUND_CHANNEL_SHARED_CODE)}),
                   'unposted_sharing_unconfirmed', count(*) FILTER (WHERE
-                    ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}))
+                    ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}),
+                  'unposted_refused', count(*) FILTER (WHERE
+                    p.withdrawn_reason = 'unposted'))
                 FROM task_proposals p
                 LEFT JOIN slack_outbox card
                   ON card.dedupe_key = 'look_around_proposal:' || p.id::text

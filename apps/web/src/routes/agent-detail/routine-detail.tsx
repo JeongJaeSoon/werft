@@ -109,6 +109,7 @@ const RUN_REASON = {
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  channel_shared: "agent.routines.run.reason.channel_shared",
   sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
@@ -831,6 +832,10 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                       [
                         "agent.routines.run.unposted.sharingUnconfirmed",
                         run.proposals.unposted_sharing_unconfirmed,
+                      ],
+                      [
+                        "agent.routines.run.unposted.refused",
+                        run.proposals.unposted_refused ?? 0,
                       ],
                     ])}
                   </Text>

@@ -772,7 +772,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     slack.channels.set(CHANNEL, { isExtShared: true });
     expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
     expect((await stateOf(fixture, routine.id)).runs).toEqual([
-      ["skipped", "place_unreachable"],
+      ["skipped", "channel_shared"],
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
     expect(await channelHeard(fixture)).toEqual([true, true]);
@@ -1367,11 +1367,16 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   test("a due follow-up of the agent is read against the agent's budget: its team's alone wakes none, its own does", async () => {
     const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
     const read = slackFollowUpPlaces(db, {
-      membership: async () => {
-        throw new Error("no channel's membership is asked here");
+      door: {
+        membership: async () => {
+          throw new Error("no channel's membership is asked here");
+        },
+        slackMembership: async () => {
+          throw new Error("no channel's membership is asked here");
+        },
       },
-      slackMembership: async () => {
-        throw new Error("no channel's membership is asked here");
+      sharingOf: async () => {
+        throw new Error("no channel's sharing is asked here");
       },
     });
     const due = {
@@ -1386,6 +1391,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await read(due)).toEqual({
       block: "budget_refused",
       asker: null,
+      sharing: null,
       release: expect.objectContaining({ id: fixture.releaseId }),
     });
 

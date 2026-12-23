@@ -7,6 +7,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  SlackChannelSharing,
   SlackUserKind,
   UserId,
 } from "@werft-ai/contracts";
@@ -17,6 +18,7 @@ import type {
 } from "@werft-ai/contracts/follow-ups";
 import type { Principal } from "../../access-control/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
+import type { HeardChannel } from "../../surface/index.ts";
 import type { ChannelMembership } from "../../surface/ports/channel-member-checkable.ts";
 import type { FollowUpTry } from "../follow-up-rules.ts";
 
@@ -129,7 +131,12 @@ export type DueFollowUp = {
   /** Null for a conversation that is no channel's. */
   channelId: string | null;
   /** The channel's live binding of the agent; null with none. */
-  binding: { installationId: string; private: boolean } | null;
+  binding:
+    | ({ installationId: string; private: boolean } & Pick<
+        HeardChannel,
+        "externalShared" | "sharingObservedAt"
+      >)
+    | null;
 };
 
 /** A follow-up's latest try in its thread's line, and its turn. */
@@ -158,6 +165,8 @@ export type FollowUpWakeInput = {
    * asked: a private channel's follow-up wakes on `member` alone.
    */
   asker: ChannelMembership | null;
+  /** Whether another organization shares the channel now; null: not known. */
+  sharing: SlackChannelSharing | null;
   /** Past the grace of its time: nothing runs late, and no wait goes on. */
   late: boolean;
   /** Judges and writes nothing. */
@@ -181,7 +190,7 @@ export type FollowUpLine = {
 export type FollowUpWake =
   // Not pending, not due, or another workspace's.
   | { outcome: "gone" }
-  | { outcome: "wait"; on: "arming_turn" | "asker" | "writer" }
+  | { outcome: "wait"; on: "arming_turn" | "sharing" | "asker" | "writer" }
   // With `dryRun`, as it would be dropped. `line` with `server_down` alone.
   | {
       outcome: "dropped";

@@ -20,7 +20,13 @@ import type {
 
 const DUE_AT = Date.UTC(2026, 11, 16, 9);
 const MINUTE = 60_000;
-const PLACE = { block: null, asker: null, release: null };
+const PLACE = {
+  block: null,
+  asker: null,
+  sharing: "internal",
+  release: null,
+} as const;
+const HEARD_AT = new Date(DUE_AT - 30 * MINUTE);
 
 let made = 0;
 const dueOf = (change: Partial<FollowUpRecord> = {}): DueFollowUp => {
@@ -38,7 +44,12 @@ const dueOf = (change: Partial<FollowUpRecord> = {}): DueFollowUp => {
       ...change,
     } as FollowUpRecord,
     channelId: "C0ROOM",
-    binding: { installationId: "install", private: false },
+    binding: {
+      installationId: "install",
+      private: false,
+      externalShared: false,
+      sharingObservedAt: HEARD_AT,
+    },
   };
 };
 
@@ -345,6 +356,7 @@ describe("what is read of a due follow-up's place", () => {
       release?: { id: string } | null;
       budget?: typeof TAKES | null;
       member?: "member" | "not_member" | "unconfirmed";
+      sharing?: "external" | null;
     } = {},
   ) {
     const asked: unknown[] = [];
@@ -379,21 +391,53 @@ describe("what is read of a due follow-up's place", () => {
           return world.member ?? "member";
         },
       },
+      sharingOf: async (channel) => {
+        asked.push(["sharing", channel]);
+        return world.sharing === undefined ? "internal" : world.sharing;
+      },
     });
     return { read, asked };
   }
   const inPrivate = (due: DueFollowUp): DueFollowUp => ({
     ...due,
-    binding: { installationId: "install", private: true },
+    binding: due.binding && { ...due.binding, private: true },
   });
 
-  test("a running agent with an admin and a budget that takes its work is not blocked, and a public channel asks no one", async () => {
+  test("a running agent with an admin and a budget that takes its work is not blocked, and a public channel asks of no one's membership", async () => {
     const { read, asked } = placesOf();
     expect(await read(dueOf())).toEqual({
       block: null,
       asker: null,
+      sharing: "internal",
       release: { id: "rel" } as never,
     });
+    expect(asked.map((ask) => (ask as unknown[])[0])).toEqual([
+      "sharing",
+      "budget",
+    ]);
+  });
+
+  test("who shares the channel is asked now, from what was last heard of it, and said as it came", async () => {
+    for (const sharing of ["external", null] as const) {
+      const { read, asked } = placesOf({ sharing });
+      expect((await read(dueOf())).sharing).toBe(sharing);
+      expect(asked[0]).toEqual([
+        "sharing",
+        expect.objectContaining({
+          workspaceId: "workspace",
+          agentId: "agent",
+          installationId: "install",
+          channelId: "C0ROOM",
+          externalShared: false,
+          sharingObservedAt: HEARD_AT,
+        }),
+      ]);
+    }
+  });
+
+  test("with no binding there is no channel to ask of, and it is not known", async () => {
+    const { read, asked } = placesOf();
+    expect((await read({ ...dueOf(), binding: null })).sharing).toBeNull();
     expect(asked).toEqual([["budget", "workspace", "agent"]]);
   });
 
@@ -441,7 +485,7 @@ describe("what is read of a due follow-up's place", () => {
     };
     const slack = placesOf({ member: "not_member" });
     expect((await slack.read(inPrivate(dueOf()))).asker).toBe("not_member");
-    expect(slack.asked[0]).toEqual([
+    expect(slack.asked[1]).toEqual([
       "slack_user",
       { ...place, installationId: "install", slackUserId: "U0ASKER" },
     ]);
@@ -453,6 +497,6 @@ describe("what is read of a due follow-up's place", () => {
         )
       ).asker,
     ).toBe("unconfirmed");
-    expect(user.asked[0]).toEqual(["user", { ...place, userId: "werft-user" }]);
+    expect(user.asked[1]).toEqual(["user", { ...place, userId: "werft-user" }]);
   });
 });

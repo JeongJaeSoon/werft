@@ -19,6 +19,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type ChannelSharingNow,
   type ConversationTurnQueue,
   connectionOf,
   createConversationCalls,
@@ -61,7 +62,10 @@ export function createFollowUpWakes(deps: {
   /** Closes one past its grace, with its grey line. */
   late(
     followUp: FollowUpRecord,
-    input: Pick<FollowUpWakeInput, "block" | "asker" | "dryRun" | "claimMs">,
+    input: Pick<
+      FollowUpWakeInput,
+      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
+    >,
   ): Promise<FollowUpWake>;
   issue: FollowUpTurnIssue;
   endTurn(turnId: ConversationTurnId): Promise<unknown>;
@@ -80,6 +84,7 @@ export function createFollowUpWakes(deps: {
     const judged = {
       block: how.place.block,
       asker: how.place.asker,
+      sharing: how.place.sharing,
       claimMs: deps.claimMs,
     };
     if (how.late) {
@@ -208,12 +213,12 @@ export function createFollowUpWakes(deps: {
 /** What the pass reads of a due follow-up's place, from the real stores. */
 export const slackFollowUpPlaces = (
   db: Database,
-  door: Parameters<typeof followUpPlaces>[0]["door"],
+  asks: Pick<Parameters<typeof followUpPlaces>[0], "door" | "sharingOf">,
 ) =>
   followUpPlaces({
     agents: createPostgresAgentStore(db),
     budgets: createPostgresAgentBudgetStore(db),
-    door,
+    ...asks,
   });
 
 /**
@@ -228,6 +233,8 @@ export function slackFollowUpWakes(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   /** Asks Slack whether the one who asked is in a private channel now. */
   door: Parameters<typeof followUpPlaces>[0]["door"];
+  /** Whether another organization shares a follow-up's channel now. */
+  sharingOf: ChannelSharingNow;
   logger: Pick<StructuredLogger, "info" | "warn">;
   /** How long one pass may run, past which its claims are taken over. */
   claimMs: number;
@@ -237,7 +244,7 @@ export function slackFollowUpWakes(deps: {
   const calls = createPostgresConversationCalls(db);
   const pass: FollowUpPassDeps = {
     store: followUps,
-    placeOf: slackFollowUpPlaces(db, deps.door),
+    placeOf: slackFollowUpPlaces(db, deps),
     wake: createFollowUpWakes({
       followUps,
       late: createPostgresLateFollowUps(db),

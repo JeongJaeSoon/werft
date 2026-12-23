@@ -355,7 +355,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     };
     // What may yet change is waited for while the follow-up is in time.
     const waitOr = (
-      on: "arming_turn" | "asker",
+      on: "arming_turn" | "sharing" | "asker",
       reason: FollowUpDropReason,
     ): Promise<FollowUpWake> | FollowUpWake =>
       input.late ? drop(reason) : { outcome: "wait", on };
@@ -386,11 +386,15 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
       live.status !== "ready" ||
       live.mode !== "on" ||
       live.install === "revoked" ||
-      (live.membership !== null && live.membership !== "joined") ||
-      live.external_shared
+      (live.membership !== null && live.membership !== "joined")
     ) {
       return drop("channel_unreachable");
     }
+    // A share heard since the caller asked counts too.
+    if (live.external_shared || input.sharing === "external") {
+      return drop("channel_shared");
+    }
+    if (input.sharing === null) return waitOr("sharing", "sharing_unconfirmed");
     // A private channel's wakes for one who is in it now, and never on a
     // guess: a caller that asked no one wakes none there.
     if (live.surface_kind === "private_channel" && input.asker !== "member") {
@@ -505,16 +509,19 @@ export function followUpWakes<Row>(
           channel_id: string | null;
           binding_installation_id: string | null;
           binding_private: boolean | null;
+          external_shared: boolean | null;
+          external_shared_at: Date | string | null;
         }
       >(
         await db.execute(sql`
           SELECT f.*, c.channel_id,
             b.installation_id AS binding_installation_id,
-            b.private AS binding_private
+            b.private AS binding_private,
+            b.external_shared, b.external_shared_at
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
           LEFT JOIN LATERAL (
-            SELECT b.installation_id,
+            SELECT b.installation_id, b.external_shared, b.external_shared_at,
               b.surface_kind = 'private_channel' AS private
             FROM surface_bindings b
             JOIN slack_installations i ON i.id = b.installation_id
@@ -537,6 +544,11 @@ export function followUpWakes<Row>(
               : {
                   installationId: row.binding_installation_id,
                   private: row.binding_private === true,
+                  externalShared: row.external_shared === true,
+                  sharingObservedAt:
+                    row.external_shared_at === null
+                      ? null
+                      : new Date(row.external_shared_at),
                 },
         }),
       );

@@ -111,6 +111,8 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.channel_shared":
+    "다른 조직에 공유했거나 초대 중인 채널이었습니다",
   "agent.routines.run.reason.sharing_unconfirmed":
     "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
@@ -135,9 +137,11 @@ export const agentRoutinesKo = {
   "agent.routines.run.proposals.withdrawn": "거둠 {count}",
   "agent.routines.run.unposted": "채널에 올라가지 못한 제안 {count}건",
   "agent.routines.run.unposted.channelShared":
-    "채널이 다른 조직과 공유됨 {count}",
+    "다른 조직에 공유했거나 초대 중인 채널 {count}",
   "agent.routines.run.unposted.sharingUnconfirmed":
     "채널이 다른 조직과 공유됐는지 확인하지 못함 {count}",
+  "agent.routines.run.unposted.refused":
+    "Slack이 받지 않아 다음 회차에 다시 제안할 수 있음 {count}",
   "agent.routines.month": "이번 달",
   "agent.routines.month.counts":
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
@@ -306,6 +310,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.reason.channel_shared":
+    "The channel was shared with another organization, or an invitation was pending",
   "agent.routines.run.reason.sharing_unconfirmed":
     "Could not check whether another organization shares the channel",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
@@ -331,9 +337,11 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.unposted":
     "Proposals that did not go up in the channel: {count}",
   "agent.routines.run.unposted.channelShared":
-    "another organization shares the channel {count}",
+    "channel shared with another organization, or an invitation pending {count}",
   "agent.routines.run.unposted.sharingUnconfirmed":
     "could not check whether another organization shares the channel {count}",
+  "agent.routines.run.unposted.refused":
+    "Slack did not take it, can be proposed again next run {count}",
   "agent.routines.month": "This month",
   "agent.routines.month.counts":
     "Runs {runs} · Proposals {proposals} · Started {started}",
@@ -504,6 +512,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "エージェントの予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.reason.channel_shared":
+    "他の組織と共有中、または招待中のチャンネルでした",
   "agent.routines.run.reason.sharing_unconfirmed":
     "チャンネルが他の組織と共有されているか確認できませんでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
@@ -526,9 +536,11 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.proposals.withdrawn": "取り下げ {count}",
   "agent.routines.run.unposted": "チャンネルに投稿できなかった提案 {count}件",
   "agent.routines.run.unposted.channelShared":
-    "チャンネルが他の組織と共有されている {count}",
+    "他の組織と共有中、または招待中のチャンネル {count}",
   "agent.routines.run.unposted.sharingUnconfirmed":
     "チャンネルが他の組織と共有されているか確認できず {count}",
+  "agent.routines.run.unposted.refused":
+    "Slackに受け付けられず、次の回で再び提案可能 {count}",
   "agent.routines.month": "今月",
   "agent.routines.month.counts":
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",

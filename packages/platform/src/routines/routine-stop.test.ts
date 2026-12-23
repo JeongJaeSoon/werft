@@ -27,6 +27,7 @@ describe("countsTowardStop", () => {
       thread_work_stopped: true,
       budget_refused: true,
       membership_unconfirmed: false,
+      channel_shared: true,
       sharing_unconfirmed: false,
       unchanged: false,
       source_unreadable: true,

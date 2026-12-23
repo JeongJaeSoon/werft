@@ -62,6 +62,7 @@ export type RoutineRunBlock = Extract<
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
+  | "channel_shared"
   | "sharing_unconfirmed"
   | "source_unreadable"
   | "unchanged"
@@ -158,6 +159,8 @@ const SKIP_WORDS = {
   no_agent_admin: "the agent had no admin",
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
+  channel_shared:
+    "another organization shared the channel, or was invited to it",
   sharing_unconfirmed:
     "Slack could not say whether another organization shared the channel",
   thread_work_stopped: "the work in the thread was stopped",

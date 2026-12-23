@@ -128,6 +128,7 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
       workspaceId: world.workspaceId,
       block: null,
       asker: null,
+      sharing: "internal",
       late: false,
       dryRun: false,
       turn,

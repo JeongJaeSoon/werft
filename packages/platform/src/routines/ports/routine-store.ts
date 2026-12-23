@@ -124,13 +124,14 @@ export type RoutineRunRead = RoutineRunRecord & {
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
-   * the channel; all 0 on a `task` one's.
+   * the channel and those Slack did not take; all 0 on a `task` one's.
    */
   proposals: Record<
     | TaskProposalState
     | "unposted"
     | "unposted_channel_shared"
-    | "unposted_sharing_unconfirmed",
+    | "unposted_sharing_unconfirmed"
+    | "unposted_refused",
     number
   >;
 };

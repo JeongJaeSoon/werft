@@ -25,6 +25,7 @@ export function countsTowardStop(reason: RoutineSkipReason): boolean {
     case "place_unreachable":
     case "thread_work_stopped":
     case "budget_refused":
+    case "channel_shared":
     case "source_unreadable":
     case "awaited_input":
       return true;
