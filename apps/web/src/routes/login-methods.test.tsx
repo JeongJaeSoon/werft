@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { ListMyLoginMethodsResponse } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { loginMethodsKo as text } from "../i18n/login-methods.ts";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, within, waitFor } = await appHarness();
@@ -10,7 +10,7 @@ const { renderAt, screen, within, waitFor } = await appHarness();
 type Body = ListMyLoginMethodsResponse;
 type Method = Body["methods"][number];
 
-const PAGE = "/settings/login-methods";
+const PAGE = "/account";
 const LIST = "GET /v1/auth/me/login-methods";
 const CALLBACK = "POST /v1/auth/oidc/callback";
 const GOOGLE = { id: crypto.randomUUID(), display_name: "Google" };
@@ -43,6 +43,7 @@ const listing = (over: Partial<Body> = {}): Body => ({
   ...over,
 });
 const routes = (body: Body = listing()) => ({
+  ...EMPTY_ACCOUNT,
   "GET /v1/auth/me": () => json(200, me()),
   [LIST]: () => json(200, body),
 });

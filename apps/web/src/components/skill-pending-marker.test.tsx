@@ -79,7 +79,7 @@ describe("스킬 업데이트 표시", () => {
   });
 
   test("설정 쪽 스킬 라이브러리 줄은 두 수를 더한 배지 하나다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(2),
       ...repositories(1, 2),
@@ -93,7 +93,7 @@ describe("스킬 업데이트 표시", () => {
   });
 
   test("승인 대기가 없으면 알림 수만 센다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(0),
       ...repositories(0, 1),
@@ -105,7 +105,7 @@ describe("스킬 업데이트 표시", () => {
   });
 
   test("알림이 없으면 승인 대기만 센다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(2),
       ...repositories(0),
@@ -124,7 +124,7 @@ describe("스킬 업데이트 표시", () => {
     for (const fold of [false, true]) {
       test(`${pending + (updates[0] ?? 0)}개의 배지: ${fold ? `접힌 사이드바 "${folded}"` : `펼친 사이드바 "${open}"`}, 이름과 툴팁은 정확한 수`, async () => {
         if (fold) localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
-        renderAt("/settings/workspace/achievement-rules", {
+        renderAt("/settings/workspace", {
           ...admin,
           ...skills(pending),
           ...repositories(...updates),
@@ -143,7 +143,7 @@ describe("스킬 업데이트 표시", () => {
   }
 
   test("기다리는 것이 없으면 배지가 없다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(0),
       ...repositories(0),

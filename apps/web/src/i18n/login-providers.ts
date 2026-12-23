@@ -1,5 +1,5 @@
 /**
- * Settings > Workspace > Login: the sign-in providers the admin sets up, and
+ * Settings > Organization > Login: the sign-in providers the admin sets up, and
  * what a test sign-in says when the provider sends the browser back.
  */
 export const loginProvidersKo = {
@@ -236,9 +236,9 @@ export const loginProvidersKo = {
   "loginProviders.access.reason.lapsed":
     "비상 관리자가 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
   "loginProviders.access.reason.locksOut":
-    "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 개인 설정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.",
+    "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 내 계정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.",
   "loginProviders.access.error.locksOut":
-    "이대로는 내가 다시 들어올 수 없습니다. 먼저 개인 설정 > 로그인 수단에서 켜진 공급자를 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.",
+    "이대로는 내가 다시 들어올 수 없습니다. 먼저 내 계정 > 로그인 수단에서 켜진 공급자를 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.",
   "loginProviders.access.done.closed":
     "비밀번호 로그인을 닫았습니다. 세션 {count}개를 끊었습니다.",
   "loginProviders.access.done.opened": "비밀번호 로그인을 열었습니다.",
@@ -264,7 +264,7 @@ export const loginProvidersKo = {
   "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
   "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
   "credentialLifetimes.kind.org_admin_key_max_days":
-    "조직 관리 키(아직 발급 안 됨)",
+    "조직 API 키(아직 발급 안 됨)",
   "credentialLifetimes.days": "{days}일",
   "credentialLifetimes.noMaximum": "제한 없음",
   "credentialLifetimes.noMaximumWarning.session":
@@ -280,7 +280,7 @@ export const loginProvidersKo = {
   "credentialLifetimes.field.days": "최대 수명(일)",
   "credentialLifetimes.field.daysHint": "{min}일에서 {max}일까지입니다.",
   "credentialLifetimes.field.alwaysEnds":
-    "조직 관리 키는 제한 없음을 고를 수 없습니다.",
+    "조직 API 키는 제한 없음을 고를 수 없습니다.",
   "credentialLifetimes.saved": "{kind} 최대 수명을 저장했습니다.",
   "credentialLifetimes.apply.title": "이미 있는 키에도 적용",
   "credentialLifetimes.apply.description":
@@ -538,9 +538,9 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.lapsed":
     "The emergency admin can no longer log in with a password. Name another admin.",
   "loginProviders.access.reason.locksOut":
-    "You can't close it yet. No provider that is on is connected to your account, so you would not be able to get back in. Connect one in Personal settings > Sign-in methods. When the email the provider verified is your account's email, logging in with it once connects it too.",
+    "You can't close it yet. No provider that is on is connected to your account, so you would not be able to get back in. Connect one in My account > Sign-in methods. When the email the provider verified is your account's email, logging in with it once connects it too.",
   "loginProviders.access.error.locksOut":
-    "You would not be able to get back in. First connect a provider that is on in Personal settings > Sign-in methods. When the email the provider verified is your account's email, signing in with it once connects it too.",
+    "You would not be able to get back in. First connect a provider that is on in My account > Sign-in methods. When the email the provider verified is your account's email, signing in with it once connects it too.",
   "loginProviders.access.done.closed":
     "Password login is closed. {count} sessions ended.",
   "loginProviders.access.done.opened": "Password login is open.",
@@ -566,7 +566,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
   "credentialLifetimes.kind.agent_key_max_days": "Agent key",
   "credentialLifetimes.kind.org_admin_key_max_days":
-    "Organization admin key (not issued yet)",
+    "Organization API key (not issued yet)",
   "credentialLifetimes.days": "{days} days",
   "credentialLifetimes.noMaximum": "No maximum",
   "credentialLifetimes.noMaximumWarning.session":
@@ -582,7 +582,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.field.days": "Maximum lifetime (days)",
   "credentialLifetimes.field.daysHint": "From {min} to {max} days.",
   "credentialLifetimes.field.alwaysEnds":
-    "The organization admin key cannot have no maximum.",
+    "The organization API key cannot have no maximum.",
   "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
   "credentialLifetimes.apply.title": "Apply to existing keys",
   "credentialLifetimes.apply.description":
@@ -845,9 +845,9 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.lapsed":
     "緊急管理者はパスワードでログインできなくなっています。別の管理者を指定してください。",
   "loginProviders.access.reason.locksOut":
-    "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。個人設定 > ログイン方法で連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら、そのプロバイダーで一度ログインしても連携されます。",
+    "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。アカウント > ログイン方法で連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら、そのプロバイダーで一度ログインしても連携されます。",
   "loginProviders.access.error.locksOut":
-    "このままでは自分が入れなくなります。先に個人設定 > ログイン方法で、オンのプロバイダーを連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら、そのプロバイダーで一度ログインしても連携されます。",
+    "このままでは自分が入れなくなります。先にアカウント > ログイン方法で、オンのプロバイダーを連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら、そのプロバイダーで一度ログインしても連携されます。",
   "loginProviders.access.done.closed":
     "パスワードログインを閉じました。セッションを {count} 件終了しました。",
   "loginProviders.access.done.opened": "パスワードログインを開きました。",
@@ -872,7 +872,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.web_session_max_days": "ログインセッション",
   "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
   "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
-  "credentialLifetimes.kind.org_admin_key_max_days": "組織管理キー（未発行）",
+  "credentialLifetimes.kind.org_admin_key_max_days": "組織 API キー（未発行）",
   "credentialLifetimes.days": "{days} 日",
   "credentialLifetimes.noMaximum": "最大有効期間なし",
   "credentialLifetimes.noMaximumWarning.session":
@@ -888,7 +888,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.field.days": "最大有効期間（日）",
   "credentialLifetimes.field.daysHint": "{min} 日から {max} 日までです。",
   "credentialLifetimes.field.alwaysEnds":
-    "組織管理キーは最大有効期間なしを選べません。",
+    "組織 API キーは最大有効期間なしを選べません。",
   "credentialLifetimes.saved": "{kind}の最大有効期間を保存しました。",
   "credentialLifetimes.apply.title": "既存のキーにも適用",
   "credentialLifetimes.apply.description":

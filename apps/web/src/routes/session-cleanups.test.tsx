@@ -17,9 +17,9 @@ import {
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/workspace/session-cleanups";
+const PAGE = "/sessions/cleanups";
 const LIST = "GET /v1/admin/session-cleanups";
 const DAY = 86_400_000;
 
@@ -121,6 +121,41 @@ const list = () =>
 const tabs = () => screen.findByRole("navigation", { name: "정리 목록" });
 
 describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
+  test("이 화면의 탭은 줄의 맨 끝이라, 열 때와 수가 도착했을 때 보이는 데까지 스크롤한다", async () => {
+    const scrolled: (string | null)[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.textContent);
+    };
+    const counts = Promise.withResolvers<Response>();
+    try {
+      renderAt(PAGE, {
+        ...server({}),
+        "GET /v1/sessions/counts": () => counts.promise,
+      });
+      await screen.findByRole("tab", { name: "삭제 예정·삭제됨" });
+      expect(scrolled).toEqual(["삭제 예정·삭제됨"]);
+      counts.resolve(
+        json(200, {
+          counts: {
+            queued: 0,
+            running: 12,
+            needs_input: 0,
+            idle: 0,
+            failed: 0,
+            stopped: 0,
+            cut_off: 0,
+          },
+          total: 12,
+        }),
+      );
+      await screen.findByRole("tab", { name: /전체.*12/ });
+      expect(scrolled).toEqual(["삭제 예정·삭제됨", "삭제 예정·삭제됨"]);
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   test("지울 날과 Slack 알림 결과를 보이고, 실패와 스레드 없음은 이 목록으로만 알렸다고 적는다", async () => {
     const long = "아주 긴 제목 ".repeat(30).trim();
     renderAt(
@@ -401,21 +436,31 @@ describe("설정 › 안 쓰는 세션 정리 › 미룬 세션", () => {
   });
 });
 
-describe("설정 › 안 쓰는 세션 정리의 권한", () => {
-  test("목록 권한이 없으면 메뉴에 없고, 주소로 열어도 없는 화면이며 목록을 부르지 않는다", async () => {
+describe("세션 관리 › 삭제 예정·삭제됨의 권한", () => {
+  test("목록 권한이 없으면 주소로 열어도 없는 화면이며 목록을 부르지 않는다", async () => {
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByText("찾을 수 없는 화면입니다");
-    expect(screen.queryByRole("link", { name: "오래된 세션 정리" })).toBe(null);
     expect(
       api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
     ).toBe(false);
   });
 
-  test("관리자에게는 워크스페이스 메뉴에 항목이 있다", async () => {
-    renderAt("/settings/workspace", server({}));
-    await screen.findByRole("link", { name: "오래된 세션 정리" });
+  test("세션 관리의 마지막 탭은 어드민에게만 있고, 누르면 이 화면이 열린다", async () => {
+    const user = await setupUser();
+    const { history } = renderAt("/sessions", server({}));
+    await user.click(
+      await screen.findByRole("tab", { name: "삭제 예정·삭제됨" }),
+    );
+    await waitFor(() => expect(history.location.pathname).toBe(PAGE));
+    cleanup();
+
+    renderAt("/sessions", { "GET /v1/auth/me": () => json(200, memberMe()) });
+    await screen.findAllByRole("tab");
+    expect(
+      screen.queryByRole("tab", { name: "삭제 예정·삭제됨" }) === null,
+    ).toBe(true);
   });
 });
 

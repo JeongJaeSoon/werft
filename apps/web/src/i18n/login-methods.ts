@@ -1,12 +1,10 @@
 /**
- * Settings > Sign-in methods: the ways the signed-in person signs in, and
+ * My account > Sign-in methods: the ways the signed-in person signs in, and
  * what the provider callback says when a provider account is already
  * someone's.
  */
 export const loginMethodsKo = {
   "loginMethods.title": "로그인 수단",
-  "loginMethods.description":
-    "이 계정으로 들어올 때 쓰는 방법입니다. 회사 로그인의 주소가 Werft 주소와 다르면 저절로 연결되지 않으니 여기서 직접 연결합니다.",
   "loginMethods.section": "내 로그인 수단",
   "loginMethods.sectionHint":
     "내 Werft 계정 주소는 {email}입니다. 회사 로그인의 주소가 이와 다르면 [연결]로 연결해야 그 로그인으로 들어올 수 있습니다.",
@@ -64,8 +62,6 @@ export const loginMethodsKo = {
 
 export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.title": "Sign-in methods",
-  "loginMethods.description":
-    "The ways you sign in to this account. A company login that uses a different address from Werft is not connected on its own, so connect it here.",
   "loginMethods.section": "My sign-in methods",
   "loginMethods.sectionHint":
     "Your Werft account address is {email}. If your company login uses a different address, choose Connect to sign in with it.",
@@ -122,8 +118,6 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
 
 export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.title": "ログイン方法",
-  "loginMethods.description":
-    "このアカウントにログインする方法です。会社ログインのアドレスが Werft のアドレスと違う場合は自動では連携されないので、ここで連携します。",
   "loginMethods.section": "自分のログイン方法",
   "loginMethods.sectionHint":
     "あなたの Werft アカウントのアドレスは {email} です。会社ログインのアドレスが違う場合は [連携] で連携すると、そのログインで入れます。",

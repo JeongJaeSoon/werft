@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { AgentListItem, SessionSummary } from "@werft-ai/contracts";
+import type {
+  AgentListItem,
+  AuthMeResponse,
+  SessionSummary,
+} from "@werft-ai/contracts";
 import {
   ConfirmDialog,
   Dialog,
@@ -687,9 +691,7 @@ describe("menu search: a server that answers as the real one", () => {
     expect(activeLabel()).toBe("성과 규칙");
     await user.keyboard("{Enter}");
     await waitFor(() =>
-      expect(history.location.pathname).toBe(
-        "/settings/workspace/achievement-rules",
-      ),
+      expect(history.location.pathname).toBe("/achievements/rules"),
     );
   });
 });
@@ -745,9 +747,129 @@ describe("menu search", () => {
       "내 세션",
       "팀",
     ]);
-    await user.type(input() as HTMLInputElement, "워크스페이스");
-    expect(found()).toEqual([["성과 규칙", "워크스페이스"]]);
+    for (const [word, rows] of [
+      // No settings screen: only my account, by its name from before.
+      ["설정", [["내 계정", null]]],
+      [
+        "성과",
+        [
+          ["성과", null],
+          ["성과 규칙", "성과"],
+        ],
+      ],
+      [
+        "계정",
+        [
+          ["내 계정", null],
+          ["언어·테마", "내 계정"],
+          ["연동 계정", "내 계정"],
+          ["로그인 수단", "내 계정"],
+          ["로그인한 기기", "내 계정"],
+          ["개인 API 키", "내 계정"],
+        ],
+      ],
+    ] as const) {
+      await user.clear(input() as HTMLInputElement);
+      await user.type(input() as HTMLInputElement, word);
+      expect(found()).toEqual(rows as unknown as ReturnType<typeof found>);
+    }
   });
+
+  test("a word finds every settings screen of an owner, under its group's name", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const user = await openByRow();
+    for (const [word, rows] of [
+      ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
+      ["연결·도구", ["앱 연동", "MCP 서버", "스킬 라이브러리"]],
+      ["시스템 설정", ["AI 모델", "세션 규칙", "외부 사이트 접속"]],
+    ] as const) {
+      await user.clear(input() as HTMLInputElement);
+      await user.type(input() as HTMLInputElement, word);
+      expect(found()).toEqual(rows.map((row) => [row, word]));
+    }
+    for (const [name, under] of [
+      ["관리자 지정 필요", "에이전트 관리"],
+      ["설치된 프로그램", "세션 규칙"],
+    ] as const) {
+      await user.clear(input() as HTMLInputElement);
+      await user.type(input() as HTMLInputElement, name);
+      expect(found()).toEqual([[name, under]]);
+    }
+  });
+
+  test("a section of my account opens at that section", async () => {
+    const { history } = renderAt("/", signedIn);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "개인 API 키");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(history.location.href).toBe("/account#api-keys"),
+    );
+  });
+
+  // The names each renamed screen had before still find it, in every language.
+  test.each([
+    [
+      "ko",
+      [
+        ["조직 관리 키", "조직 API 키"],
+        ["모델 프로바이더", "AI 모델"],
+        ["실행 설정", "세션 규칙"],
+        ["패키지", "설치된 프로그램"],
+        ["외부 접속 주소", "외부 사이트 접속"],
+        ["개인 설정", "내 계정"],
+        ["로그인 세션", "로그인한 기기"],
+        ["오래된 세션 정리", "삭제 예정·삭제됨"],
+      ],
+    ],
+    [
+      "en",
+      [
+        ["Organization admin keys", "Organization API keys"],
+        ["Model providers", "AI models"],
+        ["Execution settings", "Session rules"],
+        ["Packages", "Installed software"],
+        ["External addresses", "Website access"],
+        ["Personal settings", "My account"],
+        ["Sign-in sessions", "Signed-in devices"],
+        ["Inactive session cleanup", "Expiring & deleted"],
+      ],
+    ],
+    [
+      "ja",
+      [
+        ["組織管理キー", "組織 API キー"],
+        ["モデルプロバイダー", "AI モデル"],
+        ["実行の設定", "セッションルール"],
+        ["パッケージ", "インストール済みソフト"],
+        ["外部接続先", "外部サイトへのアクセス"],
+        ["個人設定", "アカウント"],
+        ["ログインセッション", "ログイン中の端末"],
+        ["古いセッションの整理", "削除予定・削除済み"],
+      ],
+    ],
+  ] as const)(
+    "in %s the names from before find the screens",
+    async (locale, names) => {
+      const self = me();
+      const admin: AuthMeResponse = {
+        ...self,
+        permissions: [...self.permissions, "session.admin_list"],
+      };
+      renderAt("/", { "GET /v1/auth/me": () => json(200, admin) }, locale);
+      const user = await setupUser();
+      await screen.findAllByRole("navigation");
+      await user.keyboard("{Meta>}k{/Meta}");
+      await waitFor(() => expect(input() === null).toBe(false));
+      for (const [before, now] of names) {
+        await user.clear(input() as HTMLInputElement);
+        await user.type(input() as HTMLInputElement, before);
+        expect(found().map(([label]) => label)).toContain(now);
+      }
+    },
+  );
 
   test("typing narrows the rows, by a settings group's name as well", async () => {
     renderAt("/", signedIn);
@@ -756,11 +878,8 @@ describe("menu search", () => {
     await user.type(input() as HTMLInputElement, "연결·도구");
     expect(found().map(([label]) => label)).toEqual([
       "앱 연동",
-      "모델 프로바이더",
       "MCP 서버",
-      "외부 접속 주소",
       "스킬 라이브러리",
-      "패키지",
     ]);
     await user.clear(input() as HTMLInputElement);
     await user.type(input() as HTMLInputElement, "없는 화면");
@@ -870,9 +989,7 @@ describe("menu search", () => {
     expect(found().map(([label]) => label)).toEqual(["성과", "성과 규칙"]);
     await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() =>
-      expect(history.location.pathname).toBe(
-        "/settings/workspace/achievement-rules",
-      ),
+      expect(history.location.pathname).toBe("/achievements/rules"),
     );
     expect(input()).toBeNull();
     const title = await screen.findByRole("heading", { level: 1 });

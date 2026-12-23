@@ -8,7 +8,7 @@ import {
   taskInterpretationSchema,
   taskRequestSchema,
 } from "@werft-ai/contracts";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
@@ -23,8 +23,8 @@ export type TaskFields = {
 
 /**
  * Records why the task closed, on a session already closing or closed. The
- * first reason stays; returns false when the session is missing, not
- * closing, or has one.
+ * first reason stays, and the time it was recorded with it; returns false
+ * when the session is missing, not closing, or has one.
  */
 export async function recordTaskClosedReason(
   db: Database,
@@ -34,7 +34,7 @@ export async function recordTaskClosedReason(
   const parsed = taskClosedReasonSchema.parse(reason);
   const written = await db
     .update(sessions)
-    .set({ taskClosedReason: parsed })
+    .set({ taskClosedReason: parsed, taskClosedAt: sql`now()` })
     .where(
       and(
         eq(sessions.id, sessionId),

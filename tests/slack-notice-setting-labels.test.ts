@@ -6,8 +6,8 @@ import {
   executionLimitsKo,
 } from "../apps/web/src/i18n/execution-limits.ts";
 
-// A Slack notice that names a setting to raise names it as the Execution
-// settings screen labels it, in each language, quoted as that language quotes.
+// A Slack notice that names a setting to raise names it as the Session rules
+// screen labels it, in each language, quoted as that language quotes.
 const SCREEN: Record<UserLocale, Record<string, string>> = {
   ko: executionLimitsKo,
   en: executionLimitsEn,
@@ -31,7 +31,7 @@ const NAMES_NO_LIMIT = [
   "sessionLimitUnknownPrice",
 ] as const;
 
-// The Slack notice's word for whoever changes Execution settings.
+// The Slack notice's word for whoever changes Session rules.
 const OWNER: Record<UserLocale, string> = {
   ko: "어드민",
   en: "admin",
