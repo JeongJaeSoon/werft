@@ -2,11 +2,9 @@ export {
   agentOf,
   audienceLimited,
   emergencyStopperName,
-  lockAgent,
-  lockAgentToChange,
   managingTeamName,
-  releaseSuperseded,
-} from "./agents.ts";
+} from "./agent-row.ts";
+export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";
 export { awaitingBudget } from "./awaiting-budget.ts";
 export {
   type ConversationGate,
