@@ -436,7 +436,7 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       .where(token);
     await db
       .update(workerCredentials)
-      .set({ tokenHash: hashToken(WORKER_TOKEN), ...held })
+      .set({ tokenHash: hashToken(WORKER_TOKEN), expiresAt: held.expiresAt })
       .where(eq(workerCredentials.purpose, "gateway"));
     expect(await answer()).toEqual({ decision: "deny", reason: "stale" });
     expect(await db.select().from(egressRequests)).toHaveLength(1);
