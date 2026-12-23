@@ -205,17 +205,22 @@ const agentSessionStopParts: SessionStopParticipation = {
   },
 };
 
+type OpenSessionsStop = Parameters<typeof stopSessionsWork>[2] & {
+  skip: readonly string[];
+};
+
 /**
  * Each open task session of the agent not in `skip` (stopped already in
  * this transaction) is stopped as a channel's stop stops its own, in id
  * order: its running turn fails as cut off, its queued input is cancelled
  * and its worker is fenced out; one with a restore point is paused for
  * `emergency_stopped`. Answers the sessions it went through with the counts.
+ * With `cause`, each ends for the deletion of the agent instead.
  */
 export async function stopAgentSessions(
   tx: Database,
   place: { workspaceId: string; agentId: string },
-  input: { now: Date; attempt: number; skip: readonly string[] },
+  input: OpenSessionsStop,
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
   return stopOpenSessions(
     tx,
@@ -243,10 +248,10 @@ async function stopOpenSessions(
   tx: Database,
   workspaceId: string,
   among: SQL,
-  input: { now: Date; attempt: number; skip: readonly string[] },
+  { skip: skipped, ...input }: OpenSessionsStop,
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
   const open = stoppableSessions(workspaceId);
-  const skip = new Set(input.skip);
+  const skip = new Set(skipped);
   const ids = rowsOf<{ id: string }>(
     await tx.execute(sql`
       ${open.select}
@@ -255,12 +260,7 @@ async function stopOpenSessions(
   )
     .map((row) => row.id)
     .filter((id) => !skip.has(id));
-  const counts = await stopSessionsWork(
-    tx,
-    ids,
-    { now: input.now, attempt: input.attempt },
-    agentSessionStopParts,
-  );
+  const counts = await stopSessionsWork(tx, ids, input, agentSessionStopParts);
   return { ids, ...counts };
 }
 

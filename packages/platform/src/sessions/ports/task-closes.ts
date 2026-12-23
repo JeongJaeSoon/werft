@@ -10,9 +10,11 @@ export type RequesterCloseReason = Extract<
 /**
  * What closing a task did: `closing` while its worker drains, `closed`
  * at once; `refused` when the session may not close now (it needs a
- * recovery decision, has no checkpoint to end on, or runs on a legacy pod).
+ * recovery decision, has no checkpoint to end on, or runs on a legacy pod);
+ * `not_permitted` when the caller may not control it.
  */
 export type TaskCloseOutcome =
+  | "not_permitted"
   | "closing"
   | "closed"
   | "already_closed"

@@ -1,8 +1,4 @@
-import type {
-  PaginationQuery,
-  SessionScope,
-  WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { PaginationQuery, SessionScope } from "@werft-ai/contracts";
 import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 
@@ -50,12 +46,6 @@ export type IssueKeyInput = {
    */
   expiresAt: Date | null;
   receiptId: string;
-  /**
-   * The roles that may issue this key, re-read under the issuer's
-   * membership lock along with the scope ceiling of the role they hold
-   * then; a key bound to an agent may also come from its admins.
-   */
-  issuerRoles: readonly WorkspaceRole[];
 };
 
 export type IssueKeyResult =
@@ -82,12 +72,11 @@ export const keyRevokeRefusal = refusals<RevokeKeyResult["outcome"]>({
 
 /**
  * Which keys a list shows: the caller's own personal keys, plus every
- * agent key while their current role is one of `allAgentKeysFor`, or else
- * the keys of the agents they administer.
+ * agent key while their current role manages keys, or else the keys of the
+ * agents they administer.
  */
 export type KeyListFilter = {
   personalOf: string;
-  allAgentKeysFor: readonly WorkspaceRole[];
 };
 
 export interface WorkspaceKeyStore {
@@ -119,11 +108,6 @@ export interface WorkspaceKeyStore {
     workspaceId: string;
     keyId: string;
     receiptId: string;
-    /**
-     * The roles that may revoke this key, re-read as on issue; a key bound
-     * to an agent may also go by its admins.
-     */
-    revokerRoles: readonly WorkspaceRole[];
     /**
      * An admin revoking a member's personal key: any other key is not found,
      * and the receipt keeps the reason.

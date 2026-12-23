@@ -16,6 +16,8 @@ export type StopQueuedInput = {
 
 export type StopQueuedResult =
   | { outcome: "not_found" }
+  /** The caller may not control the session any more, judged under the locks. */
+  | { outcome: "actor_inactive" }
   | { outcome: "closed" }
   /**
    * A restart only: the session waits on a recovery decision, or is stopped

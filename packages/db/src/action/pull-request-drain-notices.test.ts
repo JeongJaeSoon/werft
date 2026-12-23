@@ -2,9 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ReceiptActor } from "@werft-ai/contracts";
-import type {
-  PullRequestDrainOutcome,
-  PullRequestDrainStore,
+import {
+  AGENT_DELETED_REFUSAL,
+  type PullRequestDrainOutcome,
+  type PullRequestDrainStore,
+  type PushOutcome,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
@@ -112,7 +114,11 @@ async function threadedSession(): Promise<string> {
 }
 
 /** A pushed request of the actions flow, its pull request stage due. */
-async function pushed(sessionId: string, gitCommit: string): Promise<string> {
+async function pushed(
+  sessionId: string,
+  gitCommit: string,
+  outcome?: PushOutcome,
+): Promise<string> {
   const pushes = createPostgresPushRequests(db);
   const created = await pushes.create({
     ownerId: OWNER,
@@ -136,14 +142,38 @@ async function pushed(sessionId: string, gitCommit: string): Promise<string> {
     .where(eq(pushRequests.id, id));
   const job = await pushes.claimNextApproved(60_000);
   if (job?.id !== id) throw new Error("claimed another request");
-  await pushes.finish(job, {
-    state: "pushed",
-    remoteUrl: "https://github.com/acme/app.git",
-    remoteRef: `refs/heads/agent/${sessionId}`,
-    previousCommit: null,
-  });
+  await pushes.finish(
+    job,
+    outcome ?? {
+      state: "pushed",
+      remoteUrl: "https://github.com/acme/app.git",
+      remoteRef: `refs/heads/agent/${sessionId}`,
+      previousCommit: null,
+    },
+  );
   return id;
 }
+
+test("an approved push refused for the agent's deletion keeps that as its error and its pull request's", async () => {
+  const id = await pushed(await threadedSession(), commit(), {
+    state: "failed",
+    refusal: "github_refused",
+    reasonCode: "agent_deleted",
+  });
+  const [row] = await db
+    .select({
+      pushError: pushRequests.pushError,
+      prState: pushRequests.prState,
+      prError: pushRequests.prError,
+    })
+    .from(pushRequests)
+    .where(eq(pushRequests.id, id));
+  expect(row).toMatchObject({
+    pushError: { message: AGENT_DELETED_REFUSAL },
+    prState: "cancelled",
+    prError: "agent_deleted",
+  });
+});
 
 const opened = (
   sessionId: string,

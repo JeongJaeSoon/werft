@@ -35,6 +35,9 @@ describe("에이전트 삭제", () => {
 
     const dialog = await within(document.body).findByRole("dialog");
     expect(dialog.textContent).toContain("결제 담당");
+    expect(dialog.textContent).toContain(
+      "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다.",
+    );
     await user.click(
       within(dialog).getByRole("button", { name: "에이전트 삭제" }),
     );

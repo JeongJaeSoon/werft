@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
 import {
   AGENT_ID,
@@ -306,6 +307,24 @@ describe("agentRefusal", () => {
     expect(refusal("ja", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
       "カードでは MCP ツールをブロックできません。設定 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
     );
+  });
+
+  test("어드민이 막은 일은 모자란 역할이 아니라 그 제한을 세 언어로 말한다", () => {
+    const restricted = { reason_code: "restricted_by_admin" };
+    for (const [locale, said] of [
+      ["ko", "어드민이 이 일을 할 권한을 제한했습니다"],
+      ["en", "A workspace admin restricted"],
+      ["ja", "管理者がこの操作の権限を制限しています"],
+    ] as const) {
+      expect(refusal(locale, "FORBIDDEN", "", restricted)).toContain(said);
+      expect(refusal(locale, "FORBIDDEN", "", { reason_code: "role" })).toBe(
+        permissionReason(
+          (key, vars) => translate(locale, key, vars),
+          "agent.manage",
+          "owner",
+        ),
+      );
+    }
   });
 
   test("형식 오류 code나 code 없는 400은 MCP 안내가 아니라 일반 문구를 보인다", () => {
@@ -986,24 +1005,42 @@ describe("에이전트 목록", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/agents/new"));
   });
 
-  test("agent.create가 없으면 새 에이전트 버튼을 끈 채 말로 된 이유를 적는다", async () => {
-    const none = { ...memberMe(), permissions: [] };
-    const { history } = renderAt("/agents", {
-      "GET /v1/auth/me": () => json(200, none),
-      "GET /v1/agents": () =>
-        apiError(403, "FORBIDDEN", "This principal does not hold agent.manage"),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-    });
-    const user = await setupUser();
-    const button = await screen.findByRole("button", { name: "새 에이전트" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    await user.click(button);
-    expect(history.location.pathname).toBe("/agents");
-    expect(
-      document.getElementById(button.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.");
-  });
+  test.each([
+    [
+      "역할에",
+      {},
+      "에이전트 만들기 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
+    ],
+    [
+      "어드민이 막아",
+      { restricted: ["agent.create" as const] },
+      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+    ],
+  ])(
+    "%s agent.create가 없으면 새 에이전트 버튼을 끈 채 말로 된 이유를 적는다",
+    async (_why, denied, reason) => {
+      const none = { ...memberMe(), permissions: [], ...denied };
+      const { history } = renderAt("/agents", {
+        "GET /v1/auth/me": () => json(200, none),
+        "GET /v1/agents": () =>
+          apiError(
+            403,
+            "FORBIDDEN",
+            "This principal does not hold agent.manage",
+          ),
+        "GET /v1/administered-agents": () => json(200, { items: [] }),
+      });
+      const user = await setupUser();
+      const button = await screen.findByRole("button", { name: "새 에이전트" });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.click(button);
+      expect(history.location.pathname).toBe("/agents");
+      expect(
+        document.getElementById(button.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ).toBe(reason);
+    },
+  );
 
   test("영어 화면도 권한 식별자와 서버 문구 없이 안내한다", async () => {
     renderAt(

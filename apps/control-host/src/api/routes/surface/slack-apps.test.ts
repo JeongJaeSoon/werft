@@ -225,7 +225,6 @@ async function pasteConfigToken() {
   }).register(WORKSPACE, slack.issueRefresh(), {
     principal: { actor: { userId: crypto.randomUUID() } } as never,
     receiptId: crypto.randomUUID(),
-    roles: [],
   });
 }
 

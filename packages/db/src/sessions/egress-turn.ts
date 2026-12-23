@@ -1,4 +1,7 @@
-import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
+import {
+  TURN_AGENT_DELETED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import type { EgressPurpose } from "@werft-ai/platform";
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import { controlIntents, turns } from "../schema.ts";
@@ -82,7 +85,10 @@ export function egressTurnStopped(
     case "cancelled":
       return true;
     case "failed":
-      return turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON;
+      return (
+        turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON ||
+        turn.terminalReason === TURN_AGENT_DELETED_REASON
+      );
     case "queued":
     case "running":
     case "needs_input":

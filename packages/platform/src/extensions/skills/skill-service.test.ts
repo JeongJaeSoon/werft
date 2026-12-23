@@ -565,7 +565,6 @@ describe("the skill service", () => {
       agentId: AGENT,
       kind: "attach",
       mode: "required",
-      managerRoles: ["admin"],
     });
     expect(
       await service.deleteAgentAttachment(web, AGENT, "research"),
