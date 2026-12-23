@@ -66,6 +66,7 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
@@ -790,9 +791,12 @@ function TeamMembers({
                         </>
                       }
                     >
-                      <Text as="span" weight="medium">
-                        {name}
-                      </Text>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <MemberPhoto name={name} photo={member.photo_url} />
+                        <Text as="span" weight="medium">
+                          {name}
+                        </Text>
+                      </span>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {member.email}

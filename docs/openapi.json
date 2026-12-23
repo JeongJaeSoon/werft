@@ -1766,6 +1766,17 @@
           }
         }
       },
+      "MemberPhotoQuery": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "description": "The photo's version, as `photo_url` carries it. It only keeps a browser from showing an older photo; the answer is always the current one.",
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
       "ListTakeoversQuery": {
         "type": "object",
         "properties": {
@@ -15855,6 +15866,38 @@
                       "default": false,
                       "description": "True when `audit_slack_text_hidden` emptied `message`.",
                       "type": "boolean"
+                    },
+                    "answer": {
+                      "default": null,
+                      "description": "The text the agent wrote in the turn, without what its subagents wrote. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "tools": {
+                      "default": [],
+                      "description": "The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "count": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -15877,7 +15920,9 @@
                     "ended_at",
                     "context",
                     "timing",
-                    "message_hidden"
+                    "message_hidden",
+                    "answer",
+                    "tools"
                   ],
                   "additionalProperties": false
                 }
@@ -17200,6 +17245,10 @@
                 "primary_owner": {
                   "description": "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
                   "type": "boolean"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                  "type": "string"
                 },
                 "actions": {
                   "type": "object",
@@ -22435,6 +22484,7 @@
               "delete_login_provider",
               "link_login_method",
               "unlink_login_method",
+              "rename_self",
               "set_password_login",
               "set_emergency_admin",
               "set_credential_lifetimes",
@@ -24884,6 +24934,9 @@
                 },
                 "usable": {
                   "type": "boolean"
+                },
+                "photo_source": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -27011,6 +27064,120 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "deliveries": {
+                  "description": "What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server.",
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "ok",
+                        "failing"
+                      ],
+                      "description": "`none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it."
+                    },
+                    "last": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "received_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "event": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "repository": {
+                              "description": "`owner/name`; null for an event of no one repository.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "failure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "rate_limited",
+                                    "body_unreadable",
+                                    "processing_failed"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "received_at",
+                            "event",
+                            "repository",
+                            "failure"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The last delivery whose signature matched, kept for 7 days; null when there is none."
+                    },
+                    "failed_24h": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Deliveries of the last 24 hours that failed after their signature matched."
+                    },
+                    "mismatched": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "last_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "count_24h": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "at_least": {
+                              "type": "boolean",
+                              "description": "The count stopped at the server's limit for an hour: there were at least this many."
+                            }
+                          },
+                          "required": [
+                            "last_at",
+                            "count_24h",
+                            "at_least"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days."
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "last",
+                    "failed_24h",
+                    "mismatched"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -27061,6 +27228,120 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "deliveries": {
+                  "description": "What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server.",
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "ok",
+                        "failing"
+                      ],
+                      "description": "`none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it."
+                    },
+                    "last": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "received_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "event": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "repository": {
+                              "description": "`owner/name`; null for an event of no one repository.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "failure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "rate_limited",
+                                    "body_unreadable",
+                                    "processing_failed"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "received_at",
+                            "event",
+                            "repository",
+                            "failure"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The last delivery whose signature matched, kept for 7 days; null when there is none."
+                    },
+                    "failed_24h": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Deliveries of the last 24 hours that failed after their signature matched."
+                    },
+                    "mismatched": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "last_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "count_24h": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "at_least": {
+                              "type": "boolean",
+                              "description": "The count stopped at the server's limit for an hour: there were at least this many."
+                            }
+                          },
+                          "required": [
+                            "last_at",
+                            "count_24h",
+                            "at_least"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days."
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "last",
+                    "failed_24h",
+                    "mismatched"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -32533,6 +32814,41 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
+                "agents": {
+                  "description": "The agents `agent_count` counts, by name. Absent from an older server.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "last_used_at": {
+                  "description": "When the last session that attached the repository was created; null when none has. Absent from an older server.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "pins": {
                   "type": "object",
                   "properties": {
@@ -35164,6 +35480,10 @@
                     "minLength": 1,
                     "maxLength": 64
                   },
+                  "photo_url": {
+                    "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                    "type": "string"
+                  },
                   "locale": {
                     "anyOf": [
                       {
@@ -35644,11 +35964,13 @@
               "ja",
               "en"
             ]
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
           }
         },
-        "required": [
-          "locale"
-        ],
         "additionalProperties": false
       },
       "MarkViewSeenRequest": {
@@ -46149,6 +46471,10 @@
                     "null"
                   ]
                 },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                  "type": "string"
+                },
                 "role": {
                   "type": "string",
                   "enum": [
@@ -46283,6 +46609,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+                  "type": "string"
                 },
                 "role": {
                   "type": "string",
@@ -48792,7 +49122,439 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/WorkspaceMcpServer"
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "auth_kind": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "oauth",
+                        "bearer",
+                        "none"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ]
+                },
+                "accepted_auth_kinds": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "oauth",
+                          "bearer",
+                          "none"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  }
+                },
+                "connection_layers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "workspace",
+                      "agent",
+                      "user"
+                    ]
+                  }
+                },
+                "redirect_uri": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "oauth": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "issuer": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "client_registration": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "dcr",
+                                "manual"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "client_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "has_client_secret": {
+                          "type": "boolean"
+                        },
+                        "dcr_supported": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "issuer",
+                        "scope",
+                        "client_registration",
+                        "client_id",
+                        "has_client_secret",
+                        "dcr_supported"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bearer": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "last4": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "last4"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "active",
+                        "needs_reauth"
+                      ]
+                    },
+                    "reauth_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "invalid_grant",
+                            "invalid_client",
+                            "scope_widened",
+                            "expired"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "connected_by": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "user_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "display_name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            }
+                          },
+                          "required": [
+                            "user_id",
+                            "display_name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "connected_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "granted_scope": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "access_expires_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reauth_reason",
+                    "connected_by",
+                    "connected_at",
+                    "granted_scope",
+                    "access_expires_at"
+                  ],
+                  "additionalProperties": false
+                },
+                "tool_default": {
+                  "type": "string",
+                  "enum": [
+                    "allow_all",
+                    "read_only"
+                  ]
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "description": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1024
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "read_only": {
+                        "type": "boolean"
+                      },
+                      "choice": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "block"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "allowed": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "description",
+                      "read_only",
+                      "choice",
+                      "allowed"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "tools_skipped": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tools_read_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "session_left_out": {
+                  "type": "string",
+                  "enum": [
+                    "server_too_large",
+                    "tools_unfinished"
+                  ]
+                },
+                "tools_unlistable": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tool": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "hint": {
+                          "type": "string",
+                          "enum": [
+                            "readOnlyHint",
+                            "destructiveHint",
+                            "idempotentHint",
+                            "openWorldHint",
+                            "annotations"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "tool",
+                        "hint",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "default_install": {
+                  "type": "boolean"
+                },
+                "created_by": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "display_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "display_name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "agents": {
+                  "description": "The agents the server is on for that the caller can see, by name. Absent from an older server.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "url",
+                "auth_kind",
+                "redirect_uri",
+                "oauth",
+                "bearer",
+                "connection",
+                "tool_default",
+                "tools",
+                "tools_skipped",
+                "tools_read_at",
+                "default_install",
+                "created_by",
+                "created_at"
+              ],
+              "additionalProperties": false
             }
           }
         },
@@ -50955,6 +51717,28 @@
                 },
                 "default_install": {
                   "type": "boolean"
+                },
+                "agents": {
+                  "description": "The agents the skill is attached to that the caller can see, by name. A `workspace_attachment` that is `required` gives the skill to every agent, and is not repeated here. Absent from an older server.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -65662,6 +66446,10 @@
                     "type": "number",
                     "minimum": 0
                   },
+                  "converted_in_workspace": {
+                    "description": "Whether any agent of the workspace has `converted` this month.",
+                    "type": "boolean"
+                  },
                   "reserved": {
                     "type": "number",
                     "minimum": 0,
@@ -65871,6 +66659,10 @@
                           "description": "What nobody bills for, counted at the model's price.",
                           "type": "number",
                           "minimum": 0
+                        },
+                        "converted_in_workspace": {
+                          "description": "Whether any agent of the workspace has `converted` this month.",
+                          "type": "boolean"
                         },
                         "reserved": {
                           "type": "number",
@@ -73749,8 +74541,8 @@
         "tags": [
           "Workspace settings"
         ],
-        "summary": "Hide or show what people wrote in Slack in audit reads (primary owner only)",
-        "description": "Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Hide or show what people wrote in Slack in Audit view (primary owner only)",
+        "description": "Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -82047,7 +82839,7 @@
                       "default_branch": "main",
                       "private": true,
                       "catalog_id": "app",
-                      "agent_count": 2
+                      "agent_count": 1
                     }
                   ],
                   "unavailable": null,
@@ -82062,7 +82854,14 @@
                       "version": 1,
                       "installed": true,
                       "updated_at": "2026-11-01T09:00:00Z",
-                      "agent_count": 2
+                      "agent_count": 1,
+                      "agents": [
+                        {
+                          "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                          "name": "Release helper"
+                        }
+                      ],
+                      "last_used_at": "2026-12-20T04:12:00Z"
                     }
                   ]
                 },
@@ -92204,7 +93003,18 @@
                     {
                       "app_id": 123456,
                       "name": "werft-agent-1a2b",
-                      "other_workspaces": 0
+                      "other_workspaces": 0,
+                      "deliveries": {
+                        "state": "ok",
+                        "last": {
+                          "received_at": "2026-01-01T00:00:00.000Z",
+                          "event": "push",
+                          "repository": "acme/skills",
+                          "failure": null
+                        },
+                        "failed_24h": 0,
+                        "mismatched": null
+                      }
                     }
                   ]
                 },
@@ -95498,8 +96308,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Save the signed-in user's language",
-        "description": "Saves `locale` (`ko`, `ja` or `en`) on the signed-in user: what `user.locale` in GET /v1/auth/me returns and the language the user's Slack notices are written in. Slack's ephemeral notices follow the reader's language; a thread's replies and notices follow the language of whoever started the session. A user who never saved one reads English.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Change the signed-in user's own name and language",
+        "description": "Changes the fields that are sent, at least one, on the signed-in user and nobody else. `display_name` is the name every member of the workspace sees: 1 to 64 characters once trimmed, of visible text on one line, without control characters or characters that reorder or hide text. A name that changes writes a `rename_self` receipt with the old and the new one, and records written before keep the name they were written with. `locale` (`ko`, `ja` or `en`) is what `user.locale` in GET /v1/auth/me returns and the language the user's Slack notices are written in. Slack's ephemeral notices follow the reader's language; a thread's replies and notices follow the language of whoever started the session. A user who never saved one reads English.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -95524,6 +96334,7 @@
           "content": {
             "application/json": {
               "example": {
+                "display_name": "Ada Lovelace",
                 "locale": "en"
               },
               "schema": {
@@ -95534,7 +96345,7 @@
         },
         "responses": {
           "204": {
-            "description": "The language is saved.",
+            "description": "What was sent is saved.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -95612,7 +96423,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. Also when the caller is not a cookie session (an API key).",
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. Also when the caller is not a cookie session (an API key), or has just lost their membership.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -100001,7 +100812,7 @@
           "Admin"
         ],
         "summary": "Read a session outside its share, with a reason",
-        "description": "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -100462,8 +101273,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "What an audit read of one person can open, metadata only",
-        "description": "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.",
+        "summary": "What Audit view can open for one person, metadata only",
+        "description": "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -116525,6 +117336,255 @@
         }
       }
     },
+    "/v1/members/{user_id}/photo": {
+      "get": {
+        "operationId": "getMemberPhoto",
+        "tags": [
+          "Members"
+        ],
+        "summary": "A member's photo",
+        "description": "Any signed-in person of the same workspace. The photo the member's Google account gave when they last signed in with it, as Werft stored it: a browser is never sent to Google. Read the path from a member's `photo_url`, which changes when the photo does. Only the reader's own browser may keep it, and it asks again before each use (`Cache-Control: private, no-cache` with an `ETag`; 304 when it is unchanged). A member without a photo, an unknown person and a member of another workspace all answer the same 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "description": "The member's user id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "The photo's version, as `photo_url` carries it. It only keeps a browser from showing an older photo; the answer is always the current one.",
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo's bytes.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/jpeg"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/png"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "image/webp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a cookie session (an API key).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/members/{user_id}/api-keys": {
       "get": {
         "operationId": "listMemberApiKeys",
@@ -123294,7 +124354,13 @@
                         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                         "display_name": "Ada"
                       },
-                      "created_at": "2026-11-15T00:59:00.000Z"
+                      "created_at": "2026-11-15T00:59:00.000Z",
+                      "agents": [
+                        {
+                          "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                          "name": "Release helper"
+                        }
+                      ]
                     }
                   ]
                 },
@@ -133116,12 +134182,14 @@
                       "attachable_version_ids": [
                         "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
                       ],
-                      "workspace_attachment": {
-                        "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
-                        "follows": true,
-                        "mode": "required"
-                      },
-                      "default_install": false
+                      "workspace_attachment": null,
+                      "default_install": false,
+                      "agents": [
+                        {
+                          "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                          "name": "Release helper"
+                        }
+                      ]
                     }
                   ]
                 },
@@ -141812,7 +142880,7 @@
           "Admin"
         ],
         "summary": "Read a DM or private channel conversation, with a reason",
-        "description": "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. Text by a guest or another organization is left out as `unavailable`. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. Text by a guest or another organization is left out as `unavailable`. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

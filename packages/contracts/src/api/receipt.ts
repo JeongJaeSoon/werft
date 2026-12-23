@@ -306,6 +306,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // the subject or an address.
   "link_login_method",
   "unlink_login_method",
+  // A person changing their own display name; the name before and after.
+  "rename_self",
   // Who may sign in with a password, and the emergency admin. User ids and
   // counts only.
   "set_password_login",

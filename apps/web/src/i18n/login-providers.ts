@@ -220,7 +220,7 @@ export const loginProvidersKo = {
     "같은 주소의 계정에 자동으로 연결되어 그 계정으로 로그인됩니다.",
   "loginProviders.result.entry.link_required":
     "같은 주소의 계정이 있지만 이 공급자의 다른 계정과 이미 연결되어 있어, 연결하지 않고 로그인되지 않습니다.",
-  "loginProviders.result.entry.joins": "새 멤버로 가입됩니다.",
+  "loginProviders.result.entry.joins": "새 구성원으로 가입됩니다.",
   "loginProviders.result.entry.invite_only":
     "이 주소로 온 초대가 있어야 들어옵니다.",
   "loginProviders.result.entry.domain_not_allowed":

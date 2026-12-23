@@ -9,6 +9,7 @@ import {
   loginRequestSchema,
   loginResponseSchema,
   PASSWORD_MIN_LENGTH,
+  updateAuthMeRequestSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "./auth.ts";
 import {
@@ -18,6 +19,7 @@ import {
   createInviteRequestSchema,
   createInviteResponseSchema,
   DISPLAY_NAME_MAX,
+  displayNameInputSchema,
   displayNameSchema,
   inviteSchema,
   memberViewSchema,
@@ -52,6 +54,68 @@ describe("display names", () => {
     expect(clampDisplayName(`${"a".repeat(DISPLAY_NAME_MAX - 1)} b`)).toBe(
       "a".repeat(DISPLAY_NAME_MAX - 1),
     );
+  });
+
+  test.each([
+    ["a line break", "Ada\nadmin"],
+    ["a line separator", "Ada\u2028admin"],
+    ["a control character", "Ada\u0007"],
+    ["a character that reverses text", "Ada \u202Enimda"],
+    ["a direction mark", "Ada\u200F."],
+    ["a zero-width space", "A\u200Bda"],
+    ["half of a surrogate pair", "Ada\uD83D."],
+    ["nothing visible", "\u3164"],
+    ["joiners alone", "\u200D\u200D"],
+    ["whitespace alone", " \t\n "],
+    ["nothing", ""],
+    ["one more than the limit", "a".repeat(DISPLAY_NAME_MAX + 1)],
+  ])("every way a name comes in refuses %s", (_, name) => {
+    expect(displayNameInputSchema.safeParse(name).success).toBe(false);
+    expect(
+      updateAuthMeRequestSchema.safeParse({ display_name: name }).success,
+    ).toBe(false);
+    // An invite takes a blank name as none given.
+    expect(
+      acceptInviteRequestSchema.safeParse({
+        token: "t".repeat(43),
+        password: PASSWORD,
+        display_name: name,
+      }).success,
+    ).toBe(name.trim() === "");
+    // A provider's claim is not refused: what is left of it passes the rule.
+    const derived = clampDisplayName(name);
+    expect(
+      derived === "" || displayNameInputSchema.safeParse(derived).success,
+    ).toBe(true);
+  });
+
+  test.each([
+    ["surrounding spaces", "  김서연 ", "김서연"],
+    ["an emoji written with joiners", "Ada 👩‍💻", "Ada 👩‍💻"],
+    ["a name of the full length", "가".repeat(64), "가".repeat(64)],
+  ])("a name with %s is taken", (_, name, stored) => {
+    expect(displayNameInputSchema.parse(name)).toBe(stored);
+    expect(clampDisplayName(name)).toBe(stored);
+  });
+
+  test("a derived name keeps its words apart and loses what cannot be seen", () => {
+    expect(clampDisplayName("Ada\r\nLove\u200Blace\u202E")).toBe(
+      "Ada Lovelace",
+    );
+    expect(clampDisplayName("\u3164\u200B")).toBe("");
+  });
+
+  test("the caller's settings name at least one field, and nobody else", () => {
+    expect(updateAuthMeRequestSchema.safeParse({}).success).toBe(false);
+    expect(updateAuthMeRequestSchema.safeParse({ locale: "ko" }).success).toBe(
+      true,
+    );
+    expect(
+      updateAuthMeRequestSchema.safeParse({
+        display_name: "Ada",
+        user_id: USER_ID,
+      }).success,
+    ).toBe(false);
   });
 
   test("a stored name with padding still reads", () => {

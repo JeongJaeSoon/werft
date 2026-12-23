@@ -74,21 +74,52 @@ export const workspaceNameInputSchema = z
   .min(1)
   .max(WORKSPACE_NAME_MAX)
   .refine(isPlainDisplayName, "must be visible text on one line");
-/** A name a client sends: the ends trimmed, whitespace alone refused. */
+/**
+ * A name a client sends: the ends trimmed, then refused unless
+ * `isPlainDisplayName` holds.
+ */
 export const displayNameInputSchema = z
   .string()
   .trim()
   .min(1)
-  .max(DISPLAY_NAME_MAX);
+  .max(DISPLAY_NAME_MAX)
+  .refine(isPlainDisplayName, "must be visible text on one line");
 /**
- * A name derived from a provider's claim or an email address: trimmed and
- * cut to `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when
- * nothing but whitespace was given.
+ * A name derived from a provider's claim or an email address, made to fit
+ * what `displayNameInputSchema` takes: hidden characters dropped, line breaks
+ * and control characters turned into spaces, trimmed, and cut to
+ * `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when nothing
+ * visible is left.
  */
 export function clampDisplayName(name: string): string {
-  const cut = name.trim().slice(0, DISPLAY_NAME_MAX);
-  return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trimEnd();
+  const cut = name
+    .replace(NAME_BREAKS, " ")
+    .replace(NAME_HIDDEN, "")
+    .trim()
+    .slice(0, DISPLAY_NAME_MAX);
+  const whole = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+  return NAME_VISIBLE.test(whole) ? whole.trimEnd() : "";
 }
+
+export const PHOTO_CONTENT_TYPE_VALUES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export type PhotoContentType = (typeof PHOTO_CONTENT_TYPE_VALUES)[number];
+/** Where a person's photo is read, on every row that names one. */
+export const photoUrlSchema = z.string().exactOptional().meta({
+  description:
+    "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+});
+export const memberPhotoQuerySchema = z
+  .object({
+    v: z.string().max(64).optional().meta({
+      description:
+        "The photo's version, as `photo_url` carries it. It only keeps a browser from showing an older photo; the answer is always the current one.",
+    }),
+  })
+  .strict();
 
 /** Emails are compared lower-cased; store what this returns. */
 export function normalizeEmail(email: string): string {
@@ -429,6 +460,7 @@ export const memberRowSchema = memberViewSchema
       description:
         "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
+    photo_url: photoUrlSchema,
     actions: memberActionsSchema,
     administered_agents: z.array(administeredAgentSchema).meta({
       description:

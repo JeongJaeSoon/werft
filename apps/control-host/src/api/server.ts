@@ -51,6 +51,7 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresPendingRequests,
+  createPostgresProfileStore,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -327,6 +328,7 @@ import {
   createGitHubWebhookSettingsAdmin,
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
+import { createGooglePhotoSync } from "./google-photo.ts";
 import {
   carryOperatorPrivateOnStart,
   componentHostNames,
@@ -2131,7 +2133,10 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
   authorization,
   store: loginSettingsStore,
 });
+const profiles = createPostgresProfileStore(db);
 const auth = {
+  profiles,
+  syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
   permissionReader: access.permissionReader,
   authorization,
@@ -2205,13 +2210,7 @@ const app = createApiApp({
       }),
       logger,
     });
-    registerPublicInviteRoutes(router, {
-      invites: inviteStore,
-      identity,
-      loginSettings: loginSettingsStore,
-      passwords,
-      logger,
-    });
+    registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
   },
   registerRoutes: (router) => {
     refuseDeletedAgents(router, (workspaceId, agentId) =>

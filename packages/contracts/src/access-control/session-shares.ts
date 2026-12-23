@@ -157,6 +157,22 @@ export const auditReadResponseSchema = z
         message_hidden: z.boolean().default(false).meta({
           description: "True when `audit_slack_text_hidden` emptied `message`.",
         }),
+        answer: z.string().nullable().default(null).meta({
+          description:
+            "The text the agent wrote in the turn, without what its subagents wrote. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
+        }),
+        tools: z
+          .array(
+            z.strictObject({
+              name: z.string().min(1),
+              count: z.number().int().positive(),
+            }),
+          )
+          .default([])
+          .meta({
+            description:
+              "The tools the turn called and how often, from the tool call audit. Their inputs and results are not part of an audit read. Empty for a turn without calls, and from a server before the field.",
+          }),
       }),
     ),
     title_hidden: z.boolean().default(false).meta({

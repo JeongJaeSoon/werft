@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMinute } from "@werft-ai/react/components";
 import {
-  Avatar,
   Badge,
   Button,
   ItemCount,
@@ -14,7 +13,7 @@ import {
 import { LogOut, Search, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMe, useRole } from "../auth/guard.tsx";
-import { personInitials } from "../components/agent-avatar.tsx";
+import { MyAvatar } from "../components/agent-avatar.tsx";
 import { type NavItem, useNavGroups } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -156,7 +155,7 @@ function Person() {
     <PhoneMenuRow
       asChild={true}
       chevron={true}
-      lead={<Avatar tone={2} initials={personInitials(name)} />}
+      lead={<MyAvatar />}
       title={name}
       description={me?.user?.email}
       end={

@@ -60,8 +60,8 @@ describe("More", () => {
       expect(rows(section("관리"))).toEqual(ADMIN_ROWS.slice(1, 5)),
     );
     const account = within(section("내 계정"));
-    expect(account.getAllByText("멤버")).toHaveLength(1);
-    expect(account.getByText("멤버").closest("a")?.getAttribute("href")).toBe(
+    expect(account.getAllByText("구성원")).toHaveLength(1);
+    expect(account.getByText("구성원").closest("a")?.getAttribute("href")).toBe(
       "/account",
     );
   });
