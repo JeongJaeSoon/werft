@@ -404,7 +404,12 @@ describe("the AI line on outbox rows", () => {
             elements: [
               {
                 type: "plain_text",
-                text: "This task changes files, GitHub or another service. Once started, it goes on in this thread.",
+                text: "This task changes files, GitHub or another service.",
+                emoji: false,
+              },
+              {
+                type: "plain_text",
+                text: "Once started, it goes on in this thread.",
                 emoji: false,
               },
             ],
