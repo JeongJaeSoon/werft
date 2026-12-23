@@ -12,29 +12,19 @@ that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
 quota) still fails it. In a worker namespace of its own it takes the Service
 addresses from the isolation-check-targets hook (isolation-check-targets.yaml).
 
-The check runs once under the standard level's runtime, and once more, as a
-Job of its own, under worker.vm.runtimeClassName when that is set: a worker
-at the highest level has the same policy applied from another runtime.
+The check runs under the standard level's runtime. With
+worker.vm.runtimeClassName set, isolation-check-vm.yaml runs a copy of this
+Job under that one: a worker at the highest level has the same policy applied
+from another runtime.
 */}}
-{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
-{{- $variants := list (dict "suffix" "" "runtime" $names.standard) }}
-{{- with $names.vm }}
-{{- $variants = append $variants (dict "suffix" "-vm" "runtime" .) }}
-{{- end }}
-{{- range $at, $variant := $variants }}
-{{- with $ }}
 {{- $installation := include "ap.installationId" . -}}
 {{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. In a namespace of its own it takes the addresses from the isolation-check-targets hook. */ -}}
 {{- $check := include "ap.isolationCheckTargets" . | fromJson -}}
 {{- $targets := include "ap.isolationCheckTargetsName" . -}}
-{{- $name := printf "%s-isolation-check%s" (include "ap.fullname" .) $variant.suffix }}
-{{- if $at }}
----
-{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ $name }}
+  name: {{ include "ap.fullname" . }}-isolation-check
   {{- if ne $check.namespace .Release.Namespace }}
   namespace: {{ $check.namespace }}
   {{- end }}
@@ -75,7 +65,7 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $variant.runtime }}
+      {{- with (include "ap.workerRuntimeClasses" . | fromJson).standard }}
       runtimeClassName: {{ . | quote }}
       {{- end }}
       {{- if include "ap.workerUserNamespace" . }}
@@ -286,6 +276,4 @@ spec:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}
           securityContext:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
-{{- end }}
-{{- end }}
 {{- end }}

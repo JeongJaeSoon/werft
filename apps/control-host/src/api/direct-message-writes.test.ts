@@ -161,8 +161,12 @@ function world(
           release_id: string | null;
           connection_id: string | null;
           snapshot: Record<string, unknown> | null;
+          budget_zero: boolean;
         }>(
           `SELECT a.status, a.dm_enabled, r.id AS release_id,
+             coalesce((SELECT b.cost_usd FROM budget_limits b
+               WHERE b.workspace_id = a.workspace_id AND b.subject = 'agent'
+                 AND b.subject_id = a.id), 0) = 0 AS budget_zero,
              r.connection_id, r.runtime_config_snapshot AS snapshot
            FROM agents a LEFT JOIN agent_releases r ON r.id = a.active_release_id
            WHERE a.workspace_id = $1 AND a.id = $2 AND a.deleted_at IS NULL`,
@@ -171,7 +175,13 @@ function world(
       ).rows;
       if (row === undefined) return null;
       return {
-        agent: { status: row.status, dm_enabled: row.dm_enabled },
+        agent: {
+          status: row.status,
+          dm_enabled: row.dm_enabled,
+          awaiting_budget: row.budget_zero
+            ? { admins: [], more_admins: 0 }
+            : null,
+        },
         active_release:
           row.release_id === null
             ? null
@@ -656,6 +666,37 @@ describe("writing to an agent in the person's own DM", () => {
       turns: 0,
     });
     expect(queued).toHaveLength(0);
+  });
+
+  test("an agent whose monthly budget is 0: 409 AGENT_NOT_RUNNABLE agent_budget_zero and nothing kept; with a budget the same message is taken", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service, queued } = world();
+    const sent = message();
+    const setBudget = (usd: number) =>
+      client.query(
+        `INSERT INTO budget_limits (workspace_id, subject, subject_id, cost_usd)
+         VALUES ($1, 'agent', $2, $3)
+         ON CONFLICT (workspace_id, subject, subject_id)
+         DO UPDATE SET cost_usd = excluded.cost_usd`,
+        [workspaceId, agentId, usd],
+      );
+    await setBudget(0);
+    expect(
+      await refusal(service.post(callerOf(me), agentId, async () => sent)),
+    ).toMatchObject({
+      code: "AGENT_NOT_RUNNABLE",
+      details: { reason_code: "agent_budget_zero" },
+    });
+    expect(await rows(agentId)).toEqual({
+      conversations: 0,
+      inputs: 0,
+      turns: 0,
+    });
+    expect(queued).toHaveLength(0);
+    await setBudget(5);
+    await service.post(callerOf(me), agentId, async () => sent);
+    expect(queued).toHaveLength(1);
   });
 
   test("one-to-one conversations turned off between the write's check and its turn start: the message is kept with dm_off, and a read after they are on again still says dm_off", async () => {

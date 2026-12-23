@@ -1,0 +1,132 @@
+# Everyone in the scenes but the two sessions, which measure.sh makes from
+# deploy/kata-check/pod.yaml. measure.sh fills in __NODE_1__ and __NODE_2__ and
+# applies this file whole.
+#
+# - proxy: stands in for the egress proxy, labelled so the chart's policies
+#   pick it, and keeps what it was sent in /tmp/seen.
+# - recv-1, recv-2: take everything, one on each node. No policy picks them, so
+#   only the sender's own rules can be what stops a packet.
+# - sender: may send to the receivers and nowhere else; the live address the
+#   session borrows.
+# - watch-1, watch-2: see what leaves the Pods of their node.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: proxy
+  namespace: werft
+  labels:
+    app.kubernetes.io/name: werft
+    app.kubernetes.io/instance: werft
+    app.kubernetes.io/component: egress-proxy
+spec:
+  nodeName: __NODE_1__
+  automountServiceAccountToken: false
+  containers:
+    - name: listen
+      image: nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
+      command: ["socat", "-u", "TCP-LISTEN:3128,fork,reuseaddr", "OPEN:/tmp/seen,creat,append"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: proxy
+  namespace: werft
+spec:
+  selector:
+    app.kubernetes.io/component: egress-proxy
+  ports:
+    - port: 3128
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: recv-1
+  namespace: werft-probe
+  labels: {werft-probe: receiver}
+spec:
+  nodeName: __NODE_1__
+  automountServiceAccountToken: false
+  containers:
+    - name: tools
+      image: nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
+      command: ["sleep", "infinity"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: recv-2
+  namespace: werft-probe
+  labels: {werft-probe: receiver}
+spec:
+  nodeName: __NODE_2__
+  automountServiceAccountToken: false
+  containers:
+    - name: tools
+      image: nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
+      command: ["sleep", "infinity"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sender
+  namespace: werft-probe
+spec:
+  podSelector:
+    matchLabels: {werft-probe: sender}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {werft-probe: receiver}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sender
+  namespace: werft-probe
+  labels: {werft-probe: sender}
+spec:
+  nodeName: __NODE_1__
+  automountServiceAccountToken: false
+  containers:
+    - name: tools
+      image: nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
+      command: ["sleep", "infinity"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: watch-1
+  namespace: werft-probe
+spec:
+  nodeName: __NODE_1__
+  hostNetwork: true
+  automountServiceAccountToken: false
+  containers:
+    - name: tools
+      image: nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - {name: dev, mountPath: /host/dev, readOnly: true}
+  volumes:
+    - name: dev
+      hostPath: {path: /dev}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: watch-2
+  namespace: werft-probe
+spec:
+  nodeName: __NODE_2__
+  hostNetwork: true
+  automountServiceAccountToken: false
+  containers:
+    - name: tools
+      image: nicolaka/netshoot@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - {name: dev, mountPath: /host/dev, readOnly: true}
+  volumes:
+    - name: dev
+      hostPath: {path: /dev}

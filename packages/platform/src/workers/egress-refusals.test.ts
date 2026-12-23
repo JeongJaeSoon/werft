@@ -176,15 +176,17 @@ describe("exchangeBudgetRefusal", () => {
     expect(refusal.error.details).toEqual({ budget_owner: "team" });
   });
 
-  test("an account's refusal carries the reserve cost that alone took it over its line", () => {
+  test("an account's refusal carries the reserve cost that alone took it over its line, and what was left", () => {
     const refusal = exchangeBudgetRefusal({
       outcome: "budget_exceeded",
       by: "account",
       accountId: randomUUID() as BudgetAccountId,
       owner: "team",
       reserveCostUsd: 0.056832,
+      budgetLeftUsd: 0.01,
     });
     expect(refusal.keep === "account" && refusal.reserveCostUsd).toBe(0.056832);
+    expect(refusal.keep === "account" && refusal.budgetLeftUsd).toBe(0.01);
   });
 
   test("an account's refusal with no reserve cost has no such key at all", () => {

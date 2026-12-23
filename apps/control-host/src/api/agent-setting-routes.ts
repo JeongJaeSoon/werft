@@ -1,4 +1,5 @@
 import {
+  createPostgresAgentBudgetAlertStore,
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentGitHubStore,
@@ -22,6 +23,7 @@ import {
   type ChannelMemberCheckable,
   type ChannelSharingReadable,
   channelSharingNow,
+  createAgentBudgetAlertService,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
@@ -38,6 +40,7 @@ import {
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
+import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -111,6 +114,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentBudgetStore(db),
   });
+  const budgetAlerts = createAgentBudgetAlertService({
+    authorization,
+    store: createPostgresAgentBudgetAlertStore(db),
+  });
   const proactive = createAgentProactiveService({
     authorization,
     store: createPostgresAgentProactiveStore(db),
@@ -138,6 +145,7 @@ export function agentSettingRoutes(deps: {
       logger,
     });
     registerAgentBudgetRoutes(router, budget);
+    registerAgentBudgetAlertRoutes(router, budgetAlerts);
     registerRepositoryDockerNoticeRoutes(router, (workspaceId, userId) =>
       repositoryDockerNoticesFor(db, workspaceId, userId),
     );

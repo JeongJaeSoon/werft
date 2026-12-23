@@ -337,8 +337,10 @@ describe("the pass that wakes follow-ups", () => {
 });
 
 describe("what is read of a due follow-up's place", () => {
-  const part = (agentStopped: boolean | null) => ({ agentStopped });
-  const TAKES = { usage: { costUsd: part(false), tokens: part(null) } };
+  const TAKES = {
+    limit: { costUsd: 10 },
+    usage: { costUsd: { agentStopped: false } },
+  };
   function placesOf(
     world: {
       agent?: { status: string; ownerless: boolean } | null;
@@ -421,13 +423,10 @@ describe("what is read of a due follow-up's place", () => {
   test.each([
     ["no live agent's budget to read", null],
     [
-      "an agent with no budget",
-      { usage: { costUsd: part(null), tokens: part(null) } },
+      "a budget whose use stopped the agent's work",
+      { ...TAKES, usage: { costUsd: { agentStopped: true } } },
     ],
-    [
-      "a budget that stopped the agent's work",
-      { usage: { costUsd: part(true), tokens: part(null) } },
-    ],
+    ["a budget of 0", { ...TAKES, limit: { costUsd: 0 } }],
   ])("%s: budget_refused", async (_what, budget) => {
     const { read } = placesOf({ budget });
     expect((await read(dueOf())).block).toBe("budget_refused");

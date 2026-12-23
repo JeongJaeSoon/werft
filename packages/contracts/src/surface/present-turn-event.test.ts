@@ -415,6 +415,17 @@ describe("presentTurnEvent", () => {
         presentTurnEvent({ event: "error", data: refused(owner) }).summary,
       ).toEqual([{ text: "refused" }]);
     }
+    // A budget of 0 lifts when it is set, so no month is named.
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: { ...refused("agent"), budget_zero: "true" },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.error" },
+      summary: [{ key: "session.event.error.agentBudgetZero" }],
+      error: true,
+    });
   });
 
   test("a budget account's refusal names the budget time zone it was cut in; UTC, or none an older image kept, keeps the UTC key", () => {
@@ -496,27 +507,50 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
-  test("a budget account's refusal only the call's reserve made names its cost; one an older image wrote reads as the limit reached", () => {
-    const refused = (reserve_cost_usd?: unknown) => ({
+  test("a budget account's refusal only the call's reserve made names its cost and what was left, and no amount where one is withheld or was not kept; one with neither reads as the limit reached", () => {
+    const refused = (kept: Record<string, unknown> = {}) => ({
       code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
       message: "refused",
       budget_owner: "team",
-      ...(reserve_cost_usd === undefined ? {} : { reserve_cost_usd }),
+      ...kept,
     });
     expect(
-      presentTurnEvent({ event: "error", data: refused("2.867200") }),
+      presentTurnEvent({
+        event: "error",
+        data: refused({
+          budget_short: "true",
+          reserve_cost_usd: "2.867200",
+          budget_left_usd: "0.994000",
+        }),
+      }),
     ).toEqual({
       label: { key: "session.event.kind.error" },
       summary: [
         {
           key: "session.event.error.budgetReserve",
-          params: { cost: "$2.87" },
+          params: { cost: "$2.87", left: "$0.99" },
         },
       ],
       error: true,
     });
+    // Withheld from who may not see the budget; an older image kept the cost
+    // alone.
+    for (const data of [
+      refused({ budget_short: "true" }),
+      refused({ reserve_cost_usd: "2.867200" }),
+    ]) {
+      expect(presentTurnEvent({ event: "error", data })).toEqual({
+        label: { key: "session.event.kind.error" },
+        summary: [{ key: "session.event.error.budgetShort" }],
+        error: true,
+      });
+    }
     // No cost kept, or one that reads as no amount: the limit's line.
-    for (const data of [refused(), refused("2.87 USD"), refused(2.87)]) {
+    for (const data of [
+      refused(),
+      refused({ reserve_cost_usd: "2.87 USD" }),
+      refused({ reserve_cost_usd: 2.87 }),
+    ]) {
       expect(presentTurnEvent({ event: "error", data }).summary).toEqual([
         { key: "session.event.error.budgetAccountTeam" },
       ]);
