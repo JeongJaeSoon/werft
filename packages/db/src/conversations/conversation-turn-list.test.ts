@@ -714,6 +714,79 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(await traceOf(untraced)).toBeNull();
   });
 
+  test("a running turn names a try again its thread was told of, or a mention waiting late; an ended one neither", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const turnId = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25T10:00:00.000Z",
+    });
+    const inputId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, conversation_turn_id)
+       VALUES ($1, $2, $3, $4, '1764000000.999999', 'mention', $5)`,
+      [WORKSPACE, AGENT, TEAM, PUBLIC, turnId],
+    );
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+         topic_id, state, take_by, take_ms, turn_nonce, turn_ciphertext,
+         created_at)
+       VALUES ($1, $2, 1, $3, 'queued', now(), 0, 'n', 'c',
+         now() - interval '3 minutes')`,
+      [turnId, inputId, place.id],
+    );
+    const waiting = async () => (await read()).items[0]?.waiting;
+    expect(await waiting()).toBeNull();
+
+    await client.exec(
+      "UPDATE conversation_turns SET state = 'running', decision = NULL, ended_at = NULL",
+    );
+    expect(await waiting()).toBe("late");
+
+    // Only a mention that came in long ago, still in its queue, runs late.
+    await client.exec("UPDATE conversation_turn_queue SET created_at = now()");
+    expect(await waiting()).toBeNull();
+    await client.exec(
+      "UPDATE conversation_turn_queue SET created_at = now() - interval '3 minutes'",
+    );
+    await client.exec("UPDATE conversation_engagements SET kind = 'reply'");
+    expect(await waiting()).toBeNull();
+    await client.exec("UPDATE conversation_engagements SET kind = 'mention'");
+    await client.exec(
+      `UPDATE conversation_turn_queue SET state = 'leased', lease_id = turn_id,
+         runtime_id = turn_id, lease_expires_at = now(), turn_nonce = NULL,
+         turn_ciphertext = NULL`,
+    );
+    expect(await waiting()).toBeNull();
+    await client.exec(
+      `UPDATE conversation_turn_queue SET state = 'queued', lease_id = NULL,
+         runtime_id = NULL, lease_expires_at = NULL, turn_nonce = 'n',
+         turn_ciphertext = 'c'`,
+    );
+
+    await client.exec("UPDATE conversation_turn_queue SET attempt = 2");
+    // No "trying again" line was written for it: still only late.
+    expect(await waiting()).toBe("late");
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+         conversation_turn_id)
+       VALUES ($1, $2, $3, $1, $1, 'conversation_reply', $4, '1.1', '{}', $5,
+         $6)`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        AGENT,
+        PUBLIC,
+        `mention_retry_notice:${inputId}`,
+        turnId,
+      ],
+    );
+    expect(await waiting()).toBe("retrying");
+  });
+
   test("pages newest first, ties by id, each turn once across pages", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
@@ -884,6 +957,7 @@ describe("an agent's conversation turns, for its admins", () => {
         "state",
         "thread_task_session_id",
         "unpriced_calls",
+        "waiting",
       ]);
     }
     expect(JSON.stringify(page)).not.toContain("SECRET ANSWER");

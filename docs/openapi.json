@@ -60632,6 +60632,20 @@
                     "voided_by_delete"
                   ]
                 },
+                "waiting": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "retrying",
+                        "late"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "limit": {
                   "anyOf": [
                     {
@@ -61033,6 +61047,20 @@
                   "decided",
                   "no_decision",
                   "voided_by_delete"
+                ]
+              },
+              "waiting": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "retrying",
+                      "late"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "limit": {
