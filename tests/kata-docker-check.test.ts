@@ -78,7 +78,9 @@ describe("kata-docker-check pod", () => {
   test("pins every image by digest", () => {
     const images = [
       ...[
-        ...read("deploy/kata-check/run.sh").matchAll(/^[A-Z_]+_IMAGE="([^$"]+)"/gm),
+        ...read("deploy/kata-check/run.sh").matchAll(
+          /^[A-Z_]+_IMAGE="([^$"]+)"/gm,
+        ),
       ].map((m) => m[1] ?? ""),
       ...imagesOf(read("deploy/kata-check/plain.yaml")),
       ...imagesOf(read("deploy/kata-check/compose.yaml")),
