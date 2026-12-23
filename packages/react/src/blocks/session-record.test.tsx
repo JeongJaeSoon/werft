@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createApiClient } from "@werft-ai/client";
-import {
-  type PendingRequest,
-  type SessionDetail,
-  SLACK_NOTICE_MESSAGES,
-  type TurnSummary,
+import type {
+  PendingRequest,
+  SessionDetail,
+  TurnSummary,
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act, type ReactNode } from "react";
@@ -264,8 +263,21 @@ describe("the activity tab's record", () => {
     },
   );
 
-  test("a turn that left them unused for another turn's requester says so in the words Slack uses", () => {
-    for (const locale of ["ko", "en", "ja"] as const) {
+  test("a turn that left them unused for another turn's requester says so", () => {
+    for (const [locale, said] of [
+      [
+        "ko",
+        "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+      ],
+      [
+        "en",
+        "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
+      ],
+      [
+        "ja",
+        "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
+      ],
+    ] as const) {
       const { rows } = record({
         locale,
         turns: [
@@ -274,9 +286,7 @@ describe("the activity tab's record", () => {
           }),
         ],
       });
-      expect(rows.map((row) => row.what)).toContain(
-        SLACK_NOTICE_MESSAGES[locale].workspaceToolsEarlierRequester,
-      );
+      expect(rows.map((row) => row.what)).toContain(said);
     }
   });
 
