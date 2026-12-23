@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { BudgetRootKind } from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  agentBudgetAlertsOf,
+  reserveBudgetIn,
+  saveBudgetLimit,
+} from "../limits/index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { untoldBudgetAlerts } from "./budget-notices.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+const HOME = "C0HOME";
+
+let client: PGlite;
+let db: Database;
+let workspaceId: string;
+let agentId: string;
+let installationId: string;
+let slackAppId: string;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  workspaceId = randomUUID();
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
+    [workspaceId, `ws-${workspaceId}`],
+  );
+  agentId = randomUUID();
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId,
+    managingTeamId: await fixtureTeam(db, workspaceId),
+    slug: `agent-${agentId.slice(0, 8)}`,
+    name: "budgeted",
+  });
+  slackAppId = randomUUID();
+  installationId = randomUUID();
+  const appId = `A0${slackAppId.slice(0, 8).toUpperCase()}`;
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'created', $4, '1.2', 'https://console.example/cb')`,
+    [slackAppId, workspaceId, agentId, appId],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id, status, verified_at)
+     VALUES ($1, $2, $3, 'T0BUDGET', 'U0BOT', 'verified', now())`,
+    [installationId, workspaceId, appId],
+  );
+  await client.query(
+    `INSERT INTO agent_identities (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
+     VALUES ($1, $2, $3, 'slack_bot', $4, 'U0BOT', $5)`,
+    [
+      randomUUID(),
+      workspaceId,
+      agentId,
+      installationId,
+      `slack-app/${slackAppId}/bot`,
+    ],
+  );
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, status, mode, listen, home, ceiling_actions, ceiling_disclosure)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'ready', 'on', 'free', true, ARRAY['session.read'], 'summary')`,
+    [randomUUID(), workspaceId, agentId, installationId, HOME],
+  );
+  await budgetOf(10);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const budgetOf = (costUsd: number) =>
+  saveBudgetLimit(db, workspaceId, { kind: "agent", agentId }, { costUsd });
+
+const reserve = (costUsd: number, rootKind: BudgetRootKind = "user") =>
+  reserveBudgetIn(db, {
+    callId: randomUUID(),
+    workspaceId,
+    choice: { rootKind, owner: { kind: "agent", agentId } },
+    reserve: { costUsd, tokens: 0 },
+    unmetered: false,
+  });
+
+const home = (change: string) =>
+  client.query(`UPDATE surface_bindings SET ${change} WHERE agent_id = $1`, [
+    agentId,
+  ]);
+
+const lastMonth = () =>
+  client.query(
+    "UPDATE budget_accounts SET period_start = (period_start - interval '1 month')::date",
+  );
+
+const untold = async () =>
+  (await untoldBudgetAlerts(db, 10)).map(({ line }) => line);
+
+const inbox = async () =>
+  (await agentBudgetAlertsOf(db, workspaceId)).map((alert) => alert.line);
+
+/** Puts what is untold in the outbox, as the Slack pass does. */
+async function enqueue() {
+  const store = createPostgresSlackOutboxStore(db);
+  for (const target of await untoldBudgetAlerts(db, 10)) {
+    await store.enqueue({
+      workspaceId: target.workspaceId,
+      agentId: target.agentId,
+      appId: target.slackAppId,
+      installationId: target.installationId,
+      kind: "budget_notice",
+      channelId: target.channelId,
+      threadTs: "",
+      surfaceUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: String(target.line) },
+      dedupeKey: `budget-alert:${target.accountId}:${target.line}`,
+    });
+  }
+}
+
+/** The lines a pass would send now, after it closed those that may not go. */
+async function sendable() {
+  const store = createPostgresSlackOutboxStore(db);
+  await store.closeUnaddressed();
+  return (await store.claim({ limit: 10, leaseMs: 30_000 })).map(
+    ({ kind, channelId, body }) => [kind, channelId, body.text],
+  );
+}
+
+describe("the budget line the Slack pass tells the agent's home channel", () => {
+  test("a line of an agent whose home is ready is told there, once", async () => {
+    await reserve(8);
+    expect(await untoldBudgetAlerts(db, 10)).toMatchObject([
+      {
+        workspaceId,
+        agentId,
+        slackAppId,
+        installationId,
+        channelId: HOME,
+        line: 80,
+      },
+    ]);
+    await enqueue();
+    expect(await untold()).toEqual([]);
+    expect(await sendable()).toEqual([["budget_notice", HOME, "80"]]);
+    // Raised past it and lowered again, the same line is not told again.
+    await budgetOf(100);
+    await budgetOf(10);
+    expect(await untold()).toEqual([]);
+  });
+
+  test("a reserve past both lines is told as 100 alone, in the channel and the inbox", async () => {
+    await reserve(9.5);
+    expect(await reserve(1)).toMatchObject({ outcome: "refused" });
+    expect(await untold()).toEqual([100]);
+    expect(await inbox()).toEqual([100]);
+  });
+
+  test("an 80 waiting to go when the agent reaches 100 is not sent, and the 100 is", async () => {
+    await reserve(9.5);
+    await enqueue();
+    await reserve(1);
+    await enqueue();
+    expect(await sendable()).toEqual([["budget_notice", HOME, "100"]]);
+  });
+
+  for (const [name, change] of [
+    ["no home", "home = false"],
+    ["a home not ready", "status = 'failed'"],
+    ["a revoked home", "status = 'revoked', revoked_at = now(), home = false"],
+    [
+      "a home stopped in an emergency",
+      "emergency_stopped_at = now(), emergency_stop_reason = 'test', mode = 'off'",
+    ],
+    ["a home shared with another organization", "external_shared = true"],
+  ] as const) {
+    test(`${name}: nothing is told or sent, and the inbox line stays`, async () => {
+      await reserve(8);
+      await enqueue();
+      await home(change);
+      expect(await untold()).toEqual([]);
+      expect(await sendable()).toEqual([]);
+      expect(await inbox()).toEqual([80]);
+    });
+  }
+});
+
+describe("a line the agent no longer stands at", () => {
+  for (const [name, change] of [
+    ["the budget was raised past it", () => budgetOf(100)],
+    ["the budget is 0 now", () => budgetOf(0)],
+    ["the month ended", lastMonth],
+  ] as const) {
+    test(`${name}: neither told, sent nor in the inbox`, async () => {
+      await reserve(8);
+      await enqueue();
+      await change();
+      expect(await sendable()).toEqual([]);
+      expect(await inbox()).toEqual([]);
+      await client.query("DELETE FROM slack_outbox");
+      expect(await untold()).toEqual([]);
+    });
+  }
+
+  test("a raise that leaves the account past the line keeps it", async () => {
+    await reserve(9);
+    await budgetOf(11);
+    expect(await untold()).toEqual([80]);
+    expect(await inbox()).toEqual([80]);
+  });
+
+  test("a call refused for its own size stands until the budget is raised, though the account is under the line", async () => {
+    await reserve(5);
+    expect(await reserve(6)).toMatchObject({ outcome: "refused" });
+    expect(await inbox()).toEqual([100]);
+    await budgetOf(12);
+    expect(await inbox()).toEqual([]);
+  });
+
+  test("after a raise from 100 the agent stands at 80 while its own work is still stopped", async () => {
+    await reserve(9.5);
+    await reserve(1);
+    await budgetOf(11);
+    expect(await inbox()).toEqual([80]);
+  });
+});

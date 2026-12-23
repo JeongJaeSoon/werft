@@ -181,8 +181,15 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
-      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
+      /**
+       * `workspace_stopped`: the whole workspace is emergency-stopped.
+       * `agent_budget_zero`: no admin has given the agent a budget.
+       */
+      reason:
+        | "agent_inactive"
+        | "release_unapproved"
+        | "workspace_stopped"
+        | "agent_budget_zero";
     }
   /** A source the input came from was deleted; no session was created. */
   | { outcome: "source_deleted" }
@@ -252,6 +259,8 @@ export type AppendMessageResult =
   | { outcome: "superseded" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
+  /** No admin has given the session's agent a budget. */
+  | { outcome: "agent_budget_zero" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
   /** A preview session's sender no longer manages its agent. */
   | { outcome: "preview_refused" }
@@ -336,12 +345,14 @@ export type SessionDetailRecord = Omit<
   // Whose budget account refused one of the session's calls since its last
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
-  // only the call's reserve took the account over its line, at that cost.
+  // only the call's reserve took the account over its line, at that cost, with
+  // `budgetLeftUsd` left; none left for a refusal an older image kept.
   // `timeZone`: the one its month lifts in; none for a refusal an older
   // image kept, which lifts in UTC. `liftsOn`: the day there.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
+    budgetLeftUsd?: number | null;
     timeZone?: string | null;
     liftsOn?: string | null;
   } | null;

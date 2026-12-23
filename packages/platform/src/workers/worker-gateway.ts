@@ -179,6 +179,7 @@ import { hashToken } from "../token-hash.ts";
 import { standingAnswers } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -1899,10 +1900,7 @@ export function createWorkerGateway(
                   ? { agents_md: binding.agentsMd }
                   : {}),
                 ...webToolsConfigOf(binding, request.capabilities),
-                // An older worker refuses the field; its refusals stand.
-                ...(request.capabilities?.classifier_approval === true
-                  ? { classifier_approval: true as const }
-                  : {}),
+                ...refusedCallConfigOf(request.capabilities),
               },
               neutralSettings,
             ),
@@ -2004,29 +2002,7 @@ export function createWorkerGateway(
               : Math.max(0, budget.costUsd - binding.costUsd),
             workspace_enforce: workspaceEnforce,
             checkpoint_workspace_limit_bytes: checkpointWorkspaceLimit,
-            ...(binding.grants === undefined || binding.grants.length === 0
-              ? {}
-              : {
-                  // As pending-control-wire's withoutUnparsedRemember.
-                  grants: binding.grants.map(
-                    ({
-                      remember_offer: offer,
-                      policy_digest: digest,
-                      ...grant
-                    }) => ({
-                      ...grant,
-                      ...(request.capabilities?.session_allow_check === true &&
-                      offer !== undefined
-                        ? { remember_offer: offer }
-                        : {}),
-                      // An older worker's strict grant refuses the field.
-                      ...(request.capabilities?.grant_policy === true &&
-                      digest !== undefined
-                        ? { policy_digest: digest }
-                        : {}),
-                    }),
-                  ),
-                }),
+            ...claimGrantsOf(binding.grants, request.capabilities),
             ...(git === undefined
               ? {}
               : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
@@ -2754,9 +2730,8 @@ export function createWorkerGateway(
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
                       // Sent to every worker: an older one drops it.
-                      ...(result.input.preface === undefined
-                        ? {}
-                        : { preface: result.input.preface }),
+                      preface: result.input.preface,
+                      refused_calls: result.input.refusedCalls,
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

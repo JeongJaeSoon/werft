@@ -25,6 +25,8 @@ export const FAKE_MESSAGES_ENDPOINT = "http://fake-messages:4010";
 const CONNECTION_ID = "fake-messages";
 const REPOSITORY_ID = "sample-app";
 const MODEL = "claude-sonnet-5";
+// Each demo agent's month: without one an agent runs for no one.
+const AGENT_BUDGET_USD = 100;
 
 /**
  * Why this process must not seed demo data, or null: every refusal of the
@@ -54,7 +56,7 @@ export function demoDataRefusal(
 
 type Role = (typeof DEMO_ACCOUNTS)[number]["role"];
 
-type DemoAgent = {
+export type DemoAgent = {
   slug: string;
   name: string;
   role: string;
@@ -63,7 +65,7 @@ type DemoAgent = {
   repositoryId?: string;
 };
 
-const DEMO_AGENTS: readonly DemoAgent[] = [
+export const DEMO_AGENTS: readonly DemoAgent[] = [
   {
     slug: "release-notes",
     name: "릴리스 노트 작성",
@@ -431,7 +433,25 @@ async function ensureDemoTeam(
   return teamId;
 }
 
-async function ensureAgent(
+/**
+ * Gives an agent an earlier run made its budget, unless someone set one since:
+ * a 0 set on the console stays, and only one never set has no `revision`.
+ */
+async function ensureBudget(owner: DemoClient, agentId: string) {
+  const path = `/v1/agents/${agentId}/budget-limit`;
+  const { revision } = await owner.expect<{ revision: string | null }>(
+    200,
+    "GET",
+    path,
+  );
+  if (revision !== null) return;
+  await owner.expect(200, "PUT", path, {
+    cost_usd: AGENT_BUDGET_USD,
+    expected_revision: null,
+  });
+}
+
+export async function ensureAgent(
   owner: DemoClient,
   agent: DemoAgent,
   teamId: string,
@@ -439,6 +459,7 @@ async function ensureAgent(
   const existing = (await workspaceAgents(owner)).find(
     (row) => row.slug === agent.slug,
   );
+  if (existing) await ensureBudget(owner, existing.id);
   if (existing?.active_release_id) {
     return { releaseId: existing.active_release_id, created: false };
   }
@@ -452,6 +473,7 @@ async function ensureAgent(
       slug: agent.slug,
       name: agent.name,
       managing_team_id: teamId,
+      monthly_budget_usd: AGENT_BUDGET_USD,
       card: {
         role: agent.role,
         instructions: agent.instructions,
@@ -700,7 +722,7 @@ export type DemoDataOutcome = {
 /**
  * Adds whichever demo agent or session is missing, found by agent slug and
  * session title (one sent without a title by its first message), and leaves every
- * existing row alone. The demo accounts must exist already.
+ * existing row alone but an agent whose budget was never set, which gets one. The demo accounts must exist already.
  */
 async function seedDemoData(
   base: string,

@@ -4,6 +4,7 @@ import {
   type SessionRefusedLimit,
 } from "@werft-ai/contracts";
 import type {
+  BudgetActual,
   BudgetChoice,
   BudgetReserveInput,
   HeldSpend,
@@ -234,7 +235,7 @@ export async function settleProviderExchange(
     sessionId: string;
     attemptId: string;
     /** What the report charged, settled on the account the open held. */
-    actual: { costUsd: number; tokens: number };
+    actual: BudgetActual;
   },
 ): Promise<{ foreignRow: boolean }> {
   const deleted = await tx
@@ -541,7 +542,15 @@ export function createProviderExchangeLedger(
                 owner: input.budget.owner?.kind ?? null,
                 ...(reserved.limitBy?.reason === "reserve" &&
                 reserved.limitBy.reserveCostUsd !== null
-                  ? { reserveCostUsd: reserved.limitBy.reserveCostUsd }
+                  ? {
+                      reserveCostUsd: reserved.limitBy.reserveCostUsd,
+                      ...(reserved.limitBy.leftUsd === null
+                        ? {}
+                        : { budgetLeftUsd: reserved.limitBy.leftUsd }),
+                    }
+                  : {}),
+                ...(reserved.limitBy?.reason === "zero"
+                  ? { budgetZero: true as const }
                   : {}),
               };
             case "conflict":

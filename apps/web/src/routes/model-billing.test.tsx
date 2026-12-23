@@ -7,7 +7,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/model-connections";
 const CONNECTIONS = "/v1/installation/settings/connections";
@@ -138,7 +138,7 @@ describe("모델별 비용", () => {
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     const warning = within(dialog).getByRole("status");
     expect(warning.textContent).toBe(
-      "단가표가 아는 모델을 0원으로 바꿉니다: claude-sonnet-5. 이 모델의 호출은 비용과 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다.",
+      "단가표가 아는 모델을 0원으로 바꿉니다: claude-sonnet-5. 이 모델의 호출은 청구된 비용과 세션 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다. 에이전트의 월 예산에서는 정가로 환산해 뺍니다.",
     );
     expect(writes(api.calls)).toEqual([]);
 
@@ -700,7 +700,39 @@ describe("운영자 단가", () => {
     expect(select(dialog, "claude-sonnet-5").value).toBe("none");
   });
 
-  test("단가를 넣은 뒤 0원을 고르면 단가 없이 billing만 보낸다", async () => {
+  test("청구되지 않는 모델에 저장된 단가를 고쳐도 0원 그대로 보내 청구로 바뀌지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal([
+            {
+              ...charge("qwen3-coder", "none", "admin"),
+              rates: { input: usd("0.5"), output: usd("2") },
+              priced: true,
+            },
+          ]),
+          models: ["qwen3-coder"],
+        }),
+      [`POST ${BILLING}`]: saved,
+    });
+    const { user, dialog } = await openCharges();
+    const output = rateField(ratesGroup(dialog, "qwen3-coder"), "출력");
+    await user.clear(output);
+    await user.type(output, "3");
+    expect(select(dialog, "qwen3-coder").value).toBe("none");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      {
+        model: "qwen3-coder",
+        billing: "none",
+        rates: { input: "0.5", output: "3" },
+      },
+    ]);
+  });
+
+  test("단가를 넣은 뒤 0원을 고르면 월 예산에서 셀 단가를 함께 보낸다", async () => {
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${CONNECTIONS}`]: () =>
@@ -718,8 +750,46 @@ describe("운영자 단가", () => {
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { model: "gpt-oss-120b", billing: "none" },
+      {
+        model: "gpt-oss-120b",
+        billing: "none",
+        rates: { input: "0.15", output: "0.6" },
+      },
     ]);
+  });
+
+  test("저장된 단가를 모두 비우면 0원으로는 단가 없이 보내고, 토큰당으로는 꼭 넣으라고 막는다", async () => {
+    for (const billing of ["none", "per_token"] as const) {
+      const { api } = renderAt(PAGE, {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${CONNECTIONS}`]: () =>
+          listed({
+            ...internal([
+              rated("qwen3-coder", { input: usd("0.5"), output: usd("2") }),
+            ]),
+            models: ["qwen3-coder"],
+          }),
+        [`POST ${BILLING}`]: saved,
+      });
+      const { user, dialog } = await openCharges();
+      const group = ratesGroup(dialog, "qwen3-coder");
+      const input = rateField(group, "입력");
+      await user.clear(input);
+      await user.clear(rateField(group, "출력"));
+      await user.selectOptions(select(dialog, "qwen3-coder"), billing);
+      await user.click(
+        within(dialog).getByRole("button", { name: "비용 저장" }),
+      );
+      const sent = () => writes(api.calls).map((call) => call.body);
+      if (billing === "none") {
+        await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
+        expect(sent()).toEqual([{ model: "qwen3-coder", billing }]);
+      } else {
+        expect(describedError(input)).toBe(REQUIRED);
+        expect(sent()).toEqual([]);
+      }
+      cleanup();
+    }
   });
 
   test("앞뒤 공백을 붙여 넣은 단가는 공백을 떼고 보낸다", async () => {

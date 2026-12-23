@@ -215,7 +215,6 @@ import {
   wireGitHubSkillReader,
   wireGitPusher,
 } from "../wiring/github-api.ts";
-import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -224,7 +223,6 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
-import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
@@ -295,7 +293,6 @@ import {
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -313,6 +310,7 @@ import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   installationHostsHeldRecorder,
+  repositorySkillGate,
   workerAnswerLogs,
   workerReportStores,
 } from "./gateway-wiring.ts";
@@ -1751,11 +1749,7 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
 // Repository versions and uploads share one gate and its concurrency limit.
-const skillGate = {
-  runner: skillGateProcess(),
-  secrets: gitleaksScanner(),
-  allowedHosts: skillGateHosts(db),
-};
+const skillGate = repositorySkillGate(db);
 const skillBundles =
   skillObjects === undefined
     ? undefined

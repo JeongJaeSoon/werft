@@ -99,6 +99,7 @@ const REFUSABLE_CAPABILITIES = [
   "session_allow_check",
   "classifier_approval",
   "grant_policy",
+  "classifier_park",
   "repository_instructions",
   "agent_memory",
   "boundary_stop",

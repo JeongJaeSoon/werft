@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   apiErrorResponseSchema,
@@ -25,6 +26,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createApiApp } from "./app.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
+import { skillGateModules } from "./gateway-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The wiring alone: both reads the console makes of what the egress proxy and
@@ -102,6 +104,50 @@ test("serves the runtime package lists to a member", async () => {
   const response = await read("/v1/workspace/image-packages");
   expect(response.status, await response.clone().text()).toBe(200);
   expect(await response.json()).toEqual({ items: [] });
+});
+
+test("the skill gate reads the modules of the image that started last, one rolled back to as well, and none when its list names none or is not kept", async () => {
+  const db = drizzle(pool, { schema }) as unknown as schema.Database;
+  const modules = skillGateModules(db);
+  const image = async (python_modules?: string[]) => {
+    const digest = createHash("sha256")
+      .update(crypto.randomUUID())
+      .digest("hex");
+    await db.insert(schema.workerImagePackages).values({
+      digest,
+      packages: { python: {}, system: {}, commands: [], python_modules },
+    });
+    return digest;
+  };
+  let day = 0;
+  const starts = (digest: string | null) => {
+    day += 1;
+    return pool.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at, started_at, image_packages_digest) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now(), $3, $4)",
+      [
+        `att_${crypto.randomUUID()}`,
+        sessionId,
+        new Date(Date.UTC(2026, 11, day)).toISOString(),
+        digest,
+      ],
+    );
+  };
+
+  const first = await image(["json", "pandas"]);
+  expect(await modules()).toBeNull();
+  await starts(first);
+  expect(await modules()).toEqual(new Set(["json", "pandas"]));
+  await starts(await image(["json"]));
+  expect(await modules()).toEqual(new Set(["json"]));
+  await starts(first);
+  expect(await modules()).toEqual(new Set(["json", "pandas"]));
+
+  for (const unnamed of [await image(), "f".repeat(64), null]) {
+    await starts(unnamed);
+    expect(await modules()).toBeNull();
+    await starts(first);
+    expect(await modules()).not.toBeNull();
+  }
 });
 
 test("serves a session's refused destinations: a member may not read them", async () => {

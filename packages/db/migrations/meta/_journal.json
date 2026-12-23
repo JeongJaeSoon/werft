@@ -3652,8 +3652,8 @@
     {
       "idx": 696,
       "version": "7",
-      "when": 1798021386681,
-      "tag": "0696_workspace_stamp",
+      "when": 1798017913253,
+      "tag": "0696_agent_budget_rest",
       "breakpoints": true
     }
   ]

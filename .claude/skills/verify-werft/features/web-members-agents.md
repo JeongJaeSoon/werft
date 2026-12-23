@@ -102,6 +102,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "select a.slug, a.ac
 
 ## Gotchas
 
+- member가 만든 에이전트는 월 예산이 0이라 미리보기도 대화도 409 `agent_budget_zero`다. 이어서 써 보려면 owner cookie로 `ap_web PUT "/v1/agents/<id>/budget-limit" '{"cost_usd":100}'`을 먼저 부른다. 어드민은 마법사에서 금액을 함께 정한다.
 - 마법사 ②단계를 넘기면 에이전트가 저장된다(게시 전). 같은 식별자로 다시 만들면 거절되니 run마다 이름을 바꾸거나 새 run에서 한다.
 - `orca click`이 접힌 영역 아래 버튼(상세의 "저장")을 누르지 못할 때가 있다. `orca eval --expression "[...document.querySelectorAll('button')].find(b=>b.textContent==='저장').click()"`로 누른다. `browser.mjs click`은 처음부터 이렇게 누른다.
 - 비활성된 사람의 탭은 열린 채로는 `me`의 staleTime(30초)이 지나고 포커스가 돌아와야 로그인 화면으로 간다. 다시 열면 바로 간다.

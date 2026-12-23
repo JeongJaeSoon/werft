@@ -7,6 +7,7 @@ import type {
   MemoryDropped,
   MemoryFilesRequest,
   MemoryHarvestRequest,
+  RefusedCall,
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
@@ -375,6 +376,8 @@ export type Turn = {
   limit?: TurnLimit;
   /** From the input; none from a control host that predates it. */
   stallAfterSec?: number | undefined;
+  /** From the input: calls refused in the parked turn this one carries on. */
+  refusedCalls?: readonly RefusedCall[] | undefined;
   stall?: StallWatch;
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
