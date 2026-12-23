@@ -1,13 +1,101 @@
 import { readdir } from "node:fs/promises";
-import type { RestorePlanWire } from "@werft-ai/contracts";
-import type {
-  CheckpointTranscripts,
-  ObjectRef,
-  TranscriptRevision,
-  WorkspaceArtifact,
+import type { CheckpointRef, RestorePlanWire } from "@werft-ai/contracts";
+import {
+  AppError,
+  type CheckpointTranscripts,
+  type ObjectRef,
+  type TranscriptRevision,
+  type WorkerGatewayClient,
+  type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf } from "./message-of.ts";
+
+/**
+ * A checkpoint this worker will not resume from. The claim fails on it, as on
+ * any restore that cannot finish: starting a fresh engine session on top of a
+ * session that has a checkpoint is what the pointer exists to stop. `code` is
+ * the restore plan's, when the gateway gave one.
+ */
+export class RestoreRefused extends AppError {
+  constructor(
+    readonly code:
+      | "CHECKPOINT_UNAVAILABLE"
+      | "INCOMPATIBLE_CHECKPOINT"
+      | "REMOTE_BASE_REFUSED",
+    reason: string,
+  ) {
+    super("conflict", `Checkpoint restore refused (${code}): ${reason}`);
+  }
+}
+
+/**
+ * The gateway's plan for the claim's checkpoint, or a refusal, with the
+ * checkpoint it restores. A plan for another revision or manifest means the
+ * pointer moved after the claim, and the claim is what this worker restores
+ * — unless the plan says it falls back from the claim's own pointer, which
+ * was damaged, to an earlier revision. That one is pinned by the
+ * digest the plan carries, since the claim only knows the pointer's.
+ */
+export function planFor(
+  answer: Awaited<ReturnType<WorkerGatewayClient["restorePlan"]>>,
+  pointer: CheckpointRef,
+): { plan: RestorePlanWire; restoring: CheckpointRef } {
+  switch (answer.status) {
+    case "none":
+      throw new RestoreRefused(
+        "CHECKPOINT_UNAVAILABLE",
+        `the claim names revision ${pointer.revision} and the gateway has no checkpoint`,
+      );
+    case "unavailable":
+      throw new RestoreRefused(answer.code, answer.reason);
+    case "incompatible":
+      throw new RestoreRefused(
+        answer.code,
+        answer.mismatches
+          .map(
+            ({ expected, field, found }) =>
+              `${field} ${found} where this worker runs ${expected}`,
+          )
+          .join("; "),
+      );
+    case "ready":
+      break;
+  }
+  const { plan } = answer;
+  if (plan.fallback !== undefined) {
+    if (
+      plan.fallback.pointer_revision !== pointer.revision ||
+      plan.revision >= pointer.revision
+    ) {
+      throw new RestoreRefused(
+        "CHECKPOINT_UNAVAILABLE",
+        `the gateway falls back from revision ${plan.fallback.pointer_revision} to ${plan.revision}, not from the claim's ${pointer.revision} to an earlier one`,
+      );
+    }
+    return {
+      plan,
+      restoring: {
+        revision: plan.revision,
+        manifest_ref: plan.manifest_ref,
+        manifest_sha256: plan.manifest_sha256,
+        ...(plan.manifest_version === undefined
+          ? {}
+          : { manifest_version: plan.manifest_version }),
+      },
+    };
+  }
+  if (
+    plan.revision !== pointer.revision ||
+    plan.manifest_ref !== pointer.manifest_ref
+  ) {
+    throw new RestoreRefused(
+      "CHECKPOINT_UNAVAILABLE",
+      `the gateway planned revision ${plan.revision} (${plan.manifest_ref}), not the claim's ${pointer.revision} (${pointer.manifest_ref})`,
+    );
+  }
+  return { plan, restoring: pointer };
+}
 
 /** The version of each object a restore plan pins, by key. */
 export function versionsOf(plan: RestorePlanWire): Map<string, string> {

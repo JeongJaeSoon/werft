@@ -3701,8 +3701,15 @@
     {
       "idx": 703,
       "version": "7",
-      "when": 1798064693286,
-      "tag": "0703_attempt_stop_asked_turn",
+      "when": 1798064659043,
+      "tag": "0703_workspace_stamp",
+      "breakpoints": true
+    },
+    {
+      "idx": 704,
+      "version": "7",
+      "when": 1798068611948,
+      "tag": "0704_attempt_stop_asked_turn",
       "breakpoints": true
     }
   ]

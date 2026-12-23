@@ -7,7 +7,6 @@ import {
   type CheckpointRef,
   type CheckpointRequestResponse,
   MAX_RESTORE_ALTERNATES,
-  type RestorePlanWire,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -104,7 +103,9 @@ import {
 import {
   answeredBusy,
   distinctRefs,
+  planFor,
   RESTORE_SPOOL_PREFIX,
+  RestoreRefused,
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
@@ -132,6 +133,7 @@ import {
   type OutputIndex,
   type OutputLimits,
 } from "./workspace-outputs.ts";
+import { reportReuseDeclined, resumeSealedVolume } from "./workspace-reuse.ts";
 
 const UPLOAD_CONCURRENCY = 8;
 /** One read of an untracked part on its way to the store. */
@@ -243,26 +245,11 @@ type BundleChain = {
 type PublishedCheckpoint = BundleChain & {
   untracked: readonly WorkspaceArtifact[];
   outputs: readonly StoredOutput[];
+  /** Set on one this run published; see `workspaceSeal`. */
+  seal?: WorkerCheckpointPort["workspaceSeal"];
 };
 
-/**
- * A checkpoint this worker will not resume from. The claim fails on it, as on
- * any restore that cannot finish: starting a fresh engine session on top of a
- * session that has a checkpoint is what the pointer exists to stop. `code` is
- * the restore plan's, when the gateway gave one.
- */
-export class RestoreRefused extends Error {
-  constructor(
-    readonly code:
-      | "CHECKPOINT_UNAVAILABLE"
-      | "INCOMPATIBLE_CHECKPOINT"
-      | "REMOTE_BASE_REFUSED",
-    reason: string,
-  ) {
-    super(`Checkpoint restore refused (${code}): ${reason}`);
-    this.name = "RestoreRefused";
-  }
-}
+export { RestoreRefused };
 
 /**
  * A publish that stopped short. Never thrown past the port: it is logged and
@@ -631,6 +618,39 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       light !== undefined &&
       !(await remoteHolds(access, light.commits, signal));
     signal.throwIfAborted();
+    const seal = claim.workspace_reuse;
+    if (seal && !replaced && !workspaceOnly && restoring === pointer) {
+      const reused = await resumeSealedVolume(
+        this.#options,
+        claim,
+        seal,
+        {
+          restoring,
+          manifest,
+          store,
+          untracked: manifest.workspace.untracked.map(pinned),
+          remote: light?.commits ?? [],
+          transcriptsDirectory: () => this.#transcriptsDirectory(),
+        },
+        signal,
+      ).catch((error: unknown) => {
+        // Whatever the volume holds that stops it being taken: the restore
+        // below empties it.
+        if (signal.aborted) throw error;
+        this.#options.logger.warn("worker.workspace.reuse_failed", {
+          reason: describe(error),
+        });
+        reportReuseDeclined(this.#options.logger, "error");
+        return undefined;
+      });
+      if (reused !== undefined) {
+        this.#bound = { claim, runtime, store, ...reused.bound };
+        return reused.plan;
+      }
+    } else if (seal) {
+      // Sealed for a checkpoint this restore does not end up on.
+      reportReuseDeclined(this.#options.logger, "other_checkpoint");
+    }
     await clearWorkspace(workspaceRoot, signal);
     if (replaced) await remote?.clone(claim.workspace, signal);
     signal.throwIfAborted();
@@ -1198,6 +1218,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     });
   }
 
+  async workspaceSeal() {
+    const last = this.#bound?.published ?? this.#bound?.committed;
+    return await last?.seal?.();
+  }
+
   async finalizeRefused(detail: string, scope: WorkerScope): Promise<void> {
     if (this.#bound !== undefined) this.#bound.published = undefined;
     await this.#report(
@@ -1449,6 +1474,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       previous?.links.reduce((total, link) => total + link.bytes, 0) ?? 0;
     let captured: WorkspaceCaptureResult;
     let bundle: ObjectRef;
+    // Whether the workspace still reads as this capture took it.
+    let stillReads: () => Promise<boolean>;
     try {
       const workspaceCapture =
         this.#options.captureWorkspace ?? captureWorkspace;
@@ -1488,6 +1515,21 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           ? new WorkspaceLimitReached(captured.reason)
           : new PublishFailure("workspace", captured.reason);
       }
+      const { fingerprint } = captured.capture;
+      stillReads = async () => {
+        const now = await capture({
+          fingerprintOnly: true,
+          // Never written; the spool is gone by then.
+          bundlePath: join(
+            this.#options.workspaceRoot,
+            ".git",
+            "werft-unwritten.bundle",
+          ),
+        });
+        return (
+          now.status === "captured" && now.capture.fingerprint === fingerprint
+        );
+      };
       const { bytes, path, sha256: digest } = captured.capture.bundle;
       // Before anything is uploaded: what finalize holds the checkpoint to.
       const pinned =
@@ -1823,6 +1865,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ...(capture.remoteBase && { carried: capture.remoteBase.carried }),
       untracked: manifest.workspace.untracked,
       outputs: storedOutputs(outputs),
+      seal: async () => {
+        if (!(await stillReads())) return undefined;
+        const commit = bound.instructions.pin?.commit;
+        return {
+          revision: request.revision,
+          manifest_sha256: encoded.sha256,
+          fingerprint: capture.fingerprint,
+          ...(commit === undefined ? {} : { instructions_commit: commit }),
+        };
+      },
     };
     this.#captureLogger(context).info("worker.checkpoint.published", {
       revision: request.revision,
@@ -1874,74 +1926,6 @@ function claimScope(claim: BootstrapClaimResponse): WorkerScope {
     execution_generation: claim.execution_generation,
     auth_revision: claim.auth_revision,
   };
-}
-
-/**
- * The gateway's plan for the claim's checkpoint, or a refusal, with the
- * checkpoint it restores. A plan for another revision or manifest means the
- * pointer moved after the claim, and the claim is what this worker restores
- * — unless the plan says it falls back from the claim's own pointer, which
- * was damaged, to an earlier revision. That one is pinned by the
- * digest the plan carries, since the claim only knows the pointer's.
- */
-function planFor(
-  answer: Awaited<ReturnType<WorkerGatewayClient["restorePlan"]>>,
-  pointer: CheckpointRef,
-): { plan: RestorePlanWire; restoring: CheckpointRef } {
-  switch (answer.status) {
-    case "none":
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
-        `the claim names revision ${pointer.revision} and the gateway has no checkpoint`,
-      );
-    case "unavailable":
-      throw new RestoreRefused(answer.code, answer.reason);
-    case "incompatible":
-      throw new RestoreRefused(
-        answer.code,
-        answer.mismatches
-          .map(
-            ({ expected, field, found }) =>
-              `${field} ${found} where this worker runs ${expected}`,
-          )
-          .join("; "),
-      );
-    case "ready":
-      break;
-  }
-  const { plan } = answer;
-  if (plan.fallback !== undefined) {
-    if (
-      plan.fallback.pointer_revision !== pointer.revision ||
-      plan.revision >= pointer.revision
-    ) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
-        `the gateway falls back from revision ${plan.fallback.pointer_revision} to ${plan.revision}, not from the claim's ${pointer.revision} to an earlier one`,
-      );
-    }
-    return {
-      plan,
-      restoring: {
-        revision: plan.revision,
-        manifest_ref: plan.manifest_ref,
-        manifest_sha256: plan.manifest_sha256,
-        ...(plan.manifest_version === undefined
-          ? {}
-          : { manifest_version: plan.manifest_version }),
-      },
-    };
-  }
-  if (
-    plan.revision !== pointer.revision ||
-    plan.manifest_ref !== pointer.manifest_ref
-  ) {
-    throw new RestoreRefused(
-      "CHECKPOINT_UNAVAILABLE",
-      `the gateway planned revision ${plan.revision} (${plan.manifest_ref}), not the claim's ${pointer.revision} (${pointer.manifest_ref})`,
-    );
-  }
-  return { plan, restoring: pointer };
 }
 
 /**

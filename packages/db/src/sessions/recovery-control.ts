@@ -427,6 +427,14 @@ export function decideRecoveryAtomic(
       }
     }
 
+    // Whatever is decided, the session next runs from its checkpoint.
+    if (session.workspaceStamp !== null) {
+      await tx
+        .update(sessions)
+        .set({ workspaceStamp: null })
+        .where(eq(sessions.id, sessionId));
+    }
+
     let targetTurnRowId: number | null = null;
     let reset: ContextReset | null = null;
     let refused: CallerLimitDimension | undefined;
