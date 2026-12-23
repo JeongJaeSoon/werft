@@ -6357,6 +6357,11 @@ describe.each(ENGINES)(
         .page({
           workspaceId: fixture.workspaceId,
           agentId: fixture.agentId,
+          viewer: {
+            userId: fixture.ownerId,
+            agentIds: [fixture.agentId],
+            presentIn: [],
+          },
           rootKinds: null,
           cursor: undefined,
           limit: 10,

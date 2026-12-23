@@ -108,7 +108,6 @@ describe("the tables read off the action rules", () => {
       "api_key.manage",
       "binding.approve",
       "binding.manage",
-      "conversation_turn.read",
       "credential.bind",
       "egress_access.read",
       "egress_denial.read",

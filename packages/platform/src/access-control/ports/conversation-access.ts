@@ -1,4 +1,5 @@
 import type { BindingListen, ConversationId } from "@werft-ai/contracts";
+import type { PrivateChannelPlace } from "../../sessions/ports/session-share-store.ts";
 
 /** Where a conversation is, and whose agent it belongs to. */
 export type ConversationPlaceFacts = { agentId: string } & (
@@ -7,6 +8,21 @@ export type ConversationPlaceFacts = { agentId: string } & (
 );
 
 export type ConversationListening = BindingListen;
+
+/**
+ * Whose conversations a read across them may give, decided before the read:
+ * their own DMs, the public channels of the agents they may use, and the
+ * private channels they are in now. The store narrows its query by it, so a
+ * row, a count and a cursor all leave the rest out alike.
+ */
+export type ConversationViewer = {
+  /** Null sees none: a key, or a person who cannot be confirmed. */
+  userId: string | null;
+  /** The agents asked about that the person may use. */
+  agentIds: readonly string[];
+  /** The conversations of private channels the person is in now. */
+  presentIn: readonly string[];
+};
 
 /**
  * What a conversation decision reads, each part from the store that owns it.
@@ -18,6 +34,14 @@ export interface ConversationAccess {
     workspaceId: string,
     conversationId: ConversationId,
   ): Promise<ConversationPlaceFacts | null>;
+  /**
+   * Every private channel's conversation of the agents, whether or not a
+   * session was ever opened in it.
+   */
+  privatePlaces(
+    workspaceId: string,
+    agentIds: readonly string[],
+  ): Promise<PrivateChannelPlace[]>;
   /** The user's active Slack link in the team of the agent's live install. */
   slackLinked(
     workspaceId: string,

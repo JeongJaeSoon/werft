@@ -62,7 +62,10 @@ import type {
   AgentUsageReader,
   UsageRequester,
 } from "./ports/agent-usage-store.ts";
-import type { ConversationAccess } from "./ports/conversation-access.ts";
+import type {
+  ConversationAccess,
+  ConversationViewer,
+} from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type { PermissionReader } from "./ports/permission-store.ts";
 import { routineRunSeen } from "./routine-run-private-channels.ts";
@@ -278,6 +281,27 @@ export const workspaceWideSessions: SessionAccess = {
 
 export const POLICY_VERSION = "m17";
 
+const SEES_NO_CONVERSATION: ConversationViewer = {
+  userId: null,
+  agentIds: [],
+  presentIn: [],
+};
+
+/** conversationViewerOf for a caller; a policy without it lets none be seen. */
+export async function conversationViewerFor(
+  authorization: Pick<AuthorizationPolicy, "conversationViewerOf">,
+  caller: Pick<Caller, "subject" | "ownerId">,
+  agentIds: readonly string[],
+): Promise<ConversationViewer> {
+  return (
+    (await authorization.conversationViewerOf?.(
+      caller.subject,
+      caller.ownerId,
+      agentIds,
+    )) ?? SEES_NO_CONVERSATION
+  );
+}
+
 export interface AuthorizationPolicy {
   /**
    * The agent a release belongs to and who this subject is to it, for a
@@ -326,6 +350,18 @@ export interface AuthorizationPolicy {
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
+  /**
+   * What conversation.view decides, for a read across the conversations of
+   * `agentIds`: a value the read's store narrows its query by. Records
+   * nothing. Only cached member lists are read, so a private channel with none
+   * is left out and a later read may give it; nothing says so, since that
+   * would tell the reader there is one.
+   */
+  conversationViewerOf?(
+    subject: AuthorizationSubject,
+    ownerScope: string,
+    agentIds: readonly string[],
+  ): Promise<ConversationViewer>;
   /**
    * For each open request asked at `places` (in the owner's sessions the
    * cleanup did not hide), whether this subject may answer it: what
@@ -459,7 +495,8 @@ export function createAuthorizationPolicy(
       warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
     };
   } = {},
-): AuthorizationPolicy & Required<Pick<AuthorizationPolicy, "refuse">> {
+): AuthorizationPolicy &
+  Required<Pick<AuthorizationPolicy, "refuse" | "conversationViewerOf">> {
   const identity = deps.identity ?? authenticatedIdentity;
   const errorName = (error: unknown) =>
     error instanceof Error ? error.name : typeof error;
@@ -1240,6 +1277,59 @@ export function createAuthorizationPolicy(
           throw new AuthorizationUndecidedError(error);
         }
         throw error;
+      }
+    },
+
+    async conversationViewerOf(subject, ownerScope, agentIds) {
+      const { conversations } = deps;
+      // As decide refuses conversation.view before it reaches a conversation.
+      if (
+        subject.principal?.kind !== "user" ||
+        subject.surface.kind === "slack" ||
+        subject.agent !== undefined ||
+        conversations === undefined
+      ) {
+        return SEES_NO_CONVERSATION;
+      }
+      try {
+        const reading = await identity.reread({
+          ...subject,
+          principal: subject.principal,
+        });
+        if (
+          reading.status !== "ok" ||
+          !claimedActorMatches(subject, reading) ||
+          ownerScope !== ownerScopeOf(reading.principal)
+        ) {
+          return SEES_NO_CONVERSATION;
+        }
+        const usable: string[] = [];
+        for (const agentId of new Set(agentIds.map((a) => a.toLowerCase()))) {
+          if ((await usageFor(reading, ownerScope, agentId)).allowed) {
+            usable.push(agentId);
+          }
+        }
+        const { seen } = await privateChannelsFor(
+          reading,
+          subject.surface,
+          ownerScope,
+          await conversations.privatePlaces(ownerScope, usable),
+          "cached",
+        );
+        return {
+          userId: reading.principal.id,
+          agentIds: usable,
+          presentIn: seen,
+        };
+      } catch (error) {
+        if (deps.storageUnavailable?.(error)) {
+          throw new AuthorizationUndecidedError(error);
+        }
+        deps.logger?.warn("Authorization could not decide; refusing", {
+          action: "conversation.view",
+          error_name: errorName(error),
+        });
+        return SEES_NO_CONVERSATION;
       }
     },
 

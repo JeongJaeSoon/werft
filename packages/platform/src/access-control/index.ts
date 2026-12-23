@@ -18,6 +18,7 @@ export {
   type AgentUsageReader,
   type AuthorizationPolicy,
   type Caller,
+  conversationViewerFor,
   deciderKeyOf,
   MANAGEMENT_ROLES,
   PRIMARY_OWNER_ACTIONS,

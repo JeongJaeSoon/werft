@@ -69,6 +69,35 @@ export function createPostgresConversationAccess(
         private: row.channel_kind !== "public_channel",
       };
     },
+    async privatePlaces(workspaceId, agentIds) {
+      if (agentIds.length === 0) return [];
+      const rows = rowsOf<{
+        conversation_id: string;
+        agent_id: string;
+        channel_id: string;
+        kind_known: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT c.id AS conversation_id, c.agent_id, c.channel_id,
+            k.kind IS NOT NULL AS kind_known
+          FROM conversations c
+          CROSS JOIN LATERAL (SELECT ${channelKindOf(sql`c`)} AS kind) k
+          WHERE c.workspace_id = ${workspaceId}::uuid
+            AND c.agent_id IN (${sql.join(
+              agentIds.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})
+            AND c.kind = 'channel' AND c.channel_id IS NOT NULL
+            AND k.kind IS DISTINCT FROM 'public_channel'
+          ORDER BY c.id`),
+      );
+      return rows.map((row) => ({
+        conversationId: row.conversation_id,
+        agentId: row.agent_id,
+        channelId: row.channel_id,
+        ...(row.kind_known ? {} : { kindUnknown: true as const }),
+      }));
+    },
     async slackLinked(workspaceId, agentId, userId) {
       return (
         (await deps.members.subject({ workspaceId, agentId, userId })) !== null

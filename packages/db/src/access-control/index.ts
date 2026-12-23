@@ -45,6 +45,7 @@ export {
   authzDecisionsAuditSource,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { conversationSeenBy } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export {
   lockTeamsForRule,

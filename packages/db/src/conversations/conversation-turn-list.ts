@@ -12,7 +12,7 @@ import {
   taskProposalView,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { conversationSeenBy } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -73,7 +73,6 @@ type PageRow = {
   read_tools: string[] | null;
   conversation_id: string;
   conversation_kind: "channel" | "dm";
-  closed: boolean;
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
@@ -128,9 +127,6 @@ const turnRows = (where: SQL, tail: SQL) => sql`
     (SELECT p.read_tools FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id) AS read_tools,
     ct.conversation_id, c.kind AS conversation_kind,
-    -- A channel no binding calls public is held closed, as a DM is.
-    (c.kind <> 'channel'
-      OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel') AS closed,
     place.team_id, place.channel_id, tp.slack_thread_ts AS thread_ts,
     calls.models, calls.input_tokens, calls.output_tokens,
     calls.cost_usd, calls.unpriced_calls,
@@ -179,7 +175,6 @@ const turnRows = (where: SQL, tail: SQL) => sql`
 function storedOf(row: PageRow): StoredConversationTurn {
   return {
     conversationId: row.conversation_id,
-    closed: row.closed,
     item: {
       id: row.id,
       started_at: iso(row.created_at),
@@ -252,6 +247,7 @@ export function createPostgresConversationTurnListStore(
           .execute(
             turnRows(
               sql`${agentTurns(input.workspaceId, input.agentId)}
+              AND ${conversationSeenBy(input.viewer, sql`c`)}
               ${
                 input.rootKinds === null
                   ? sql``

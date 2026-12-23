@@ -405,11 +405,17 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       return userId;
     };
     const admin = await joined("admin");
+    const present = (userId: string) => ({
+      userId,
+      agentIds: [world.agentId],
+      presentIn: [conversationId],
+    });
     const listed = async (userId: string, routineId?: string) =>
       (
         await proposals.openPage({
           workspaceId: world.workspaceId,
           userId,
+          viewer: present(userId),
           ...(routineId === undefined ? {} : { routineId }),
           limit: 10,
         })
@@ -423,6 +429,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       proposals.skip({
         workspaceId: world.workspaceId,
         userId: admin,
+        viewer: present(admin),
         proposalId: id,
       });
     await post();
