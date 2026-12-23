@@ -136,6 +136,7 @@ export type RowDeliveryDeps = {
     | "postEphemeral"
     | "userImage"
     | "editMessage"
+    | "deleteMessage"
     | "addReaction"
   >;
   /** Null when the app has no readable token: the row waits, unsent. */
@@ -323,6 +324,23 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     if (refused === "frozen" || progress.reposted) return "stopped";
     reposting();
     return postMessage(botToken, claim, text, null, guard, postedAs, label);
+  };
+
+  // A post already gone is what was asked. With no post to name, or no way
+  // to delete, nothing goes.
+  const removePost = async (
+    botToken: string,
+    claim: SurfaceOutboxClaim,
+    ts: string | null | undefined,
+  ): Promise<SlackSendResponse | "stopped"> => {
+    if (ts == null || deps.slack.deleteMessage === undefined) return "stopped";
+    const response = await deps.slack.deleteMessage(botToken, {
+      channelId: claim.channelId,
+      ts,
+    });
+    return editRefusal(response) === "gone"
+      ? { ...response, body: { ok: true, ts } }
+      : response;
   };
 
   // A refusal only its reader sees, with the line as any post of the agent's.
@@ -519,6 +537,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     let edited = false;
     const send = async () => {
       const progress = postedAs?.progress;
+      if (claim.body.remove_post) {
+        return removePost(botToken, claim, progress?.ts);
+      }
       if (claim.kind === "notice" && claim.surfaceUserId !== null) {
         const alone = await postEphemeral(
           botToken,

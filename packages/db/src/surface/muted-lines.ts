@@ -32,6 +32,9 @@ const FOLLOW_UP_CANCELLED_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-
 /** The dedupe key prefix of the edit that ends a muted thread's progress line. */
 const CLOSED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}closed:`;
 
+/** The dedupe key prefix of the row that takes a mention's progress line down. */
+const REMOVED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}removed:`;
+
 /**
  * Outbox row `row` is a line about a turn's progress: a mention's (waiting,
  * late, picked up, trying again), or a task's cut-off turn run again by
@@ -119,6 +122,23 @@ export async function beginMuted(
     return false as const;
   };
   const drop = () => update({ status: "failed", errorCode: "not_addressed" });
+  const later = () =>
+    update({ nextAttemptAt: sql`now() + interval '1 second'` });
+  // The removal of a line: its post once Slack has it, whatever the mute.
+  if (
+    row.progressKey !== null &&
+    row.dedupeKey.startsWith(REMOVED_LINE_KEY_PREFIX)
+  ) {
+    const [line] = await tx
+      .select({ status: t.status, ts: t.slackTs })
+      .from(t)
+      .where(eq(t.dedupeKey, row.progressKey));
+    if (line?.status === "pending" || line?.status === "sending") {
+      return later();
+    }
+    if (line?.status !== "sent" || line.ts === null) return drop();
+    return { ts: line.ts, reposted: true };
+  }
   // A mute since the line was written: it does not go.
   const [muted] = rowsOf<{ id: string }>(
     await tx.execute(sql`
@@ -169,12 +189,70 @@ export async function beginMuted(
     // Of a message's updates, one on its way first.
     .orderBy(sql`${t.status} <> 'sending'`)
     .limit(1);
-  if (line?.status === "pending" || line?.status === "sending") {
-    return update({ nextAttemptAt: sql`now() + interval '1 second'` });
-  }
+  if (line?.status === "pending" || line?.status === "sending") return later();
   if (line?.status !== "sent" || line.ts === null) return drop();
   // A message is edited as its own updates are.
   return message ? undefined : { ts: line.ts, reposted: true };
+}
+
+/**
+ * Takes down the progress lines of the mention input that are out, or may
+ * still go: none is left promising an answer that will not come. Each is a
+ * row of its own, so a delete Slack refuses changes nothing else. Its text is
+ * what an older sender, which edits instead, leaves on the post.
+ */
+export async function removeMentionLines(
+  db: Database,
+  inputId: string,
+): Promise<void> {
+  const keys = [
+    MENTION_WAIT_NOTICE_KEY_PREFIX,
+    MENTION_LATE_NOTICE_KEY_PREFIX,
+    MENTION_RESUMED_NOTICE_KEY_PREFIX,
+    MENTION_RETRY_NOTICE_KEY_PREFIX,
+  ].map((prefix) => `${prefix}${inputId}`);
+  const lines = await db
+    .select()
+    .from(slackOutbox)
+    .where(
+      and(
+        inArray(slackOutbox.dedupeKey, keys),
+        inArray(slackOutbox.status, ["pending", "sending", "sent"]),
+      ),
+    );
+  for (const line of lines) {
+    const locale = (line.body as { locale?: UserLocale }).locale;
+    await db
+      .insert(slackOutbox)
+      .values({
+        ...rowOf({
+          workspaceId: line.workspaceId,
+          agentId: line.agentId,
+          appId: line.slackAppId,
+          installationId: line.installationId,
+          kind: "progress",
+          channelId: line.channelId,
+          threadTs: line.threadTs,
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: {
+            ...asWerftNotice({
+              text: slackNoticeText(locale ?? DEFAULT_USER_LOCALE, {
+                message: "mentionExpiredShort",
+              }),
+              locale: locale ?? DEFAULT_USER_LOCALE,
+            }),
+            remove_post: true,
+          },
+          progressKey: line.dedupeKey,
+          dedupeKey: `${REMOVED_LINE_KEY_PREFIX}${line.id}`,
+          sources: line.sources,
+        }),
+        id: randomUUID(),
+      })
+      .onConflictDoNothing({ target: slackOutbox.dedupeKey });
+  }
 }
 
 /**

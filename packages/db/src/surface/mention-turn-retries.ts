@@ -48,6 +48,7 @@ import { budgetTimeZoneNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import { removeMentionLines } from "./muted-lines.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import {
   MENTION_LATE_NOTICE_KEY_PREFIX,
@@ -478,6 +479,10 @@ export function createPostgresMentionTurnRetries(
                 : enqueue(createPostgresSlackOutboxStore(tx));
             })
           : await enqueue(createPostgresSlackOutboxStore(db));
+      // After its caller's line is written, so that does not wait on this.
+      if (line === "expired" && turn.input_id !== null) {
+        await removeMentionLines(db, turn.input_id);
+      }
       if (enqueued === "silent") return "silent";
       return enqueued === "enqueued" ? "enqueued" : "duplicate";
     },
