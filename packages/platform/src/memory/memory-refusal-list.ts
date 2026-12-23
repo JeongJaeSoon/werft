@@ -20,7 +20,8 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import { type SessionViewer, viewerFor } from "../sessions/index.ts";
+import { viewerFor } from "../sessions/index.ts";
+import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 
 /** What erasing an earlier revision's text came to. */
 export type MemoryRevisionErasure =

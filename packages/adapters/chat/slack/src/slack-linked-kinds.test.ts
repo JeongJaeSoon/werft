@@ -193,6 +193,19 @@ describe("when Slack cannot tell", () => {
     expect(w.asked).toHaveLength(1);
   });
 
+  test.each([{ teamId: "T0B" }, { workspaceId: "ws2" }])(
+    "the same account id in %o is asked about on its own",
+    async (other) => {
+      const w = world([], () => refusedWith("fatal_error"));
+      await Promise.all([w.kinds.ask(account()), w.kinds.ask(account(other))]);
+      expect(w.asked).toHaveLength(2);
+      const held = world([], () => refusedWith("fatal_error"));
+      await held.kinds.ask(account());
+      await held.kinds.ask(account(other));
+      expect(held.asked).toHaveLength(2);
+    },
+  );
+
   test("a failure of Werft's own store is no answer about the person", async () => {
     const w = world([account()], () => new Error("store down"));
     expect(w.kinds.kindOf(WHO)).rejects.toThrow("store down");

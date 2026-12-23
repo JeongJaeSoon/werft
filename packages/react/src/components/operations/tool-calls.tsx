@@ -73,10 +73,7 @@ export function ToolCalls({
       ) : (
         <ul className="m-0 list-none p-0">
           {calls.map((call) => (
-            <li
-              key={`${call.occurred_at}-${call.session_id}`}
-              className={ROW}
-            >
+            <li key={`${call.occurred_at}-${call.session_id}`} className={ROW}>
               <span className="flex min-w-0 flex-col [&>*]:truncate">
                 {renderLink({
                   to: "session",

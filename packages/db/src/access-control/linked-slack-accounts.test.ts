@@ -33,26 +33,49 @@ beforeEach(async () => {
 
 afterEach(() => client.close());
 
-async function person(id: string, slackUserId: string) {
+interface Place {
+  workspaceId?: string;
+  teamId?: string;
+}
+
+/** The team, or the workspace, that is not the account's. */
+async function another(what: "team" | "workspace"): Promise<Place> {
+  if (what === "team") return { teamId: "T0OTHER" };
+  const id = randomUUID();
+  await db.insert(schema.workspaces).values({ id, slug: id, name: "other" });
+  return { workspaceId: id };
+}
+
+async function person(id: string, slackUserId: string, place: Place = {}) {
   await db
     .insert(schema.users)
     .values({ id, email: `${id}@example.invalid`, displayName: "p" });
-  await db.insert(schema.linkedAccounts).values({
+  await link(id, slackUserId, place);
+}
+
+const link = (
+  id: string,
+  slackUserId: string,
+  { workspaceId = ws, teamId = TEAM }: Place,
+) =>
+  db.insert(schema.linkedAccounts).values({
     id: randomUUID(),
-    workspaceId: ws,
+    workspaceId,
     userId: id,
     provider: "slack",
-    externalTenant: TEAM,
+    externalTenant: teamId,
     externalUserId: slackUserId,
     verifiedVia: "slack_oidc",
     verifiedAt: new Date(),
   });
-}
 
 /** An agent's app, verified in the team `hoursAgo`. */
-async function install(hoursAgo = 0) {
+async function install(
+  hoursAgo = 0,
+  { workspaceId = ws, teamId = TEAM }: Place = {},
+) {
   const releaseId = await makeFixtureRelease(db, {
-    workspaceId: ws,
+    workspaceId,
     model: TEST_MODEL,
   });
   const [release] = await db
@@ -64,16 +87,16 @@ async function install(hoursAgo = 0) {
   const appId = `A${id.slice(0, 8).toUpperCase()}`;
   await db.insert(schema.slackInstallations).values({
     id,
-    workspaceId: ws,
+    workspaceId,
     appId,
-    teamId: TEAM,
+    teamId,
     botUserId: "U0BOT",
     status: "verified",
     verifiedAt: new Date(Date.now() - hoursAgo * HOUR),
   });
   await db.insert(schema.agentIdentities).values({
     id: randomUUID(),
-    workspaceId: ws,
+    workspaceId,
     agentId,
     provider: "slack_bot",
     installationId: id,
@@ -81,7 +104,7 @@ async function install(hoursAgo = 0) {
     credentialRef: `slack_app:${id}/slack_bot_token`,
     status: "active",
   });
-  return { id, agentId, key: { appId, teamId: TEAM } };
+  return { id, agentId, key: { appId, teamId } };
 }
 
 const told = (
@@ -145,43 +168,91 @@ test("the latest word of any install answers", async () => {
 test.each(["team", "workspace"] as const)(
   "what an app of another %s says of the same account id is not this account's",
   async (other) => {
-    await install(1);
-    const elsewhere = randomUUID();
-    await db
-      .insert(schema.workspaces)
-      .values({ id: elsewhere, slug: elsewhere, name: "other" });
-    const id = randomUUID();
-    await db.insert(schema.slackInstallations).values({
-      id,
-      workspaceId: other === "workspace" ? elsewhere : ws,
-      appId: `A${id.slice(0, 8).toUpperCase()}`,
-      teamId: other === "team" ? "T0OTHER" : TEAM,
+    const elsewhere = await install(1, await another(other));
+    await told(elsewhere.id, "guest");
+    // Nor is the account asked about through it.
+    expect(await mine()).toMatchObject({
+      kind: null,
+      installs: [],
+      ask: false,
     });
-    await told(id, "guest");
-    expect(await mine()).toMatchObject({ kind: null, ask: true });
+    const own = await install(1);
+    expect(await mine()).toMatchObject({
+      kind: null,
+      installs: [{ installationId: own.id, agentId: own.agentId }],
+      ask: true,
+    });
     expect(await heldRequesterKind(db, ws, { kind: "user", id: userId })).toBe(
       "unconfirmed",
     );
   },
 );
 
+test("an account is asked about only through agents still connected", async () => {
+  await install(1);
+  await db
+    .update(schema.agentIdentities)
+    .set({ status: "revoked", revokedAt: new Date() });
+  expect(await mine()).toMatchObject({ installs: [], ask: false });
+});
+
+test("a person's accounts are the ones linked in the workspace asked about", async () => {
+  const place = { ...(await another("workspace")), teamId: "T0OTHER" };
+  await link(userId, "U0A", place);
+  expect(await mine()).toMatchObject({ workspaceId: ws, teamId: TEAM });
+});
+
+test("of two words told at once the guest's counts, whichever app said it", async () => {
+  const [one, two] = [await install(9), await install(9)];
+  const seenAt = new Date();
+  for (const [guest, member] of [
+    [one, two],
+    [two, one],
+  ] as const) {
+    await db.delete(slackPeopleKinds);
+    await db.insert(slackPeopleKinds).values([
+      { installationId: member.id, slackUserId: "U0A", kind: "member", seenAt },
+      { installationId: guest.id, slackUserId: "U0A", kind: "guest", seenAt },
+    ]);
+    expect(await mine()).toMatchObject({ kind: "guest" });
+  }
+});
+
+test.each(["team", "workspace"] as const)(
+  "an account linked in another %s keeps no row of a removed app",
+  async (other) => {
+    const { id, key } = await install(1);
+    await person(randomUUID(), "U0ELSEWHERE", await another(other));
+    await told(id, "guest", 0, "U0ELSEWHERE");
+    await createPostgresSlackInstallStore(db).revokeInstallation(key, null);
+    expect(await db.select().from(slackPeopleKinds)).toEqual([]);
+  },
+);
+
 test("a requester is held by what is stored of the person behind them", async () => {
-  const { id } = await install(1);
+  const { id, agentId } = await install(1);
   const keyId = randomUUID();
+  const agentKeyId = randomUUID();
   await db.insert(schema.memberships).values({
     workspaceId: ws,
     userId,
     role: "member",
   });
-  await db.insert(schema.apiKeys).values({
-    id: keyId,
-    keyHash: Buffer.from(keyId),
-    ownerId: ws,
-    workspaceId: ws,
-    kind: "personal",
-    createdByUserId: userId,
-    scopes: ["sessions:write"],
-  });
+  await db.insert(schema.apiKeys).values(
+    (
+      [
+        { id: keyId, kind: "personal" },
+        { id: agentKeyId, kind: "agent", agentId },
+      ] as const
+    ).map((key) => ({
+      ...key,
+      keyHash: Buffer.from(key.id),
+      ownerId: ws,
+      workspaceId: ws,
+      createdByUserId: userId,
+      scopes: ["sessions:write" as const],
+    })),
+  );
   const held = async () => [
     await heldRequesterKind(db, ws, { kind: "user", id: userId }),
     await heldRequesterKind(db, ws, { kind: "api_key", id: keyId }),
@@ -191,16 +262,16 @@ test("a requester is held by what is stored of the person behind them", async ()
   expect(await held()).toEqual(["guest", "guest"]);
   await db.update(schema.memberships).set({ role: "admin" });
   expect(await held()).toEqual(["guest", "guest"]);
-  await db.delete(slackPeopleKinds);
-  expect(await held()).toEqual([null, null]);
   for (const requester of [
     { kind: "agent", id: userId },
     { kind: "slack_user", id: "U0A" },
-    { kind: "api_key", id: randomUUID() },
+    { kind: "api_key", id: agentKeyId },
     { kind: null, id: null },
   ]) {
     expect(await heldRequesterKind(db, ws, requester)).toBeNull();
   }
+  await db.delete(slackPeopleKinds);
+  expect(await held()).toEqual([null, null]);
 });
 
 test("a linked guest outlives the app that said so; a member and one nobody linked do not", async () => {
