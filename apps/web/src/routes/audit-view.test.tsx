@@ -217,7 +217,7 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
   await giveReason(user);
 
   expect(await screen.findByText("에이전트의 답")).toBeTruthy();
-  expect(screen.getByText(/감사 열람 중: 세션 · SEC-1 · 유출/)).toBeTruthy();
+  expect(screen.getByText(/감사 보기 중: 세션 · SEC-1 · 유출/)).toBeTruthy();
   expect(screen.getByText(/Bash 2번/)).toBeTruthy();
   expect(screen.getByText(/감사 보기에서만 보입니다/)).toBeTruthy();
   expect(reads(api.calls).map((call) => call.body)).toEqual([
@@ -278,7 +278,7 @@ test("the next page carries the same reason, and nothing writes to the session",
     ...(reads(api.calls)[0]?.body as object),
     cursor: "next",
   });
-  const read = screen.getByRole("region", { name: "감사 열람 중" });
+  const read = screen.getByRole("region", { name: "감사 보기 중" });
   await waitFor(() =>
     expect(within(read).getAllByRole("article")).toHaveLength(2),
   );
