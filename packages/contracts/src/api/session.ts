@@ -439,6 +439,19 @@ export const SESSION_WAKEUP_STATE_VALUES = ["next", "paused"] as const;
 export const sessionWakeupSchema = z.object({
   state: z.enum(SESSION_WAKEUP_STATE_VALUES),
   at: timestampSchema,
+  set_at: timestampSchema.nullable().optional().meta({
+    description:
+      "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
+  }),
+  asked_by: z
+    .object({ user_id: z.uuid(), display_name: z.string() })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
+    }),
 });
 export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
@@ -558,8 +571,12 @@ export const sessionSummarySchema = z.object({
     .optional()
     .meta({
       description:
-        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.",
     }),
+  routine_deleted: z.boolean().optional().meta({
+    description:
+      "True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise.",
+  }),
   // Defaults so a reader ahead of its server, during a rollout, reads a
   // summary from before titles as having none.
   title: z
@@ -686,7 +703,7 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
   wakeup: sessionWakeupSchema.nullable().optional().meta({
     description:
@@ -775,6 +792,10 @@ export const sessionTaskSchema = z.object({
   closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
     description:
       "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+  }),
+  closed_at: timestampSchema.nullable().optional().meta({
+    description:
+      "When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server.",
   }),
 });
 export type SessionTask = z.infer<typeof sessionTaskSchema>;

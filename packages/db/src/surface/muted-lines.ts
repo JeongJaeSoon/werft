@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   asWerftNotice,
+  DRAIN_HELD_NOTICE_KEY_PREFIX,
   type StoredSourceSet,
   UNSAVED_DRAIN_NOTICE_KEY_PREFIX,
 } from "@werft-ai/platform";
@@ -45,12 +46,14 @@ const progressLine = (row: SQL) => sql`(
 
 /**
  * Whether a muted thread, and one told of no turns, takes row `row` whatever
- * else it keeps back: the cleanup's line, or the one for a turn a shutdown
- * could not save (unsaved-drain-notice.ts).
+ * else it keeps back: the cleanup's line, the one for a turn a shutdown could
+ * not save, or the one for a session held for a person
+ * (unsaved-drain-notice.ts).
  */
 export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
   ${row}.kind = 'model_notice'
-  AND starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})))`;
+  AND (starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})
+    OR starts_with(${row}.dedupe_key, ${sqlLiterals([DRAIN_HELD_NOTICE_KEY_PREFIX])}))))`;
 
 /**
  * The other rows of a task's thread that a mute does not keep back: a turn
@@ -67,7 +70,10 @@ export const mutedWorkTakes = (row: SQL) => sql`(
     ${row}.dedupe_key LIKE 'checkpoint-fallback:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-unrestored:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-storage-limit:%'
-    OR ${row}.dedupe_key LIKE 'checkpoint-transcript-full:%'))
+    OR ${row}.dedupe_key LIKE 'checkpoint-transcript-full:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-stash-unrestored:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-base-missing:%'
+    OR ${row}.dedupe_key LIKE 'remote-base-refused:%'))
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
       OR ${row}.dedupe_key LIKE 'no_approver:%'

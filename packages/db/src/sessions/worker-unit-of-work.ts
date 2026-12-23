@@ -164,11 +164,7 @@ import {
   contiguousThrough,
   turnWroteEvents,
 } from "./attempt-stream.ts";
-import {
-  carriedOnUnsaved,
-  carryStoppedTurnOn,
-  endedAtBoundary,
-} from "./boundary-stop.ts";
+import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -279,7 +275,7 @@ import {
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import type { SessionThreadNotices } from "./thread-notices.ts";
+import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
@@ -287,7 +283,6 @@ import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
-  turnStopAccepted,
 } from "./turn-interrupts.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
@@ -2750,6 +2745,7 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
+          await tellSeatStop(tx, notices, fence, fresh);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);
           }
@@ -2979,27 +2975,22 @@ export function createPostgresWorkerUnitOfWork(
                 now,
               })
             : [];
-        // A turn stopped at a boundary goes on in a turn queued here.
-        // Not one a person also stopped: their stop stands.
-        const carriedOn =
-          terminal !== undefined &&
-          input.terminal.status === "interrupted" &&
-          endedAtBoundary(ended.reason) &&
-          !(await turnStopAccepted(tx, turn.id));
-        if (carriedOn) {
-          await carryStoppedTurnOn(tx, {
-            fence,
-            session: fenced.session,
-            turnRowId: turn.id,
-            checkpointed: checkpointRevision !== null,
-            sources,
-            at: await dbNow(tx),
-          });
-        }
+        const boundary =
+          terminal !== undefined && input.terminal.status === "interrupted"
+            ? await endTurnAtBoundary(tx, {
+                fence,
+                session: fenced.session,
+                turn,
+                reason: ended.reason,
+                checkpointed: checkpointRevision !== null,
+                sources,
+                notices,
+              })
+            : null;
         // A park waits for a person, a boundary stop for a slot or for none:
         // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
-          parked.length > 0 || carriedOn
+          parked.length > 0 || boundary !== null
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
@@ -3040,9 +3031,9 @@ export function createPostgresWorkerUnitOfWork(
           now,
         });
         const settled =
-          parked.length > 0
+          parked.length > 0 || boundary === "held"
             ? "idle"
-            : carriedOn
+            : boundary === "carried"
               ? "queued"
               : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         expectFenced(

@@ -26,3 +26,30 @@ export function unsavedDrainNoticeText(
 ): string {
   return COPY[locale ?? DEFAULT_USER_LOCALE];
 }
+
+/**
+ * The line a thread hears, whatever it reports, when server shutdowns kept
+ * cutting a turn before any tool finished and it waits for a person.
+ */
+export const DRAIN_HELD_NOTICE_KEY_PREFIX = "drain-held:";
+
+export function drainHeldDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  turnSequence: number,
+  sessionLinkId: string,
+): string {
+  return `${DRAIN_HELD_NOTICE_KEY_PREFIX}${workspaceId}:${sessionId}:${turnSequence}:${sessionLinkId}`;
+}
+
+const HELD_COPY: Record<UserLocale, string> = {
+  ko: "서버가 거듭 내려가 일이 나아가지 않아 이어 가기를 멈췄어요. 답하면 하던 곳에서 이어 갑니다.",
+  ja: "サーバーの停止が続いて作業が進まないため、自動の再開を止めました。返信すると中断したところから続けます。",
+  en: "Servers kept shutting down before any step finished, so I stopped carrying on by myself. Reply and I'll go on from where I was.",
+};
+
+export function drainHeldNoticeText(
+  locale: UserLocale | null | undefined,
+): string {
+  return HELD_COPY[locale ?? DEFAULT_USER_LOCALE];
+}

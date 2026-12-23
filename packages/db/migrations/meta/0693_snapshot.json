@@ -1,5 +1,5 @@
 {
-  "id": "b214967f-2651-4284-9e1a-3bc4d1db7fce",
+  "id": "2f6e9a6f-7885-49cb-be58-4ad368edcee3",
   "prevId": "276ff9e8-9578-4a09-8eb9-29b057b28549",
   "version": "7",
   "dialect": "postgresql",
@@ -8339,12 +8339,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "refused_budget_left_usd": {
-          "name": "refused_budget_left_usd",
-          "type": "numeric(14, 6)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "waited_on_provider": {
           "name": "waited_on_provider",
           "type": "boolean",
@@ -8421,7 +8415,7 @@
         },
         "conversation_turn_permits_refused_by_check": {
           "name": "conversation_turn_permits_refused_by_check",
-          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens','budget_zero')"
+          "value": "\"conversation_turn_permits\".\"refused_by\" IN ('budget','unknown_price_tokens')"
         }
       },
       "isRLSEnabled": false
@@ -15219,90 +15213,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.agent_budget_alerts": {
-      "name": "agent_budget_alerts",
-      "schema": "",
-      "columns": {
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line": {
-          "name": "line",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "limit_usd": {
-          "name": "limit_usd",
-          "type": "numeric(14, 6)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "agent_budget_alerts_account_id_budget_accounts_id_fk": {
-          "name": "agent_budget_alerts_account_id_budget_accounts_id_fk",
-          "tableFrom": "agent_budget_alerts",
-          "tableTo": "budget_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "agent_budget_alerts_workspace_id_workspaces_id_fk": {
-          "name": "agent_budget_alerts_workspace_id_workspaces_id_fk",
-          "tableFrom": "agent_budget_alerts",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agent_budget_alerts_account_id_line_pk": {
-          "name": "agent_budget_alerts_account_id_line_pk",
-          "columns": [
-            "account_id",
-            "line"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "agent_budget_alerts_value_check": {
-          "name": "agent_budget_alerts_value_check",
-          "value": "\"agent_budget_alerts\".\"line\" IN (80, 100) AND \"agent_budget_alerts\".\"limit_usd\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.budget_accounts": {
       "name": "budget_accounts",
       "schema": "",
@@ -15347,13 +15257,6 @@
         "spent_tokens": {
           "name": "spent_tokens",
           "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "spent_converted_usd": {
-          "name": "spent_converted_usd",
-          "type": "numeric(14, 6)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -15815,6 +15718,10 @@
         "budget_reservations_nonneg_check": {
           "name": "budget_reservations_nonneg_check",
           "value": "(\"budget_reservations\".\"cost_usd\" >= 0 AND \"budget_reservations\".\"cost_usd\" <> 'NaN') AND \"budget_reservations\".\"tokens\" BETWEEN 0 AND 9007199254740991 AND (\"budget_reservations\".\"settled_cost_usd\" >= 0 AND \"budget_reservations\".\"settled_cost_usd\" <> 'NaN') AND \"budget_reservations\".\"settled_tokens\" BETWEEN 0 AND 9007199254740991"
+        },
+        "budget_reservations_unmetered_check": {
+          "name": "budget_reservations_unmetered_check",
+          "value": "NOT \"budget_reservations\".\"unmetered\" OR (\"budget_reservations\".\"cost_usd\" = 0 AND coalesce(\"budget_reservations\".\"settled_cost_usd\", 0) = 0)"
         }
       },
       "isRLSEnabled": false
@@ -21557,6 +21464,12 @@
         "task_closed_reason": {
           "name": "task_closed_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_closed_at": {
+          "name": "task_closed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -32599,7 +32512,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal', 'budget_notice')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
