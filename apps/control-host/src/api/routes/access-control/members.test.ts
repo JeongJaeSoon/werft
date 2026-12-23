@@ -77,6 +77,8 @@ function store(overrides: Partial<MemberStore> = {}): MemberStore {
           agentId: AGENT,
           departedUserId: DEPARTED,
           status: "stopped",
+          admissionState: "active",
+          revision: 4,
           createdAt: new Date("2026-10-11T00:00:00.000Z"),
           frozenAt: new Date("2026-10-11T01:00:00.000Z"),
           openPullRequests: [PULL_REQUEST],
@@ -226,6 +228,8 @@ describe("GET /v1/admin/frozen-sessions", () => {
           agent_id: AGENT,
           departed_user_id: DEPARTED,
           status: "stopped",
+          admission_state: "active",
+          revision: 4,
           created_at: "2026-10-11T00:00:00.000Z",
           frozen_at: "2026-10-11T01:00:00.000Z",
           open_pull_requests: [PULL_REQUEST],
@@ -249,9 +253,10 @@ describe("GET /v1/admin/frozen-sessions", () => {
   });
 
   test("maps a storage outage to 503", async () => {
-    const response = await app(
-      store({ listFrozenSessions: outage }),
-    ).request(path, { headers: owner });
+    const response = await app(store({ listFrozenSessions: outage })).request(
+      path,
+      { headers: owner },
+    );
     expect(response.status).toBe(503);
   });
 

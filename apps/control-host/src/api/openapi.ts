@@ -7378,6 +7378,8 @@ export const API_ROUTE_DECLARATIONS = [
             agent_id: null,
             departed_user_id: EXAMPLE_USER_ID,
             status: "stopped",
+            admission_state: "active",
+            revision: 4,
             created_at: "2026-10-11T00:00:00.000Z",
             frozen_at: "2026-10-12T00:00:00.000Z",
             open_pull_requests: [

@@ -690,6 +690,19 @@ function MemberTable({
                       >
                         {t("members.edit.title")}
                       </RowMenuItem>
+                      {disabled ? (
+                        <RowMenuItem
+                          onSelect={() => {
+                            close();
+                            void navigate({
+                              to: "/members/$userId/frozen",
+                              params: { userId: member.user_id },
+                            });
+                          }}
+                        >
+                          {t("members.frozen.title")}
+                        </RowMenuItem>
+                      ) : null}
                       {/* A disabled member's keys were revoked with them. */}
                       {disabled ? null : (
                         <RowMenuItem

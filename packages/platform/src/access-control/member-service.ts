@@ -136,6 +136,8 @@ export function createMemberService(deps: {
           agent_id: row.agentId,
           departed_user_id: row.departedUserId,
           status: row.status,
+          admission_state: row.admissionState,
+          revision: row.revision,
           created_at: row.createdAt.toISOString(),
           frozen_at: row.frozenAt.toISOString(),
           open_pull_requests: row.openPullRequests,

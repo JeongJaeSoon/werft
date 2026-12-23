@@ -105,7 +105,8 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
           router,
           createMemberService({
             authorization,
-            store: createPostgresMemberStore(db),          }),
+            store: createPostgresMemberStore(db),
+          }),
           inviteService,
         );
         registerLoginSettingsRoutes(

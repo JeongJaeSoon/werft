@@ -11281,6 +11281,13 @@ export interface components {
                 departed_user_id: string;
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                /**
+                 * @description Where the session is in its life. One already `stopping`, `stopped`, `closing` or `closed` needs no ending.
+                 * @enum {string}
+                 */
+                admission_state: "active" | "pausing" | "paused" | "resuming" | "stopping" | "stopped" | "recovery_required" | "closing" | "closed";
+                /** @description Send as `expected_revision` to `POST /v1/admin/sessions/{id}/terminate`. */
+                revision: number;
                 /** Format: date-time */
                 created_at: string;
                 /** Format: date-time */
@@ -45440,6 +45447,8 @@ export interface operations {
                      *           "agent_id": null,
                      *           "departed_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "status": "stopped",
+                     *           "admission_state": "active",
+                     *           "revision": 4,
                      *           "created_at": "2026-10-11T00:00:00.000Z",
                      *           "frozen_at": "2026-10-12T00:00:00.000Z",
                      *           "open_pull_requests": [

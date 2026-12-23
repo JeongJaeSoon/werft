@@ -36,11 +36,43 @@ export const membersKo = {
   "members.disableTitle": "{name} 계정을 비활성화할까요?",
   "members.disableStops":
     "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
-  "members.disableFreezes":
-    "\"나만 보기\" 세션은 얼어서 더 실행되지 않습니다.",
+  "members.disableFreezes": '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
   "members.disableShared": "공유한 세션은 다른 구성원이 이어 씁니다.",
   "members.disableUndo":
-    "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다.",
+    "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다. 그 전에는 구성원 줄의 '얼린 세션'에서 내용을 열지 않고 끝낼 수 있습니다.",
+  "members.frozen.title": "얼린 세션",
+  "members.frozen.intro":
+    "이 구성원의 비공개 세션 가운데 얼어 있는 것입니다. 제목과 글은 여기에 나오지 않습니다. 다시 활성화하면 풀립니다.",
+  "members.frozen.empty": "얼린 세션이 없습니다.",
+  "members.frozen.truncated":
+    "얼린 세션이 많아 가장 오래 얼어 있던 200개 안에서만 보여 줍니다. 처리하면 나머지가 나옵니다.",
+  "members.frozen.column.session": "세션",
+  "members.frozen.column.agent": "에이전트",
+  "members.frozen.column.status": "상태",
+  "members.frozen.column.created": "만든 때",
+  "members.frozen.column.pullRequests": "열린 PR",
+  "members.frozen.state": "얼림",
+  "members.frozen.end": "세션 끝내기",
+  "members.frozen.endFor": "{id} 세션 끝내기",
+  "members.frozen.close": "PR 닫기",
+  "members.frozen.closeFor": "{id}의 PR 닫기",
+  "members.frozen.audit": "감사 보기로 읽기",
+  "members.frozen.endTitle": "얼린 세션 끝내기: {id}",
+  "members.frozen.closeTitle": "PR 닫기: {id}",
+  "members.frozen.noRead": "내용은 열리지 않습니다. 감사 기록에 남습니다.",
+  "members.frozen.endStops":
+    "이 세션을 끝냅니다. 기다리던 승인과 질문은 취소되고, 다시 활성화해도 이어지지 않습니다. 열린 PR은 그대로 남으므로 따로 닫습니다.",
+  "members.frozen.closeOnly":
+    "GitHub에서 이 세션의 열린 PR을 닫기만 합니다. 브랜치와 커밋은 그대로 남습니다.",
+  "members.frozen.reason": "사유",
+  "members.frozen.reasonHint": "감사 기록에 남습니다. {max}자까지.",
+  "members.frozen.reasonRequired": "사유를 적어 주세요.",
+  "members.frozen.reasonTooLong": "사유는 {max}자까지입니다.",
+  "members.frozen.result.closed": "닫힘",
+  "members.frozen.result.merged": "이미 병합됨",
+  "members.frozen.result.open": "닫지 못함",
+  "members.frozen.retry": "실패한 것 다시 시도",
+  "members.frozen.done": "닫기",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
   "members.disabledLeftWithoutAdmin":
     "{name} 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: {agents}. 담당 팀에 활성 구성원을 추가하세요.",
@@ -164,11 +196,44 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.disableStops":
     "Their web logins and personal API keys stop working right away, and their running turns stop.",
   "members.disableFreezes":
-    "Their \"Only me\" sessions freeze and do not run again.",
-  "members.disableShared":
-    "Sessions they shared stay usable by other members.",
+    'Their "Only me" sessions freeze and do not run again.',
+  "members.disableShared": "Sessions they shared stay usable by other members.",
   "members.disableUndo":
-    "Re-enabling them releases the frozen sessions. It does not restore logins, keys or stopped turns.",
+    "Re-enabling them releases the frozen sessions. It does not restore logins, keys or stopped turns. Until then, you can end them from Frozen sessions on their row without opening their content.",
+  "members.frozen.title": "Frozen sessions",
+  "members.frozen.intro":
+    "This member's private sessions that are frozen. No titles or text appear here. Re-enabling the member releases them.",
+  "members.frozen.empty": "No frozen sessions.",
+  "members.frozen.truncated":
+    "There are many frozen sessions, so only the 200 frozen longest are searched. More appear as these are handled.",
+  "members.frozen.column.session": "Session",
+  "members.frozen.column.agent": "Agent",
+  "members.frozen.column.status": "Status",
+  "members.frozen.column.created": "Created",
+  "members.frozen.column.pullRequests": "Open PRs",
+  "members.frozen.state": "Frozen",
+  "members.frozen.end": "End session",
+  "members.frozen.endFor": "End session {id}",
+  "members.frozen.close": "Close PRs",
+  "members.frozen.closeFor": "Close the pull requests of {id}",
+  "members.frozen.audit": "Read in Audit view",
+  "members.frozen.endTitle": "End the frozen session: {id}",
+  "members.frozen.closeTitle": "Close pull requests: {id}",
+  "members.frozen.noRead":
+    "Its content is not opened. This is kept in the audit log.",
+  "members.frozen.endStops":
+    "Ends this session. Pending approvals and questions are cancelled, and it does not go on even if the member is re-enabled. Open pull requests stay open, so close them separately.",
+  "members.frozen.closeOnly":
+    "Only closes this session's open pull requests on GitHub. Branches and commits stay.",
+  "members.frozen.reason": "Reason",
+  "members.frozen.reasonHint": "Kept in the audit log. Up to {max} characters.",
+  "members.frozen.reasonRequired": "Enter a reason.",
+  "members.frozen.reasonTooLong": "Keep the reason to {max} characters.",
+  "members.frozen.result.closed": "Closed",
+  "members.frozen.result.merged": "Already merged",
+  "members.frozen.result.open": "Could not close",
+  "members.frozen.retry": "Retry the failed ones",
+  "members.frozen.done": "Done",
   "members.disabled": "{name} is disabled.",
   "members.disabledLeftWithoutAdmin":
     "{name} is disabled. These agents now have no admin, so no one can answer their approval requests: {agents}. Add an active member to their responsible team.",
@@ -294,9 +359,43 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "この人の Web ログインと個人 API キーはすぐに使えなくなり、実行中のターンは停止します。",
   "members.disableFreezes":
     "「自分だけ」のセッションは凍結され、それ以上実行されません。",
-  "members.disableShared": "共有したセッションは他のメンバーが引き続き使えます。",
+  "members.disableShared":
+    "共有したセッションは他のメンバーが引き続き使えます。",
   "members.disableUndo":
-    "再有効化すると凍結は解除されます。ログイン、キー、停止したターンは元に戻りません。",
+    "再有効化すると凍結は解除されます。ログイン、キー、停止したターンは元に戻りません。それまでは、メンバーの行の「凍結セッション」から内容を開かずに終了できます。",
+  "members.frozen.title": "凍結セッション",
+  "members.frozen.intro":
+    "このメンバーの非公開セッションのうち、凍結されているものです。タイトルと本文はここには表示されません。再有効化すると解除されます。",
+  "members.frozen.empty": "凍結セッションはありません。",
+  "members.frozen.truncated":
+    "凍結セッションが多いため、凍結が古い 200 件の中だけを表示しています。処理すると残りが表示されます。",
+  "members.frozen.column.session": "セッション",
+  "members.frozen.column.agent": "エージェント",
+  "members.frozen.column.status": "状態",
+  "members.frozen.column.created": "作成日時",
+  "members.frozen.column.pullRequests": "オープン中の PR",
+  "members.frozen.state": "凍結",
+  "members.frozen.end": "セッションを終了",
+  "members.frozen.endFor": "セッション {id} を終了",
+  "members.frozen.close": "PR をクローズ",
+  "members.frozen.closeFor": "{id} の PR をクローズ",
+  "members.frozen.audit": "監査閲覧で読む",
+  "members.frozen.endTitle": "凍結セッションを終了: {id}",
+  "members.frozen.closeTitle": "PR をクローズ: {id}",
+  "members.frozen.noRead": "内容は開かれません。監査ログに残ります。",
+  "members.frozen.endStops":
+    "このセッションを終了します。待っていた承認と質問は取り消され、再有効化しても続きません。オープン中の PR はそのまま残るため、別途クローズします。",
+  "members.frozen.closeOnly":
+    "このセッションのオープン中の PR を GitHub でクローズするだけです。ブランチとコミットは残ります。",
+  "members.frozen.reason": "理由",
+  "members.frozen.reasonHint": "監査ログに残ります。{max} 文字まで。",
+  "members.frozen.reasonRequired": "理由を入力してください。",
+  "members.frozen.reasonTooLong": "理由は {max} 文字までです。",
+  "members.frozen.result.closed": "クローズ済み",
+  "members.frozen.result.merged": "マージ済み",
+  "members.frozen.result.open": "クローズできませんでした",
+  "members.frozen.retry": "失敗したものを再試行",
+  "members.frozen.done": "閉じる",
   "members.disabled": "{name}のアカウントを無効化しました。",
   "members.disabledLeftWithoutAdmin":
     "{name}のアカウントを無効化しました。次のエージェントは管理者がいなくなり、承認リクエストに答える人がいません: {agents}。担当チームに有効なメンバーを追加してください。",

@@ -97,7 +97,8 @@ integration("who may disable a member or suspend an account", () => {
           router,
           createMemberService({
             authorization,
-            store: createPostgresMemberStore(db),          }),
+            store: createPostgresMemberStore(db),
+          }),
           createInviteService({
             authorization,
             store: createPostgresInviteStore(db),

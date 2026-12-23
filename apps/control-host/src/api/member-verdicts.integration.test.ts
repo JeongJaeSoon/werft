@@ -105,7 +105,8 @@ integration("the member list offers what the writes accept", () => {
           router,
           createMemberService({
             authorization,
-            store: createPostgresMemberStore(db),          }),
+            store: createPostgresMemberStore(db),
+          }),
           invites,
         );
         registerInviteRoutes(router, invites, null);

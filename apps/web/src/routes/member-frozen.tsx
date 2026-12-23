@@ -1,0 +1,392 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useParams } from "@tanstack/react-router";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import type {
+  AdminClosePullRequestsResponse,
+  FrozenSession,
+  ListFrozenSessionsResponse,
+  SessionSummary,
+} from "@werft-ai/contracts";
+import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  PageBreadcrumb,
+  PageBreadcrumbLink,
+  RowAction,
+  StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableTime,
+  Text,
+  Textarea,
+} from "@werft-ai/ui";
+import { useId, useRef, useState } from "react";
+
+import {
+  agentsQuery,
+  memberSummariesQuery,
+  scopedKey,
+} from "../api/queries.ts";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { FormError } from "../components/auth-page.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
+import { StatusScreen } from "../components/status-screen.tsx";
+import { errorKey, useI18n } from "../i18n/i18n.tsx";
+
+// The contract's; the web takes contracts as types only.
+const REASON_MAX = 1000;
+/** contracts ENDED_ADMISSION_STATES. */
+const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
+  "stopping",
+  "stopped",
+  "closing",
+  "closed",
+]);
+
+type Asking =
+  | { readonly kind: "end"; readonly session: FrozenSession }
+  | { readonly kind: "close"; readonly session: FrozenSession };
+
+/** `https://github.com/acme/app/pull/7` reads as `acme/app #7`. */
+const pullRequestName = ({ url, number }: { url: string; number: number }) =>
+  `${new URL(url).pathname.split("/").slice(1, 3).join("/")} #${number}`;
+
+/** A disabled member's frozen sessions: ids and states, never what they hold. */
+export function MemberFrozenScreen() {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const manages = useHasPermission("member.manage");
+  const primary = useMe()?.user?.primary_owner === true;
+  const { userId = "" } = useParams({ strict: false });
+  const queryKey = scopedKey(client, "frozen-sessions");
+  const frozen = useQuery({
+    queryKey,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/admin/frozen-sessions"),
+      ) as Promise<ListFrozenSessionsResponse>,
+    enabled: manages,
+  });
+  const member = useQuery({
+    ...memberSummariesQuery(client, [userId]),
+    enabled: manages,
+  }).data?.items[0]?.display_name;
+  const agents = useQuery({ ...agentsQuery(client), enabled: manages });
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // The button that opened the dialog may be gone once it is done.
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  if (!manages) return <StatusScreen kind="forbidden" />;
+
+  const items =
+    frozen.data?.items.filter((row) => row.departed_user_id === userId) ?? [];
+  const truncated =
+    frozen.data !== undefined && frozen.data.total > frozen.data.items.length;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <div>
+        <PageBreadcrumb label={t("shell.breadcrumb")}>
+          <PageBreadcrumbLink asChild={true}>
+            <Link to="/members" activeOptions={{ exact: true }}>
+              {t("members.tab.members")}
+            </Link>
+          </PageBreadcrumbLink>
+          {member === undefined ? null : <span>{member}</span>}
+        </PageBreadcrumb>
+        <h2 ref={heading} tabIndex={-1} className="m-0 font-medium text-body">
+          {t("members.frozen.title")}
+        </h2>
+        <Text variant="meta">{t("members.frozen.intro")}</Text>
+      </div>
+      {frozen.isPending ? (
+        <StatusScreen kind="loading" />
+      ) : frozen.data === undefined ? (
+        <LoadFailure
+          error={frozen.error}
+          onRetry={() => void frozen.refetch()}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState className="w-full" title={t("members.frozen.empty")} />
+      ) : (
+        <TableContainer label={t("members.frozen.title")} framed>
+          <Table aria-label={t("members.frozen.title")} stackOnPhone>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={1}>
+                  {t("members.frozen.column.session")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("members.frozen.column.agent")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="nowrap">
+                  {t("members.frozen.column.status")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="nowrap">
+                  {t("members.frozen.column.created")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("members.frozen.column.pullRequests")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="actions">
+                  <span className="sr-only">{t("members.column.actions")}</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((row) => (
+                <TableRow key={row.session_id} className={PHONE_ROW}>
+                  <TableCell
+                    className={`${PHONE_LINE} whitespace-normal wrap-anywhere`}
+                  >
+                    <code>{row.session_id}</code>
+                  </TableCell>
+                  <TableCell keepOnPhone className={PHONE_LINE}>
+                    {agents.data?.items.find(({ id }) => id === row.agent_id)
+                      ?.name ?? "—"}
+                  </TableCell>
+                  <TableCell
+                    keepOnPhone
+                    variant="nowrap"
+                    className={PHONE_LINE}
+                  >
+                    <StatusText status="wait">
+                      {t("members.frozen.state")}
+                    </StatusText>
+                  </TableCell>
+                  <TableCell
+                    keepOnPhone
+                    variant="nowrap"
+                    className={PHONE_LINE}
+                    data-label={t("members.frozen.column.created")}
+                  >
+                    <TableTime value={row.created_at} locale={locale} />
+                  </TableCell>
+                  <TableCell keepOnPhone className={PHONE_LINE}>
+                    {row.open_pull_requests.length === 0
+                      ? "—"
+                      : row.open_pull_requests.map((pull) => (
+                          <a
+                            key={pull.url}
+                            className="block underline"
+                            href={pull.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {pullRequestName(pull)}
+                          </a>
+                        ))}
+                  </TableCell>
+                  <TableCell
+                    keepOnPhone
+                    variant="actions"
+                    className={`${PHONE_LINE} max-md:text-left`}
+                  >
+                    {ENDED.has(row.admission_state) ? null : (
+                      <RowAction
+                        variant="danger"
+                        aria-label={t("members.frozen.endFor", {
+                          id: row.session_id,
+                        })}
+                        onClick={() => setAsking({ kind: "end", session: row })}
+                      >
+                        {t("members.frozen.end")}
+                      </RowAction>
+                    )}
+                    {row.open_pull_requests.length === 0 ? null : (
+                      <RowAction
+                        variant="danger"
+                        aria-label={t("members.frozen.closeFor", {
+                          id: row.session_id,
+                        })}
+                        onClick={() =>
+                          setAsking({ kind: "close", session: row })
+                        }
+                      >
+                        {t("members.frozen.close")}
+                      </RowAction>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      {truncated ? (
+        <Text variant="meta">{t("members.frozen.truncated")}</Text>
+      ) : null}
+      {primary ? (
+        <Button asChild={true} variant="link" className="self-start px-0">
+          <Link to="/audit-log/view">{t("members.frozen.audit")}</Link>
+        </Button>
+      ) : null}
+      {asking === null ? null : (
+        <ActDialog
+          asking={asking}
+          onClose={() => setAsking(null)}
+          onDone={() => void queryClient.invalidateQueries({ queryKey })}
+          fallbackFocus={() => heading.current}
+        />
+      )}
+    </div>
+  );
+}
+
+function ActDialog({
+  asking: { kind, session },
+  onClose,
+  onDone,
+  fallbackFocus,
+}: {
+  readonly asking: Asking;
+  readonly onClose: () => void;
+  readonly onDone: () => void;
+  readonly fallbackFocus: () => HTMLElement | null;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const fieldId = useId();
+  const hintId = useId();
+  const [reason, setReason] = useState("");
+  const [blank, setBlank] = useState(false);
+  const tooLong = reason.trim().length > REASON_MAX;
+  const max = REASON_MAX.toLocaleString(locale);
+  const stop = useAdminTerminateSession(session.session_id);
+  const close = useMutation<AdminClosePullRequestsResponse, ApiError, string>({
+    mutationFn: (justification) =>
+      unwrap(
+        client.POST("/v1/admin/sessions/{id}/pull-requests/close", {
+          params: { path: { id: session.session_id } },
+          body: { justification },
+        }),
+      ) as Promise<AdminClosePullRequestsResponse>,
+    // A lost answer may still have closed some, so the list is read again.
+    onSettled: onDone,
+  });
+  const busy = stop.isPending || close.isPending;
+  const results = close.data?.pull_requests;
+  // Sending again only tries the ones still open.
+  const left = results?.some((pull) => pull.state === "open") === true;
+  const done = results !== undefined && !left;
+  const confirm = () => {
+    if (busy) return;
+    if (done) {
+      onClose();
+      return;
+    }
+    const why = reason.trim();
+    if (why === "") {
+      setBlank(true);
+      return;
+    }
+    if (tooLong) return;
+    if (kind === "close") {
+      close.mutate(why);
+      return;
+    }
+    stop.mutate(
+      { revision: session.revision, justification: why },
+      {
+        onSuccess: () => {
+          onDone();
+          onClose();
+        },
+        // The session moved on; the next try needs what it is now.
+        onError: onDone,
+      },
+    );
+  };
+  const failure = stop.error ?? close.error;
+  const title = t(
+    kind === "end" ? "members.frozen.endTitle" : "members.frozen.closeTitle",
+    { id: session.session_id },
+  );
+
+  return (
+    <ConfirmDialog
+      open={true}
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+      title={title}
+      consequence={
+        <>
+          <span className="block">{t("members.frozen.noRead")}</span>
+          <span className="block">
+            {t(
+              kind === "end"
+                ? "members.frozen.endStops"
+                : "members.frozen.closeOnly",
+            )}
+          </span>
+        </>
+      }
+      confirmLabel={t(
+        done
+          ? "members.frozen.done"
+          : left
+            ? "members.frozen.retry"
+            : kind === "end"
+              ? "members.frozen.end"
+              : "members.frozen.close",
+      )}
+      cancelLabel={t("common.cancel")}
+      tone="danger"
+      role="alertdialog"
+      busy={busy}
+      onConfirm={confirm}
+      fallbackFocus={fallbackFocus}
+    >
+      <Field>
+        <FieldLabel htmlFor={fieldId}>{t("members.frozen.reason")}</FieldLabel>
+        <Textarea
+          id={fieldId}
+          rows={3}
+          value={reason}
+          readOnly={busy || done}
+          required={true}
+          aria-describedby={hintId}
+          aria-invalid={blank || tooLong ? true : undefined}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setBlank(false);
+          }}
+        />
+        <FieldDescription id={hintId}>
+          {t("members.frozen.reasonHint", { max })}
+        </FieldDescription>
+        <FieldError>
+          {blank
+            ? t("members.frozen.reasonRequired")
+            : tooLong
+              ? t("members.frozen.reasonTooLong", { max })
+              : null}
+        </FieldError>
+      </Field>
+      {results === undefined ? null : (
+        <ul aria-live="polite">
+          {results.map((pull) => (
+            <li key={pull.number}>
+              #{pull.number} {t(`members.frozen.result.${pull.state}`)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {failure ? <FormError>{t(errorKey(failure.code))}</FormError> : null}
+    </ConfirmDialog>
+  );
+}

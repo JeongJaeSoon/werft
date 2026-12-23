@@ -54,9 +54,9 @@ import type { createApiApp } from "./app.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { registerInviteRoutes } from "./routes/access-control/invites.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
+import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
-import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
 const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
@@ -275,7 +275,9 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       userId: ownerId,
     });
     const frozenList = "/v1/admin/frozen-sessions";
-    expect((await get(frozenList, bearer(personal.plaintext))).status).toBe(403);
+    expect((await get(frozenList, bearer(personal.plaintext))).status).toBe(
+      403,
+    );
     expect((await get(frozenList, { Cookie: ownerCookie })).status).toBe(200);
   });
 

@@ -1,4 +1,4 @@
-import type { SessionStatus } from "@werft-ai/contracts";
+import type { AdmissionState, SessionStatus } from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 import type { ActingManager, MemberRecord } from "./identity-store.ts";
@@ -57,6 +57,8 @@ export type FrozenSessionRecord = {
   agentId: string | null;
   departedUserId: string;
   status: SessionStatus;
+  admissionState: AdmissionState;
+  revision: number;
   createdAt: Date;
   frozenAt: Date;
   openPullRequests: { number: number; url: string }[];

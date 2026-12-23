@@ -285,7 +285,10 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
     if (code) return t(`session.refused.${code}`);
     const note = noteRefusal(error);
     if (note) return t(`session.refused.note.${note}`);
-    if (error.code === "FORBIDDEN" && reasonCode(error) === "requester_inactive")
+    if (
+      error.code === "FORBIDDEN" &&
+      reasonCode(error) === "requester_inactive"
+    )
       return t("session.refused.requester_inactive");
     return refusal?.(error) ?? t("session.command.refused");
   };

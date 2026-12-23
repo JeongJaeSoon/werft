@@ -2,11 +2,12 @@ import { z } from "zod";
 
 import {
   agentIdSchema,
+  revisionSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { sessionStatusSchema } from "./session.ts";
+import { admissionStateSchema, sessionStatusSchema } from "./session.ts";
 
 /** A pull request by number and link only: no title, which may quote the session. */
 export const frozenPullRequestSchema = z
@@ -28,6 +29,14 @@ export const frozenSessionSchema = z
     /** The disabled person who asked for the session. */
     departed_user_id: userIdSchema,
     status: sessionStatusSchema,
+    admission_state: admissionStateSchema.meta({
+      description:
+        "Where the session is in its life. One already `stopping`, `stopped`, `closing` or `closed` needs no ending.",
+    }),
+    revision: revisionSchema.meta({
+      description:
+        "Send as `expected_revision` to `POST /v1/admin/sessions/{id}/terminate`.",
+    }),
     created_at: timestampSchema,
     frozen_at: timestampSchema,
     open_pull_requests: z.array(frozenPullRequestSchema),

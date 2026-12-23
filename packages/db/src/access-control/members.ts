@@ -409,6 +409,8 @@ export function createPostgresMemberStore(
           agentId: agentReleases.agentId,
           departedUserId: sessions.createdByUserId,
           status: sessions.status,
+          admissionState: sessions.admissionState,
+          revision: sessions.revision,
           createdAt: sessions.createdAt,
           frozenAt: sessions.takeoverRequiredAt,
           // Counted before the limit cuts the rows.
@@ -439,6 +441,8 @@ export function createPostgresMemberStore(
                 agentId: row.agentId,
                 departedUserId: row.departedUserId,
                 status: row.status as SessionStatus,
+                admissionState: row.admissionState,
+                revision: row.revision,
                 createdAt: row.createdAt,
                 frozenAt: row.frozenAt,
                 openPullRequests: openPullRequests(row.sessionId),
