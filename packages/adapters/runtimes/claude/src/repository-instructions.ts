@@ -17,8 +17,9 @@ export const FOLLOW_USER_LANGUAGE =
 
 /**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the word on `gh` and on the answer's language, then the agent's instructions and
- * the repository's, each under a heading that says where it came from.
+ * addition first, then the word on `gh` and on the answer's language, then the
+ * agent's instructions and the repository's, each under a heading that says
+ * where it came from.
  */
 export function systemPromptAppend(
   config: Pick<

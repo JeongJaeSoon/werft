@@ -104,12 +104,14 @@ describe("the answer language", () => {
       { ...base, config: { ...base.config, followUserLanguage: true } },
       deps,
     );
-    expect(config.appendSystemPrompt).toBe(
-      `Platform paragraph.\n\n${FOLLOW_USER_LANGUAGE}`,
-    );
-    const { settings } = buildSdkOptions(config, {
+    // A checkpoint is bound to `appendSystemPrompt`, so the sentence is not in it.
+    expect(config.appendSystemPrompt).toBe("Platform paragraph.");
+    const { settings, systemPrompt } = buildSdkOptions(config, {
       onPermission: async () => ({ behavior: "allow" }),
     });
+    expect((systemPrompt as { append?: string }).append).toBe(
+      `Platform paragraph.\n\n${FOLLOW_USER_LANGUAGE}`,
+    );
     expect(settings).not.toHaveProperty("language");
   });
 
