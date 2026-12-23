@@ -304,6 +304,11 @@ Kubernetes 設置の worker は、実行の分離レベルによって別の run
 
 chart は RuntimeClass を作らず、名前だけを受け取ります。どのレベルも NetworkPolicy の代わりにはならないため、worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。設置の値に書いた名前がクラスターにないと、worker Pod の作成が拒否されてセッションが始まらず、より低いレベルで黙って起動することもありません。scheduler と `isolationCheck.enabled`（既定で有効）が有効な設置では、設置とアップグレードのたびに、隔離確認 Job が標準レベルの runtime（値が空ならノードの既定 runtime）で一度実行され、`worker.vm.runtimeClassName` を設定していればその runtime でもう一度実行されます。二つの値に必要なもの、名前の規則、EKS のノードの案内は [Kubernetes 設置のより強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)に従ってください。
 
+<a id="docker-session" />
+### docker セッション
+
+docker セッションは専用 VM の中で root の docker デーモンを動かします。その root は同じ VM の worker プロセスをのぞけるため、上の non-dumpable の防ぎは効きません。そのため docker セッションのツールは、そのセッションの資格情報を読めます。session credential（このセッションの attempt でだけ通るトークン）、MCP・object store・provider・リポジトリ・パッケージの表がこれに当たります。モデル provider のキー、GitHub App のキー、MCP サーバーの本物のトークン、GitHub Packages の PAT、object store の資格情報、セッションシークレットの本当の値は VM の中にありません。読まれた資格情報で別のセッションや別の attempt を変える道はありません。設置の値と拒否ルールは [docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)に従ってください。
+
 <a id="api-server-인증" />
 ### API server 認証
 

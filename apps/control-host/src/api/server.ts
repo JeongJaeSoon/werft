@@ -207,6 +207,7 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
+  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
@@ -1605,8 +1606,7 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     logger,
   });
 const pullRequests = pullRequestsFor(authorization);
-// The built-in `github` MCP server: the same services as the session API,
-// each made with the authorization of the one session a grant names.
+// The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
@@ -1619,15 +1619,8 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
-  // The same fields the egress authorizer logs for a failed call: no message,
-  // which can carry a connection string or GitHub's text.
-  onInternalError: (error, { tool, sessionId, requestId }) =>
-    logger.error("GitHub MCP call failed", {
-      session_id: sessionId,
-      tool,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  authorization,
+  ...githubMcpLogs(logger),
   services: (bound) => ({
     pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
