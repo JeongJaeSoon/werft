@@ -865,9 +865,13 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       },
     );
 
-    test("cards whose post went up before the channel was shared are not sent, and the post stays", async () => {
+    test("cards whose post went up on a word still fresh, before the channel was shared, are not sent, and the post stays", async () => {
       const run = await proposed("one", "two");
+      slack.calls.length = 0;
       await run.send();
+      expect(slack.calls.map((call) => call.method)).not.toContain(
+        "conversations.info",
+      );
       await run.askAgain();
       slack.channels.set(CHANNEL, { isExtShared: true });
       await run.send();
