@@ -193,7 +193,7 @@ spec:
 
 After the upgrade, calls on `billing: none` connections also come out of the budget, converted at the model's price. Allow for this when you set a budget for an agent that relies on a subscription or an in-house model. Earlier calls are not converted.
 
-If you roll back, the previous release reads a $0 budget and converted costs by its own rules. In a month that already has converted costs, it counts them as budget used.
+If you roll back, the previous release reads a $0 budget and converted costs by its own rules. **An agent that is at $0 because nobody ever set its budget has no limit on the calls people make in the previous release**, so set an amount before you roll back. In a month that already has converted costs, it counts them as budget used.
 
 <a id="권한-판정이-달라지는-릴리스" />
 #### Release that changes permission decisions
