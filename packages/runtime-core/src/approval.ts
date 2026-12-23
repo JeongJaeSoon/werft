@@ -69,6 +69,13 @@ export type ApprovalRequested = {
        * session allow a host holds may answer it.
        */
       held?: true;
+      /**
+       * Auto mode refused this same call in a parked turn, and the run asks
+       * in its place because the host carried an allow for it
+       * (`refusedCallAllows`): only that allow answers, and without it the
+       * refusal stands.
+       */
+      refusedBefore?: true;
     }
   | {
       kind: "question";

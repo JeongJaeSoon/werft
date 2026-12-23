@@ -68,6 +68,8 @@ export type PermissionRequest = {
   classifier?: PermissionClassifier;
   /** No grant or session allow may answer it (`heldAsk`). */
   held?: true;
+  /** Asked in place of auto mode, for an allow carried from a parked turn. */
+  refusedBefore?: true;
 };
 
 export type PermissionDecision =

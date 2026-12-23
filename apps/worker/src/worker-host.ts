@@ -576,6 +576,7 @@ export class WorkerHost {
             ...(this.startup.memoryDirectory === undefined
               ? {}
               : { memoryDirectory: this.startup.memoryDirectory }),
+            ...this.approvals.refusedCallAllows(),
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
@@ -811,13 +812,7 @@ export class WorkerHost {
         execution_generation: claim.execution_generation,
         auth_revision: claim.auth_revision,
       };
-      this.approvals.grants = [...(claim.grants ?? [])];
-      // Only a server that sent `classifier_approval` parses the digest a
-      // registration carries and hands it back on grants.
-      this.approvals.policyDigest =
-        claim.runtime_config.classifier_approval === true
-          ? permissionPolicyDigest(claim.runtime_config)
-          : undefined;
+      this.approvals.claimed(claim);
       this.checkpointRevision = claim.restore?.revision ?? null;
       this.logger.info("worker.claimed", {
         session_id: claim.session_id,
