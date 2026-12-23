@@ -48,6 +48,9 @@ export const listAuditEventsQuerySchema = z
       description:
         "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
     }),
+    justification_category: optionalText(64).meta({
+      description: "Keeps decisions of this `justification_category`.",
+    }),
     cursor: opaqueCursorSchema.optional(),
     limit: z.coerce
       .number()
@@ -89,6 +92,15 @@ export const auditEventSchema = z
     reason_code: z.string().nullable().meta({
       description:
         "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
+    }),
+    // Optional, so a newer client still reads an older server.
+    justification: z.string().nullable().optional().meta({
+      description: "The reason the person wrote.",
+    }),
+    // Free text like `action`, though requests take only the listed values.
+    justification_category: z.string().nullable().optional(),
+    justification_reference: z.string().nullable().optional().meta({
+      description: "An audit read's outside record, such as a ticket.",
     }),
     // Free text like `action`: rows outlive the vocabulary that wrote them.
     surface: z.string().nullable().meta({

@@ -55,10 +55,14 @@ import {
   applyCredentialLifetimesResponseSchema,
   assignOwnerlessAgentAdminResponseSchema,
   auditExportLineSchema,
+  auditedConversationParamsSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
   auditRetentionRequestSchema,
   auditRetentionResponseSchema,
+  auditSlackTextRequestSchema,
+  auditSlackTextResponseSchema,
+  auditTargetsQuerySchema,
   authMeResponseSchema,
   BOT_SCOPES,
   bootstrapRequestSchema,
@@ -77,6 +81,7 @@ import {
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
   consoleEventSchema,
+  conversationAuditReadResponseSchema,
   conversationRuntimeTokenParamsSchema,
   conversationRuntimeTokensSchema,
   conversationTurnParamsSchema,
@@ -210,6 +215,7 @@ import {
   listAuditActorsResponseSchema,
   listAuditEventsQuerySchema,
   listAuditEventsResponseSchema,
+  listAuditTargetsResponseSchema,
   listConnectionOptionsResponseSchema,
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
@@ -641,6 +647,7 @@ const requestComponents = {
   ListMembersQuery: listMembersQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
+  AuditTargetsQuery: auditTargetsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   TimelineQuery: timelineQuerySchema,
   LimitsQuery: limitsQuerySchema,
@@ -708,6 +715,7 @@ const requestComponents = {
   CloseLostCheckpointNoticesRequest: closeLostCheckpointNoticesRequestSchema,
   SetLoginProviderSecretRequest: setLoginProviderSecretRequestSchema,
   AuditRetentionRequest: auditRetentionRequestSchema,
+  AuditSlackTextRequest: auditSlackTextRequestSchema,
   ListAuditEventsQuery: listAuditEventsQuerySchema,
   CountAuditEventsQuery: countAuditEventsQuerySchema,
   SlackGuestRequest: slackGuestRequestSchema,
@@ -805,6 +813,7 @@ const responseComponents = {
   SetSessionShareResponse: setSessionShareResponseSchema,
   AuditReadResponse: auditReadResponseSchema,
   ListAdminSessionsResponse: listAdminSessionsResponseSchema,
+  ListAuditTargetsResponse: listAuditTargetsResponseSchema,
   ListSessionCleanupsResponse: listSessionCleanupsResponseSchema,
   RestoreSessionCleanupResponse: restoreSessionCleanupResponseSchema,
   AdminRevokeSessionExecutionResponse:
@@ -882,6 +891,7 @@ const responseComponents = {
   TransferPrimaryOwnerRequest: transferPrimaryOwnerRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
   AuditRetentionResponse: auditRetentionResponseSchema,
+  AuditSlackTextResponse: auditSlackTextResponseSchema,
   ListAuditActorsResponse: listAuditActorsResponseSchema,
   ListAuditEventsResponse: listAuditEventsResponseSchema,
   CountAuditEventsResponse: countAuditEventsResponseSchema,
@@ -1113,6 +1123,7 @@ const responseComponents = {
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
+  ConversationAuditReadResponse: conversationAuditReadResponseSchema,
   ListFollowUpsResponse: listFollowUpsResponseSchema,
   CancelFollowUpResponse: cancelFollowUpResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
@@ -1852,6 +1863,7 @@ const EXAMPLE_WORKSPACE = {
     audit_retention_days: 90,
     slack_guest_enabled: false,
     web_fetch_preflight: false,
+    audit_slack_text_hidden: false,
     personal_mcp_review_all: false,
     achievement_judge: {
       connection_id: null,
@@ -2686,6 +2698,31 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "AuditRetentionRequest",
     success: { status: 200, schema: "AuditRetentionResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/audit-slack-text",
+    operationId: "setAuditSlackText",
+    tag: "Workspace settings",
+    summary:
+      "Hide or show what people wrote in Slack in audit reads (primary owner only)",
+    description:
+      "Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.",
+    auth: "session",
+    screenPending: true,
+    body: "AuditSlackTextRequest",
+    requestExample: { audit_slack_text_hidden: true },
+    success: {
+      status: 200,
+      schema: "AuditSlackTextResponse",
+      description: "The setting as saved, with the receipt of the change.",
+      example: {
+        audit_slack_text_hidden: true,
+        receipt_id: "0199a0a0-1111-7000-8000-000000000001",
+      },
+    },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
@@ -5303,7 +5340,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
-      "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.",
+      "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. A turn whose instruction was deleted in Slack keeps its `message` and `terminal_reason` here, with `source_deleted_at` set; every other read leaves them out. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.",
     auth: "session",
     body: "AuditReadRequest",
     success: { status: 200, schema: "AuditReadResponse" },
@@ -5322,6 +5359,37 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     success: { status: 200, schema: "ListAdminSessionsResponse" },
     errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/audit-targets",
+    operationId: "listAuditTargets",
+    screenPending: true,
+    tag: "Admin",
+    summary: "What an audit read of one person can open, metadata only",
+    description:
+      "The primary owner, signed in. Lists the DM conversations of the person named by `user_id`, the private channel conversations they asked something in, and the sessions they started that are frozen or that your own sharing does not reach. Newest activity first. Each row holds ids, the kind, the agent, the last activity and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.",
+    auth: "session",
+    query: "AuditTargetsQuery",
+    success: {
+      status: 200,
+      schema: "ListAuditTargetsResponse",
+      description: "One page of targets, newest activity first.",
+      example: {
+        items: [
+          {
+            kind: "conversation",
+            id: EXAMPLE_SESSION_ID,
+            conversation_kind: "dm",
+            agent_id: EXAMPLE_AGENT_ID,
+            last_activity_at: "2026-11-02T09:00:00Z",
+            turn_count: 4,
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
   },
   {
     method: "get",
@@ -9148,6 +9216,39 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/conversations/{conversation_id}/audit-read",
+    operationId: "auditReadConversation",
+    screenPending: true,
+    tag: "Admin",
+    summary: "Read a DM or private channel conversation, with a reason",
+    description:
+      "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says why when it cannot be read: `deleted` in Slack; `no_access` when the agent's app was removed from the channel or uninstalled; `loading`, `not_loaded` or `unavailable` otherwise. Text by a guest or another organization is left out as `unavailable`. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.",
+    auth: "session",
+    body: "AuditReadRequest",
+    requestExample: {
+      justification_category: "security_incident",
+      justification: "Checking a leaked token",
+      justification_reference: "SEC-12",
+    },
+    success: {
+      status: 200,
+      schema: "ConversationAuditReadResponse",
+      description: "One page of the conversation's turns.",
+      example: {
+        conversation: {
+          id: "019a0000-0000-7000-8000-0000000000f1",
+          kind: "dm",
+          agent_id: EXAMPLE_AGENT_ID,
+        },
+        items: [],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
   },
   {
     method: "get",
@@ -13783,6 +13884,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path.startsWith("/v1/conversation-runtime-tokens/{token_id}")) {
     return conversationRuntimeTokenParamsSchema;
+  }
+  if (path === "/v1/conversations/{conversation_id}/audit-read") {
+    return auditedConversationParamsSchema;
   }
   throw new Error(`No params schema registered for ${path}`);
 }
