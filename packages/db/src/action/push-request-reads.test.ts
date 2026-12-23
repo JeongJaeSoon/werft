@@ -227,6 +227,11 @@ describe("branchPushesOf", () => {
     expect(await branchPushesOf(db, asked)).toMatchObject([
       { onItsWay: false, replaced: [commit(0)] },
     ]);
+    // The next push has no commit on the branch yet, so it replaces none.
+    await ask();
+    expect(await branchPushesOf(db, asked)).toMatchObject([
+      { onItsWay: true, replaced: [commit(0)] },
+    ]);
   });
 });
 
@@ -307,6 +312,8 @@ describe("sessionPushOf", () => {
     for (const status of ["interrupted", "failed", "cancelled"]) {
       expect((await cancelledIn(status)).turnCut).toBe(true);
     }
+    const waiting = await stood(({ ask }) => ask({}, "running"));
+    expect(waiting.turnCut).toBe(false);
     expect(await cancelledIn("completed")).toMatchObject({
       turnCut: false,
       failure: "turn_ended_without_checkpoint",
@@ -329,7 +336,7 @@ describe("sessionPushOf", () => {
       "failed",
       "cancelled",
     ]) {
-      expect(await pushed({ prState })).toMatchObject({
+      expect(await pushed({ prState, prVerifiedNumber: 7 })).toMatchObject({
         pullRequestNumber: null,
         pullRequestFailure: prState,
       });
@@ -341,17 +348,22 @@ describe("sessionPushOf", () => {
 
   test("the session's open pull request from the same branch is the one it goes to", async () => {
     const { ask, branch, ...asked } = await pushing();
-    const opened = async (number: number, head: string, state: string) => {
-      const url = `https://github.com/acme/api/pull/${number}`;
+    const opened = async (
+      number: number,
+      head: string,
+      state: string,
+      { sessionId, repositoryId } = asked,
+    ) => {
+      const url = `https://github.com/${repositoryId}/pull/${number}`;
       await client.query(
         `INSERT INTO pull_requests (session_id, url, repository_id, number, head)
-         VALUES ($1, $2, 'acme/api', $3, $4)`,
-        [asked.sessionId, url, number, head],
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, url, repositoryId, number, head],
       );
       await client.query(
         `INSERT INTO session_outcomes (id, owner_id, session_id, type, url, state, state_changed_at)
          VALUES ($1, 'owner', $2, 'github_pull_request', $3, $4, now())`,
-        [crypto.randomUUID(), asked.sessionId, url, state],
+        [crypto.randomUUID(), sessionId, url, state],
       );
     };
     const { intentId, branch: own } = await ask();
@@ -359,6 +371,9 @@ describe("sessionPushOf", () => {
       (await sessionPushOf(db, { ...asked, intentId }))?.pullRequestNumber;
     await opened(3, own, "merged");
     await opened(4, branch("other"), "open");
+    await opened(6, own, "open", { ...asked, repositoryId: "acme/web" });
+    const theirs = crypto.randomUUID() as SessionId;
+    await opened(7, own, "open", { ...asked, sessionId: theirs });
     expect(await number()).toBeNull();
     await opened(5, own, "open");
     expect(await number()).toBe(5);
@@ -398,6 +413,9 @@ describe("pushOnItsWayTo", () => {
       [id],
     );
     expect(await pushOnItsWayTo(db, at)).toBeNull();
+    await ask();
+    const newest = await ask();
+    expect(await pushOnItsWayTo(db, at)).toBe(newest.intentId);
   });
 });
 

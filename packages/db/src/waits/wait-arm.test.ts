@@ -321,13 +321,17 @@ describe("arming on a push of the session", () => {
     byNumber.target = { ...byNumber.target, repositoryId: "acme/api" };
     await store().arm(call, byNumber);
     await store().arm(call, request(500));
+    // The same number in another repository.
+    await store().arm(call, request(412));
     const back = {
       kind: "pr_checks",
       pushIntentId: push.intentId,
     } as const;
     expect(await store().takeBack(call, back)).toBe(1);
     const open = (await rows()).filter(({ state }) => state !== "ended");
-    expect(open.map((wait) => wait.pullRequestNumber)).toEqual([500]);
+    expect(open.map((wait) => wait.pullRequestNumber).sort()).toEqual([
+      412, 500,
+    ]);
   });
 
   test("checks waited on by number keep the push still on its way to that branch, and armed again without one drop it", async () => {

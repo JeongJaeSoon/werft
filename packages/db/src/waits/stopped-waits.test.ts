@@ -24,6 +24,7 @@ import {
   armedWait,
   askedPush,
   type WaitWorld,
+  waitSession,
   waitWorld,
 } from "../testing/waits.ts";
 import { moveWait } from "./wait-store.ts";
@@ -141,6 +142,15 @@ test("a wait whose session has a Slack thread is told there and not here, a mute
   const { linkId } = await fixtureSessionThread(db, world.sessionId);
   const link = eq(sessionLinks.id, linkId);
   expect(await ids()).toEqual([]);
+  // A thread that only mirrors the session, or is another's, takes no line of it.
+  await db.update(sessionLinks).set({ role: "mirror" }).where(link);
+  expect(await ids()).toEqual([id]);
+  await db
+    .update(sessionLinks)
+    .set({ role: "primary", sessionId: await waitSession(db, world) })
+    .where(link);
+  expect(await ids()).toEqual([id]);
+  await db.update(sessionLinks).set({ sessionId: world.sessionId }).where(link);
   await db
     .update(sessionLinks)
     .set({ muted: true, closedAt: new Date(), closedReason: "completed" })
@@ -182,8 +192,16 @@ test("a held one that goes on, and an ended one armed again on the same pull req
   const [late, failing] = [await waitOn(2), await waitOn(3)];
   await end(late, "expired", 10);
   await hold(failing, "same_failure");
-  // Armed on another pull request: neither is over.
+  // Armed on another pull request, or from another session: neither is over.
   await waitOn(4);
+  const kind = "pr_merged" as const;
+  await armedWait(db, world, {
+    target: { kind, repositoryId: "acme/web", pullRequestNumber: 2 },
+  });
+  const elsewhere = { ...world, sessionId: await waitSession(db, world) };
+  await armedWait(db, elsewhere, {
+    target: { kind, repositoryId: "acme/api", pullRequestNumber: 2 },
+  });
   expect(await ids()).toEqual([late, failing]);
   for (const pullRequestNumber of [2, 3]) {
     await armedWait(db, world, {

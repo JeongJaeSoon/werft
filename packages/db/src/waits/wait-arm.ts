@@ -64,7 +64,6 @@ async function lockedAgentOf(tx: Database, sessionId: string) {
  */
 async function askerOf(
   tx: Database,
-  agentId: AgentId,
   turn: { sessionId: string; sequence: number },
 ): Promise<WaitAsker | null> {
   const cause = await causeOfTurn(tx, { sessionId: turn.sessionId, turn });
@@ -74,7 +73,7 @@ async function askerOf(
   const [routine] = await tx
     .select({ madeBy: routines.createdByUserId })
     .from(routines)
-    .where(and(eq(routines.id, cause.id), eq(routines.agentId, agentId)));
+    .where(eq(routines.id, cause.id));
   return routine?.madeBy ? { kind: "user", id: routine.madeBy } : null;
 }
 
@@ -148,7 +147,7 @@ export function createPostgresWaitArmStore(
         if (wokenBy?.endReason === "cancelled_by_person") {
           return refused("turned_off");
         }
-        const askedBy = wokenBy?.askedBy ?? (await askerOf(tx, agentId, turn));
+        const askedBy = wokenBy?.askedBy ?? (await askerOf(tx, turn));
         if (askedBy === null) return refused("no_person");
         const budget = await parts.budgetOf(tx, workspaceId, agentId);
         if (

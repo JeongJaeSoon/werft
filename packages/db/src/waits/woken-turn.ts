@@ -6,8 +6,7 @@ const wokenByWait = sql`"turns".requester_auth ->> 'method' = 'wait'`;
 /** The Werft user whose wait woke the outer statement's turn; null for any other turn. */
 export const wokenTurnAsker = sql<string | null>`(
   SELECT w.asked_by_id::uuid FROM agent_waits w
-  WHERE ${wokenByWait} AND w.session_id = "turns".session_id
-    AND w.id::text = "turns".requester_auth ->> 'wait_id'
+  WHERE w.id = ("turns".requester_auth ->> 'wait_id')::uuid
     AND w.asked_by_kind = 'user')`;
 
 /**

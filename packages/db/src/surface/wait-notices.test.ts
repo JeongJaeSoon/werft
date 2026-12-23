@@ -23,6 +23,7 @@ import {
 } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
   askedPush,
@@ -33,6 +34,7 @@ import {
   type WaitWorld,
   waitDue,
   waitPastEnd,
+  waitSession,
   waitWorld,
 } from "../testing/waits.ts";
 import { cancelWait, getWait } from "../waits/index.ts";
@@ -412,12 +414,36 @@ describe("the reply of a turn a wait woke", () => {
   });
 
   test("a person's own turn ends no wait, whatever is armed", async () => {
-    await armedWait(db, world);
     await db.execute(
       sql`UPDATE session_links SET created_at = now() - interval '1 day'`,
     );
-    const owed = await createPostgresSlackOutboxStore(db).unansweredTurns(10);
-    expect(owed.map(({ endsWait }) => endsWait)).toEqual([false]);
+    const store = createPostgresSlackOutboxStore(db);
+    const ends = async () =>
+      (await store.unansweredTurns(10)).map(({ endsWait }) => endsWait);
+    expect(await ends()).toEqual([false]);
+    await armedWait(db, world);
+    expect(await ends()).toEqual([false]);
+  });
+
+  test("is told by its own wait: not by another person's of the session, nor by one another session armed", async () => {
+    const other = await person(db, world.workspaceId, "member");
+    await link(idOf(other), "U0OTHER");
+    const reply = await replyAfter(async () => {
+      await armedWait(db, world, {
+        askedBy: { kind: "user", id: idOf(other) },
+        target: {
+          kind: "pr_merged",
+          repositoryId: "acme/api",
+          pullRequestNumber: 412,
+        },
+      });
+      const sessionId = await waitSession(db, world);
+      await sendInput(db, world.asker, sessionId, "wait for it too");
+      await armedWait(db, world, {
+        place: { sessionId, armedTurnSequence: 2 },
+      });
+    });
+    expect(reply).toEqual({ calls: ASKER, endsWait: true });
   });
 
   test("the wait is done once its last turn ended, and the thread hears only the reply", async () => {

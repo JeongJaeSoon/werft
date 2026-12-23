@@ -163,6 +163,8 @@ test("a task the close keeps refusing does not hold the ones after it out of eve
 
 test("pull request close: a session that waits for something is not closed, by either way, and is once its wait ends", async () => {
   const closes = createPostgresTaskCloses(db);
+  // Another session's wait keeps none of these open.
+  await armedWait(db, await waitWorld(db));
   for (const end of ["cancelled", "expired"] as const) {
     const world = await waitWorld(db);
     const { sessionId } = world;

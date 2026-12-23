@@ -47,8 +47,7 @@ export function createPostgresStoppedWaitStore(
           JOIN ${sessions} ON ${sessions}.id = w.session_id
           LEFT JOIN catalog_repositories r ON r.id = w.repository_id
           WHERE w.workspace_id = ${workspaceId}::uuid
-            AND w.asked_by_kind = 'user' AND w.asked_by_id = ${askedBy}
-            AND w.target_kind <> 'slack_reply'
+            AND w.asked_by_id = ${askedBy}
             AND (w.end_reason IN ('expired', 'asker_gone')
               OR (w.state = 'held' AND w.held_reason IN ('same_failure', 'budget')))
             AND (w.asker_seen_at IS NULL OR w.asker_seen_at < ${STOPPED_AT})
@@ -86,7 +85,7 @@ export function createPostgresStoppedWaitStore(
         await db.execute(sql`
           UPDATE agent_waits SET asker_seen_at = ${timestamp(await dbNow(db))}
           WHERE workspace_id = ${workspaceId}::uuid AND id = ${id}::uuid
-            AND asked_by_kind = 'user' AND asked_by_id = ${askedBy}
+            AND asked_by_id = ${askedBy}
           RETURNING id`),
       );
       return rows.length > 0;

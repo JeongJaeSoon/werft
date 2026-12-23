@@ -116,8 +116,7 @@ export async function sessionPushOf(
         coalesce(i.pull_request, p.pull_request_intent) IS NOT NULL AS asked,
         coalesce(CASE p.pr_state WHEN 'opened' THEN p.pr_verified_number END, (
           SELECT r.number FROM pull_requests r
-          JOIN session_outcomes o ON o.session_id = r.session_id
-            AND o.type = 'github_pull_request' AND o.url = r.url
+          JOIN session_outcomes o ON o.session_id = r.session_id AND o.url = r.url
           WHERE r.session_id = i.session_id
             AND r.repository_id = i.repository_id AND r.head = i.target_branch
             AND o.state = 'open'

@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionId, WaitId } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  SessionId,
+  WaitHeldReason,
+  WaitId,
+} from "@werft-ai/contracts";
 import type { DueWait, WaitReading } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -26,6 +31,7 @@ import {
 } from "../schema.ts";
 import { idOf } from "../testing/people.ts";
 import { sendInput } from "../testing/sessions.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   armedWait,
   askedPush,
@@ -41,7 +47,7 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
-import { getWait, type SessionWait } from "./wait-store.ts";
+import { getWait, moveWait, type SessionWait } from "./wait-store.ts";
 
 /**
  * A wait armed in a session, from the read of GitHub that is due to the turn
@@ -658,12 +664,41 @@ describe("the four things that stop a wait", () => {
     await setWaitBudget(db, world, null);
     await read(id);
     await wake();
-    const other = await waitWorld(db);
-    await setWaitBudget(db, other, null);
-    await raiseBudget(other);
-    expect((await waitOf(id)).nextCheckAt?.getTime()).toBeGreaterThan(
-      (await dbNow(db)).getTime(),
-    );
+    const { workspaceId } = world;
+    const release = await makeFixtureRelease(db, { workspaceId });
+    const agentId = (await releaseAgent(db, release)).agentId as AgentId;
+    for (const other of [await waitWorld(db), { ...world, agentId }]) {
+      await setWaitBudget(db, other, null);
+      await raiseBudget(other);
+      expect((await waitOf(id)).nextCheckAt?.getTime()).toBeGreaterThan(
+        (await dbNow(db)).getTime(),
+      );
+    }
+  });
+
+  test("a budget raised brings forward no wait but those it holds now", async () => {
+    const later = new Date((await dbNow(db)).getTime() + 3_600_000);
+    const heldFor = async (
+      reason: WaitHeldReason,
+      pullRequestNumber: number,
+    ) => {
+      const id = await armedWait(db, world, {
+        target: { ...MERGE, pullRequestNumber },
+      });
+      const move = { to: "held", reason, nextCheckAt: later } as const;
+      await moveWait(db, world.workspaceId, id, { ...move, now: later });
+      return id;
+    };
+    const failing = await heldFor("same_failure", 1);
+    // Held for the budget once, and waiting again.
+    const resumed = await heldFor("budget", 2);
+    const goesOn = { to: "waiting", nextCheckAt: later } as const;
+    await moveWait(db, world.workspaceId, resumed, goesOn);
+    await setWaitBudget(db, world, null);
+    await raiseBudget(world);
+    for (const id of [failing, resumed]) {
+      expect((await waitOf(id)).nextCheckAt).toEqual(later);
+    }
   });
 
   test("its end date ends it, happened or not, held or not", async () => {
