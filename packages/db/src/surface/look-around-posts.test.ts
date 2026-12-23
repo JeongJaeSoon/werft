@@ -376,9 +376,31 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       ["expired", null],
       ["open", null],
     ]);
-    // One of its three was enough for the next run to look again.
-    expect(await lastMarks(listed.routineId)).toBeNull();
   });
+
+  test.each([
+    ["the post of its cards did not go up", true, ["withdrawn", "withdrawn"]],
+    ["its post did, and one card alone did not", false, ["withdrawn", "open"]],
+  ])(
+    "after a run whose proposals did not all go up, the next one looks again at places that did not change: %s",
+    async (_, postLost, states) => {
+      const { runId, routineId } = await run();
+      const first = await proposal(runId, "one");
+      await proposal(runId, "two");
+      await post();
+      expect(await lastMarks(routineId)).toEqual(MARKS);
+      if (postLost) {
+        await failed(lookAroundPostKey(runId), "channel_not_found");
+      } else {
+        await sent(lookAroundPostKey(runId), "100.000200");
+        await post();
+        await failed(lookAroundProposalKey(first), "channel_not_found");
+      }
+      await post();
+      expect((await statesOf(runId)).map(([state]) => state)).toEqual(states);
+      expect(await lastMarks(routineId)).toBeNull();
+    },
+  );
 
   /** The agent's in the routine's channel, made after its likes elsewhere. */
   const channelConversation = async () => {

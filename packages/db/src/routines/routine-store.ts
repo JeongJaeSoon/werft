@@ -6,6 +6,7 @@ import {
   type RoutineSkipReason,
   type RoutineTimeZone,
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
@@ -694,7 +695,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   'unposted_sharing_unconfirmed', count(*) FILTER (WHERE
                     ${failedAs(LOOK_AROUND_SHARING_UNCONFIRMED_CODE)}),
                   'unposted_refused', count(*) FILTER (WHERE
-                    p.withdrawn_reason = 'unposted'))
+                    p.withdrawn_reason = 'unposted'
+                    -- Closed by Werft, never offered to Slack.
+                    AND coalesce(card.error_code, post.error_code, '')
+                      NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')))
                 FROM task_proposals p
                 LEFT JOIN slack_outbox card
                   ON card.dedupe_key = 'look_around_proposal:' || p.id::text

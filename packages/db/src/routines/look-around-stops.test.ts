@@ -280,6 +280,26 @@ describe("look-around runs as the console reads them", () => {
     ]);
   });
 
+  test.each(["emergency_stopped", "not_addressed"])(
+    "a proposal whose card Werft closed itself (%s) counts as not up, and not as one Slack did not take",
+    async (code) => {
+      const routine = await lookAround();
+      const id = await propose(await run(routine.id), "withdrawn", "failed");
+      await client.query(
+        "UPDATE task_proposals SET withdrawn_reason = 'unposted' WHERE id = $1",
+        [id],
+      );
+      await client.query("UPDATE slack_outbox SET error_code = $1", [code]);
+      const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        size: 1,
+      });
+      expect(page.runs[0]?.proposals).toMatchObject({
+        unposted: 1,
+        unposted_refused: 0,
+      });
+    },
+  );
+
   test("the next run compares with no marks when Slack did not take one of the latest run's proposals: not with an older run's, nor for longer than that run is the latest", async () => {
     const routine = await lookAround();
     const lastMarks = () =>

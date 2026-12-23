@@ -330,9 +330,13 @@ export function createPostgresMentionTurnRetries(
               sql`t.agent_id`,
               sql`u.id`,
             )} END AS budget_zero_reader,
-            -- Why a budget refused is said only to a turn a Werft user asked,
-            -- and to no outsider (below).
-            t.requester_kind <> 'slack_user' AS budget_tellable,
+            -- Why a budget refused is said only where the workspace alone
+            -- reads, to a turn someone asked: the agent's own turn has no one.
+            (${channelInside(
+              sql`t.slack_installation_id`,
+              sql`tp.slack_channel_id`,
+            )}
+              AND t.requester_kind <> 'slack_user') AS budget_tellable,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.

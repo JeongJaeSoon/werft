@@ -3237,7 +3237,7 @@ describe.each(ENGINES)(
         await sendOutbox();
         expect(await state()).toEqual({
           posted,
-          lines: [{ status, code }],
+          lines: [{ status: status as "sent" | "failed", code }],
           heard,
         });
       },
