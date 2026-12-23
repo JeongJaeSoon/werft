@@ -588,6 +588,13 @@ describe("a turn that goes on from another", () => {
       expect(await goesOn(4, person("member"))).toBe("session_outside");
     });
 
+    test("what comes from an earlier one counts every turn before, whatever a person wrote there meanwhile", async () => {
+      await turn(2, { attemptId: earlier, ...person("member") });
+      await turn(3, { ...person("member"), sentByPerson: true });
+      await turn(4, from(person("member"), 2, "continuation"));
+      expect((await read()).attemptRequesters).toBe("session_outside");
+    });
+
     test("what no person wrote counts every turn before", async () => {
       const wokenTurn = woken(person("member"));
       for (const asked of [{ ...routines(), requesterAuth: {} }, wokenTurn]) {
@@ -606,6 +613,12 @@ describe("a turn that goes on from another", () => {
     expect((await read()).attemptRequesters).toBe("session_outside");
     await turn(3, { status: "running", ...wentOn(world.sessionId) });
     expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("one that names itself goes on from none", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, from(person("member"), 2, "boundary_stop"));
+    expect((await read()).attemptRequesters).toBe("session_outside");
   });
 
   test("a person's answer that let it go on, or their next turn, is judged on its attempt alone", async () => {
