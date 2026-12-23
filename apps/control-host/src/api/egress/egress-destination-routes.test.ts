@@ -841,9 +841,9 @@ describe("what is never an allowed address", () => {
       host: "*.example.com",
       kind: "block",
     });
-    expect(
-      (await refusal(service.remove(member(), destination.id))).code,
-    ).toBe("FORBIDDEN");
+    expect((await refusal(service.remove(member(), destination.id))).code).toBe(
+      "FORBIDDEN",
+    );
     await service.remove(admin(), destination.id);
     expect((await receipts(ws.a)).map(({ operation }) => operation)).toEqual([
       "allow_egress_destination",

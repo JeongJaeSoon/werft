@@ -190,10 +190,12 @@ describe("허용 주소 화면", () => {
       );
       await screen.findByText(words.scope);
       const blocked = (await screen.findByText(words.route)).closest("li");
-      const rows = within(
-        blocked?.parentElement as HTMLElement,
-      ).getAllByRole("listitem");
-      expect(within(rows[0] as HTMLElement).getByText(words.badge)).toBeDefined();
+      const rows = within(blocked?.parentElement as HTMLElement).getAllByRole(
+        "listitem",
+      );
+      expect(
+        within(rows[0] as HTMLElement).getByText(words.badge),
+      ).toBeDefined();
       expect(rows[0]?.textContent).toContain(words.route);
       expect(rows[1]?.textContent).toContain(words.overrides);
       expect(rows[1]?.textContent).not.toContain(words.route);

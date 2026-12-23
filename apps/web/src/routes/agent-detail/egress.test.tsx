@@ -123,6 +123,45 @@ describe("an agent's allowed and refused addresses", () => {
     ).toBeDefined();
   });
 
+  test("[보안] a blocked address says so in place of the request button, and the allow row under the block stays with 'block wins'", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () =>
+        json(200, {
+          items: [
+            {
+              ...destination("api.other.com", null),
+              kind: "block",
+              network: null,
+            },
+            destination("api.other.com", AGENT_ID),
+          ],
+        }),
+      [`GET ${REFUSED}`]: () =>
+        json(200, {
+          items: [{ ...line("api.other.com", 443, 1), reasons: ["blocked"] }],
+          next_cursor: null,
+        }),
+    });
+    const rows = within(
+      await within(await section("허용 주소")).findByRole("list", {
+        name: "허용 주소",
+      }),
+    ).getAllByRole("listitem");
+    expect(within(rows[0] as HTMLElement).getByText("차단")).toBeDefined();
+    expect(rows[1]?.textContent).toContain("차단이 앞섬");
+    const refused = await section("막힌 기록");
+    const lines = await within(refused).findByRole("list", {
+      name: "막힌 기록",
+    });
+    expect(lines.textContent).toContain("어드민이 차단한 주소");
+    expect(lines.textContent).toContain(
+      "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+    );
+    expect(within(lines).queryByRole("button")).toBeNull();
+  });
+
   test("nothing allowed or refused says so", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,
