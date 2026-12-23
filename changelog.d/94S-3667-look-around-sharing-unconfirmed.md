@@ -5,4 +5,4 @@
 ### 운영자가 할 일
 
 - **이미 켜진 둘러보기도 올린 뒤 첫 회차부터 같은 규칙을 따른다. 따로 할 일은 없다**(JeongJaeSoon/werft#4002). 공유 채널에 켜 둔 둘러보기는 회차를 열지 않고 `place_unreachable`로 건너뛰며, 세 번 이어지면 멈춘다. migration `routine_sharing_unconfirmed`는 `routine_runs`의 까닭 CHECK를 넓히기만 하고 행은 쓰지 않는다. ALTER는 `lock_timeout` 30초 안에 잠금을 못 잡으면 실패한다. 그때는 migrate를 다시 돌린다.
-  - `api`를 `slack`보다 먼저 올린다. 앞선 `api`는 까닭이 `sharing_unconfirmed`인 회차가 든 routine 상세에 500을 낸다. 같은 까닭으로, 그런 회차가 생긴 뒤에는 옛 이미지로 되돌리지 않는다.
+  - `api`를 `slack`보다 먼저 올린다. 앞선 `api`는 까닭이 `sharing_unconfirmed`인 회차가 든 routine 상세에 500을 낸다. 같은 까닭으로, 그런 회차가 생긴 뒤에는 옛 이미지로 되돌리지 않는다. 이미 되돌려 routine 상세가 500을 내면 `api`를 이 판으로 다시 올린다. 행은 고치지 않아도 된다.

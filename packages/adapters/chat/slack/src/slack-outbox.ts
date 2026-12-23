@@ -146,9 +146,9 @@ export async function drainSlackOutbox(deps: {
   members?: Pick<SlackChannelMembers, "membership">;
   /**
    * Whether another organization shares a row's channel now, null when that
-   * cannot be told. Without it, what a look-around proposed is not sent.
+   * cannot be told.
    */
-  sharingOf?: (
+  sharingOf: (
     row: Pick<
       SurfaceOutboxClaim,
       "workspaceId" | "agentId" | "installationId" | "channelId"
@@ -264,7 +264,7 @@ export async function drainSlackOutbox(deps: {
   const notInternal = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
-    const sharing = (await deps.sharingOf?.(input.row)) ?? null;
+    const sharing = await deps.sharingOf(input.row);
     if (sharing === "internal") return null;
     if (sharing === "external") {
       return { kind: "failed", code: LOOK_AROUND_CHANNEL_SHARED_CODE };

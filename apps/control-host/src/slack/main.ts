@@ -728,7 +728,7 @@ function slackSharingNow(deps: {
 /** The same of an outbox row's channel, from its live binding's last word. */
 export function slackOutboxSharing(
   deps: Parameters<typeof slackSharingNow>[0],
-): NonNullable<Parameters<typeof drainSlackOutbox>[0]["sharingOf"]> {
+): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
   const sharingNow = slackSharingNow(deps);
   const bindings = createPostgresSurfaceBindingStore(deps.db);
   return async ({ workspaceId, agentId, installationId, channelId }) =>
