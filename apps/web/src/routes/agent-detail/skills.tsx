@@ -1,78 +1,99 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AgentDetail,
   AgentSkillList,
   PutSkillAttachmentRequest,
   Skill,
   SkillAttachmentResponse,
+  SkillVersion,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   Button,
   Code,
+  ConfirmDialog,
+  EmptyState,
   Field,
-  FieldDescription,
   FieldLabel,
+  MoreLink,
   NativeSelect,
   NativeSelectOption,
-  RowAction,
-  RowLines,
-  RowList,
-  RowListItem,
-  Section,
+  RowMenu,
+  RowMenuItem,
+  SettingsSection,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
-import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
+import { type ReactNode, useRef, useState } from "react";
+import {
+  permissionReason,
+  refusalText,
+  useHasPermission,
+  useRole,
+} from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import type { Outcome } from "../../components/outcome.tsx";
-import { SECTION_BODY } from "../../components/section-body.ts";
+import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { SkillSourceIcon } from "../../components/skill-source.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { FormDialog } from "../settings-entries.tsx";
 import {
-  type AttachMode,
   agentSkillsKey,
   agentSkillsQuery,
   attachable,
-  MODE_LABEL,
-  MODES,
   skillRefusalKey,
   skillsQuery,
   versionLabel,
 } from "../skills-data.ts";
 
-type Mode = AttachMode;
 type AgentSkill = AgentSkillList["items"][number];
 
-export function AgentSkills({
-  detail,
-  result,
-  onOutcome,
-}: {
-  readonly detail: AgentDetail;
-  readonly result: ReactNode;
-  readonly onOutcome: (outcome: Outcome | null) => void;
-}) {
+/** The version choice that names no version: whichever is current. */
+const FOLLOW = "follow";
+
+type Change =
+  | { readonly name: string; readonly use: boolean }
+  | { readonly name: string; readonly version: string };
+
+const versionName = (t: Translate, version: SkillVersion) =>
+  version.version === null ? versionLabel(t, version) : `v${version.version}`;
+
+/** The skills this agent's sessions get, each with a switch that saves at once. */
+export function AgentSkills({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
   const manages = useManagesAgent();
-  const agentId = detail.agent.id;
+  const managesWorkspace = useHasPermission("workspace.manage");
   const attached = useQuery(agentSkillsQuery(client, agentId));
-  const refused = (error: ApiError) => {
+  // A reader of the list may be refused the library; the versions then only read.
+  const libraryRead = useQuery(skillsQuery(client, manages));
+  const library = libraryRead.data?.items ?? [];
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const refusal = (error: ApiError) => {
     const known = skillRefusalKey(error);
-    onOutcome({
-      kind: "error",
-      text: known ? t(known) : refusalText(t, error, "agent.manage", role),
-    });
+    return known ? t(known) : refusalText(t, error, "agent.manage", role);
   };
   const reread = () =>
     cache.invalidateQueries({ queryKey: agentSkillsKey(client, agentId) });
+  const put = (name: string, body: PutSkillAttachmentRequest) =>
+    unwrap(
+      client.PUT("/v1/agents/{id}/skills/{name}", {
+        params: { path: { id: agentId, name } },
+        body,
+      }),
+    ) as Promise<SkillAttachmentResponse>;
   const remove = useMutation<SkillAttachmentResponse, ApiError, string>({
     mutationFn: (name) =>
       unwrap(
@@ -80,254 +101,425 @@ export function AgentSkills({
           params: { path: { id: agentId, name } },
         }),
       ) as Promise<SkillAttachmentResponse>,
-    onMutate: () => onOutcome(null),
+    onMutate: () => setOutcome(null),
     onSuccess: (_answer, name) =>
-      onOutcome({ kind: "notice", text: t("agentSkills.removed", { name }) }),
-    onError: refused,
+      setOutcome({ kind: "notice", text: t("agentSkills.removed", { name }) }),
+    onError: (error) => setOutcome({ kind: "error", text: refusal(error) }),
+    onSettled: reread,
+  });
+  // The API has no revision for a row, so it is read again first: a switch
+  // keeps the version someone else just picked, and never puts back a skill
+  // someone else just took off.
+  const change = useMutation<SkillAttachmentResponse | null, ApiError, Change>({
+    mutationFn: async (next) => {
+      const { items } = await cache.fetchQuery({
+        ...agentSkillsQuery(client, agentId),
+        staleTime: 0,
+      });
+      const row = items.find(
+        ({ scope, name }) => scope === "agent" && name === next.name,
+      );
+      if (!row) return null;
+      if ("version" in next)
+        return put(
+          next.name,
+          next.version === FOLLOW
+            ? { follow: true, mode: "required" }
+            : { version_id: next.version, mode: row.mode },
+        );
+      const version =
+        row.version?.id ??
+        // It follows a skill with no current version; off takes any of them.
+        library.find(({ name }) => name === next.name)?.versions.at(-1)?.id;
+      if (!version) return null;
+      return put(next.name, {
+        version_id: version,
+        mode: next.use ? "required" : "forbidden",
+      });
+    },
+    onMutate: () => setOutcome(null),
+    onSuccess: (answer, { name }) =>
+      setOutcome(
+        answer
+          ? { kind: "notice", text: t("agentSkills.changed", { name }) }
+          : { kind: "error", text: t("agentSkills.gone", { name }) },
+      ),
+    onError: (error) => setOutcome({ kind: "error", text: refusal(error) }),
     onSettled: reread,
   });
 
   const title = t("agentSkills.title");
   if (attached.isPending)
     return (
-      <Section title={title}>
-        <div className={SECTION_BODY}>
-          <StatusScreen kind="loading" />
-        </div>
-      </Section>
+      <SettingsSection title={title}>
+        <StatusScreen kind="loading" />
+      </SettingsSection>
     );
   if (attached.isError)
     return (
-      <Section title={title}>
-        <div className={SECTION_BODY}>
-          {isApiError(attached.error, "FORBIDDEN") ? (
-            <Text variant="sub">
-              {permissionReason(t, "agent.manage", role)}
-            </Text>
-          ) : (
-            <LoadFailure
-              error={attached.error}
-              onRetry={() => void attached.refetch()}
-            />
-          )}
-        </div>
-      </Section>
+      <SettingsSection title={title}>
+        {isApiError(attached.error, "FORBIDDEN") ? (
+          <Text variant="sub">{permissionReason(t, "agent.manage", role)}</Text>
+        ) : (
+          <LoadFailure
+            error={attached.error}
+            onRetry={() => void attached.refetch()}
+          />
+        )}
+      </SettingsSection>
     );
 
+  const { items } = attached.data;
+  const busy = change.isPending || remove.isPending;
+  const fromWorkspace = new Set(
+    items.filter((item) => item.scope === "workspace").map(({ name }) => name),
+  );
   return (
-    <Section title={title} description={t("agentSkills.description")}>
-      <div className={SECTION_BODY}>
-        {result}
-        {attached.data.items.length === 0 ? (
-          <Text variant="sub">{t("agentSkills.empty")}</Text>
-        ) : (
-          <RowList aria-label={title}>
-            {attached.data.items.map((item) => (
-              <SkillRow
-                key={`${item.scope}:${item.name}`}
-                item={item}
-                removable={manages && item.scope === "agent"}
-                busy={remove.isPending}
-                onRemove={() => remove.mutate(item.name)}
-              />
-            ))}
-          </RowList>
-        )}
-        {manages ? (
-          <AttachForm
-            agentId={agentId}
-            onOutcome={onOutcome}
-            onRefused={refused}
-            onSaved={reread}
-          />
-        ) : null}
-      </div>
-    </Section>
+    <SettingsSection
+      title={title}
+      description={t("agentSkills.description")}
+      actions={
+        <>
+          {managesWorkspace ? (
+            <MoreLink asChild size="control">
+              <Link to="/settings/workspace/skills">
+                {t("agentSkills.library")}
+              </Link>
+            </MoreLink>
+          ) : null}
+          {manages && libraryRead.data ? (
+            <AddSkill
+              choices={library.filter(
+                (skill) =>
+                  attachable(skill, "required").length > 0 &&
+                  items.every(({ name }) => name !== skill.name),
+              )}
+              attach={put}
+              refusal={refusal}
+              onOpen={() => setOutcome(null)}
+              onAdded={async (name) => {
+                setOutcome({
+                  kind: "notice",
+                  text: t("agentSkills.added", { name }),
+                });
+                await reread();
+              }}
+            />
+          ) : null}
+        </>
+      }
+    >
+      <OutcomeLine outcome={outcome} live />
+      {libraryRead.error ? (
+        <LoadFailure
+          error={libraryRead.error}
+          onRetry={() => void libraryRead.refetch()}
+        />
+      ) : null}
+      {items.length === 0 ? (
+        <EmptyState framed size="sm" title={t("agentSkills.empty")} />
+      ) : (
+        <TableContainer label={title} framed>
+          <Table stackOnPhone={true} aria-label={title}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={2}>
+                  {t("agentSkills.skill")}
+                </TableHead>
+                <TableHead scope="col" ratio={1}>
+                  {t("agentSkills.version")}
+                </TableHead>
+                <TableHead scope="col" variant="text">
+                  {t("agentSkills.what")}
+                </TableHead>
+                <TableHead scope="col" variant="switch">
+                  {t("agentSkills.use")}
+                </TableHead>
+                {manages ? (
+                  <TableHead scope="col" variant="actions">
+                    <span className="sr-only">{t("agentSkills.actions")}</span>
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((item) => (
+                <SkillRow
+                  key={`${item.scope}:${item.name}`}
+                  item={item}
+                  skill={library.find(({ name }) => name === item.name)}
+                  manages={manages}
+                  locked={fromWorkspace.has(item.name)}
+                  busy={busy}
+                  onChange={(next) => {
+                    if (!busy) change.mutate(next);
+                  }}
+                  onRemove={() => remove.mutate(item.name)}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </SettingsSection>
   );
 }
 
 const AVAILABILITY = {
-  hidden: {
-    label: "agentSkills.hidden",
-    note: "agentSkills.hiddenNote",
-    variant: "amber",
-  },
+  hidden: { label: "agentSkills.hidden", note: "agentSkills.hiddenNote" },
   withdrawn: {
     label: "agentSkills.withdrawn",
     note: "agentSkills.withdrawnNote",
-    variant: "red",
   },
 } as const;
 
 function SkillRow({
   item,
-  removable,
+  skill,
+  manages,
+  locked,
   busy,
+  onChange,
   onRemove,
 }: {
   readonly item: AgentSkill;
-  readonly removable: boolean;
+  /** Its library entry, when the viewer may read the library. */
+  readonly skill: Skill | undefined;
+  readonly manages: boolean;
+  /** The workspace names the skill, and no agent can undo that. */
+  readonly locked: boolean;
   readonly busy: boolean;
+  readonly onChange: (next: Change) => void;
   readonly onRemove: () => void;
 }) {
   const { t } = useI18n();
-  const version =
-    item.version === null
-      ? t("agentSkills.noVersion")
-      : item.follows
-        ? `${t("skills.workspace.follows")} · ${versionLabel(t, item.version)}`
-        : versionLabel(t, item.version);
+  const { name, version } = item;
+  const on = item.mode !== "forbidden";
   // A server from before the field says nothing: the skill is offered.
   const unavailable =
     item.availability === "hidden" || item.availability === "withdrawn"
       ? AVAILABILITY[item.availability]
       : null;
-  // A forbidden row keeps the name out whatever the skill's state.
-  const leftOut = item.mode !== "forbidden";
+  const what = version?.description ?? "—";
+  const note = locked
+    ? t("agentSkills.locked")
+    : unavailable && on
+      ? t(unavailable.note)
+      : null;
   return (
-    <RowListItem>
-      <RowLines>
-        <div className="flex flex-wrap items-center gap-2">
-          {item.version ? (
-            <SkillSourceIcon source={item.version.source} />
-          ) : null}
-          <Text as="span" weight="medium" className="wrap-anywhere">
-            <Code size="inherit">{item.name}</Code>
-          </Text>
-          <Badge variant={item.mode === "forbidden" ? "red" : "gray"}>
-            {t(MODE_LABEL[item.mode])}
-          </Badge>
-          <Badge>
-            {t(
-              item.scope === "workspace"
-                ? "agentSkills.fromWorkspace"
-                : "agentSkills.fromAgent",
-            )}
-          </Badge>
+    <TableRow>
+      <TableCell summary={what}>
+        <span className="flex min-w-0 items-center gap-2">
+          {version ? <SkillSourceIcon source={version.source} /> : null}
+          <Code size="inherit" className="truncate">
+            {name}
+          </Code>
           {unavailable ? (
-            <Badge variant={unavailable.variant}>{t(unavailable.label)}</Badge>
+            <Badge variant="amber">{t(unavailable.label)}</Badge>
           ) : null}
-        </div>
-        <Text as="span" variant="meta" className="wrap-anywhere">
-          {version}
-        </Text>
-        {unavailable && leftOut ? (
-          <Text as="span" variant="meta">
-            {t(unavailable.note)}
+          {item.scope === "workspace" ? (
+            <Badge>{t("agentSkills.fromWorkspace")}</Badge>
+          ) : null}
+        </span>
+        {note ? (
+          <Text as="span" variant="meta" className="block truncate">
+            {note}
           </Text>
         ) : null}
-        {item.scope === "workspace" ? (
-          <Text as="span" variant="meta">
-            {t("agentSkills.locked")}
-          </Text>
-        ) : null}
-      </RowLines>
-      {removable ? (
-        <RowAction
-          variant="danger"
-          disabled={busy}
-          aria-label={t("agentSkills.removeFor", { name: item.name })}
-          onClick={onRemove}
-        >
-          {t("agentSkills.remove")}
-        </RowAction>
+      </TableCell>
+      <TableCell>
+        <VersionChoice
+          item={item}
+          skill={manages && !locked && on ? skill : undefined}
+          busy={busy}
+          onPick={(next) => onChange({ name, version: next })}
+        />
+      </TableCell>
+      <TableCell variant="text">{what}</TableCell>
+      <TableCell variant="switch" keepOnPhone={true}>
+        <Switch
+          aria-label={t("agentSkills.useOf", { name })}
+          checked={on}
+          disabled={!manages || locked}
+          aria-disabled={busy || undefined}
+          onCheckedChange={(use) => onChange({ name, use })}
+        />
+      </TableCell>
+      {manages ? (
+        <TableCell variant="actions" keepOnPhone={true}>
+          {item.scope === "agent" ? (
+            <RemoveSkill name={name} busy={busy} onRemove={onRemove} />
+          ) : null}
+        </TableCell>
       ) : null}
-    </RowListItem>
+    </TableRow>
   );
 }
 
-function AttachForm({
-  agentId,
-  onOutcome,
-  onRefused,
-  onSaved,
+function VersionChoice({
+  item,
+  skill,
+  busy,
+  onPick,
 }: {
-  readonly agentId: string;
-  readonly onOutcome: (outcome: Outcome | null) => void;
-  readonly onRefused: (error: ApiError) => void;
-  readonly onSaved: () => void;
+  readonly item: AgentSkill;
+  /** Undefined where the version only reads. */
+  readonly skill: Skill | undefined;
+  readonly busy: boolean;
+  readonly onPick: (version: string) => void;
+}): ReactNode {
+  const { t } = useI18n();
+  const { version, follows } = item;
+  const named = version ? versionName(t, version) : t("agentSkills.noVersion");
+  const following = `${t("skills.workspace.follows")} · ${named}`;
+  if (!skill) return follows ? following : named;
+  const offered = attachable(skill, "required");
+  return (
+    <NativeSelect
+      aria-label={t("agentSkills.versionOf", { name: item.name })}
+      value={follows ? FOLLOW : (version?.id ?? "")}
+      aria-disabled={busy || undefined}
+      onChange={(event) => onPick(event.target.value)}
+    >
+      <NativeSelectOption value={FOLLOW}>
+        {follows ? following : t("skills.workspace.follows")}
+      </NativeSelectOption>
+      {/* The one in use stays listed once it can no longer be picked. */}
+      {version && !follows && offered.every(({ id }) => id !== version.id) ? (
+        <NativeSelectOption value={version.id}>{named}</NativeSelectOption>
+      ) : null}
+      {offered.map((choice) => (
+        <NativeSelectOption key={choice.id} value={choice.id}>
+          {versionName(t, choice)}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
+/** Taking a skill off is not switching it off, so the question says which is which. */
+function RemoveSkill({
+  name,
+  busy,
+  onRemove,
+}: {
+  readonly name: string;
+  readonly busy: boolean;
+  readonly onRemove: () => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const library = useQuery(skillsQuery(client));
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <RowMenu label={t("agentSkills.menu", { name })} disabled={busy}>
+        {(close) => (
+          <RowMenuItem
+            tone="danger"
+            onSelect={() => {
+              close();
+              setAsking(true);
+            }}
+          >
+            {t("agentSkills.remove")}
+          </RowMenuItem>
+        )}
+      </RowMenu>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t("agentSkills.removeTitle", { name })}
+        consequence={t("agentSkills.removeConsequence")}
+        confirmLabel={t("agentSkills.remove")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        onConfirm={() => {
+          setAsking(false);
+          onRemove();
+        }}
+      />
+    </>
+  );
+}
+
+function AddSkill({
+  choices,
+  attach,
+  refusal,
+  onOpen,
+  onAdded,
+}: {
+  readonly choices: readonly Skill[];
+  readonly attach: (
+    name: string,
+    body: PutSkillAttachmentRequest,
+  ) => Promise<SkillAttachmentResponse>;
+  readonly refusal: (error: ApiError) => string;
+  readonly onOpen: () => void;
+  readonly onAdded: (name: string) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const opener = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [versionId, setVersionId] = useState("");
-  const [mode, setMode] = useState<Mode>("required");
-  const save = useMutation<
+  const [version, setVersion] = useState("");
+  const add = useMutation<
     SkillAttachmentResponse,
     ApiError,
-    { name: string; body: PutSkillAttachmentRequest }
+    { readonly name: string; readonly version: string }
   >({
-    mutationFn: ({ name: skill, body }) =>
-      unwrap(
-        client.PUT("/v1/agents/{id}/skills/{name}", {
-          params: { path: { id: agentId, name: skill } },
-          body,
-        }),
-      ) as Promise<SkillAttachmentResponse>,
-    onMutate: () => onOutcome(null),
+    mutationFn: (picked) =>
+      attach(picked.name, { version_id: picked.version, mode: "required" }),
     onSuccess: (answer) => {
-      setName("");
-      setVersionId("");
-      onOutcome({
-        kind: "notice",
-        text: t("agentSkills.saved", { name: answer.name }),
-      });
+      setOpen(false);
+      return onAdded(answer.name);
     },
-    onError: onRefused,
-    onSettled: onSaved,
   });
-  // A failed re-read keeps the form on the last answer.
-  if (library.data === undefined) {
-    return library.isError && !isApiError(library.error, "FORBIDDEN") ? (
-      <LoadFailure
-        error={library.error}
-        onRetry={() => void library.refetch()}
-      />
-    ) : null;
-  }
-  const choices = library.data.items.filter(
-    (skill) => attachable(skill, "forbidden").length > 0,
-  );
-  if (choices.length === 0)
-    return <Text variant="sub">{t("agentSkills.noApproved")}</Text>;
   const picked = choices.find((skill) => skill.name === name);
-  const versions = picked ? attachable(picked, mode) : [];
-  // The list offers a skill any mode can take; this mode may have none of it.
-  const noVersion = picked !== undefined && versions.length === 0;
-  const firstOf = (skill: Skill | undefined, next: Mode) =>
-    skill ? (attachable(skill, next)[0]?.id ?? "") : "";
-  // A re-read may drop the picked version (rejected, archived): what is shown
-  // and what is sent are the same valid one.
-  const chosen = versions.some((item) => item.id === versionId)
-    ? versionId
-    : (versions[0]?.id ?? "");
+  const versions = picked ? attachable(picked, "required") : [];
+  // A re-read may drop the picked version: what shows is what is sent.
+  const chosen = versions.find(({ id }) => id === version) ?? versions[0];
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (picked === undefined || chosen === "" || save.isPending) return;
-        save.mutate({
-          name: picked.name,
-          body: { version_id: chosen, mode },
-        });
-      }}
-    >
-      <Text as="span" weight="medium">
+    <>
+      <Button
+        ref={opener}
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          onOpen();
+          add.reset();
+          setName("");
+          setOpen(true);
+        }}
+      >
         {t("agentSkills.add")}
-      </Text>
-      <div className="grid gap-3 sm:grid-cols-3">
+      </Button>
+      <FormDialog
+        open={open}
+        onOpenChange={setOpen}
+        opener={opener.current}
+        pending={add.isPending}
+        title={t("agentSkills.add")}
+        description={t(
+          choices.length === 0
+            ? "agentSkills.noneToAdd"
+            : "agentSkills.addDescription",
+        )}
+        error={add.error ? refusal(add.error) : null}
+        submitLabel={t("agentSkills.addSubmit")}
+        pendingLabel={t("agentSkills.adding")}
+        blocked={!chosen}
+        onSubmit={() => {
+          if (chosen) add.mutate({ name, version: chosen.id });
+        }}
+      >
         <Field>
           <FieldLabel>{t("agentSkills.skill")}</FieldLabel>
           <NativeSelect
-            value={name}
+            value={picked?.name ?? ""}
             onChange={(event) => {
-              const next = choices.find(
-                (skill) => skill.name === event.target.value,
-              );
               setName(event.target.value);
-              setVersionId(firstOf(next, mode));
+              setVersion("");
             }}
           >
             <NativeSelectOption value="">
@@ -343,53 +535,21 @@ function AttachForm({
         <Field>
           <FieldLabel>{t("agentSkills.version")}</FieldLabel>
           <NativeSelect
-            value={chosen}
-            disabled={picked === undefined}
-            onChange={(event) => setVersionId(event.target.value)}
+            value={chosen?.id ?? ""}
+            disabled={!picked}
+            onChange={(event) => setVersion(event.target.value)}
           >
-            {versions.map((version) => (
-              <NativeSelectOption key={version.id} value={version.id}>
-                {versionLabel(t, version)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          {noVersion ? (
-            <FieldDescription>
-              {t("agentSkills.noRequiredVersion")}
-            </FieldDescription>
-          ) : null}
-        </Field>
-        <Field>
-          <FieldLabel>{t("agentSkills.mode")}</FieldLabel>
-          <NativeSelect
-            value={mode}
-            onChange={(event) => {
-              const next = event.target.value as Mode;
-              setMode(next);
-              if (
-                picked &&
-                !attachable(picked, next).some((item) => item.id === versionId)
-              )
-                setVersionId(firstOf(picked, next));
-            }}
-          >
-            {MODES.map((item) => (
-              <NativeSelectOption key={item} value={item}>
-                {t(MODE_LABEL[item])}
+            {versions.map((item) => (
+              <NativeSelectOption key={item.id} value={item.id}>
+                {versionLabel(t, item)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
         </Field>
-      </div>
-      <div>
-        <Button
-          type="submit"
-          variant="outline"
-          disabled={picked === undefined || chosen === "" || save.isPending}
-        >
-          {save.isPending ? t("agentSkills.saving") : t("agentSkills.save")}
-        </Button>
-      </div>
-    </form>
+        {chosen?.description ? (
+          <Text variant="sub">{chosen.description}</Text>
+        ) : null}
+      </FormDialog>
+    </>
   );
 }

@@ -786,10 +786,27 @@ describe("업로드 파일", () => {
   });
 });
 
-describe("에이전트 접근 탭의 스킬 다시 읽기", () => {
+/** Opens the agent's [스킬 추가] window and picks `name` in it. */
+async function adding(
+  user: Awaited<ReturnType<typeof setupUser>>,
+  name: string,
+) {
+  await user.click(await screen.findByRole("button", { name: "스킬 추가" }));
+  const form = await screen.findByRole("dialog", { name: "스킬 추가" });
+  await user.selectOptions(
+    within(form).getByRole("combobox", { name: "스킬" }),
+    name,
+  );
+  const versions = within(form).getByRole("combobox", {
+    name: "버전",
+  }) as HTMLSelectElement;
+  return { form, versions };
+}
+
+describe("에이전트 설정 탭의 스킬 추가", () => {
   test("고른 버전이 다시 읽은 목록에서 빠지면 보이는 버전을 보낸다", async () => {
     let v2Review: SkillVersion["review"] = "approved";
-    const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=access`, {
+    const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=settings`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [SKILLS]: () =>
@@ -813,34 +830,23 @@ describe("에이전트 접근 탭의 스킬 다시 읽기", () => {
         }),
     });
     const user = await setupUser();
-    const section = (
-      await screen.findByRole("heading", { name: "스킬" })
-    ).closest("section") as HTMLElement;
-    await user.selectOptions(
-      await within(section).findByLabelText("스킬", { selector: "select" }),
-      "release-notes",
-    );
-    const versions = within(section).getByLabelText("버전", {
-      selector: "select",
-    }) as HTMLSelectElement;
+    const { form, versions } = await adding(user, "release-notes");
     expect(versions.value).toBe(versionId(2));
     v2Review = "rejected";
     await services.queryClient.refetchQueries({ type: "active" });
     await waitFor(() => expect(versions.options).toHaveLength(1));
     expect(versions.value).toBe(versionId(1));
-    await user.click(within(section).getByRole("button", { name: "지정" }));
-    await within(section).findByText("release-notes을(를) 지정했습니다.");
+    await user.click(within(form).getByRole("button", { name: "추가" }));
+    await screen.findByText("release-notes을(를) 추가했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
       mode: "required",
     });
   });
-});
 
-describe("에이전트 접근 탭의 스킬", () => {
-  test("라이브러리를 읽지 못하면 이유와 다시 시도가 보이고, 다시 읽으면 지정 폼이 나온다", async () => {
+  test("라이브러리를 읽지 못하면 이유와 다시 시도가 보이고, 다시 읽으면 추가할 수 있다", async () => {
     let failing = true;
-    renderAt(`/agents/${AGENT_ID}?tab=access`, {
+    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [SKILLS]: () =>
@@ -858,15 +864,19 @@ describe("에이전트 접근 탭의 스킬", () => {
       { name: "다시 시도" },
       { timeout: 15000 },
     );
+    // Not an empty choice, which would read as "nothing to add".
+    expect(screen.queryByRole("button", { name: "스킬 추가" }) === null).toBe(
+      true,
+    );
     failing = false;
     await user.click(retry);
     expect(
-      await within(section).findByLabelText("스킬", { selector: "select" }),
+      await within(section).findByRole("button", { name: "스킬 추가" }),
     ).toBeDefined();
   }, 20000);
 
-  test("승인됐어도 서버가 내주지 않는 판은 지정할 버전에 없고, 금지에는 있다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=access`, {
+  test("승인됐어도 서버가 내주지 않는 판은 추가할 버전에 없다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -877,36 +887,14 @@ describe("에이전트 접근 탭의 스킬", () => {
       ),
       [`GET /v1/agents/${AGENT_ID}/skills`]: () => json(200, { items: [] }),
     });
-    const user = await setupUser();
-    const section = (
-      await screen.findByRole("heading", { name: "스킬" })
-    ).closest("section") as HTMLElement;
-    await user.selectOptions(
-      await within(section).findByLabelText("스킬", { selector: "select" }),
-      "release-notes",
-    );
-    const versions = within(section).getByLabelText("버전", {
-      selector: "select",
-    });
-    const values = () =>
-      [...(versions as HTMLSelectElement).options].map((o) => o.value);
-    expect(values()).toEqual([versionId(1)]);
-    // A version to require: no reason why none can be.
-    expect(versions.getAttribute("aria-describedby")).toBeNull();
-    expect(
-      within(section).queryByText(
-        "필수로 쓸 수 있는 승인된 버전이 아직 없습니다. 금지로만 지정할 수 있습니다.",
-      ),
-    ).toBeNull();
-    await user.selectOptions(
-      within(section).getByLabelText("모드", { selector: "select" }),
-      "forbidden",
-    );
-    expect(values()).toEqual([versionId(2), versionId(1)]);
+    const { versions } = await adding(await setupUser(), "release-notes");
+    expect([...versions.options].map((option) => option.value)).toEqual([
+      versionId(1),
+    ]);
   });
 
-  test("필수로 쓸 판이 없는 스킬을 고르면 버전 칸에 까닭을 보이고, 금지로 바꾸면 그 줄이 없다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=access`, {
+  test("추가할 수 있는 판이 없는 스킬은 고를 수 없고, 하나도 없으면 그 까닭을 말한다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -918,44 +906,20 @@ describe("에이전트 접근 탭의 스킬", () => {
       [`GET /v1/agents/${AGENT_ID}/skills`]: () => json(200, { items: [] }),
     });
     const user = await setupUser();
-    const section = (
-      await screen.findByRole("heading", { name: "스킬" })
-    ).closest("section") as HTMLElement;
-    const reason =
-      "필수로 쓸 수 있는 승인된 버전이 아직 없습니다. 금지로만 지정할 수 있습니다.";
-    // Before a skill is picked, no version is missing yet.
-    expect(within(section).queryByText(reason)).toBeNull();
-    await user.selectOptions(
-      await within(section).findByLabelText("스킬", { selector: "select" }),
-      "release-notes",
-    );
-    const versions = within(section).getByLabelText("버전", {
-      selector: "select",
-    });
-    const described = () =>
-      (versions.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent)
-        .join(" ");
-    const attach = () =>
-      within(section).getByRole("button", {
-        name: "지정",
-      }) as HTMLButtonElement;
-    expect(described()).toBe(reason);
-    expect(attach().disabled).toBe(true);
-    await user.selectOptions(
-      within(section).getByLabelText("모드", { selector: "select" }),
-      "forbidden",
-    );
-    expect(versions.getAttribute("aria-describedby")).toBeNull();
-    expect(within(section).queryByText(reason)).toBeNull();
-    expect(attach().disabled).toBe(false);
+    await user.click(await screen.findByRole("button", { name: "스킬 추가" }));
+    const form = await screen.findByRole("dialog", { name: "스킬 추가" });
+    expect(
+      within(form)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["고르세요"]);
+    expect(form.textContent).toContain("추가할 수 있는 스킬이 없습니다.");
   });
 
-  test("워크스페이스가 준 스킬은 바꿀 수 없고, 승인된 버전을 골라 이 에이전트에 지정한다", async () => {
+  test("워크스페이스가 준 스킬은 바꿀 수 없고, 승인된 버전을 골라 이 에이전트에 추가한다", async () => {
     // The attached list answers what the write left.
     let saved = false;
-    const { api } = renderAt(`/agents/${AGENT_ID}?tab=access`, {
+    const { api } = renderAt(`/agents/${AGENT_ID}?tab=settings`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -1004,42 +968,29 @@ describe("에이전트 접근 탭의 스킬", () => {
       },
     });
     const user = await setupUser();
-    const section = (
-      await screen.findByRole("heading", { name: "스킬" })
-    ).closest("section") as HTMLElement;
-    const row = await within(section).findByRole("listitem");
+    const table = await screen.findByRole("table", { name: "스킬" });
+    const row = within(table).getAllByRole("row")[1] as HTMLElement;
     expect(
-      within(row).getByText("워크스페이스가 준 지정이라 바꿀 수 없습니다."),
+      within(row).getByText(
+        "워크스페이스가 정한 것이라 여기서 바꿀 수 없습니다.",
+      ),
     ).toBeDefined();
-    expect(within(row).queryByRole("button")).toBe(null);
-    await user.selectOptions(
-      await within(section).findByLabelText("스킬", { selector: "select" }),
-      "release-notes",
-    );
-    const versions = within(section).getByLabelText("버전", {
-      selector: "select",
-    });
-    const values = () =>
-      [...(versions as HTMLSelectElement).options].map((o) => o.value);
-    // The pending v2 cannot be attached, except to keep the name out.
-    expect(values()).toEqual([versionId(1)]);
-    const mode = within(section).getByLabelText("모드", { selector: "select" });
-    await user.selectOptions(mode, "forbidden");
-    expect(values()).toEqual([versionId(2), versionId(1)]);
-    await user.selectOptions(versions, versionId(2));
-    await user.selectOptions(mode, "required");
-    expect(values()).toEqual([versionId(1)]);
-    expect((versions as HTMLSelectElement).value).toBe(versionId(1));
-    await user.click(within(section).getByRole("button", { name: "지정" }));
+    expect(within(row).queryByRole("button") === null).toBe(true);
+    expect(within(row).queryByRole("combobox") === null).toBe(true);
     expect(
-      await within(section).findByText("release-notes을(를) 지정했습니다."),
+      within(row).getByRole("switch", { name: "triage 사용" }),
+    ).toHaveProperty("disabled", true);
+    const { form } = await adding(user, "release-notes");
+    await user.click(within(form).getByRole("button", { name: "추가" }));
+    expect(
+      await screen.findByText("release-notes을(를) 추가했습니다."),
     ).toBeDefined();
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
       mode: "required",
     });
     await waitFor(() =>
-      expect(within(section).getAllByRole("listitem")).toHaveLength(2),
+      expect(within(table).getAllByRole("row")).toHaveLength(3),
     );
   });
 });
