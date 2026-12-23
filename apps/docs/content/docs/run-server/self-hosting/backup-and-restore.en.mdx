@@ -60,7 +60,7 @@ The migration list recorded in the backup must match the current checkout exactl
 <a id="백업-뒤에-지운-내용" />
 #### Content deleted since the backup
 
-Each deletion of agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory)) leaves one record under `deletions/` in the checkpoint bucket. A record holds the file's id, a revision number, and a time. It holds no path, no text, and not who deleted it. When the API starts, it reads these records before it takes requests and deletes again any memory that a restored database brought back. If the record cannot be written, nothing is deleted.
+Each deletion of agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기)) leaves one record under `deletions/` in the checkpoint bucket. A record holds the file's id, a revision number, and a time. It holds no path, no text, and not who deleted it. When the API starts, it reads these records before it takes requests and deletes again any memory that a restored database brought back. If the record cannot be written, nothing is deleted.
 
 - **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.
 - **Stop the original installation's API and workers first.** Whatever the original deletes after the restore has read the records is not copied.
