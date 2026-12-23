@@ -73,6 +73,7 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "place_unreachable",
   "thread_work_stopped",
   "budget_refused",
+  "budget_zero",
   "provider_refused",
   "membership_unconfirmed",
   "sharing_unconfirmed",
@@ -80,12 +81,6 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "source_unreadable",
   "awaited_input",
 ] as const satisfies readonly RoutineSkipReason[];
-/**
- * Reasons the CHECK already takes and nothing writes yet. The change that
- * writes one moves it to the list above; the CHECK, sorted, stays as it is
- * and needs no migration.
- */
-export const ROUTINE_SKIP_REASONS_TO_COME = ["budget_zero"];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",
   "daily",
@@ -317,7 +312,7 @@ export const routineRuns = pgTable(
     // A failed run may lack its reason: one an older release ended has none.
     check(
       "routine_runs_reason_check",
-      sql`(${table.state} <> 'skipped' OR ${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.state} IN ('skipped', 'failed')) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList([...ROUTINE_SKIP_REASON_VALUES, ...ROUTINE_SKIP_REASONS_TO_COME].sort()))}))`,
+      sql`(${table.state} <> 'skipped' OR ${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.state} IN ('skipped', 'failed')) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList([...ROUTINE_SKIP_REASON_VALUES].sort()))}))`,
     ),
     check(
       "routine_runs_missed_check",

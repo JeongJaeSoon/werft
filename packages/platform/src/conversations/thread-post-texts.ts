@@ -44,7 +44,12 @@ type Read =
       /** The chat said the range had no more: it was read through `to`. */
       ended: boolean;
     }
-  | { kind: "failed"; at: number; standsMs: number };
+  | {
+      kind: "failed";
+      at: number;
+      standsMs: number;
+      why?: "no_access";
+    };
 
 type Range = { at: number; from: string; to: string };
 type Flight = Range & { read: Promise<Read> };
@@ -68,7 +73,9 @@ function covers(read: Range, asked: Range): boolean {
 }
 
 function textOf(read: Read, ts: string): ThreadPostText {
-  if (read.kind === "failed") return { state: "unavailable" };
+  if (read.kind === "failed") {
+    return { state: "unavailable", ...(read.why && { why: read.why }) };
+  }
   const text = read.texts.get(ts);
   if (text !== undefined) return { state: "read", text };
   // A post left out by the audience is not known to be gone.
@@ -151,7 +158,13 @@ export function createThreadPostTexts(deps: {
         };
       }
       if (thread.outcome !== "read") {
-        return { kind: "failed", at, standsMs: timing.failedMs };
+        return {
+          kind: "failed",
+          at,
+          standsMs: timing.failedMs,
+          ...(thread.outcome === "unavailable" &&
+            thread.noAccess && { why: "no_access" as const }),
+        };
       }
       for (const message of thread.messages) {
         if (message.author.kind === "person") {

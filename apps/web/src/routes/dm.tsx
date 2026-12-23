@@ -23,6 +23,7 @@ import { ChevronLeft, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { AgentAvatar } from "../components/agent-avatar.tsx";
+import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
@@ -93,6 +94,7 @@ function DmLayout({
         : "agents";
   return (
     <Page title={t("dm.title")} description={t("dm.description")}>
+      <BudgetZeroBanner agent={agent} />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,20rem)_minmax(0,1fr)]">
         <Pane
           title={t("dm.agents.title")}
@@ -130,6 +132,7 @@ function DmLayout({
               key={agentId}
               agentId={agentId}
               off={!dmOn(agent ?? undefined)}
+              budgetZero={Boolean(agent?.awaiting_budget)}
             />
           ) : agentId === null || topicId === null || missing ? (
             <EmptyState
@@ -144,6 +147,7 @@ function DmLayout({
               agentId={agentId}
               topicId={topicId}
               agentName={agent?.name ?? null}
+              budgetZero={Boolean(agent?.awaiting_budget)}
             />
           )}
         </Pane>
@@ -308,6 +312,10 @@ function AgentRow({
           <Text as="span" variant="meta">
             {t("dm.agents.off")}
           </Text>
+        ) : agent.awaiting_budget ? (
+          <Text as="span" variant="meta">
+            {t("budgetZero.state")}
+          </Text>
         ) : null}
       </span>
     </RouterLink>
@@ -318,9 +326,11 @@ function AgentRow({
 function NewTopic({
   agentId,
   off,
+  budgetZero,
 }: {
   readonly agentId: string;
   readonly off: boolean;
+  readonly budgetZero: boolean;
 }) {
   const { t } = useI18n();
   const topics = useDmTopics(agentId);
@@ -336,6 +346,7 @@ function NewTopic({
         topicId={null}
         off={off}
         notOn={!rolloutOn(topics.data?.pages[0])}
+        budgetZero={budgetZero}
       />
     </div>
   );

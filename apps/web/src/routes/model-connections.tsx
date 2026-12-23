@@ -52,6 +52,7 @@ import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { ModelBillingDialog, zeroedByAdmin } from "./model-billing.tsx";
 import { ModelPrices } from "./model-prices.tsx";
+import { UnpricedModels } from "./model-unpriced.tsx";
 import {
   credentialText,
   entryActions,
@@ -205,6 +206,7 @@ export function ModelConnections() {
             </Table>
           </TableContainer>
         )}
+        <UnpricedModels connections={items ?? []} onOutcome={setOutcome} />
         <ModelPrices />
       </div>
       <AddConnection

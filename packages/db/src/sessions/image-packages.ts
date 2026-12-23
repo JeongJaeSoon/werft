@@ -29,6 +29,18 @@ export function createPostgresImagePackages(db: Database): ImagePackagesStore {
         reportedAt: row.reportedAt,
       }));
     },
+    async lastStarted() {
+      const [last] = await db
+        .select({ packages: workerImagePackages.packages })
+        .from(attempts)
+        .leftJoin(
+          workerImagePackages,
+          eq(workerImagePackages.digest, attempts.imagePackagesDigest),
+        )
+        .orderBy(desc(attempts.startedAt), desc(attempts.id))
+        .limit(1);
+      return last?.packages ?? null;
+    },
     keep: (fence, digest, packages) =>
       db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);

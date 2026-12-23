@@ -159,6 +159,8 @@ function turnOf(
 ): DmTurn {
   const state = turnStateOf(row);
   const endReason = endReasonOf(row);
+  const reserveCost =
+    endReason === "budget" ? row.refusal_reserve_cost_usd : null;
   return {
     id: row.id,
     attempt: row.attempt,
@@ -171,8 +173,9 @@ function turnOf(
     ended_at: row.ended_at === null ? null : iso(row.ended_at),
     decision: row.decision,
     end_reason: endReason,
-    refusal_reserve_cost_usd:
-      endReason === "budget" ? row.refusal_reserve_cost_usd : null,
+    ...(reserveCost === null ? {} : { budget_short: true }),
+    refusal_reserve_cost_usd: reserveCost,
+    budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
     answer: row.decision === "reply" ? (answers.get(row.id) ?? null) : null,
   };
 }
@@ -261,6 +264,7 @@ type WebInputRow = {
 type TopicTurnRow = TurnRow & {
   // Set only when the call's reserve alone took the budget over its line.
   refusal_reserve_cost_usd: string | null;
+  budget_left_usd: string | null;
   us: string;
   engaged_channel_id: string | null;
   engaged_ts: string | null;
@@ -437,6 +441,9 @@ export function createPostgresDirectMessageReadStore(
                 AND p.refused_by = 'budget'
                 AND p.unknown_price_too IS NOT TRUE
                 AND ct.state = 'no_decision') AS refusal_reserve_cost_usd,
+            (SELECT p.refused_budget_left_usd::text
+              FROM conversation_turn_permits p
+              WHERE p.turn_id = ct.id) AS budget_left_usd,
             floor(extract(epoch FROM ct.created_at) * 1000000)::text AS us,
             engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
           FROM ${TURN_FROM}
