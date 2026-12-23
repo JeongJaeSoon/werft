@@ -144,6 +144,7 @@ test("a line said to the person who asked alone carries no blocked addresses", a
         state: "failed",
         events: [],
         budgetRefusal: { owner: "user", first: false },
+        budgetTellable: true,
         egressDenied: [{ host: "api.example.com", port: 443 }],
       }),
     ]),
