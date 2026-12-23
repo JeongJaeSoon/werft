@@ -14,7 +14,6 @@ import {
   createAgentIdentityService,
   createAgentService,
   createAuthorizationPolicy,
-  createCredentialBindingService,
   createSurfaceBindingService,
   type SessionCatalog,
   SessionServiceError,
@@ -31,7 +30,6 @@ import { insideAgent } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresAgentIdentityStore } from "./access-control/agent-identities.ts";
-import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { lockApprover } from "./access-control/requester-locks.ts";
@@ -333,7 +331,6 @@ integration("the managing team on PostgreSQL", () => {
       store: createPostgresAgentStore(db),
       catalog: CATALOG,
       runtimes: TEST_RUNTIMES,
-      credentials: createPostgresCredentialBindingStore(db),
     });
 
   const setRole = (
@@ -545,10 +542,6 @@ integration("the managing team on PostgreSQL", () => {
       agents: authority(),
     });
     const agentsService = service();
-    const credentials = createCredentialBindingService({
-      authorization: policy,
-      store: createPostgresCredentialBindingStore(db),
-    });
     const adminService = createAgentAdminService({
       authorization: policy,
       store: admins(),
@@ -567,8 +560,6 @@ integration("the managing team on PostgreSQL", () => {
       authorization: policy,
       store: createPostgresAgentIdentityStore(db),
     });
-    await credentials.bind(owner, agentId, { credential_ref: "github" });
-
     const reads = {
       list: async (who: Caller) =>
         (
@@ -580,14 +571,12 @@ integration("the managing team on PostgreSQL", () => {
       count: async (who: Caller) =>
         (await agentsService.countAgents(who)).counts,
       detail: (who: Caller) => agentsService.getAgent(who, agentId),
-      credentials: (who: Caller) => credentials.list(who, agentId),
       admins: (who: Caller) => adminService.listAgentAdmins(who, agentId),
       slack: (who: Caller) => slack.listSlackBindings(who, agentId),
       identities: (who: Caller) => identities.listAgentIdentities(who, agentId),
     };
     const settings = [
       reads.detail,
-      reads.credentials,
       reads.admins,
       reads.slack,
       reads.identities,
@@ -617,7 +606,6 @@ integration("the managing team on PostgreSQL", () => {
     // settings is refused to them for their role.
     const writes = [
       () => agentsService.updateAgent(member, agentId, { name: "t" }),
-      () => credentials.bind(member, agentId, { credential_ref: "slack" }),
       () => adminService.addAgentAdmin(member, agentId, "users", idOf(member)),
       () =>
         slack.putSlackBinding(member, agentId, {

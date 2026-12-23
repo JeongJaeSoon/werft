@@ -1,13 +1,11 @@
-import {
-  type AgentCard,
-  type AgentDetail,
-  type AgentRelease,
-  type AgentVersion,
-  type agentCardRequestSchema,
-  type ConnectionOption,
-  CREDENTIAL_REVOKE_NOTICE,
-  type CredentialBindingView,
-  type TeamView,
+import type {
+  AgentCard,
+  AgentDetail,
+  AgentRelease,
+  AgentVersion,
+  agentCardRequestSchema,
+  ConnectionOption,
+  TeamView,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
 import {
@@ -44,8 +42,6 @@ export const CARD: z.infer<typeof agentCardRequestSchema> = {
 };
 
 const sha = (n: number) => n.toString(16).padStart(64, "0");
-const bindingId = (n: number) =>
-  `9e0f1a2b-3c4d-4e5f-8a6b-${n.toString(16).padStart(12, "0")}`;
 
 /** The connections the fake offers: the second runs only the smaller model. */
 export const CONNECTIONS: ConnectionOption[] = [
@@ -99,7 +95,6 @@ export function agentServer({
   let dmEnabled = true;
   let team: TeamView = TEAM;
   const releases: AgentRelease[] = [];
-  const bindings: CredentialBindingView[] = [];
   let active: string | null = null;
   let revision = -1;
   let draftId: string | null = null;
@@ -355,36 +350,6 @@ export function agentServer({
       return json(200, { dm_enabled: dmEnabled });
     },
     [`GET ${path}/admins`]: () => json(200, { users: [], teams: [] }),
-    [`GET ${path}/credential-bindings`]: () =>
-      json(200, {
-        items: bindings.filter((b) => !b.revoked_at),
-        revoke_notice: CREDENTIAL_REVOKE_NOTICE,
-      }),
-    [`POST ${path}/credential-bindings`]: async (request: Request) => {
-      const { credential_ref } = (await request.json()) as {
-        credential_ref: string;
-      };
-      const existing = bindings.find(
-        (b) => b.credential_ref === credential_ref && !b.revoked_at,
-      );
-      if (existing)
-        return json(200, {
-          binding: existing,
-          created: false,
-          receipt_id: null,
-        });
-      const binding: CredentialBindingView = {
-        id: bindingId(bindings.length),
-        agent_id: AGENT_ID,
-        credential_ref,
-        bound_by: USER_ID,
-        bound_at: "2026-10-11T02:00:00.000Z",
-        revoked_at: null,
-        running_sessions: 0,
-      };
-      bindings.push(binding);
-      return json(200, { binding, created: true, receipt_id: RECEIPT_ID });
-    },
     [`PATCH ${path}`]: async (request: Request) => {
       const body = (await request.json()) as {
         name?: string;
@@ -448,29 +413,6 @@ export function agentServer({
           "REVISION_CONFLICT",
           "The agent was activated by someone else",
         );
-      const named = [
-        ...new Set([
-          ...(versions.find(
-            (v) =>
-              v.id ===
-              releases.find((r) => r.id === body.release_id)?.version_id,
-          )?.card.capabilities.credential_refs ?? []),
-        ]),
-      ];
-      const bound = new Set(
-        bindings.filter((b) => !b.revoked_at).map((b) => b.credential_ref),
-      );
-      const missing = named.filter((ref) => !bound.has(ref));
-      if (missing.length > 0)
-        return json(409, {
-          error: {
-            code: "CREDENTIAL_UNBOUND",
-            message: `Release uses credentials not bound to this agent: ${missing.join(", ")}`,
-            retryable: false,
-            request_id: "req-1",
-            details: { reason_code: "credential_unbound", missing },
-          },
-        });
       const previous = active;
       if (previous === body.release_id)
         return json(200, {
@@ -497,24 +439,7 @@ export function agentServer({
     },
   };
 
-  // The fake routes by exact path, so each id a bind can hand out gets one.
-  for (let n = 0; n < 8; n += 1) {
-    const id = bindingId(n);
-    Object.assign(routes, {
-      [`DELETE ${path}/credential-bindings/${id}`]: () => {
-        const found = bindings.find((b) => b.id === id && !b.revoked_at);
-        if (!found) return apiError(404, "NOT_FOUND", "Resource not found");
-        found.revoked_at = "2026-10-11T03:00:00.000Z";
-        return json(200, {
-          binding: found,
-          revoke_notice: CREDENTIAL_REVOKE_NOTICE,
-          receipt_id: RECEIPT_ID,
-        });
-      },
-    });
-  }
-
-  return { routes, detail, versions, releases, bindings };
+  return { routes, detail, versions, releases };
 }
 
 export function seedRelease(

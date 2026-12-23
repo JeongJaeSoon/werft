@@ -104,6 +104,22 @@ test("an audit read of a session leaves out Slack instructions and their titles 
   expect(answer.session.forks?.map((fork) => fork.title)).toEqual([null]);
 });
 
+test("an audit read's turns name their routine as other reads do", async () => {
+  const startingRoutine = {
+    id: "r",
+    name: "nightly",
+    agentId: "a",
+    scheduleText: "daily",
+    deleted: false,
+  };
+  const item = { ...turn("web", null), startingRoutine };
+  const answer = await auditRead(null, [item]).read;
+  expect(answer.turns.items[0]).not.toHaveProperty("startingRoutine");
+  expect(answer.turns.items[0]).toMatchObject({
+    routine: { id: "r", name: "nightly" },
+  });
+});
+
 test("an audit read shows what Slack deleted, unless the setting hides it", async () => {
   const shown = await auditRead(null, [deletedTurn]).read;
   expect(shown.turns.items[0]).toMatchObject({

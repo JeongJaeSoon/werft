@@ -79,7 +79,6 @@ const policy = () =>
   createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db),
     agents: schema.createDatabaseAgentAuthority(db),
-    credentials: schema.createPostgresCredentialBindingStore(db),
     sessions: schema.createPostgresSessionShareStore(db),
     channelMembers,
     conversations: schema.createPostgresConversationAccess(db, {

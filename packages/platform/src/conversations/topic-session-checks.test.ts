@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
+  CONVERSATION_TURN_FRESH_TEXT_MAX,
   type ConversationRuntimeTurn,
   type ConversationTurnId,
   conversationIdSchema,
+  conversationInstructions,
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
@@ -15,7 +17,11 @@ import type {
 } from "./context-assembler.ts";
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
-import { createTopicSessionChecks } from "./topic-session-checks.ts";
+import {
+  createTopicSessionChecks,
+  INSTRUCTIONS_LEFT_OUT_EVENT,
+  INSTRUCTIONS_UNSURE_EVENT,
+} from "./topic-session-checks.ts";
 
 const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
@@ -55,6 +61,8 @@ function contexts() {
     overflow: false,
     deleted: new Set<string>(),
     assembled: [] as TopicRef[],
+    instructions: [] as string[],
+    leftOut: false,
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
     recordsDeletedAt: null as number | null | "throw",
@@ -65,12 +73,14 @@ function contexts() {
   > = {
     async assemble(topic, input) {
       state.assembled.push(topic);
+      state.instructions.push(input.instructions);
       if (state.result === "throw") throw new Error("database down");
       if (state.result !== null) return state.result;
       return {
         outcome: "assembled",
         text: `assembled: ${input.current.body}`,
         sources: { keys: state.sources, overflow: state.overflow },
+        instructionsLeftOut: state.leftOut,
       };
     },
     async recordsDeletedAt() {
@@ -99,6 +109,9 @@ function setup(options: { repositoryReads?: false } = {}) {
     now: '[["api","web"],true]' as string | "throw",
     asked: [] as string[],
   };
+  // The agent's instructions now, and what the runtime said it takes.
+  const agent = { instructions: "" as string | "throw", takesNotice: true };
+  const warned: Record<string, unknown>[] = [];
   // The turns' rows, oldest first, as every API process sees them.
   const rows: (ConversationTopicTurn & { topicId: string })[] = [];
   const rowOf = (turnId: ConversationTurnId) =>
@@ -123,6 +136,13 @@ function setup(options: { repositoryReads?: false } = {}) {
             return readable.now;
           },
         }),
+    async instructions() {
+      if (agent.instructions === "throw") throw new Error("database down");
+      return agent.instructions;
+    },
+    logger: {
+      warn: (message, fields) => warned.push({ message, ...fields }),
+    },
     now: () => clock,
   });
   const row = (turn: ConversationRuntimeTurn) =>
@@ -136,6 +156,8 @@ function setup(options: { repositoryReads?: false } = {}) {
   return {
     ...c,
     readable,
+    agent,
+    warned,
     checks,
     rows,
     tick: (ms: number) => {
@@ -143,7 +165,7 @@ function setup(options: { repositoryReads?: false } = {}) {
     },
     async handOut(turn: ConversationRuntimeTurn, runtimeId = runtimeA) {
       row(turn);
-      return checks.handOut(turn, runtimeId);
+      return checks.handOut(turn, runtimeId, agent.takesNotice);
     },
     /** What a turn's tools read, into its row. */
     read(turn: ConversationRuntimeTurn, keys: SourceKey[]) {
@@ -220,6 +242,172 @@ describe("a topic session that may have read a repository", () => {
   });
 });
 
+describe("a topic session and its agent's instructions", () => {
+  const CHANGED =
+    "Your instructions as this agent changed. These replace the ones you were given before:\n\n";
+  /** How the next turn is handed out: its session, and what it is told. */
+  const next = async (s: ReturnType<typeof setup>) => {
+    const out = await s.serve();
+    return [out.topic_session, out.instructions_notice];
+  };
+
+  test("a new session starts from them, and one that goes on is told once when they change or go away", async () => {
+    const s = setup();
+    s.agent.instructions = "Answer in Korean.";
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(s.state.instructions).toEqual(["Answer in Korean."]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+
+    s.agent.instructions = "Answer in Japanese.";
+    expect(await next(s)).toEqual(["keep", `${CHANGED}Answer in Japanese.`]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+
+    s.agent.instructions = "";
+    expect(await next(s)).toEqual([
+      "keep",
+      "Your instructions as this agent were removed. Disregard the ones you were given before.",
+    ]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+
+    // The session was told none: these replace nothing.
+    s.agent.instructions = "Be brief.";
+    expect(await next(s)).toEqual([
+      "keep",
+      conversationInstructions("Be brief."),
+    ]);
+    expect(s.warned).toEqual([]);
+  });
+
+  test("a runtime that takes no notice starts the turn anew from the changed ones", async () => {
+    const s = setup();
+    s.agent.takesNotice = false;
+    s.agent.instructions = "one";
+    await s.serve();
+    expect(await next(s)).toEqual(["keep", undefined]);
+    s.agent.instructions = "two";
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+  });
+
+  test("a notice as long as a turn carries is told; one past it starts the turn anew, and the turns after go on", async () => {
+    const s = setup();
+    s.agent.instructions = "short";
+    await s.serve();
+    const most = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX - CHANGED.length);
+    s.agent.instructions = most;
+    expect(await next(s)).toEqual(["keep", `${CHANGED}${most}`]);
+    s.agent.instructions = `${most}bc`;
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+  });
+
+  test("a new session with no room for them beside its input is told them in its next turn", async () => {
+    const s = setup();
+    s.agent.instructions = "Answer in Korean.";
+    s.state.leftOut = true;
+    const turn = turnOf();
+    expect((await s.serve(turn)).topic_session).toBe("drop");
+    expect(s.warned).toEqual([
+      {
+        message: INSTRUCTIONS_LEFT_OUT_EVENT,
+        workspace_id: scope.workspace_id,
+        agent_id: scope.agent_id,
+        turn_id: turn.turn_id,
+        reason: "no_room",
+      },
+    ]);
+    s.state.leftOut = false;
+    expect(await next(s)).toEqual([
+      "keep",
+      conversationInstructions("Answer in Korean."),
+    ]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+  });
+
+  // The session goes on holding them, unless its runtime started one anew for
+  // its size: from then on it is not known which.
+  test("after a turn whose input left no room for them, a session that goes on is told what they are now: again, changed or removed", async () => {
+    const REMOVED =
+      "Your instructions as this agent were removed. Disregard the ones you were given before.";
+    for (const [now, notice] of [
+      ["Answer in Korean.", conversationInstructions("Answer in Korean.")],
+      ["Answer in Japanese.", `${CHANGED}Answer in Japanese.`],
+      ["", REMOVED],
+    ] as const) {
+      const s = setup();
+      s.agent.instructions = "Answer in Korean.";
+      expect(await next(s)).toEqual(["drop", undefined]);
+      s.state.leftOut = true;
+      expect(await next(s)).toEqual(["keep", undefined]);
+      expect(s.warned.map(({ message, reason }) => [message, reason])).toEqual([
+        [INSTRUCTIONS_UNSURE_EVENT, "no_room"],
+      ]);
+      s.state.leftOut = false;
+      s.agent.instructions = now;
+      expect(await next(s)).toEqual(["keep", notice]);
+      expect(await next(s)).toEqual(["keep", undefined]);
+    }
+  });
+
+  test("a session that would go on but holds too many sources starts anew, and is logged when that leaves them out", async () => {
+    const s = setup();
+    s.agent.instructions = "Answer in Korean.";
+    await s.serve();
+    s.state.leftOut = true;
+    s.state.overflow = true;
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(s.warned.map(({ message, reason }) => [message, reason])).toEqual([
+      [INSTRUCTIONS_LEFT_OUT_EVENT, "no_room"],
+    ]);
+  });
+
+  test("ones too long for any turn are left out and logged, and its session still goes on", async () => {
+    const s = setup();
+    s.agent.instructions = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX);
+    s.state.leftOut = true;
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(await next(s)).toEqual(["keep", undefined]);
+    expect(s.warned.map(({ reason }) => reason)).toEqual(["too_long"]);
+
+    // One as long as a turn carries is left out for its input's room alone.
+    const fits = setup();
+    fits.agent.instructions = "a".repeat(
+      CONVERSATION_TURN_FRESH_TEXT_MAX - conversationInstructions("").length,
+    );
+    fits.state.leftOut = true;
+    expect(await next(fits)).toEqual(["drop", undefined]);
+    expect(fits.warned.map(({ reason }) => reason)).toEqual(["no_room"]);
+  });
+
+  test("ones that cannot be read start the turn anew without them, and the next turn is told them", async () => {
+    const s = setup();
+    s.agent.instructions = "Answer in Korean.";
+    await s.serve();
+    s.agent.instructions = "throw";
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(s.state.instructions.at(-1)).toBe("");
+    expect(s.warned.map(({ reason }) => reason)).toEqual(["unread"]);
+    s.agent.instructions = "Answer in Korean.";
+    expect(await next(s)).toEqual([
+      "keep",
+      conversationInstructions("Answer in Korean."),
+    ]);
+  });
+
+  test("a context that cannot be assembled leaves them out too, and the next turn is told them", async () => {
+    const s = setup();
+    s.agent.instructions = "Answer in Korean.";
+    s.state.result = "throw";
+    expect(await next(s)).toEqual(["drop", undefined]);
+    expect(s.warned.map(({ reason }) => reason)).toEqual(["no_context"]);
+    s.state.result = null;
+    expect(await next(s)).toEqual([
+      "keep",
+      conversationInstructions("Answer in Korean."),
+    ]);
+  });
+});
+
 describe("createTopicSessionChecks", () => {
   test("drops when another runtime than the one the last turn went to takes the topic's next turn, and again when the first one takes the turn after", async () => {
     const s = setup();
@@ -236,7 +424,7 @@ describe("createTopicSessionChecks", () => {
   test("a topic's first turn starts anew from the context assembled as it is handed out", async () => {
     const s = setup();
     const turn = turnOf();
-    const out = await s.checks.handOut(turn, runtimeA);
+    const out = await s.checks.handOut(turn, runtimeA, true);
     expect(out.topic_session).toBe("drop");
     expect(out.fresh_input).toEqual({
       id: turn.fresh_input.id,

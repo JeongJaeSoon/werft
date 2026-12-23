@@ -1914,6 +1914,7 @@ describe("session titles (94S-804)", () => {
       agentId: crypto.randomUUID(),
       name: "Weekly report",
       scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
+      deleted: false,
     };
     const readable = {
       id: routine.id,

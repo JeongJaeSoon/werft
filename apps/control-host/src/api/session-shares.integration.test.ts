@@ -16,7 +16,6 @@ import {
   authzDecisions,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
-  createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresInviteStore,
   createPostgresMemberStore,
@@ -109,7 +108,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         const authorization = createAuthorizationPolicy({
           identity: createDatabaseIdentityReader(db),
           agents: createDatabaseAgentAuthority(db),
-          credentials: createPostgresCredentialBindingStore(db),
           sessions: createPostgresSessionShareStore(db),
           decisions: createPostgresDecisionLog(db),
         });
