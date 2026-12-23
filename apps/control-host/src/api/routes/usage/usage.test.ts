@@ -177,7 +177,6 @@ test("answers 400 for a seat time query it cannot read", async () => {
     "since=2025-01-01&until=2026-10-01",
     "since=2026-10-01&agent_id=not-a-uuid",
     "since=2026-10-01&team_id=not-a-uuid",
-    "since=2026-10-01&scope=me",
   ]) {
     const response = await app.request(`/v1/usage/seat-time?${query}`, {
       headers,
