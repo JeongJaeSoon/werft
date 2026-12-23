@@ -17,6 +17,7 @@ export * from "./slack-channel-sharing.ts";
 export * from "./slack-config-api.ts";
 export * from "./slack-config-token.ts";
 export * from "./slack-decision.ts";
+export * from "./slack-guard-source.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";

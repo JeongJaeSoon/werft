@@ -359,9 +359,9 @@ export function createPostgresMentionTurnRetries(
               sql`t.agent_id`,
               sql`u.id`,
             )} END AS budget_zero_reader,
-            -- Why a budget refused is said only where members alone read, to
-            -- a turn someone asked: the agent's own turn has no one.
-            (${channelReadByMembersOnly(
+            -- Why a budget refused is said only where the workspace alone
+            -- reads, to a turn someone asked: the agent's own turn has no one.
+            (${channelInside(
               sql`t.slack_installation_id`,
               sql`tp.slack_channel_id`,
             )}

@@ -29,6 +29,7 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
@@ -36,7 +37,6 @@ import {
   sessionUrl,
   slackAgentSender,
   slackAiLabelSuffix,
-  slackGuardSource,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,

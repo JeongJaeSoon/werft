@@ -435,19 +435,9 @@ async function refusedMentions() {
     undefined,
     "https://console.example",
   );
-  // Connected by a build that heard nothing of its sharing, members alone in it.
-  const connect = async () => {
-    await client.query(
-      `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
-         seen_at) VALUES ($1, 'UMEMBER', 'member', now())`,
-      [INSTALLATION],
-    );
-    await client.query(
-      `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
-         member_ids, fetched_at) VALUES ($1, 'C1', ARRAY['UMEMBER'], now())`,
-      [INSTALLATION],
-    );
-    await client.query(
+  // Connected by a build that heard nothing of its sharing.
+  const connect = () =>
+    client.query(
       `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
          installation_id, external_surface_id, surface_kind, mode,
          ceiling_actions, ceiling_disclosure, status)
@@ -455,7 +445,6 @@ async function refusedMentions() {
          'full', 'ready')`,
       [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
     );
-  };
   const hear = (shared: boolean) =>
     client.query(
       "UPDATE surface_bindings SET external_shared = $1, external_shared_at = now()",
