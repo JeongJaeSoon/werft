@@ -452,7 +452,7 @@ export const sessionsKo = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "체크포인트에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개입니다.",
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, push하지 않아 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
   "session.event.workspaceStashNotRestored":
     "체크포인트에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
   "session.event.phase.interrupting": "멈추는 중",
@@ -950,7 +950,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}.",
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not pushed, now uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
   "session.event.workspaceStashNotRestored":
     "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
   "session.event.phase.interrupting": "Stopping",
@@ -1438,7 +1438,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件です。",
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、push していなかったため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
   "session.event.workspaceStashNotRestored":
     "チェックポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
   "session.event.phase.interrupting": "停止中",

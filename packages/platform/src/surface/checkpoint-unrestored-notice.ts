@@ -152,7 +152,6 @@ const REPLACED_COPY: Record<
   {
     merged: string;
     left: Record<keyof ReplacedBase, (count: number) => string>;
-    kept: string;
   }
 > = {
   ko: {
@@ -169,7 +168,6 @@ const REPLACED_COPY: Record<
       branches: (n) => `다른 브랜치 ${n}개의 커밋은 옮기지 않았어요.`,
       stashes: (n) => `stash ${n}개는 옮기지 않았어요.`,
     },
-    kept: "전의 체크포인트는 남겨 두었어요.",
   },
   ja: {
     merged:
@@ -185,7 +183,6 @@ const REPLACED_COPY: Record<
       branches: (n) => `他のブランチ ${n} 件のコミットは移していません。`,
       stashes: (n) => `stash ${n} 件は移していません。`,
     },
-    kept: "以前のチェックポイントは残しています。",
   },
   en: {
     merged:
@@ -200,7 +197,6 @@ const REPLACED_COPY: Record<
       branches: (n) => `Other branches whose commits were not carried: ${n}.`,
       stashes: (n) => `Stash entries not carried: ${n}.`,
     },
-    kept: "The earlier checkpoint is kept.",
   },
 };
 
@@ -216,7 +212,6 @@ export function workspaceReplacedNoticeText(
     ).flatMap((key) =>
       replaced[key] > 0 ? [copy.left[key](replaced[key])] : [],
     ),
-    copy.kept,
   ].join(" ");
 }
 

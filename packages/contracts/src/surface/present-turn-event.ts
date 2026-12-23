@@ -561,6 +561,9 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           message("session.event.workspaceBaseMissing", {
             conflicts: String(replaced.conflicts),
             kept: String(replaced.kept),
+            commits: String(replaced.commits),
+            branches: String(replaced.branches),
+            stashes: String(replaced.stashes),
           }),
         ],
       };
