@@ -39,6 +39,33 @@ describe("workflow_dispatch coverage", () => {
   }
 });
 
+// A pull request into a feature branch waits for no CI: the whole run comes
+// once, on the pull request into main. These two run on every pull request.
+const ANY_BASE = ["gitleaks.yml", "pr-ticket-ref.yml"];
+
+test("only the secret scan and the ticket check run on a pull request into another branch", () => {
+  const bases: Record<string, unknown> = {};
+  for (const file of files) {
+    const on = triggers(parse(file));
+    if (!("pull_request" in on)) continue;
+    const pr = on.pull_request as { branches?: string[]; types?: string[] };
+    bases[file] = pr?.branches ?? "any";
+    // `edited` would rerun everything for a changed title.
+    if (!ANY_BASE.includes(file)) expect(pr?.types).toBeUndefined();
+  }
+  expect(bases).toEqual(
+    Object.fromEntries(
+      Object.keys(bases).map((file) => [
+        file,
+        ANY_BASE.includes(file) ? "any" : ["main"],
+      ]),
+    ),
+  );
+  expect(Object.keys(bases)).toEqual(
+    expect.arrayContaining(["ci.yml", "images.yml", ...ANY_BASE]),
+  );
+});
+
 describe("ci.yml `only` choices", () => {
   const ci = parse("ci.yml");
   const dispatch = triggers(ci).workflow_dispatch as {

@@ -17,7 +17,10 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import { SessionServiceError } from "../../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  SessionServiceError,
+} from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import {
@@ -25,6 +28,7 @@ import {
   refusalFromServiceError,
   refusalOf,
 } from "../refusal.ts";
+import { callApproved } from "./approval.ts";
 import {
   type GitHubMcpServices,
   refused,
@@ -209,7 +213,17 @@ export type ToolCall = {
  */
 export function createToolDispatcher(deps: {
   handlers: ToolHandlers;
-  store: Pick<GitHubMcpStore, "runningTurn" | "recordToolCall">;
+  store: Pick<
+    GitHubMcpStore,
+    "runningTurn" | "recordToolCall" | "spendApproval"
+  >;
+  /** What a kept allow is judged again on (`callApproved`). */
+  authorization: AuthorizationPolicy;
+  /** Where a policy that throws while judging a kept allow is logged. */
+  onJudgeError?: (
+    error: unknown,
+    context: { sessionId: string; requestId: string },
+  ) => void;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
 }) {
@@ -278,6 +292,17 @@ export function createToolDispatcher(deps: {
             })),
           }),
         ),
+      );
+    }
+    const unapproved = await callApproved(deps, {
+      grant,
+      tool,
+      args,
+      requestId,
+    });
+    if (unapproved !== null) {
+      return toolAnswer(
+        refused(refusalOf(tool, "forbidden", { reason_code: unapproved })),
       );
     }
     const actor = actorFor(state.ownerId, state.actor, requestId);

@@ -2,50 +2,16 @@
 {{- $installation := include "ap.installationId" . -}}
 {{- $workers := include "ap.workerNamespaces" . | fromJson }}
 {{- $release := .Release.Namespace }}
-{{- range $namespace := compact (list $workers.current $workers.previous) }}
-{{- with $ }}
+{{- $dockerNamespaces := include "ap.dockerNamespaces" . | fromJson }}
+{{- $docker := compact (list $dockerNamespaces.current $dockerNamespaces.previous) }}
+{{- range $namespace := compact (concat (list $workers.current $workers.previous) $docker) }}
 # Worker Pods, by the labels the kubernetes execution backend puts on them:
 # nothing reaches them, and they reach the egress proxy alone. No DNS (a
 # query is a way out too), no other worker, no database, no node or cloud
 # metadata address. The backend writes the proxy Service's ClusterIP into
 # each Pod's hosts file, so HTTP(S)_PROXY still names the proxy.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ include "ap.fullname" . }}-worker
-  {{- if ne $namespace $release }}
-  namespace: {{ $namespace }}
-  {{- end }}
-  labels:
-    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: werft
-      app.kubernetes.io/component: worker
-      werft.installation: {{ $installation | quote }}
-  policyTypes: [Ingress, Egress]
-  ingress: []
-  egress:
-    - to:
-        - podSelector:
-            matchLabels:
-              {{- include "ap.selectorLabels" (dict "root" . "component" "egress-proxy") | nindent 14 }}
-          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
-      ports:
-        - {protocol: TCP, port: 3128}
-        - {protocol: TCP, port: 3129}
-    {{- if .Values.networkPolicy.worker.allowDirectGateway }}
-    - to:
-        - podSelector:
-            matchLabels:
-              {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
-          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
-      ports:
-        - {protocol: TCP, port: 3200}
-    {{- end }}
+{{ include "ap.workerNetworkPolicy" (dict "root" $ "namespace" $namespace "docker" (has $namespace $docker)) }}
 ---
-{{- end }}
 {{- end }}
 # The proxy takes connections from workers, and from the API on the
 # credential port alone, where the API asks it for its own addresses
@@ -67,8 +33,8 @@ spec:
   policyTypes: [Ingress{{ if .Values.networkPolicy.egressProxy.restrict }}, Egress{{ end }}]
   ingress:
     - from:
-        {{- include "ap.workerPeers" (dict "workers" $workers "release" $release "installation" $installation) | trim | nindent 8 }}
-        {{- if .Values.conversationRuntime.enabled }}
+        {{- include "ap.workerPeers" (dict "workers" $workers "docker" $docker "release" $release "installation" $installation) | trim | nindent 8 }}
+        {{- if include "ap.conversationRuntimeOn" . }}
         - podSelector:
             matchLabels:
               {{- include "ap.selectorLabels" (dict "root" . "component" "conversation-runtime") | nindent 14 }}
@@ -166,7 +132,7 @@ spec:
         values: [scheduler, reconciler, slack, migrate, checkpoint-gc, session-archive, session-purge]
   policyTypes: [Ingress]
   ingress: []
-{{- if .Values.conversationRuntime.enabled }}
+{{- if include "ap.conversationRuntimeOn" . }}
 ---
 # The conversation runtime is held as a worker Pod is: nothing reaches it, and
 # it reaches the egress proxy alone, with no DNS.

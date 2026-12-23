@@ -25,8 +25,10 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
   sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
 COPY apps/web ./apps/web
 COPY packages ./packages
+COPY assets/branding/favicon ./assets/branding/favicon
 RUN bun run --cwd apps/web build \
-  && test -f apps/web/dist/index.html
+  && test -f apps/web/dist/index.html \
+  && test -f apps/web/dist/werft-face-32.png
 
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
@@ -147,6 +149,7 @@ COPY --from=gitleaks /tmp/gitleaks/modules /usr/local/share/doc/gitleaks/modules
 WORKDIR /app
 COPY --from=pruned --chown=1000:1000 /app /app
 COPY --from=web --chown=1000:1000 /app/apps/web/dist /app/apps/web/dist
+COPY LICENSE LICENSE-FREEE.md ./
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

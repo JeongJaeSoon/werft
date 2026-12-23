@@ -9,7 +9,8 @@ const ROOT = join(import.meta.dir, "../../../..");
 
 const USAGE = {
   admin: `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
-       bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>`,
+       bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+       bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`,
   "budget-unknown": `Usage: bun run apps/control-host/src/cli/budget-unknown.ts list [--account <budget_account_id>] [--limit <n>]
        bun run apps/control-host/src/cli/budget-unknown.ts resolve (--account <budget_account_id> | --call <call_id>...) --by <admin's address> [--refund --reason <text>] [--reason <text>] [--limit <n>] [--dry-run]
   list       the accounts holding the most reservations of unknown end and the total over every

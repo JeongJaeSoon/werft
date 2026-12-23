@@ -150,7 +150,7 @@ describe("ConversationTools", () => {
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
       propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
-      propose_routine: ["run_token_max"],
+      propose_routine: ["run_token_max", "sources"],
     };
     for (const field of PROPOSAL_FOLDED_FIELDS) {
       expect(
@@ -310,6 +310,36 @@ describe("ConversationTools", () => {
       isError: true,
     });
     expect(t.decision("key-1")).toBeUndefined();
+  });
+
+  test("a look-around the control host refuses is not the turn's decision, and sends the model back to the person", async () => {
+    for (const reason of ["unknown_server", "look_around_not_here"] as const) {
+      const { t, decisions } = tools(
+        () => ({ outcome: "read", text: "{}" }),
+        () => ({ outcome: "refused", reason }),
+      );
+      t.hold("key-1", turn);
+      const routine = {
+        body: "Here is the routine.",
+        name: "Look around",
+        instructions: "Propose fixes for errors that came back.",
+        schedule: { kind: "weekdays", time: "09:00" },
+        time_zone: "Asia/Seoul",
+        sources: [
+          { kind: "issues", repository: "acme/app" },
+          { kind: "connector", server: "tracker" },
+          { kind: "past_tasks" },
+        ],
+        reason: "asked to keep an eye on the tracker",
+      };
+      const answer = await callOf(t, "key-1", "propose_routine", routine);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain("Reply to say so");
+      expect(decisions).toEqual([
+        { turn, decision: { tool: "propose_routine", ...routine } },
+      ] as never);
+      expect(t.decision("key-1")).toBeUndefined();
+    }
   });
 
   test("a repository the agent may not use sends the model to list_repositories", async () => {

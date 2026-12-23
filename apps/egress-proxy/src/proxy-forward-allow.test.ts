@@ -605,6 +605,21 @@ describe("an address whose entries name methods or paths", () => {
     ]);
   });
 
+  // A redirect is followed by the tool, so its target arrives as a request
+  // like these and is held to the address again.
+  test("read only still refuses a name that answers a private or the installation's own address", async () => {
+    authority.forward = ruled([READ_ONLY]);
+    for (const head of [
+      `GET http://inside.example.com/ HTTP/1.1\r\nhost: inside.example.com\r\n${auth()}`,
+      connect("inside.example.com:443"),
+      connect("own.example.com:443"),
+    ])
+      expect(await (await client(proxy.port)).send(head)).toStartWith(
+        "HTTP/1.1 403",
+      );
+    expect(dialled).toEqual([]);
+  });
+
   test("a method override header is judged as a method too", async () => {
     authority.forward = ruled([READ_ONLY]);
     const overridden = await (await client(proxy.port)).send(

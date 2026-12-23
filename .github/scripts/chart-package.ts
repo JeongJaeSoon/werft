@@ -252,6 +252,9 @@ export function packageChart(input: {
   const { chartDir, outDir, version, appVersion, images } = input;
   const copy = join(mkdtempSync(join(tmpdir(), "chart-package-")), "chart");
   cpSync(chartDir, copy, { recursive: true });
+  for (const file of ["LICENSE", "LICENSE-FREEE.md"]) {
+    cpSync(join(import.meta.dir, "../..", file), join(copy, file));
+  }
   const valuesPath = join(copy, "values.yaml");
   writeFileSync(
     valuesPath,

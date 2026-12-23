@@ -150,6 +150,8 @@ The agent's own follow-up turn is judged by the last input before it that was no
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
+A GitHub tool call a person approved has the approver's rights checked again just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github#approved-tool-calls)).
+
 Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
 
 ## Agent administrators
@@ -311,7 +313,7 @@ It is a console screen only and cannot be changed with API keys or scripts. Ever
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, with one exception: `propose_task`. It appears only in a look-around routine's run turns (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. If another session calls it by name, the server checks again whether the call comes from such a run and refuses it.
+Every tool of this server only reads, with one exception: `propose_task`. It appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
 ## Blocking a tool in a hurry
 

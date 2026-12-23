@@ -5,15 +5,22 @@ import {
   listApiKeysResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   revokeApiKeyResponseSchema,
+  revokeMemberApiKeyResponseSchema,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   type ApiKeyService,
+  type Caller,
+  createApiKeyService,
+  createAuthorizationPolicy,
   InvalidCursorError,
   SessionServiceError,
+  type WorkspaceKey,
+  type WorkspaceKeyStore,
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { registerApiKeyRoutes } from "./api-keys.ts";
 
 const createApiApp = recordRouteErrors(
@@ -240,5 +247,196 @@ describe("DELETE /v1/api-keys/{id}", () => {
       ).status,
     ).toBe(403);
     expect((await revoke({ revoke: outage })).status).toBe(503);
+  });
+});
+
+describe("an admin and a member's personal keys", () => {
+  const MEMBER = "019a0000-0000-7000-8000-0000000000c2";
+  const OTHER_WORKSPACE = "019a0000-0000-7000-8000-0000000000f2";
+  const LIST = `/v1/members/${MEMBER}/api-keys`;
+  const REVOKE = `${LIST}/${KEY}/revoke`;
+  const listed: WorkspaceKey = {
+    id: KEY,
+    workspaceId: WORKSPACE,
+    kind: "personal",
+    name: "laptop",
+    agentId: null,
+    createdByUserId: MEMBER,
+    createdByDisplayName: "Member",
+    scopes: ["sessions:read"],
+    createdAt: new Date("2026-10-11T00:00:00.000Z"),
+    expiresAt: null,
+    revokedAt: null,
+    lastUsedAt: null,
+    lifetimeAppliedAt: null,
+  };
+
+  // The member belongs to WORKSPACE alone, as the real store would read it.
+  function memberKeys(
+    options: { role?: "member"; revoked?: unknown[]; down?: boolean } = {},
+  ) {
+    const service = createApiKeyService({
+      authorization: createAuthorizationPolicy(),
+      store: {
+        list: async () => ({
+          items: [
+            {
+              ...listed,
+              revokedAt: listed.createdAt,
+              adminRevocation: { reason: "leaked" },
+            },
+          ],
+          nextCursor: null,
+        }),
+        listOfMember: async (workspaceId: string) => {
+          if (options.down) await outage();
+          return workspaceId === WORKSPACE
+            ? { displayName: "Member", items: [listed], nextCursor: null }
+            : null;
+        },
+        revoke: async (input: Parameters<WorkspaceKeyStore["revoke"]>[0]) => {
+          if (options.down) await outage();
+          if (input.workspaceId !== WORKSPACE) return { outcome: "not_found" };
+          const again = (options.revoked?.length ?? 0) > 0;
+          options.revoked?.push(input.byAdmin);
+          return {
+            outcome: again ? "already_revoked" : "revoked",
+            key: listed,
+          };
+        },
+      } as unknown as WorkspaceKeyStore,
+      mint: () => {
+        throw new Error("these routes issue nothing");
+      },
+    });
+    const asMember = (caller: Caller): Caller => {
+      const principal = caller.subject.principal;
+      if (principal?.kind !== "user") return caller;
+      return {
+        ...caller,
+        subject: {
+          ...caller.subject,
+          principal: {
+            ...principal,
+            role: "member",
+            scopes: [...scopesForRole("member")],
+          },
+        },
+      };
+    };
+    return app(
+      options.role === "member"
+        ? {
+            listForMember: (caller, userId, query) =>
+              service.listForMember(asMember(caller), userId, query),
+            revokeForMember: (caller, target) =>
+              service.revokeForMember(asMember(caller), target),
+          }
+        : service,
+    );
+  }
+
+  const list = (api: ReturnType<typeof app>, headers = owner, path = LIST) =>
+    api.request(path, { headers });
+  const revoke = (
+    api: ReturnType<typeof app>,
+    body: unknown = { reason: "leaked" },
+    headers = owner,
+    path = REVOKE,
+  ) =>
+    api.request(path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+
+  test("a row carries the name and the times, and nothing of the key", async () => {
+    const response = await list(memberKeys());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      member: { display_name: "Member" },
+      items: [
+        {
+          id: KEY,
+          name: "laptop",
+          created_at: "2026-10-11T00:00:00.000Z",
+          last_used_at: null,
+        },
+      ],
+      next_cursor: null,
+    });
+  });
+
+  test("the owner's own list says an admin revoked the key, and why", async () => {
+    const response = await list(memberKeys(), owner, "/v1/api-keys");
+    expect(await response.json()).toMatchObject({
+      items: [{ admin_revocation: { reason: "leaked" } }],
+    });
+  });
+
+  test("a revoke hands the trimmed reason on, and a second one has no receipt", async () => {
+    const revoked: unknown[] = [];
+    const api = memberKeys({ revoked });
+    const first = await revoke(api, { reason: "  leaked  " });
+    expect(first.status).toBe(200);
+    expect(
+      revokeMemberApiKeyResponseSchema.parse(await first.json()).receipt_id,
+    ).not.toBeNull();
+    const second = await revoke(api);
+    expect(await second.json()).toEqual({ receipt_id: null });
+    expect(revoked[0]).toEqual({ ownerUserId: MEMBER, reason: "leaked" });
+  });
+
+  test("a revoke without a reason of 1 to 1000 characters changes nothing", async () => {
+    const revoked: unknown[] = [];
+    const api = memberKeys({ revoked });
+    for (const body of [
+      {},
+      { reason: "" },
+      { reason: "   " },
+      { reason: "x".repeat(1001) },
+    ]) {
+      expect((await revoke(api, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    const oversized = { reason: "x".repeat(REQUEST_BODY_MAX_BYTES) };
+    expect((await revoke(api, oversized)).status).toBe(413);
+    expect(revoked).toEqual([]);
+    expect((await revoke(api, { reason: "x".repeat(1000) })).status).toBe(200);
+  });
+
+  test("an API key, a member and another workspace's admin are refused on both routes", async () => {
+    const revoked: unknown[] = [];
+    const apiKey = {
+      ...owner,
+      Authorization: keyBearerFor(WORKSPACE),
+    };
+    const elsewhere = {
+      ...owner,
+      Authorization: bearerFor(OTHER_WORKSPACE),
+    };
+    const api = memberKeys({ revoked });
+    const member = memberKeys({ role: "member", revoked });
+
+    expect((await list(api, apiKey)).status).toBe(403);
+    expect((await revoke(api, undefined, apiKey)).status).toBe(403);
+    expect((await list(member)).status).toBe(403);
+    expect((await revoke(member)).status).toBe(403);
+    expect((await list(api, elsewhere)).status).toBe(404);
+    expect((await revoke(api, undefined, elsewhere)).status).toBe(404);
+    expect(revoked).toEqual([]);
+  });
+
+  test("a malformed id, a malformed cursor and an outage", async () => {
+    const api = memberKeys();
+    expect((await list(api, owner, "/v1/members/nobody/api-keys")).status).toBe(
+      404,
+    );
+    expect(
+      (await revoke(api, undefined, owner, `${LIST}/not-a-key/revoke`)).status,
+    ).toBe(404);
+    expect((await list(api, owner, `${LIST}?limit=0`)).status).toBe(400);
+    const down = memberKeys({ down: true });
+    expect((await list(down)).status).toBe(503);
+    expect((await revoke(down)).status).toBe(503);
   });
 });

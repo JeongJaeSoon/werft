@@ -28,15 +28,37 @@ export type TaskProposalSourceKind =
   (typeof TASK_PROPOSAL_SOURCE_KIND_VALUES)[number];
 
 /**
+ * How much a look-around proposal matters beside its run's others, as the
+ * run judged it: its run's list puts the most important first. There is no
+ * count limit, only this order.
+ */
+export const LOOK_AROUND_IMPORTANCE_VALUES = ["high", "medium", "low"] as const;
+export type LookAroundImportance =
+  (typeof LOOK_AROUND_IMPORTANCE_VALUES)[number];
+
+/**
  * Why a proposal was withdrawn: its source message was deleted, or work was
- * opened in its thread by another way than its [Start].
+ * opened in its thread by another way than its [Start]; a look-around one's
+ * issue or pull request was found gone, or closed after it was proposed.
  */
 export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
   "source_deleted",
   "thread_work",
+  "target_gone",
+  "target_closed",
 ] as const;
 export type TaskProposalWithdrawnReason =
   (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];
+/** What a look-around proposal's target alone withdraws it for. */
+export type LookAroundWithdrawnReason = Extract<
+  TaskProposalWithdrawnReason,
+  "target_gone" | "target_closed"
+>;
+
+/** A look-around proposal's issue or pull request as read when proposed. */
+export const LOOK_AROUND_TARGET_STATE_VALUES = ["open", "closed"] as const;
+export type LookAroundTargetState =
+  (typeof LOOK_AROUND_TARGET_STATE_VALUES)[number];
 
 /** What came of a proposal, recorded with no score. */
 export const TASK_PROPOSAL_OUTCOME_VALUES = [

@@ -72,6 +72,15 @@ export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
 const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
 export const CONVERSATION_NEXT_TURN_MAX_WAIT_MS = 20_000;
+/**
+ * How long after its last poll a runtime is still taken to be there. No poll
+ * is made while as many turns run as the runtime runs at once, each of which
+ * its lease bounds, and the poll after one ends is held for up to the wait and
+ * its request timeout. Staler than all of that is a loop that no longer
+ * reaches the control host.
+ */
+export const CONVERSATION_RUNTIME_STALE_MS =
+  CONVERSATION_TURN_LEASE_MS + CONVERSATION_NEXT_TURN_MAX_WAIT_MS + 30_000;
 /** How many provider calls one conversation turn may make. */
 export const CONVERSATION_TURN_MODEL_CALL_LIMIT = 8;
 /** How many tool calls one conversation turn may make, whatever their outcome. */
@@ -218,6 +227,29 @@ const taskDraftShape = {
   done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
   repository: z.string().min(1).max(128).optional(),
 };
+const watchedRepository = <K extends "code" | "issues" | "ci">(kind: K) =>
+  z
+    .object({
+      kind: z.literal(kind),
+      repository: z.string().min(1).max(128),
+    })
+    .strict();
+/**
+ * A place a look-around routine is asked to watch, by the name the thread
+ * gave it: the server finds the agent's repository or workspace MCP server.
+ */
+const watchedPlaceSchema = z.discriminatedUnion("kind", [
+  watchedRepository("code"),
+  watchedRepository("issues"),
+  watchedRepository("ci"),
+  z.object({ kind: z.literal("past_tasks") }).strict(),
+  z
+    .object({
+      kind: z.literal("connector"),
+      server: z.string().min(1).max(128),
+    })
+    .strict(),
+]);
 /**
  * The one decision a turn's model makes, as its decision tool was called. The
  * reply's body is kept as the turn's answer, and a new task's goal, end and
@@ -279,6 +311,8 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       time_zone: z.string().min(1).max(128),
       // Only when the person named a most each run may use.
       run_token_max: z.int().positive().optional(),
+      // Only for a look-around routine: the places each run reads.
+      sources: z.array(watchedPlaceSchema).min(1).optional(),
       reason: decisionReasonSchema,
     })
     .strict(),
@@ -714,9 +748,14 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // propose_routine named a time zone not known here, or a schedule that
   // never runs from now: the person is asked again, and nothing is posted.
   "bad_schedule",
-  // spawn_task or propose_task named a repository the agent may not use, or
-  // one name that two of them share.
+  // spawn_task, propose_task or a look-around's `sources` named a repository
+  // the agent may not use, or one name that two of them share.
   "unknown_repository",
+  // A look-around's `sources` named no workspace MCP server the agent has on.
+  "unknown_server",
+  // A look-around asked for in a channel another organization shares, or one
+  // the agent is no longer bound to.
+  "look_around_not_here",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

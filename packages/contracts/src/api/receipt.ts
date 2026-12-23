@@ -54,6 +54,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // Who the workspace's primary owner is, when no bootstrap or recovery
   // receipt says it. The upgrade that added the role writes one.
   "set_primary_owner",
+  // The primary owner handing the role to another admin.
+  "transfer_primary_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
   "lock_login",
@@ -227,6 +229,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // One agent's WebSearch turned off or back on; the result holds the value
   // before and after.
   "set_agent_web_search",
+  // A workspace's or one agent's reading of unlisted public addresses turned
+  // on or off; the result holds the value before and after.
+  "set_public_web_read",
+  "set_agent_public_web_read",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   "set_workspace_permissions",

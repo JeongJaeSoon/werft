@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import demo from "../demo/fixtures.json";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -19,12 +28,12 @@ const rows = (region: HTMLElement) =>
 
 // The admin rows of the prototype, each with what it holds under its name.
 const ADMIN_ROWS = [
-  ["홈지금 상태와 할 일", "/"],
-  ["에이전트설정, 권한, 루틴, Slack, GitHub", "/agents"],
+  ["현황지금 상태와 할 일", "/"],
+  ["에이전트 관리설정, 권한, 루틴, Slack, GitHub", "/agents"],
   ["세션 관리모든 세션의 수, 목록은 볼 수 있는 것만", "/sessions"],
-  ["사용량·한도비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
+  ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
   ["성과성과와 그 비용", "/achievements"],
-  ["구성원사람, 팀, 초대", "/members"],
+  ["구성원·팀사람, 팀, 초대", "/members"],
   ["워크스페이스 설정일반, 로그인, 연결·도구", "/more/settings"],
 ];
 
@@ -35,10 +44,11 @@ describe("More", () => {
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
     expect(rows(section("내 계정"))).toEqual([
-      ["OOwnerowner@example.com어드민", null],
+      ["OWOwnerowner@example.com어드민", null],
       ["내 팀", "/teams"],
       ["언어·테마", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
+      ["로그인 수단", "/settings/login-methods"],
       ["로그인 세션", "/settings/login-sessions"],
       ["API 키", "/settings/api-keys"],
       ["로그아웃", null],
@@ -62,6 +72,88 @@ describe("More", () => {
       within(section("내 계정")).getByText("멤버").closest("[data-slot]"),
     ).not.toBeNull();
   });
+
+  test("the field on top opens the search dialog", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
+    const field = await screen.findByRole("button", {
+      name: "에이전트, 세션, 화면 찾기",
+    });
+    const user = await setupUser();
+    await user.click(field);
+    expect(await screen.findByRole("dialog", { name: "검색" })).toBeTruthy();
+  });
+
+  // One key near its expiry: one to-do.
+  const expiringKeys = () =>
+    json(200, {
+      items: [
+        {
+          id: randomUUID(),
+          kind: "personal",
+          name: "배포 키",
+          workspace_id: WORKSPACE_ID,
+          agent_id: null,
+          created_by: USER_ID,
+          created_by_user: null,
+          scopes: ["sessions:read"],
+          created_at: "2026-10-01T00:00:00.000Z",
+          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+          revoked_at: null,
+          last_used_at: null,
+          lifetime_applied_at: null,
+        },
+      ],
+      next_cursor: null,
+    });
+
+  test("the overview row on more counts the to-dos", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/api-keys": expiringKeys,
+    });
+    await screen.findByRole("heading", { level: 1, name: "더보기" });
+    await waitFor(() =>
+      expect(rows(section("관리"))[0]).toEqual([
+        "현황지금 상태와 할 일 1",
+        "/",
+      ]),
+    );
+  });
+
+  test("a to-do read that failed leaves the count saying there may be more", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/api-keys": expiringKeys,
+      "GET /v1/workspace/skills": () => apiError(500, "INTERNAL", "boom"),
+    });
+    await screen.findByRole("heading", { level: 1, name: "더보기" });
+    await waitFor(() =>
+      expect(rows(section("관리"))[0]?.[0]).toBe("현황지금 상태와 할 일 1+"),
+    );
+  });
+
+  // The overview reads these again on a 5 s beat; a count on a menu row must not.
+  test("the to-do count reads each waiting session once", async () => {
+    const id = randomUUID();
+    const session = demo.responses["/v1/sessions?limit=15"].json.items[0];
+    const { api } = renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/sessions?status=needs_input": () =>
+        json(200, { items: [{ ...session, id }], next_cursor: null }),
+      [`GET /v1/sessions/${id}/pending-requests`]: () =>
+        json(200, { items: [], answerable: true }),
+    });
+    const reads = () =>
+      api.calls.filter(
+        (call) => call.path === `/v1/sessions/${id}/pending-requests`,
+      ).length;
+    await waitFor(() => expect(reads()).toBe(1));
+    await Bun.sleep(5_500);
+    expect(reads()).toBe(1);
+  }, 10_000);
 
   test("a row opens its page", async () => {
     const { history } = renderAt("/more", {
@@ -171,6 +263,7 @@ describe("the phone's list of the settings pages", () => {
     expect(rows(section("개인 설정"))).toEqual([
       ["언어·테마", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
+      ["로그인 수단", "/settings/login-methods"],
       ["로그인 세션", "/settings/login-sessions"],
       ["API 키", "/settings/api-keys"],
     ]);
@@ -206,6 +299,7 @@ describe("the phone's list of the settings pages", () => {
     expect(rows(section("개인 설정")).map(([, href]) => href)).toEqual([
       "/settings/preferences",
       "/settings/linked-accounts",
+      "/settings/login-methods",
       "/settings/login-sessions",
       "/settings/api-keys",
     ]);

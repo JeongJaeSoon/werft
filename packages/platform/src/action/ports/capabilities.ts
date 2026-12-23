@@ -12,6 +12,7 @@ export type RepositoryReadable = Pick<
 export type PullRequestReadable = Pick<
   GitHubApi,
   | "getPullRequest"
+  | "itemState"
   | "listPullRequestFileStatuses"
   | "listPullRequestFiles"
   | "findPullRequestForBranch"

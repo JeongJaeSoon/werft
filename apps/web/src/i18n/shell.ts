@@ -28,7 +28,6 @@ export const shellKo = {
   "shell.all": "전체 {count}",
   "shell.agentsAll": "에이전트 모두 보기",
   "shell.sessionsAll": "세션 모두 보기",
-  "shell.more": "{count}개 더 보기",
   "shell.statusUnknown": "상태를 알지 못함",
   "shell.start.lead":
     "에이전트를 고르고 첫 글을 씁니다. 세션이 하나 생기고 내 세션에 보입니다.",
@@ -65,6 +64,8 @@ export const shellKo = {
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
+  "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
+  "shell.primaryOwner.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
   "shell.noDiskQuota.test": "시험 모드: 디스크 quota 없음, 운영 불가",
   "shell.noDiskQuota":
@@ -102,7 +103,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.all": "All {count}",
   "shell.agentsAll": "View all agents",
   "shell.sessionsAll": "View all sessions",
-  "shell.more": "{count} more",
   "shell.statusUnknown": "Status unknown",
   "shell.start.lead":
     "Pick an agent and write the first message. A session is created and shows in My sessions.",
@@ -141,6 +141,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
+  "shell.primaryOwner": "You are now the primary owner of this workspace.",
+  "shell.primaryOwner.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
   "shell.noDiskQuota.test": "Test mode: no disk quota, not for production",
   "shell.noDiskQuota":
@@ -178,7 +180,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.all": "すべて {count}",
   "shell.agentsAll": "エージェントをすべて表示",
   "shell.sessionsAll": "セッションをすべて表示",
-  "shell.more": "ほか {count} 件",
   "shell.statusUnknown": "状態不明",
   "shell.start.lead":
     "エージェントを選んで最初のメッセージを書きます。セッションが1件作成され、自分のセッションに表示されます。",
@@ -217,6 +218,9 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",
+  "shell.primaryOwner":
+    "このワークスペースのプライマリーオーナーになりました。",
+  "shell.primaryOwner.close": "閉じる",
   "shell.lostCheckpoints.closeFailed": "閉じられませんでした。",
   "shell.noDiskQuota.test": "試験モード: ディスク quota なし、運用不可",
   "shell.noDiskQuota":

@@ -32,6 +32,7 @@ import {
   holdAttemptFence,
   insertRequestReceipt,
   runningTurnId,
+  spendCallApproval,
 } from "../sessions/index.ts";
 import {
   githubPolicyColumns,
@@ -258,6 +259,10 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           running: turnId === null ? undefined : cause,
         }),
       };
+    },
+
+    spendApproval(input) {
+      return spendCallApproval(db, input);
     },
 
     async runningTurn(input) {
