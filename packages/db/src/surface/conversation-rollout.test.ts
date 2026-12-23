@@ -208,6 +208,12 @@ test("the agents that answer are the workspace's own whose switch is on", async 
     { id: agentId, name: "listener" },
   ]);
   expect(await answeringAgents(db, randomUUID())).toEqual([]);
+  await client.query("BEGIN");
+  await client.query("UPDATE agents SET status = 'paused' WHERE id = $1", [
+    agentId,
+  ]);
+  expect(await answeringAgents(db, ws.id)).toEqual([]);
+  await client.query("ROLLBACK");
   await forceRollout("shadow");
   expect(await answeringAgents(db, ws.id)).toEqual([]);
 });
