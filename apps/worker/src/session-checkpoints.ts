@@ -90,9 +90,9 @@ import {
   fetchRemoteBase,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
+  type RepositoryAccess,
   remoteHolds,
   repositoryGit,
-  type RepositoryAccess,
 } from "./remote-base.ts";
 import {
   mergeOntoClone,
