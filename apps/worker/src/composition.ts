@@ -394,6 +394,9 @@ export function runtimeStart(
       ...(launch.sessionEnvironment === undefined
         ? {}
         : { sessionEnvironment: launch.sessionEnvironment }),
+      ...(launch.shellEnvironment === undefined
+        ? {}
+        : { shellEnvironment: launch.shellEnvironment }),
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),

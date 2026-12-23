@@ -1,30 +1,34 @@
 import { expect, test } from "bun:test";
-import { engineSessionEnvironment } from "./session-environment.ts";
+import { sessionEnvironments } from "./session-environment.ts";
 
-test("a console stand-in always wins even if the repository value comes last", () => {
-  const placeholder = {
-    name: "TOKEN",
-    value: "stand-in",
+test("a console value always wins even if the repository value comes last", () => {
+  const console = {
+    name: "SHARED_NAME",
+    value: "from the console",
     source: "api_connection",
   } as const;
   const fromFile = {
-    name: "TOKEN",
+    name: "SHARED_NAME",
     value: "public",
     source: "repository_file",
   } as const;
   for (const entries of [
-    [placeholder, fromFile],
-    [fromFile, placeholder],
+    [console, fromFile],
+    [fromFile, console],
   ]) {
-    expect(engineSessionEnvironment(entries)).toEqual({ TOKEN: "stand-in" });
+    expect(sessionEnvironments(entries)).toEqual({
+      sessionEnvironment: { SHARED_NAME: "from the console" },
+    });
   }
 });
 
-test("only public session variables reach the engine and none enter the worker process", () => {
+test("a repository value never reaches the engine, whatever its name", () => {
   const name = `PUBLIC_TEST_${crypto.randomUUID().replaceAll("-", "").toUpperCase()}`;
   const names = [
     name,
+    "DISABLE_SOMETHING_NEW",
     "PATH",
+    "BASH_ENV",
     "NODE_OPTIONS",
     "HTTP_PROXY",
     "GIT_DIR",
@@ -34,15 +38,15 @@ test("only public session variables reach the engine and none enter the worker p
     "__proto__",
   ];
   expect(
-    engineSessionEnvironment(
+    sessionEnvironments(
       names.map((name) => ({ name, value: "ok", source: "repository_file" })),
     ),
-  ).toEqual({ [name]: "ok" });
+  ).toEqual({
+    shellEnvironment: { [name]: "ok", DISABLE_SOMETHING_NEW: "ok" },
+  });
   expect(process.env[name]).toBeUndefined();
-  expect(engineSessionEnvironment(undefined)).toBeUndefined();
+  expect(sessionEnvironments(undefined)).toEqual({});
   expect(
-    engineSessionEnvironment([
-      { name, value: "a\0b", source: "repository_file" },
-    ]),
-  ).toBeUndefined();
+    sessionEnvironments([{ name, value: "a\0b", source: "repository_file" }]),
+  ).toEqual({});
 });
