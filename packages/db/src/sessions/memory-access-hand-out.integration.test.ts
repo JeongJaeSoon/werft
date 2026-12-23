@@ -100,7 +100,8 @@ beforeEach(async () => {
 
 afterEach(() => close());
 
-const memoryOf = () => createMemoryService(createPostgresMemoryStore(db, "disabled"));
+const memoryOf = () =>
+  createMemoryService(createPostgresMemoryStore(db, "disabled"));
 
 /**
  * A gateway whose sessions' Slack place is `place`; the real one by default.

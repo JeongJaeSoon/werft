@@ -94,8 +94,6 @@ import {
   databaseServerAddresses,
   fillSessionParents,
   forgetComponentAddresses,
-  forgetLostCheckpointsAtStart,
-  hasUncollectedCheckpoint,
   listGitHubWebhookApps,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
@@ -281,11 +279,11 @@ import {
   checkpointGitMemoryBytesFromEnv,
   checkpointObjectRouteSigner,
   checkpointObjectStoreHost,
-  checkpointObjectsAtStart,
   checkpointStorageConfigFromEnv,
   createApiCheckpoints,
   extensionBundleObjects,
   extensionBundleSource,
+  giveUpLostCheckpointsAtStart,
 } from "./checkpoints.ts";
 import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
@@ -703,27 +701,11 @@ fillSessionParents(db).then(
   },
 );
 if (checkpointStorage !== "disabled") {
-  const forgotten = await startupWait(
+  await startupWait(
     "object store",
-    () =>
-      checkpointObjectsAtStart(checkpointStorage, {
-        hasUncollectedCheckpoint: () => hasUncollectedCheckpoint(db),
-        forget: (stillLost) =>
-          forgetLostCheckpointsAtStart(db, new Date(), stillLost),
-      }),
+    () => giveUpLostCheckpointsAtStart(checkpointStorage, db, logger),
     isObjectStoreUnreachable,
   );
-  if (forgotten) {
-    logger.warn(
-      "The object store came back empty, so the checkpoints it held were given up at start (CHECKPOINT_OBJECTS_LOST=forget); the recovery_required sessions wait for a recovery decision",
-      {
-        bucket: checkpointStorage.bucket,
-        sessions: forgotten.held.length + forgotten.unchanged.length,
-        recovery_required: forgotten.held,
-        unchanged: forgotten.unchanged,
-      },
-    );
-  }
 }
 const deletionRecords = await deletionRecordsAtStart({
   objects: extensionBundleObjects(checkpointStorage),
