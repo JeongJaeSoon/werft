@@ -5,7 +5,7 @@ import type {
   ListAchievementCategoriesResponse,
   UsageAchievementsResponse,
 } from "@werft-ai/contracts";
-import { privateChannelsPending, refetchWhilePending } from "@werft-ai/core";
+import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   OPERATIONS_MESSAGES,
@@ -36,7 +36,6 @@ import { type ReactNode, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -136,7 +135,7 @@ export function AchievementsScreen() {
         client.GET("/v1/usage/achievements", { params: { query } }),
       ) as Promise<UsageAchievementsResponse>,
     placeholderData: keepPreviousData,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   });
   const agents = useQuery(agentsQuery(client));
@@ -182,7 +181,6 @@ export function AchievementsScreen() {
     >
       <AchievementTabs current="/achievements" />
 
-      <PrivateChannelsPending pending={privateChannelsPending(figures.data)} />
       <div data-slot="achievements-top" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap gap-2">
           <SelectFilter

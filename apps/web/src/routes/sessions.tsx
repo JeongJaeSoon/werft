@@ -18,11 +18,7 @@ import type {
   SessionRelation,
   SessionStatus,
 } from "@werft-ai/contracts";
-import {
-  privateChannelsPending,
-  queryKeysOf,
-  refetchWhilePending,
-} from "@werft-ai/core";
+import { queryKeysOf, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   type SessionActionProps,
@@ -59,7 +55,6 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
@@ -387,10 +382,6 @@ export function SessionsScreen() {
               ]}
             />
           </div>
-          {/* The counts and the list leave out the same channels. */}
-          <PrivateChannelsPending
-            pending={privateChannelsPending(counts.data)}
-          />
           <SessionsView
             filter={{
               ...(tab === "all" ? {} : { status: tab }),
@@ -484,7 +475,7 @@ function useListedSessions(filter: SessionsFilter) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     placeholderData: keepPreviousData,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   });
 }
@@ -502,7 +493,7 @@ function sessionCountsQuery(
       unwrap(
         client.GET("/v1/sessions/counts", { params: { query: filter } }),
       ) as Promise<CountSessionsResponse>,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   };
 }

@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { type components, unwrap } from "@werft-ai/client";
+import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Markdown } from "@werft-ai/react/components";
 import {
@@ -24,7 +25,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
-import { readOnceMore, shownOnly } from "../../api/conversation-lists.ts";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -67,7 +68,7 @@ export function ProposalsTab({
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: readOnceMore,
+    refetchInterval: readOnceMore(),
     enabled: mounted,
     retry: false,
   });

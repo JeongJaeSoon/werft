@@ -15,7 +15,6 @@ import {
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
-  privateChannelsPendingSchema,
   receiptIdSchema,
   sessionIdSchema,
   sha256HexSchema,
@@ -564,10 +563,7 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
       "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
   }),
 });
-export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
-  // Only with include=summary: the sessions the summaries count.
-  { private_channels_pending: privateChannelsPendingSchema },
-);
+export const listAgentsResponseSchema = pageSchema(agentListItemSchema);
 /** The repositories whose files turned docker on for agents the reader administers. */
 export const listRepositoryDockerNoticesResponseSchema = z.object({
   items: z.array(

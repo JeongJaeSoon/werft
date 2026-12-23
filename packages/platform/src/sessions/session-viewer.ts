@@ -10,13 +10,13 @@ export const viewerOf = (actor: Caller): SessionViewer => ({
 /**
  * viewerOf with the agents the policy finds the caller may use and the private
  * channels they are in now, for a read across sessions. A read that skips this
- * hides every channel's session. `pending`: some channel's members are still
- * being read, so the read may show more soon (`private_channels_pending`).
+ * hides every channel's session. A channel whose members are still being read
+ * is not among them, and the answer does not say so.
  */
 export async function viewerFor(
   authorization: Pick<AuthorizationPolicy, "privateChannelsOf">,
   actor: Caller,
-): Promise<{ viewer: SessionViewer; pending: boolean }> {
+): Promise<{ viewer: SessionViewer }> {
   const found = await authorization.privateChannelsOf?.(
     actor.subject,
     actor.ownerId,
@@ -27,10 +27,5 @@ export async function viewerFor(
       agentIds: found?.agentIds ?? [],
       privateChannels: found?.conversationIds ?? [],
     },
-    pending: found?.pending ?? false,
   };
 }
-
-/** The response field a read across sessions adds while `pending`. */
-export const pendingField = (pending: boolean) =>
-  pending ? { private_channels_pending: true as const } : {};

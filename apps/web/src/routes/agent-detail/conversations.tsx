@@ -12,7 +12,7 @@ import type {
   Initiator,
   ListConversationTurnsResponse,
 } from "@werft-ai/contracts";
-import { memberSummariesQuery } from "@werft-ai/core";
+import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -34,7 +34,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
-import { readOnceMore, shownOnly } from "../../api/conversation-lists.ts";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useMe } from "../../auth/guard.tsx";
 import {
@@ -143,7 +143,7 @@ function turnPagesQuery(
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: readOnceMore,
+    refetchInterval: readOnceMore(),
     enabled,
     retry: false,
   });

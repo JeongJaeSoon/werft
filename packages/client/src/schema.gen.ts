@@ -9453,11 +9453,6 @@ export interface components {
         ListSessionsResponse: {
             items: components["schemas"]["SessionSummary"][];
             next_cursor: string | null;
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
         };
         CountSessionsResponse: {
             /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
@@ -9496,11 +9491,6 @@ export interface components {
             awaiting_me?: number;
             /** @description True when more than 100 were open and judged one at a time, so `awaiting_me` counts only the oldest. */
             awaiting_me_more?: boolean;
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
         };
         SessionSummary: {
             /** Format: uuid */
@@ -10090,11 +10080,6 @@ export interface components {
                 created_at: string;
                 revision: number;
             }[];
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
             /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field. */
             renamable?: boolean;
             /** @description Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field. */
@@ -11061,11 +11046,6 @@ export interface components {
             }[];
             /** @description Every such session the caller may read; `items` holds the newest 200. */
             total: number;
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
         };
         ListTakeoversResponse: {
             items: {
@@ -12218,11 +12198,6 @@ export interface components {
                 receipt_id: string;
                 repository: string;
             }[];
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
         };
         ReceiptAcceptedResponse: {
             /** Format: uuid */
@@ -14968,11 +14943,6 @@ export interface components {
             /** Format: date-time */
             refreshed_at: string;
             session_count: number;
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
             sessions_with_achievement_count: number;
             cost_usd: string;
             cost_complete: boolean;
@@ -15303,11 +15273,6 @@ export interface components {
                 date: string;
                 calls: number;
             }[];
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
         };
         SessionUsageResponse: {
             /** Format: uuid */
@@ -15509,11 +15474,6 @@ export interface components {
                 };
             }[];
             next_cursor: string | null;
-            /**
-             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
-             * @constant
-             */
-            private_channels_pending?: true;
         };
         CountAgentsResponse: {
             counts: {

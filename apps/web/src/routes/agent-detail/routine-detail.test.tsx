@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, USER_ID } from "../../test-support/fake-api.ts";
@@ -898,7 +898,7 @@ describe("둘러보기의 열린 제안", () => {
         .map((button) => button.textContent),
     ).toEqual(["시작", "넘기기"]);
     expect(pacesOf(services.queryClient, "agent-task-proposals")).toEqual([
-      PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+      READ_ONCE_MORE_MS,
     ]);
     expect(
       api.calls

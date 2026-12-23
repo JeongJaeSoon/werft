@@ -213,7 +213,6 @@ export function createMemberService(deps: {
             display_name: row.departedDisplayName,
           },
         })),
-        ...(seen?.pending ? { private_channels_pending: true as const } : {}),
       };
     },
 

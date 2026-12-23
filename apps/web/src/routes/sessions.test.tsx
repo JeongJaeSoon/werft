@@ -5,6 +5,7 @@ import type {
   SessionSummary,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -16,6 +17,7 @@ import {
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { pacesOf } from "../test-support/paces.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { pageCost } from "./session-overview.tsx";
 import type { SessionsSearch } from "./sessions.tsx";
@@ -595,31 +597,31 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toEqual(["?limit=15"]);
   });
 
-  // The server leaves out private channels it is still confirming and says
-  // so; the screen says it is checking, with no count.
-  test("a list that left out private channels still being confirmed says it is checking", async () => {
-    renderAt("/sessions", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(3),
-      "GET /v1/sessions/counts": () =>
-        json(200, { ...sessionCounts(3), private_channels_pending: true }),
-    });
-    await screen.findByRole("link", { name: opener("세션 3") });
-    expect((await screen.findByText("비공개 채널 확인 중…")).tagName).toBe(
-      "OUTPUT",
-    );
-  });
-
-  test("a list with every channel confirmed says nothing of checking", async () => {
-    renderAt("/sessions", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": sessionPages(3),
-      "GET /v1/sessions/counts": () => json(200, sessionCounts(3)),
-    });
-    await screen.findByRole("link", { name: opener("세션 3") });
-    await screen.findByText("이 쪽 3개");
-    expect(screen.queryByText("비공개 채널 확인 중…")).toBeNull();
-  });
+  // The second answer is an older server's, which still says a check is on.
+  test.each([
+    ["this server's answer", {}],
+    ["an older server's answer", { private_channels_pending: true }],
+  ])(
+    "%s: the list and its counts read once more, and nothing speaks of a check",
+    async (_name, older) => {
+      const { services } = renderAt("/sessions", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/sessions": async (request) =>
+          json(200, {
+            ...(await (await sessionPages(3)(request)).json()),
+            ...older,
+          }),
+        "GET /v1/sessions/counts": () =>
+          json(200, { ...sessionCounts(3), ...older }),
+      });
+      await screen.findByRole("link", { name: opener("세션 3") });
+      await screen.findByText("이 쪽 3개");
+      expect(document.body.textContent).not.toMatch(/확인 중/);
+      const paces = pacesOf(services.queryClient, "status");
+      expect(paces.length).toBeGreaterThan(1);
+      expect(new Set(paces)).toEqual(new Set([READ_ONCE_MORE_MS]));
+    },
+  );
 
   test("says beside a session's status that it watches for a reminder, or that its reminders paused", async () => {
     // 10:20 in Seoul.

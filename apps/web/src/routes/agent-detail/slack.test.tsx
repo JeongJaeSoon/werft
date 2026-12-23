@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
-import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -3963,7 +3963,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       "숫자는 내가 볼 수 있는 채널만 센 것입니다.",
     );
     expect(pacesOf(services.queryClient, "judgments")).toEqual([
-      PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+      READ_ONCE_MORE_MS,
     ]);
   });
 

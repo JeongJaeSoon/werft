@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MemberView } from "@werft-ai/contracts";
-import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
@@ -109,7 +109,7 @@ describe("에이전트 상세의 제안 탭", () => {
       ),
     ).toEqual(["Bump the lodash fix"]);
     expect(pacesOf(services.queryClient, "agent-task-proposals")).toEqual([
-      PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+      READ_ONCE_MORE_MS,
     ]);
     const reads = api.calls.filter(
       (call) => call.method === "GET" && call.path === LIST,

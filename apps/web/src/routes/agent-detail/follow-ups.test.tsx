@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { MemberView } from "@werft-ai/contracts";
-import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
@@ -225,7 +225,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const [row] = await bodyRows(await table(), 1);
     expect(row?.textContent).toContain("PR 리뷰가 달렸는지 본다");
     expect(pacesOf(services.queryClient, "agent-follow-ups")).toEqual([
-      PRIVATE_CHANNELS_PENDING_REFETCH_MS,
+      READ_ONCE_MORE_MS,
     ]);
   });
 

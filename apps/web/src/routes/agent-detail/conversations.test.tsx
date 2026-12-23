@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnItem, MemberView } from "@werft-ai/contracts";
-import { PRIVATE_CHANNELS_PENDING_REFETCH_MS } from "@werft-ai/core";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
@@ -593,7 +593,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     );
     const pace = () =>
       pacesOf(services.queryClient, "agent-conversation-turns");
-    expect(pace()).toEqual([PRIVATE_CHANNELS_PENDING_REFETCH_MS]);
+    expect(pace()).toEqual([READ_ONCE_MORE_MS]);
     await services.queryClient.refetchQueries({
       predicate: (query) => query.queryKey.includes("agent-conversation-turns"),
     });

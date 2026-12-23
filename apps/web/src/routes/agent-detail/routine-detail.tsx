@@ -16,7 +16,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
-import { agentQuery } from "@werft-ai/core";
+import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -48,7 +48,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
-import { readOnceMore, shownOnly } from "../../api/conversation-lists.ts";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -582,7 +582,7 @@ function OpenProposals({
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: readOnceMore,
+    refetchInterval: readOnceMore(),
     retry: false,
   });
   const [pressed, setPressed] = useState<readonly OpenProposal[]>([]);

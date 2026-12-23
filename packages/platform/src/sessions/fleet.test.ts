@@ -316,7 +316,7 @@ describe("the fleet's awaiting-me count over every open request", () => {
 });
 
 describe("GET /v1/sessions/counts with the fleet", () => {
-  test("reads the fleet with the list's viewer and keeps private_channels_pending", async () => {
+  test("reads the fleet with the list's viewer and does not say a channel is still being read", async () => {
     const { policy } = answering(["r2"]);
     const listed: SessionViewer[] = [];
     const seen: unknown[] = [];
@@ -340,8 +340,8 @@ describe("GET /v1/sessions/counts with the fleet", () => {
       cost_usd: "3.500000",
       awaiting_me: 1,
       awaiting_me_more: false,
-      private_channels_pending: true,
     });
+    expect(counts).not.toHaveProperty("private_channels_pending");
     expect(listed[0]?.privateChannels).toEqual([CHANNEL]);
     expect(seen).toContainEqual(["costOf", "owner-a", {}, listed[0]]);
   });
