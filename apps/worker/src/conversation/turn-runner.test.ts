@@ -6,6 +6,7 @@ import {
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationRuntimeTurn,
   conversationRuntimeTurnSchema,
+  conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import type {
   AgentRun,
@@ -516,6 +517,35 @@ describe("a conversation turn of an input tried before", () => {
         .map(({ message }) => message)
         .filter((message) => message !== DECISION_ASKED_AGAIN),
     ).toEqual(["assembled: hello", "assembled: hello"]);
+  });
+
+  test("what the control host says the instructions add is added to the session's size: a session holding them goes on, and one that holds more does not", async () => {
+    const goesOnWith = async (instructions_bytes: number | undefined) => {
+      const { runner, seen } = setup({
+        events: [said("ok"), ended(), ended(), said("more"), ended(), ended()],
+        maxBytes: 5_000,
+      });
+      const first = conversationRuntimeTurnSchema.parse({
+        ...turn,
+        fresh_input: { ...turn.fresh_input, text: "i".repeat(20_000) },
+        ...(instructions_bytes === undefined ? {} : { instructions_bytes }),
+      });
+      await runner.run(first, live());
+      await runner.run(
+        {
+          ...first,
+          turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+          topic_session: "keep",
+        },
+        live(),
+      );
+      return (seen.sent as { message: string }[]).some(
+        ({ message }) => message === turn.input.text,
+      );
+    };
+    expect(await goesOnWith(20_000)).toBe(true);
+    expect(await goesOnWith(10_000)).toBe(false);
+    expect(await goesOnWith(undefined)).toBe(false);
   });
 
   test("a read still out when the turn is cut is given up with it", async () => {
