@@ -16,8 +16,8 @@ import {
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import {
+  type AuditChatTextSettingStore,
   type AuditRetentionStore,
-  type AuditSlackTextSettingStore,
   type AuthorizationPolicy,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
@@ -38,7 +38,7 @@ import { requireParams } from "../errors.ts";
 export interface WorkspaceRouteDeps {
   authorization: AuthorizationPolicy;
   retention: AuditRetentionStore;
-  auditSlackText: AuditSlackTextSettingStore;
+  auditSlackText: AuditChatTextSettingStore;
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;

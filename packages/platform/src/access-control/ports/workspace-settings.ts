@@ -39,7 +39,7 @@ export interface WorkspaceEmergencyStopStore {
   reenable(input: WorkspaceStopInput): Promise<ReenableWorkspaceResult>;
 }
 
-export interface AuditSlackTextSettingStore {
+export interface AuditChatTextSettingStore {
   /**
    * Saves the setting with its `set_audit_slack_text` receipt and returns
    * the receipt's id. Null when the workspace does not exist or

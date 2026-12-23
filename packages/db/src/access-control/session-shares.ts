@@ -36,7 +36,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
-import { listedTurns } from "../conversations/conversation-turn-list.ts";
+import { listedTurns } from "../conversations/index.ts";
 import {
   decodeAuditTargetCursor,
   encodeAuditTargetCursor,

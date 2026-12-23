@@ -15,9 +15,9 @@ import {
   type SpecSource,
   type TurnDetail,
 } from "@werft-ai/contracts";
-import { hiddenFromAudit } from "../access-control/audit-text.ts";
 import {
   type Caller,
+  hiddenFromAudit,
   NOT_FOUND,
   requirePermitted,
   requireSessionRead,

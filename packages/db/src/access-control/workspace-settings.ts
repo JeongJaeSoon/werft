@@ -1,6 +1,6 @@
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
-  AuditSlackTextSettingStore,
+  AuditChatTextSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
   SlackGuestSetting,
@@ -76,7 +76,7 @@ export function createPostgresSlackGuestSetting(
 
 export function createPostgresAuditSlackTextSetting(
   db: Database,
-): AuditSlackTextSettingStore {
+): AuditChatTextSettingStore {
   return {
     async setAuditSlackTextHidden({
       workspaceId,

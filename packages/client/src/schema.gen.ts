@@ -8147,7 +8147,7 @@ export interface components {
         AuditTargetsQuery: {
             /**
              * Format: uuid
-             * @description The person whose conversations and sessions are listed. A disabled member is accepted.
+             * @description Whose conversations and sessions to list.
              */
             user_id: string;
             cursor?: string;
@@ -8746,7 +8746,7 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
-            /** @description Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed. */
+            /** @description Keeps decisions of this `justification_category`. */
             justification_category?: string;
             cursor?: string;
             /** @default 50 */
@@ -8787,7 +8787,7 @@ export interface components {
              * @constant
              */
             include_ordinary_allows?: "true";
-            /** @description Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed. */
+            /** @description Keeps decisions of this `justification_category`. */
             justification_category?: string;
         };
         SlackGuestRequest: {
@@ -11251,7 +11251,7 @@ export interface components {
                         total_ms: number | null;
                     } | null;
                     /**
-                     * @description True when the instruction was written in Slack and the workspace's `audit_slack_text_hidden` setting is on. `message` is then empty, and `slack_permalink` still links to it when the turn has one.
+                     * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false
                      */
                     message_hidden: boolean;
@@ -11259,7 +11259,7 @@ export interface components {
                 next_cursor: string | null;
             };
             /**
-             * @description True when the session's title came from a first message written in Slack and the same setting is on. `session.title` is then null.
+             * @description True when `audit_slack_text_hidden` removed `session.title`.
              * @default false
              */
             title_hidden: boolean;
@@ -11307,7 +11307,7 @@ export interface components {
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 /** @enum {string} */
                 share_scope: "private" | "people" | "team" | "workspace" | "private_channel";
-                /** @description Whether the session was frozen with its owner disabled. */
+                /** @description Frozen when its owner was disabled. */
                 frozen: boolean;
             })[];
             next_cursor: string | null;
@@ -13017,11 +13017,10 @@ export interface components {
                 outcome: string;
                 /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
                 reason_code: string | null;
-                /** @description The reason the person wrote for a decision's request. Null on receipts and on decisions made without one. */
+                /** @description The reason the person wrote. */
                 justification?: string | null;
-                /** @description An audit read's kind of reason, such as `security_incident`. Null on every other row. */
                 justification_category?: string | null;
-                /** @description An audit read's record kept outside Werft, such as a ticket number. Null on every other row. */
+                /** @description An audit read's outside record, such as a ticket. */
                 justification_reference?: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
@@ -13106,11 +13105,10 @@ export interface components {
             outcome: string;
             /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
             reason_code: string | null;
-            /** @description The reason the person wrote for a decision's request. Null on receipts and on decisions made without one. */
+            /** @description The reason the person wrote. */
             justification?: string | null;
-            /** @description An audit read's kind of reason, such as `security_incident`. Null on every other row. */
             justification_category?: string | null;
-            /** @description An audit read's record kept outside Werft, such as a ticket number. Null on every other row. */
+            /** @description An audit read's outside record, such as a ticket. */
             justification_reference?: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;
@@ -20552,7 +20550,7 @@ export interface components {
                     body: string | null;
                     body_state: ("withheld" | "loading" | "not_loaded" | "unavailable" | "deleted" | "hidden") | null;
                 } | null;
-                /** @description The sessions this turn's thread opened or handed the message to. Read them with a session audit read. */
+                /** @description Sessions this turn's thread opened or messaged. */
                 session_ids: string[];
             }[];
             next_cursor: string | null;

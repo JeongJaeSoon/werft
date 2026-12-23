@@ -1811,7 +1811,7 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "The person whose conversations and sessions are listed. A disabled member is accepted."
+            "description": "Whose conversations and sessions to list."
           },
           "cursor": {
             "type": "string",
@@ -4407,7 +4407,7 @@
             "const": "true"
           },
           "justification_category": {
-            "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+            "description": "Keeps decisions of this `justification_category`.",
             "type": "string",
             "minLength": 1,
             "maxLength": 64
@@ -4478,7 +4478,7 @@
             "const": "true"
           },
           "justification_category": {
-            "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+            "description": "Keeps decisions of this `justification_category`.",
             "type": "string",
             "minLength": 1,
             "maxLength": 64
@@ -15503,7 +15503,7 @@
                     },
                     "message_hidden": {
                       "default": false,
-                      "description": "True when the instruction was written in Slack and the workspace's `audit_slack_text_hidden` setting is on. `message` is then empty, and `slack_permalink` still links to it when the turn has one.",
+                      "description": "True when `audit_slack_text_hidden` emptied `message`.",
                       "type": "boolean"
                     }
                   },
@@ -15551,7 +15551,7 @@
           },
           "title_hidden": {
             "default": false,
-            "description": "True when the session's title came from a first message written in Slack and the same setting is on. `session.title` is then null.",
+            "description": "True when `audit_slack_text_hidden` removed `session.title`.",
             "type": "boolean"
           }
         },
@@ -15790,7 +15790,7 @@
                     },
                     "frozen": {
                       "type": "boolean",
-                      "description": "Whether the session was frozen with its owner disabled."
+                      "description": "Frozen when its owner was disabled."
                     }
                   },
                   "required": [
@@ -25060,21 +25060,20 @@
                   ]
                 },
                 "justification": {
-                  "description": "The reason the person wrote for a decision's request. Null on receipts and on decisions made without one.",
+                  "description": "The reason the person wrote.",
                   "type": [
                     "string",
                     "null"
                   ]
                 },
                 "justification_category": {
-                  "description": "An audit read's kind of reason, such as `security_incident`. Null on every other row.",
                   "type": [
                     "string",
                     "null"
                   ]
                 },
                 "justification_reference": {
-                  "description": "An audit read's record kept outside Werft, such as a ticket number. Null on every other row.",
+                  "description": "An audit read's outside record, such as a ticket.",
                   "type": [
                     "string",
                     "null"
@@ -25427,21 +25426,20 @@
                 ]
               },
               "justification": {
-                "description": "The reason the person wrote for a decision's request. Null on receipts and on decisions made without one.",
+                "description": "The reason the person wrote.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "justification_category": {
-                "description": "An audit read's kind of reason, such as `security_incident`. Null on every other row.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "justification_reference": {
-                "description": "An audit read's record kept outside Werft, such as a ticket number. Null on every other row.",
+                "description": "An audit read's outside record, such as a ticket.",
                 "type": [
                   "string",
                   "null"
@@ -62945,7 +62943,7 @@
                               "deleted",
                               "hidden"
                             ],
-                            "description": "`hidden` is a Slack text left out because the workspace's `audit_slack_text_hidden` setting is on. It was not read from Slack, and `slack` still links to it."
+                            "description": "`hidden`: left out by `audit_slack_text_hidden`."
                           },
                           {
                             "type": "null"
@@ -63212,7 +63210,7 @@
                                 "deleted",
                                 "hidden"
                               ],
-                              "description": "`hidden` is a Slack text left out because the workspace's `audit_slack_text_hidden` setting is on. It was not read from Slack, and `slack` still links to it."
+                              "description": "`hidden`: left out by `audit_slack_text_hidden`."
                             },
                             {
                               "type": "null"
@@ -63239,7 +63237,7 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  "description": "The sessions this turn's thread opened or handed the message to. Read them with a session audit read."
+                  "description": "Sessions this turn's thread opened or messaged."
                 }
               },
               "required": [
@@ -73098,7 +73096,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+              "description": "Keeps decisions of this `justification_category`.",
               "type": "string",
               "minLength": 1,
               "maxLength": 64
@@ -73433,7 +73431,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "Keeps the decisions whose `justification_category` is this. Receipts have none, so none are listed.",
+              "description": "Keeps decisions of this `justification_category`.",
               "type": "string",
               "minLength": 1,
               "maxLength": 64
@@ -98925,7 +98923,7 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "The person whose conversations and sessions are listed. A disabled member is accepted."
+              "description": "Whose conversations and sessions to list."
             }
           },
           {

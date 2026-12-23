@@ -12,8 +12,8 @@ import {
   webSearchResponseSchema,
 } from "@werft-ai/contracts";
 import {
+  type AuditChatTextSettingStore,
   type AuditRetentionStore,
-  type AuditSlackTextSettingStore,
   type AuthorizationPolicy,
   createAuthorizationPolicy,
   type DecisionLog,
@@ -117,7 +117,7 @@ const webSearch: WebSearchSettingStore = {
 
 const slackTextHidden = new Map<string, boolean>([[WORKSPACE, false]]);
 const AUDIT_TEXT_RECEIPT = "019a0000-0000-7000-8000-00000000f004";
-const auditSlackText: AuditSlackTextSettingStore = {
+const auditSlackText: AuditChatTextSettingStore = {
   async setAuditSlackTextHidden({ workspaceId, hidden }) {
     if (storageDown) {
       throw Object.assign(new Error("connection refused"), {

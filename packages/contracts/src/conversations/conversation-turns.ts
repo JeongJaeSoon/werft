@@ -296,8 +296,7 @@ export const readConversationTurnResponseSchema = z
 const auditedBodyStateSchema = z
   .enum([...CONVERSATION_TURN_BODY_STATE_VALUES, "hidden"])
   .meta({
-    description:
-      "`hidden` is a Slack text left out because the workspace's `audit_slack_text_hidden` setting is on. It was not read from Slack, and `slack` still links to it.",
+    description: "`hidden`: left out by `audit_slack_text_hidden`.",
   });
 
 /**
@@ -329,8 +328,7 @@ export const auditedConversationTurnSchema = readConversationTurnResponseSchema
       .strict()
       .nullable(),
     session_ids: z.array(sessionIdSchema).meta({
-      description:
-        "The sessions this turn's thread opened or handed the message to. Read them with a session audit read.",
+      description: "Sessions this turn's thread opened or messaged.",
     }),
   })
   .strict();

@@ -155,14 +155,13 @@ export const auditReadResponseSchema = z
     turns: pageSchema(
       turnSummarySchema.extend({
         message_hidden: z.boolean().default(false).meta({
-          description:
-            "True when the instruction was written in Slack and the workspace's `audit_slack_text_hidden` setting is on. `message` is then empty, and `slack_permalink` still links to it when the turn has one.",
+          description: "True when `audit_slack_text_hidden` emptied `message`.",
         }),
       }),
     ),
     title_hidden: z.boolean().default(false).meta({
       description:
-        "True when the session's title came from a first message written in Slack and the same setting is on. `session.title` is then null.",
+        "True when `audit_slack_text_hidden` removed `session.title`.",
     }),
   })
   .strict();
@@ -190,9 +189,7 @@ export const listAdminSessionsResponseSchema = z
 
 export const auditTargetsQuerySchema = z
   .object({
-    user_id: userIdSchema.describe(
-      "The person whose conversations and sessions are listed. A disabled member is accepted.",
-    ),
+    user_id: userIdSchema.describe("Whose conversations and sessions to list."),
     cursor: opaqueCursorSchema.optional(),
     limit: z.coerce
       .number()
@@ -224,7 +221,7 @@ export const auditTargetSchema = z.discriminatedUnion("kind", [
       status: sessionStatusSchema,
       share_scope: sessionShareScopeSchema,
       frozen: z.boolean().meta({
-        description: "Whether the session was frozen with its owner disabled.",
+        description: "Frozen when its owner was disabled.",
       }),
     })
     .strict(),
