@@ -626,6 +626,7 @@ describe("워크스페이스 MCP 서버", () => {
       }),
     );
     const confirm = await screen.findByRole("dialog");
+    expect(confirm.textContent).toContain("인가 서버에 철회를 요청합니다");
     expect(writes(api.calls)).toEqual([]);
     await user.click(within(confirm).getByRole("button", { name: "끊기" }));
     expect(
@@ -634,6 +635,19 @@ describe("워크스페이스 MCP 서버", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/disconnect`,
     ]);
+  });
+
+  test("disconnecting a token says it is deleted here, not that anyone is asked to revoke it", async () => {
+    renderAt(PAGE, routes([bearerServer()]));
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("tracker")).getByRole("button", {
+        name: "tracker 연결 끊기",
+      }),
+    );
+    const said = (await screen.findByRole("dialog")).textContent;
+    expect(said).toContain("저장한 token을 Werft에서 지웁니다");
+    expect(said).not.toContain("인가 서버");
   });
 
   test("a member reads the list and gets no buttons", async () => {

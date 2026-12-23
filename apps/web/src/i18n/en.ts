@@ -290,8 +290,9 @@ export const slackEn = {
     "The agent's account can't be turned on in a channel with a guest in it.",
   "slack.agentAccount.guestUnknown":
     "Slack didn't say whether a guest is in this channel, so it wasn't turned on. Try again shortly.",
-  "slack.agentAccount.paused": "Paused: guests in this channel",
-  "slack.agentAccount.pausedAt": "Paused since {at}",
+  "slack.agentAccount.paused": "Paused: a guest joined",
+  "slack.agentAccount.pausedAt":
+    "Paused since {at}. You can turn it back on once no guests are left",
   "slack.agentAccount.resume": "Turn back on",
   "slack.agentAccount.resumeOf":
     "Turn the agent's account back on in {channel}",

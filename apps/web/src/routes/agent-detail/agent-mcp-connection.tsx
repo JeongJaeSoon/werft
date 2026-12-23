@@ -289,7 +289,11 @@ export function AgentConnection({
         open={dialog === "disconnect"}
         onOpenChange={(open) => (open ? null : close())}
         title={t("agentMcpConnection.disconnectTitle", { name })}
-        consequence={t("agentMcpConnection.disconnectConsequence")}
+        consequence={t(
+          connection.auth_kind === "bearer"
+            ? "agentMcpConnection.disconnectTokenConsequence"
+            : "agentMcpConnection.disconnectConsequence",
+        )}
         tone="danger"
         busy={disconnect.isPending}
         confirmLabel={t("agentMcpConnection.disconnect")}

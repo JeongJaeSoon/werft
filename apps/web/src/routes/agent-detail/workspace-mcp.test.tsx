@@ -491,6 +491,9 @@ describe("에이전트 계정 연결", () => {
       }),
     );
     const confirm = await screen.findByRole("dialog");
+    expect(confirm.textContent).toContain(
+      workspaceMcpKo["agentMcpConnection.disconnectConsequence"],
+    );
     expect(writes(api)).toEqual([]);
     await user.click(
       within(confirm).getByRole("button", {
@@ -505,6 +508,32 @@ describe("에이전트 계정 연결", () => {
     expect(writes(api).map((c) => c.path)).toEqual([
       `${SERVERS}/${id(1)}/disconnect`,
     ]);
+  });
+
+  test("disconnecting a token says it is deleted here, not that anyone is asked to revoke it", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server(1, {
+              agent_connection: own({ auth_kind: "bearer", state: "active" }),
+            }),
+          ],
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await within(await section()).findByRole("button", {
+        name: ko("agentMcpConnection.disconnectFor", "srv-1"),
+      }),
+    );
+    const said = (await screen.findByRole("dialog")).textContent;
+    expect(said).toContain(
+      workspaceMcpKo["agentMcpConnection.disconnectTokenConsequence"],
+    );
+    expect(said).not.toContain("인가 서버");
   });
 
   test("someone who reads the tab but does not manage the agent sees the account and no buttons for it", async () => {

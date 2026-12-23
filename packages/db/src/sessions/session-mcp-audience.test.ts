@@ -211,6 +211,12 @@ describe("a session's channels", () => {
     await share("private");
     expect((await state()).audience?.kind).toBe("channels");
   });
+
+  test("a direct message is none of them: its session, seen by its owner alone, is personal", async () => {
+    await setChannel({ surfaceKind: "dm" });
+    await share("private");
+    expect((await state()).audience).toEqual({ kind: "personal" });
+  });
 });
 
 describe("a session in no channel", () => {

@@ -698,7 +698,11 @@ function ServerRow({
         open={dialog.kind === "disconnect"}
         onOpenChange={(open) => (open ? null : close())}
         title={t("workspaceMcp.disconnectTitle", { name })}
-        consequence={t("workspaceMcp.disconnectConsequence")}
+        consequence={t(
+          oauth
+            ? "workspaceMcp.disconnectConsequence"
+            : "workspaceMcp.disconnectTokenConsequence",
+        )}
         tone="danger"
         busy={disconnect.isPending}
         confirmLabel={t("workspaceMcp.disconnect")}

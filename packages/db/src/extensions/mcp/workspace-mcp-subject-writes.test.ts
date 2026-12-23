@@ -27,6 +27,7 @@ import { createPostgresMemberStore } from "../../index.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
+  agentAdmins,
   memberships,
   receipts,
   secretValues,
@@ -134,6 +135,7 @@ describe("writing a person's workspace MCP connection", () => {
     subject: WorkspaceMcpSubject,
     access: string,
     refresh: string,
+    beforeFinish: () => Promise<unknown> = async () => {},
   ) {
     const flowId = randomUUID();
     const begun = await store().beginFlow({
@@ -149,6 +151,7 @@ describe("writing a person's workspace MCP connection", () => {
       registered: null,
     });
     if (begun.outcome !== "started") throw new Error(begun.outcome);
+    await beforeFinish();
     return store().completeFlow({
       ...as(caller),
       subject,
@@ -805,6 +808,57 @@ describe("writing a person's workspace MCP connection", () => {
       (await store().list(ws, agentOf(agentId)))[0]?.connection.state,
     ).toBe("active");
     expect((await store().get(ws, serverId))?.connection.state).toBe("none");
+  });
+
+  test("a sign-in started while allowed is not finished once the person no longer manages the agent, or is no member", async () => {
+    const { ws, admin, member } = await world();
+    const serverId = await oauthServer(ws, admin);
+    const agentId = await agentIn(ws, member);
+    await db
+      .insert(agentAdmins)
+      .values({ workspaceId: ws, agentId, userId: idOf(admin) });
+
+    const onAgent = await signIn(
+      ws,
+      serverId,
+      member,
+      agentOf(agentId),
+      fresh(),
+      fresh(),
+      () =>
+        db
+          .delete(agentAdmins)
+          .where(
+            and(
+              eq(agentAdmins.agentId, agentId),
+              eq(agentAdmins.userId, idOf(member)),
+            ),
+          ),
+    );
+    expect(onAgent.outcome).toBe("actor_inactive");
+    expect(await store().credentialOf(ws, serverId, agentOf(agentId))).toBe(
+      null,
+    );
+
+    const onOwn = await signIn(
+      ws,
+      serverId,
+      member,
+      userOf(member),
+      fresh(),
+      fresh(),
+      () =>
+        db
+          .delete(memberships)
+          .where(
+            and(
+              eq(memberships.workspaceId, ws),
+              eq(memberships.userId, idOf(member)),
+            ),
+          ),
+    );
+    expect(onOwn.outcome).toBe("actor_inactive");
+    expect(await store().credentialOf(ws, serverId, userOf(member))).toBe(null);
   });
 
   test("a person who leaves takes the agent connections they made and the agent sign-ins they started", async () => {

@@ -294,8 +294,9 @@ export const slackKo = {
     "게스트가 있는 채널에서는 에이전트 계정을 켤 수 없습니다.",
   "slack.agentAccount.guestUnknown":
     "Slack에서 이 채널에 게스트가 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
-  "slack.agentAccount.paused": "멈춤: 게스트가 있습니다",
-  "slack.agentAccount.pausedAt": "{at}부터 멈춤",
+  "slack.agentAccount.paused": "멈춤: 게스트가 들어왔습니다",
+  "slack.agentAccount.pausedAt":
+    "{at}부터 멈춤. 게스트가 모두 나가면 다시 켤 수 있습니다",
   "slack.agentAccount.resume": "다시 켜기",
   "slack.agentAccount.resumeOf": "{channel}에서 에이전트 계정 다시 켜기",
   "slack.judgments": "판단 기록",
