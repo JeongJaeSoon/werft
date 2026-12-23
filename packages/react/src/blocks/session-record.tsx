@@ -171,7 +171,7 @@ export function SessionRecord({
       });
     }
     if (session.admission_state === "closed") {
-      const at = sessionEndedAt(session, events);
+      const at = session.task?.closed_at ?? sessionEndedAt(session, events);
       out.push({
         id: "ended",
         at,

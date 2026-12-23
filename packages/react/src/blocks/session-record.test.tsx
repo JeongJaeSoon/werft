@@ -306,6 +306,13 @@ describe("the activity tab's record", () => {
     );
     const untitled = ended({ title: null });
     expect(untitled?.what).toBe("세션세션");
+    // A closed task says when it closed, not when the stream stopped.
+    const task = ended({
+      task: { closed_at: "2026-12-19T02:05:00.000Z" },
+    } as Partial<SessionDetail>);
+    expect(task?.under).toBe(
+      `끝남· ${formatClockTime("2026-12-19T02:05:00.000Z", "ko")}`,
+    );
   });
 
   test("of rows at the same time, the later one is first", () => {
