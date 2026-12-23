@@ -128,48 +128,107 @@ describe("a workspace stamp is sealed", () => {
     await gateway.nextInput(worker.principal, worker.scope);
     await refused(SEAL);
   });
+
+  test("not for a session launched with Docker", async () => {
+    const worker = await claimed();
+    await commit(worker);
+    const [plan] = await db
+      .insert(schema.launchPlans)
+      .values({
+        sessionId: worker.sessionId,
+        outcome: "launch",
+        level: "highest",
+        runtime: "highest",
+        decidedBy: "installation",
+        installedStandard: true,
+        installedHighest: true,
+        installedDocker: true,
+        dockerRequested: true,
+        dockerPolicy: "repository",
+        docker: true,
+      })
+      .returning({ id: schema.launchPlans.id });
+    await db
+      .update(schema.workerLaunches)
+      .set({ planId: (plan as { id: string }).id })
+      .where(eq(schema.workerLaunches.executionId, worker.executionId));
+
+    expect(await sealWorkspaceStamp(db, fenceOf(worker), SEAL)).toBeNull();
+  });
 });
 
-describe("a workspace stamp is cleared", () => {
-  test("by the next claim, which is the one it was good for", async () => {
-    const worker = await claimed();
-    const { sessionId } = worker;
-    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
-      executionId: worker.executionId,
-      now: new Date(),
-    });
-    // As after a worker that left cleanly, with a new input waiting.
-    await stamped(sessionId, {
+/**
+ * The claim after a worker that left a checkpoint and `stamp` behind, with a
+ * new input waiting.
+ */
+async function nextClaim(
+  stamp: typeof STAMP,
+  capabilities?: { workspace_reuse: true },
+) {
+  const worker = await claimed();
+  const { sessionId } = worker;
+  await commit(worker);
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: worker.executionId,
+    now: new Date(),
+  });
+  await db
+    .update(sessions)
+    .set({
+      workspaceStamp: stamp,
       admissionState: "active",
       status: "idle",
       restoreRetryAt: null,
-    });
-    const appended = await createPostgresSessionUnitOfWork(
-      db,
-    ).appendInputAtomic({
-      principal: { ownerId: (await row(sessionId)).ownerId as string },
-      sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      message: "next",
-      limits: { storageLimitBytes: 1e15 },
-    });
-    expect(appended.outcome).toBe("accepted");
-    expect((await row(sessionId)).workspaceStamp).toEqual(STAMP);
-    const next = await launchSession(db, { sessionId });
+    })
+    .where(eq(sessions.id, sessionId));
+  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal: { ownerId: (await row(sessionId)).ownerId as string },
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    message: "next",
+    limits: { storageLimitBytes: 1e15 },
+  });
+  expect(appended.outcome).toBe("accepted");
+  expect((await row(sessionId)).workspaceStamp).toEqual(stamp);
+  const next = await launchSession(db, { sessionId });
+  const claim = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      ...(capabilities === undefined ? {} : { capabilities }),
+      execution_id: next.executionId,
+      execution_generation: next.generation,
+      credential: { kind: "launch_nonce", nonce: next.nonce },
+    },
+  );
+  return { sessionId, claim };
+}
 
-    await gateway.bootstrapClaim(
-      { kind: "bootstrap" },
-      {
-        execution_id: next.executionId,
-        execution_generation: next.generation,
-        credential: { kind: "launch_nonce", nonce: next.nonce },
-      },
-    );
+describe("a claim is handed the seal", () => {
+  const asking = { workspace_reuse: true as const };
 
+  test("of the checkpoint it restores, once", async () => {
+    const { sessionId, claim } = await nextClaim(STAMP, asking);
+
+    expect(claim.workspace_reuse).toEqual({ nonce: "n", fingerprint: "f" });
     expect((await row(sessionId)).workspaceStamp).toBeNull();
   });
 
+  test.each([
+    ["a worker that does not ask", STAMP, undefined],
+    ["another revision", { ...STAMP, revision: 1 }, asking],
+    ["another manifest", { ...STAMP, manifestSha256: "b".repeat(64) }, asking],
+    ["another worker image", { ...STAMP, image: "sha256:other" }, asking],
+  ])("not for %s", async (_name, stamp, capabilities) => {
+    const { sessionId, claim } = await nextClaim(stamp, capabilities);
+
+    expect(claim.restore).not.toBeNull();
+    expect(claim.workspace_reuse).toBeUndefined();
+    expect((await row(sessionId)).workspaceStamp).toBeNull();
+  });
+});
+
+describe("a workspace stamp is cleared", () => {
   test("by a checkpoint that moves the pointer on", async () => {
     const worker = await claimed();
     await stamped(worker.sessionId);

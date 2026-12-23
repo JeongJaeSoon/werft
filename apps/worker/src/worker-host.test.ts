@@ -107,6 +107,7 @@ function harness(
     placeInstructions?: WorkerHostOptions["placeInstructions"];
     /** Input uuids the engine session a resumed run opens already holds. */
     resumedTranscript?: string[];
+    sealRoot?: string;
     sleep?: (ms: number) => Promise<void>;
     timeouts?: Partial<WorkerTimeouts>;
     workspace?: WorkspacePreparer;
@@ -156,6 +157,9 @@ function harness(
       ? {}
       : { imageRuntime: overrides.imageRuntime }),
     ...(overrides.sleep === undefined ? {} : { sleep: overrides.sleep }),
+    ...(overrides.sealRoot === undefined
+      ? {}
+      : { sealRoot: overrides.sealRoot }),
     ...(overrides.placeInstructions === undefined
       ? {}
       : { placeInstructions: overrides.placeInstructions }),
@@ -5045,6 +5049,58 @@ describe("secrets in what the engine prints", () => {
     ]) {
       expect(stored).not.toContain(held);
     }
+  });
+});
+
+describe("WorkerHost sealing its volume", () => {
+  const offer = {
+    revision: 1,
+    manifest_sha256: "c".repeat(64),
+    fingerprint: "d".repeat(64),
+  };
+  const engines: EngineExitWatch = {
+    exited: async () => true,
+    running: [],
+    kill() {},
+    alone: async () => true,
+  };
+
+  async function leave(seal: () => Promise<object>) {
+    const gateway = new FakeWorkerGateway();
+    Object.assign(gateway, {
+      workspaceStamp: async () => {
+        gateway.calls.push("workspaceStamp");
+        return seal();
+      },
+    });
+    const { host } = harness([{ type: "await-input" }], {
+      checkpoints: {
+        ...unwiredCheckpoints,
+        workspaceSeal: async () => offer,
+      },
+      engines,
+      gateway,
+      sealRoot: "/nowhere",
+    });
+    const summary = await host.runLoop();
+    return { gateway, summary };
+  }
+
+  test("asks while it still holds the session, before letting it go", async () => {
+    const { gateway, summary } = await leave(async () => ({}));
+
+    expect(summary.outcome).toBe("idle");
+    const asked = gateway.calls.indexOf("workspaceStamp");
+    expect(asked).toBeGreaterThan(-1);
+    expect(gateway.calls.indexOf("release")).toBeGreaterThan(asked);
+  });
+
+  test("still releases when the seal fails", async () => {
+    const { gateway } = await leave(async () => {
+      throw new Error("refused");
+    });
+
+    expect(gateway.calls).toContain("release");
   });
 });
 
