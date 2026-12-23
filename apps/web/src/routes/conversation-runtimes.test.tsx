@@ -124,6 +124,70 @@ async function toastSaid(): Promise<string> {
   return region.textContent ?? "";
 }
 
+describe("답하지 못하는 에이전트", () => {
+  const agents = [{ id: crypto.randomUUID(), name: "Helper" }];
+  const server = (unanswered?: { since: string | null }) => ({
+    "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${LIST}`]: () =>
+      json(200, {
+        tokens: [],
+        ...(unanswered ? { unanswered: { ...unanswered, agents } } : {}),
+      }),
+  });
+  const TITLE = "응답 서버가 없어 답하지 못하는 에이전트";
+  const since = () => new Date(Date.now() - 7.5 * 60_000).toISOString();
+
+  for (const path of [PAGE, "/operations"]) {
+    test(`${path}: 어드민은 에이전트 이름과 몇 분째인지를 본다`, async () => {
+      renderAt(path, server({ since: since() }), "ko", "warn");
+      expect(await screen.findByText(TITLE)).toBeDefined();
+      expect(screen.getByText("7분째 응답 서버가 없습니다.")).toBeDefined();
+      expect(screen.getByText("Helper")).toBeDefined();
+    });
+  }
+
+  test("한 번도 서버가 없었으면 시간 없이 말한다", async () => {
+    renderAt(PAGE, server({ since: null }));
+    expect(await screen.findByText("응답 서버가 없습니다.")).toBeDefined();
+  });
+
+  test("값이 없으면 줄이 없다", async () => {
+    renderAt(PAGE, server());
+    await screen.findByText("등록된 응답 서버가 없습니다.");
+    expect(screen.queryByText(TITLE)).toBe(null);
+  });
+
+  test("관리 현황은 읽지 못하면 그렇다고 말한다", async () => {
+    renderAt(
+      "/operations",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [`GET ${LIST}`]: () => apiError(503, "OVERLOADED", "Busy"),
+      },
+      "ko",
+      "warn",
+    );
+    expect(
+      await screen.findByText(/응답 서버 상태를 읽지 못했습니다/),
+    ).toBeDefined();
+  });
+
+  test("구성원의 관리 현황은 읽지도 보이지도 않는다", async () => {
+    const { api } = renderAt(
+      "/operations",
+      {
+        ...server({ since: null }),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("link", { name: "사용량 자세히" });
+    expect(screen.queryByText(TITLE)).toBe(null);
+    expect(calls(api, "GET", LIST)).toHaveLength(0);
+  });
+});
+
 describe("응답 서버", () => {
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     const tokens = [

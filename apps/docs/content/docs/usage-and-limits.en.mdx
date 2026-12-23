@@ -74,6 +74,8 @@ A response server is the program that writes an agent's answers in Slack channel
 - **Disconnect**: use it when you see a server you do not know, or suspect a server was broken into. The server gets no more turns and its turns in progress end. It stops, and the same Pod or container cannot enroll again. Start a new Pod or container to run it again.
 - **Remove**: removes a disconnected server with no turn in progress from the list. The audit record stays.
 
+When no response server has been there for over two minutes and an agent answers when called, the management overview and this screen name those agents and count the minutes. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace admins).
+
 ## Read execution queue and usage
 
 ### Execution queue

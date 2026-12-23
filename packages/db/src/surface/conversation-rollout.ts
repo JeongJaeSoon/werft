@@ -91,6 +91,25 @@ export async function managesWorkspace(
   return isWorkspaceManager(row?.role);
 }
 
+/** The workspace's agents that answer when called: their switch is `on`. */
+export async function answeringAgents(
+  db: Database,
+  workspaceId: string,
+): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: agents.id, name: agents.name })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        eq(agents.conversationRollout, "on"),
+        eq(agents.status, "active"),
+        notDeleted(agents),
+      ),
+    )
+    .orderBy(asc(agents.name), asc(agents.id));
+}
+
 export function createPostgresConversationRolloutStore(
   db: Database,
 ): ConversationRolloutStore {

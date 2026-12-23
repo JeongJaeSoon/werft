@@ -5,6 +5,14 @@
  */
 export const conversationRuntimesKo = {
   "conversationRuntimes.title": "응답 서버",
+  "conversationRuntimes.unanswered.title":
+    "응답 서버가 없어 답하지 못하는 에이전트",
+  "conversationRuntimes.unanswered.since":
+    "{minutes}분째 응답 서버가 없습니다.",
+  "conversationRuntimes.unanswered.never": "응답 서버가 없습니다.",
+  "conversationRuntimes.unanswered.agents": "답하지 못하는 에이전트",
+  "conversationRuntimes.unanswered.unreadable":
+    "응답 서버 상태를 읽지 못했습니다. 에이전트가 답하는지 알 수 없습니다.",
   "conversationRuntimes.description":
     "응답 서버는 Slack 채널과 1:1 대화에서 에이전트의 답을 만드는 프로그램입니다. 모르는 응답 서버가 보이거나 서버가 뚫렸다고 의심될 때 여기서 연결을 끊습니다.",
   "conversationRuntimes.listTitle": "응답 서버 목록",
@@ -55,6 +63,14 @@ export const conversationRuntimesEn: Record<
   string
 > = {
   "conversationRuntimes.title": "Response servers",
+  "conversationRuntimes.unanswered.title":
+    "Agents that cannot answer: no response server",
+  "conversationRuntimes.unanswered.since":
+    "Minutes without a response server: {minutes}",
+  "conversationRuntimes.unanswered.never": "There is no response server.",
+  "conversationRuntimes.unanswered.agents": "Agents that cannot answer",
+  "conversationRuntimes.unanswered.unreadable":
+    "The response servers' state could not be read. Whether agents are answering is unknown.",
   "conversationRuntimes.description":
     "A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Disconnect one here if you see a server you do not know, or suspect a server was broken into.",
   "conversationRuntimes.listTitle": "Response server list",
@@ -110,6 +126,14 @@ export const conversationRuntimesJa: Record<
   string
 > = {
   "conversationRuntimes.title": "応答サーバー",
+  "conversationRuntimes.unanswered.title":
+    "応答サーバーがないため返答できないエージェント",
+  "conversationRuntimes.unanswered.since":
+    "応答サーバーがない状態が {minutes} 分続いています。",
+  "conversationRuntimes.unanswered.never": "応答サーバーがありません。",
+  "conversationRuntimes.unanswered.agents": "返答できないエージェント",
+  "conversationRuntimes.unanswered.unreadable":
+    "応答サーバーの状態を読み取れませんでした。エージェントが返答できるかは分かりません。",
   "conversationRuntimes.description":
     "応答サーバーは、Slack のチャンネルと 1 対 1 の会話でエージェントの返答を作るプログラムです。知らない応答サーバーがあるときや、サーバーが侵害された疑いがあるときは、ここで接続を切ります。",
   "conversationRuntimes.listTitle": "応答サーバーの一覧",

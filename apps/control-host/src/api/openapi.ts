@@ -4685,7 +4685,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listConversationRuntimeTokens",
     tag: "Installation settings",
     summary: "The conversation runtimes' tokens",
-    description: `${SETTINGS_MANAGERS} One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: \`seat\` is its Pod's name (\`enrolled_via: kubernetes\`) or its container's hostname (\`socket\`), and \`default\` for a token read from the API's environment (\`origin: env\`). \`reported_at\` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned.`,
+    description: `${SETTINGS_MANAGERS} One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: \`seat\` is its Pod's name (\`enrolled_via: kubernetes\`) or its container's hostname (\`socket\`), and \`default\` for a token read from the API's environment (\`origin: env\`). \`reported_at\` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned. \`unanswered\` is there only once no runtime has been there for two minutes and the workspace has an agent whose conversation switch is \`on\`: those agents' ids and names, and \`since\`, when a runtime last asked (null when none ever did).`,
     auth: "session",
     success: {
       status: 200,

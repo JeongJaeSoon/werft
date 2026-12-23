@@ -1,4 +1,4 @@
-import { type AdmissionState, type ApiErrorCode } from "@werft-ai/contracts";
+import type { AdmissionState, ApiErrorCode } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
   ADMIN_TERMINATED,

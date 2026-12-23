@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  ConversationRuntimeTokens,
   ConversationRuntimeTokenView,
   RevokeConversationRuntimeTokenResponse,
 } from "@werft-ai/contracts";
@@ -19,7 +18,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
-import { scopedKey } from "../api/queries.ts";
 import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
@@ -28,6 +26,11 @@ import {
 } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
+import {
+  responseServersKey,
+  responseServersQuery,
+  UnansweredAlert,
+} from "../components/unanswered-agents.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -59,9 +62,6 @@ const known = (
   value: string,
 ): MessageKey | undefined =>
   Object.hasOwn(table, value) ? table[value] : undefined;
-
-const listKey = (client: ApiClient) =>
-  scopedKey(client, "conversation-runtime-tokens");
 
 /** Why a token was revoked; an env token the environment dropped carries no reason. */
 function reasonText(t: Translate, token: Token): string {
@@ -135,16 +135,10 @@ function Seats() {
   const number = new Intl.NumberFormat(locale);
   const at = (iso: string) => formatTimestamp(iso, locale);
   const count = (value: number) => number.format(value);
-  const list = useQuery({
-    queryKey: listKey(client),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/conversation-runtime-tokens"),
-      ) as Promise<ConversationRuntimeTokens>,
-  });
+  const list = useQuery(responseServersQuery(client));
   const rules: ScreenWriteRules = {
     refusal: (tr, error, role) => refusalText(tr, error, PERMISSION, role),
-    reread: (c) => [listKey(c)],
+    reread: (c) => [responseServersKey(c)],
     // A refusal is news too: the seat may have been revoked or removed since.
     after: "settled",
   };
@@ -207,6 +201,9 @@ function Seats() {
   const target = confirming?.token;
   return (
     <div className="flex flex-col gap-[var(--werft-space-block)]">
+      {list.data.unanswered ? (
+        <UnansweredAlert unanswered={list.data.unanswered} />
+      ) : null}
       {env ? (
         <Alert>
           <AlertDescription>

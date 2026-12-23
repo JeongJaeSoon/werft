@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
+import {
+  agentIdSchema,
+  receiptIdSchema,
+  timestampSchema,
+} from "../shared/index.ts";
 
 export const CONVERSATION_RUNTIME_TOKEN_ORIGIN_VALUES = [
   "enrolled",
@@ -48,9 +52,25 @@ export type ConversationRuntimeTokenView = z.infer<
   typeof conversationRuntimeTokenSchema
 >;
 
+/** The workspace's agents nobody can answer for: no response server is there. */
+export const unansweredAgentsSchema = z
+  .object({
+    /** When a response server last asked for a turn; null when none ever did. */
+    since: timestampSchema.nullable(),
+    agents: z
+      .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
+      .min(1),
+  })
+  .strict();
+export type UnansweredAgents = z.infer<typeof unansweredAgentsSchema>;
+
 /** Every token, live ones first, then the newest. */
 export const conversationRuntimeTokensSchema = z
-  .object({ tokens: z.array(conversationRuntimeTokenSchema) })
+  .object({
+    tokens: z.array(conversationRuntimeTokenSchema),
+    /** Only once no server has been there for two minutes. */
+    unanswered: unansweredAgentsSchema.optional(),
+  })
   .strict();
 export type ConversationRuntimeTokens = z.infer<
   typeof conversationRuntimeTokensSchema
