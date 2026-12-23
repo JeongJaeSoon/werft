@@ -1603,6 +1603,38 @@ describe("a publish that fails for a reason other than the mirror", () => {
     expect(bundlePuts).toBe(1);
   });
 
+  // What the object route answers a bundle PUT without its checksum.
+  test("a bundle put answered 403 is not sent again, and the capture fails", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let bundlePuts = 0;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle")) {
+        bundlePuts += 1;
+        throw answered(403);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).toBeNull();
+    expect(bundlePuts).toBe(1);
+    expect(slept).toEqual([]);
+  });
+
   test("a manifest put answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
     const slept: number[] = [];
     const h = harness({
