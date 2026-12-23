@@ -1,0 +1,92 @@
+import { type SessionScope, scopesForRole } from "@werft-ai/contracts";
+import { type Principal, roleHolds } from "@werft-ai/platform";
+import { eq } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { sessions } from "../schema.ts";
+import { lockWritePermission } from "./permission-store.ts";
+import {
+  keyReaches,
+  type LockedSession,
+  lockAgentUsage,
+  lockRequester,
+  lockSessionReach,
+  type Requester,
+} from "./requester-locks.ts";
+import { behindPrivateChannel } from "./session-shares.ts";
+
+const SCOPES = {
+  "session.control": "sessions:control",
+  "session.recover": "sessions:recover",
+  "session.submit": "sessions:write",
+} as const satisfies Record<string, SessionScope>;
+
+/** The act on a session the policy allowed just before its write opened. */
+export type SessionWrite = {
+  principal: Principal;
+  action: keyof typeof SCOPES;
+  /** A manager's, with a reason: the session's share does not limit it. */
+  justified?: boolean;
+};
+
+/**
+ * Judges the act again inside its write. Call it before the session row is
+ * locked, for the order requester-locks.ts gives, and `refusal` once it is.
+ * A principal with no workspace (the system's own, or a caller from before
+ * workspaces) has nothing here to lose.
+ */
+export async function lockSessionWriter(
+  tx: Database,
+  { principal, action, justified = false }: SessionWrite,
+): Promise<{
+  requester: Requester | null;
+  refusal(
+    session: LockedSession,
+  ): Promise<"actor_inactive" | "not_found" | null>;
+}> {
+  const scope = SCOPES[action];
+  const requester = await lockRequester(tx, principal, scope);
+  return {
+    requester,
+    async refusal(session) {
+      if (requester === null) return "actor_inactive";
+      if (!principal.actor?.workspaceId) return null;
+      const { role, userId } = requester;
+      if (
+        (role !== null && !scopesForRole(role).includes(scope)) ||
+        (justified && !roleHolds(role, "session.admin_list")) ||
+        !(await keyReaches(tx, requester, session.agentReleaseId)) ||
+        !(await lockWritePermission(tx, session.workspaceId, userId, action))
+      ) {
+        return "actor_inactive";
+      }
+      // Before the reach below takes any team (see lockAgentUsage).
+      const usage =
+        action === "session.submit" &&
+        session.workspaceId !== null &&
+        session.agentReleaseId !== null
+          ? await lockAgentUsage(
+              tx,
+              requester,
+              session.workspaceId,
+              session.agentReleaseId,
+            )
+          : null;
+      if (
+        (await lockSessionReach(tx, requester, session)) !== "ok" &&
+        !(justified && !(await behindDoor(tx, session.id)))
+      ) {
+        return "not_found";
+      }
+      return usage === null || usage.allowed ? null : "actor_inactive";
+    },
+  };
+}
+
+async function behindDoor(tx: Database, sessionId: string): Promise<boolean> {
+  const [door] = await tx
+    .select({ behind: behindPrivateChannel })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  return door?.behind === true;
+}

@@ -45,7 +45,6 @@ import { createPostgresAgentUsageStore, usageOf } from "./usage/agent-usage.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { storageLimitBytes: 1e15 };
 
 // The SQL predicate behind GET /v1/usable-agents and the hiding of a private
@@ -190,7 +189,6 @@ integration("agent_usable on PostgreSQL", () => {
       scope,
       teamIds,
       ifMatch: current?.revision ?? 1,
-      managerRoles: MANAGERS,
     });
     expect(result).toMatchObject({ outcome: "set" });
   }
@@ -205,7 +203,6 @@ integration("agent_usable on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject,
-      managerRoles: MANAGERS,
     });
 
   type Who = { userId: string | null; keyAgentId: string | null };

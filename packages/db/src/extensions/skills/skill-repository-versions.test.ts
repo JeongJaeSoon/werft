@@ -6,7 +6,6 @@ import {
   type BundleInputFile,
   callerFor,
   createExtensionBundleService,
-  EXTENSION_MANAGER_ROLES,
   type ExtensionBundleStore,
   gateSkillVersion,
   plainTextHostExtractor,
@@ -35,7 +34,7 @@ import {
   users,
   workspaces,
 } from "../../schema.ts";
-import { receiptFromRow } from "../../sessions/postgres-unit-of-work.ts";
+import { receiptFromRow } from "../../sessions/receipt-reads.ts";
 import { fixtureRelease } from "../../testing/spec-pins.ts";
 import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
 import { createPostgresSkillGitSourceStore } from "./skill-git-sources.ts";
@@ -138,7 +137,6 @@ async function registered(
     workspaceId,
     receiptId: randomUUID(),
     principal: owner.caller,
-    managerRoles: EXTENSION_MANAGER_ROLES,
   });
   const first = await repositories.register({
     ...managed(),
@@ -340,7 +338,6 @@ const decide = (
     review,
     ...(checkedAt === undefined ? {} : { checkedAt }),
     principal: ws.owner.caller,
-    managerRoles: EXTENSION_MANAGER_ROLES,
   });
 
 async function approve(ws: Checked, bundleId: string) {
@@ -383,7 +380,6 @@ async function agentOf(ws: Checked) {
         follow,
         kind: "attach",
         principal: ws.owner.caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
       })
     ).outcome;
   const listed = () =>
@@ -1009,7 +1005,6 @@ describe("an approval that no longer holds", () => {
           workspaceId: ws.workspaceId,
           bundleId: one.id,
           principal: ws.owner.caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         })
       ).outcome,
     ).toBe("archived");
@@ -1387,7 +1382,6 @@ describe("what changed between the gate's answer and the write", () => {
         bundleId: one.bundle.id,
         review: "rejected",
         principal: ws.owner.caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
       });
     expect(await ws.check("Second.", { commit: COMMIT_B })).toEqual({
       outcome: "baseline_changed",
@@ -1552,7 +1546,6 @@ describe("the controls a repository's skill does not take", () => {
         workspaceId: ws.workspaceId,
         name: "skills:pdf",
         principal: ws.owner.caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
       }),
     ).toEqual({ outcome: "repository_skill" });
   });
@@ -1925,7 +1918,6 @@ describe("a skill moved to another directory of its repository", () => {
       mode: "required",
       kind: "attach",
       principal: ws.owner.caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
     });
     expect(attached.outcome).toBe("recorded");
     expect(await listing(ws, ["skills/pdf-moved"])).toBe(true);
@@ -2218,7 +2210,6 @@ describe("who uses a repository's skills", () => {
       mode: "required",
       kind: "attach",
       principal: ws.owner.caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
     });
     expect(attached.outcome).toBe("recorded");
     const session = async (status: string, bundleIds: string[]) => {

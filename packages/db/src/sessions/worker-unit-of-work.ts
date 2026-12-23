@@ -158,7 +158,7 @@ import {
   turnWroteEvents,
 } from "./attempt-stream.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
-import { budgetEnded } from "./budget-ended.ts";
+import { turnEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -2773,7 +2773,7 @@ export function createPostgresWorkerUnitOfWork(
           checkpointRevision = advanced.revision;
         }
 
-        const ended = await budgetEnded(tx, input, fenced.session, turn.id);
+        const ended = await turnEnded(tx, input, fenced.session, turn.id);
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)

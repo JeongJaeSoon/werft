@@ -253,7 +253,6 @@ const setup = (async () => {
   }).register(WORKSPACE, slack.issueRefresh(), {
     principal: { actor: { userId: OWNER } } as never,
     receiptId: crypto.randomUUID(),
-    roles: [],
   });
   const service = createSlackAppService({
     authorization: createAuthorizationPolicy({}),

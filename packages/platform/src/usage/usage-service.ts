@@ -740,9 +740,9 @@ export function createUsageService(deps: {
       };
     },
 
-    // Each person's own conversation calls: the workspace's for its managers,
-    // one agent's for that agent's admins too. Another workspace's agent is
-    // not found, whoever asks.
+    // Each person's own conversation calls, the workspace's or one agent's:
+    // for the workspace's managers alone, never an agent's admins. Another
+    // workspace's agent is not found, whoever asks.
     async getUsagePeople(
       actor: Caller,
       query: UsagePeopleQuery,

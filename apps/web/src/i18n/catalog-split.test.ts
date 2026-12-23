@@ -107,8 +107,8 @@ describe("skills and agents catalogs after the split", () => {
         total += Object.keys(part).length;
         Object.assign(merged, part);
       }
-      expect(Object.keys(snapshot[locale])).toHaveLength(804);
-      expect(total).toBe(804);
+      expect(Object.keys(snapshot[locale])).toHaveLength(805);
+      expect(total).toBe(805);
       expect(merged).toEqual(snapshot[locale]);
     },
   );

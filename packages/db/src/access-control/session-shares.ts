@@ -60,6 +60,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
 import { lockPeople } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the
@@ -178,26 +179,27 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   return withinShare(db, viewer, inViewerChannel(viewer));
 }
 
-/** Recheck the database share for a turn admitted under the channel policy.
- * Slack membership cannot be queried under the session lock. A key never
- * passes the channel check, including when a channel became private later.
+/** Recheck the database share for turns admitted under the channel policy:
+ * which of the sessions are still shared with who asked. Slack membership
+ * cannot be queried under the session lock. A key never passes the channel
+ * check, including when a channel became private later.
  */
-export async function submittedTurnInShare(
+export async function submittedSessionsInShare(
   db: Database,
-  sessionId: string,
+  sessionIds: readonly string[],
   viewer: SessionViewer,
-) {
+): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
-  const [row] = await db
+  const rows = await db
     .select({ id: sessions.id })
     .from(sessions)
     .where(
       and(
-        eq(sessions.id, sessionId),
+        inArray(sessions.id, [...sessionIds]),
         withinShare(db, viewer, person ? sql`true` : null),
       ),
     );
-  return !!row;
+  return new Set(rows.map((row) => row.id));
 }
 
 function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {
@@ -519,6 +521,7 @@ async function setShare(
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.
     await notifyAfterCommit(tx, "session_events", sessionId);
+    await notifyPermissionChange(tx, input.workspaceId);
     const share = await readShare(tx, input.ownerId, sessionId);
     if (!share) throw new Error("session share vanished inside its write");
     return { outcome: "changed", share };

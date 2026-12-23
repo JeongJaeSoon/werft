@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  roleHolds,
   type SkillDefaultInstallStore,
   WORKSPACE_MCP_WORKSPACE_REF,
 } from "@werft-ai/platform";
@@ -164,7 +165,7 @@ export function createPostgresSkillDefaultInstallStore(
         if (!userId) return { outcome: "actor_inactive" as const };
         const role = await lockedRole(tx, workspaceId, userId);
         if (role === null) return { outcome: "actor_inactive" as const };
-        if (!input.managerRoles.includes(role)) {
+        if (!roleHolds(role, "workspace.manage")) {
           return { outcome: "outranked" as const };
         }
         await lockSkillName(tx, workspaceId, input.name);

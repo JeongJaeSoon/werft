@@ -311,7 +311,7 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   repositorySkillGate,
-  toolAuditLogger,
+  workerAnswerLogs,
   workerReportStores,
 } from "./gateway-wiring.ts";
 import {
@@ -1936,7 +1936,7 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: toolAuditLogger(logger),
+  ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,

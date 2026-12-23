@@ -10,6 +10,7 @@ import type {
   SetManagingTeamResult,
   TeamActor,
 } from "@werft-ai/platform";
+import { roleHolds } from "@werft-ai/platform";
 import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import {
   agentOf,
@@ -236,18 +237,10 @@ async function setManagingTeam(
   const workspaceId = actor.workspaceId;
   return db.transaction(async (tx) => {
     const people = await lockPeople(tx, workspaceId, [actor.userId]);
-    const may = await actorMayManage(
-      tx,
-      actor,
-      people,
-      agentId,
-      input.managerRoles,
-    );
+    const may = await actorMayManage(tx, actor, people, agentId);
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
-    const manager = (input.managerRoles as readonly string[]).includes(
-      people[0]?.role ?? "",
-    );
+    const manager = roleHolds(people[0]?.role, "agent.admin.manage");
     const [before] = await tx
       .select({ teamId: agents.managingTeamId })
       .from(agents)
@@ -363,7 +356,6 @@ async function actorMayManage(
   actor: TeamActor,
   people: Awaited<ReturnType<typeof lockPeople>>,
   agentId: string,
-  managerRoles: readonly string[],
 ): Promise<"yes" | "no" | "no_agent"> {
   const me = people.find((p) => p.userId === actor.userId);
   if (!me?.live) return "no";
@@ -378,8 +370,9 @@ async function actorMayManage(
       ),
     )
     .for("no key update");
-  if (!agent) return managerRoles.includes(me.role) ? "no_agent" : "no";
-  if (managerRoles.includes(me.role)) return "yes";
+  const holds = roleHolds(me.role, "agent.admin.manage");
+  if (!agent) return holds ? "no_agent" : "no";
+  if (holds) return "yes";
   return (await lockedAdministers(tx, actor.workspaceId, agentId, actor.userId))
     ? "yes"
     : "no";
@@ -443,13 +436,7 @@ async function change(
       workspaceId,
       subject.kind === "user" ? [actor.userId, subjectId] : [actor.userId],
     );
-    const may = await actorMayManage(
-      tx,
-      actor,
-      people,
-      agentId,
-      input.managerRoles,
-    );
+    const may = await actorMayManage(tx, actor, people, agentId);
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
     // An agent of the holding team keeps an admin row; any other agent's
@@ -509,10 +496,10 @@ async function change(
       // An admin team makes all its members admins, so only a team manager
       // lends one. The role is the one lockPeople holds now, not the one the
       // service saw. Rows already there stay.
-      const manager = (input.managerRoles as readonly string[]).includes(
-        people.find((p) => p.userId === actor.userId)?.role ?? "",
-      );
-      if (!manager) return { outcome: "team_not_allowed" };
+      const me = people.find((p) => p.userId === actor.userId);
+      if (!roleHolds(me?.role, "team.manage")) {
+        return { outcome: "team_not_allowed" };
+      }
       const inserted = await tx
         .insert(agentAdminTeams)
         .values({
@@ -633,10 +620,7 @@ async function assignOwnerlessOnce(
           : [actor.userId, ...members],
       );
       const me = people.find((p) => p.userId === actor.userId);
-      if (
-        !me?.live ||
-        !(input.managerRoles as readonly string[]).includes(me.role)
-      ) {
+      if (!me?.live || !roleHolds(me.role, "agent.ownerless.manage")) {
         return { outcome: "actor_inactive" };
       }
       const [agent] = await tx

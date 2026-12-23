@@ -28,8 +28,6 @@ import {
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 
-const MANAGERS = ["admin"] as const;
-
 describe("ownerless agents: one judgement for the list, the mark and the assignment", () => {
   let client: PGlite;
   let db: Database;
@@ -109,7 +107,6 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       receiptId,
       agentId,
       subject,
-      managerRoles: MANAGERS,
     });
 
   const receiptRows = async (id: string) =>
@@ -262,7 +259,6 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         receiptId,
         agentId,
         subject,
-        managerRoles: MANAGERS,
       },
       async () => {
         reads++;
