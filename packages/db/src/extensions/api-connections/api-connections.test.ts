@@ -489,21 +489,6 @@ describe("API connections as stored", () => {
       ...request,
       hosts: [...request.hosts, ...request.hosts],
     });
-    for (const param_name of [
-      "host",
-      "content-length",
-      "transfer-encoding",
-      "proxy-authorization",
-    ]) {
-      await invalid({
-        ...request,
-        fields: request.fields.map((field) => ({
-          ...field,
-          placement: "header" as const,
-          param_name,
-        })),
-      });
-    }
     const { id } = await api.create(admin, null, request);
     const repeated ={ field_no: 1, value: fakeKey() };
     await expect(

@@ -447,6 +447,61 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     });
   });
 
+  test("a request is judged by who asked for its attempt's turns", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    const { standIn } = await connected(sessionId, secretKey);
+    const serve = listener(recordingLogger().logger, secretKey);
+    const own = crypto.randomUUID();
+    await db
+      .update(workerCredentials)
+      .set({ tokenHash: hashToken(own) })
+      .where(eq(workerCredentials.purpose, "egress_report"));
+    const question = {
+      ["token"]: own,
+      host: "keys.example.com",
+      port: 443,
+      client: "10.0.3.2",
+    };
+    await serve(
+      post("/forward", {
+        ...question,
+        features: ["entry-rules", "api-connections"],
+      }),
+    );
+    const ask = async () =>
+      (
+        await serve(
+          post("/connection-request", {
+            ...question,
+            methods: ["GET"],
+            path: "/",
+            raw_path: "/",
+            recorded_path: "/",
+            headers: { authorization: `Bearer ${standIn}` },
+          }),
+        )
+      ).json();
+    await db
+      .update(turns)
+      .set({
+        status: "completed",
+        requesterKind: "user",
+        requesterAuth: {
+          method: "slack_link",
+          installation_id: crypto.randomUUID(),
+          linked_account_id: crypto.randomUUID(),
+          linked_account_revision: 1,
+          slack_user_kind: "guest",
+        },
+      })
+      .where(eq(turns.sessionId, sessionId));
+    expect(await ask()).toEqual({ decision: "deny", reason: "place" });
+  });
+
   test("a row that cannot be written answers 503 and no key", async () => {
     const secretKey = SecretKey.fromHex(
       randomBytes(32).toString("hex"),

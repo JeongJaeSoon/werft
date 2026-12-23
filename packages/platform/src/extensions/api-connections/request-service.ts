@@ -1,6 +1,10 @@
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { SecretKey } from "../../secrets/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
+import {
+  type AttemptRequesters,
+  attemptRequesterRefusal,
+} from "../../workers/index.ts";
 import type { EgressClientAddress } from "../../workers/ports/egress-forward.ts";
 import type { WorkspaceMcpSessionState } from "../../workers/ports/workspace-mcp-egress.ts";
 import { apiConnectionStandIn } from "./stand-in.ts";
@@ -40,6 +44,8 @@ export type ApiConnectionCaller = {
   requesterKind: string | null;
   requesterId: string | null;
   requesterSlackKind: WorkspaceMcpSessionState["requesterSlackKind"];
+  /** Who asked for every turn the attempt has run. */
+  attemptRequesters: AttemptRequesters;
   place: WorkspaceMcpSessionState["place"];
   /** A look-around run: no connection's key is used in it. */
   readOnly: boolean;
@@ -112,12 +118,13 @@ export type ApiConnectionAnswer =
  * takes part, or where that is not known.
  */
 const takesKey = (
-  of: Pick<ApiConnectionCaller, "place" | "requesterSlackKind">,
+  of: Pick<
+    ApiConnectionCaller,
+    "place" | "requesterSlackKind" | "attemptRequesters"
+  >,
 ) =>
   of.place === "internal" &&
-  of.requesterSlackKind !== "guest" &&
-  of.requesterSlackKind !== "external" &&
-  of.requesterSlackKind !== "unknown";
+  attemptRequesterRefusal(of, { connecting: false }) === null;
 
 const BEARER = /^bearer /i;
 

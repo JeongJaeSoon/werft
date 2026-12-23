@@ -16,10 +16,10 @@ import {
   sessions,
   turns,
 } from "../../schema.ts";
-import { placedFor } from "../../sessions/egress-bundle-match.ts";
 import {
+  attemptRequestersOf,
   createPostgresEgressForwardRead,
-  requesterSlackKindOf,
+  placedFor,
   type SessionPlaceParticipation,
 } from "../../sessions/index.ts";
 import { agentApiConnectionFields } from "./agent-fields.ts";
@@ -60,7 +60,6 @@ export function createPostgresApiConnectionRequestStore(
           sequence: turns.sequence,
           requesterKind: turns.requesterKind,
           requesterId: turns.requesterId,
-          auth: turns.requesterAuth,
         })
         .from(turns)
         .where(
@@ -71,6 +70,8 @@ export function createPostgresApiConnectionRequestStore(
           ),
         )
         .limit(1);
+      const { requesterSlackKind, attemptRequesters } =
+        await attemptRequestersOf(db, { sessionId, attemptId });
       return {
         workspaceId,
         agentId,
@@ -79,7 +80,8 @@ export function createPostgresApiConnectionRequestStore(
         turnId: turn?.id ?? null,
         requesterKind: turn?.requesterKind ?? null,
         requesterId: turn?.requesterId ?? null,
-        requesterSlackKind: turn ? requesterSlackKindOf(turn.auth) : null,
+        requesterSlackKind,
+        attemptRequesters,
         place: await deps.participation.place(db, {
           sessionId,
           agentId,

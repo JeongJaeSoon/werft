@@ -338,7 +338,6 @@ export {
   readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
-export {
-  requesterSlackKindOf,
-  type SessionPlaceParticipation,
-} from "./workspace-mcp-egress.ts";
+export { attemptRequestersOf } from "./attempt-requesters.ts";
+export { placedFor } from "./egress-bundle-match.ts";
+export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

@@ -27,6 +27,7 @@ const caller: ApiConnectionCaller = {
   requesterKind: "user",
   requesterId: "person",
   requesterSlackKind: null,
+  attemptRequesters: "inside",
   place: "internal",
   readOnly: false,
 };
@@ -205,6 +206,8 @@ test.each([
   { requesterSlackKind: "guest" },
   { requesterSlackKind: "external" },
   { requesterSlackKind: "unknown" },
+  { attemptRequesters: "outside" },
+  { attemptRequesters: "none" },
 ] as const)("no key is read for %o", async (where) => {
   const bearer = field();
   const { ask, read } = setUp({
