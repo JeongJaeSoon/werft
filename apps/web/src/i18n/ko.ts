@@ -24,7 +24,6 @@ import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
-import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { budgetZeroKo } from "./budget-zero.ts";
 import { commonKo } from "./common.ts";
 import { conversationRuntimesKo } from "./conversation-runtimes.ts";
@@ -32,6 +31,7 @@ import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
+import { githubDeliveriesKo } from "./github-deliveries.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { homeKo } from "./home.ts";
 import { homeTimelineKo } from "./home-timeline.ts";
@@ -60,9 +60,9 @@ import { skillRepositoryKo } from "./skill-repository.ts";
 import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
-import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
+import { usingAgentsKo } from "./using-agents.ts";
 import { workspaceKo } from "./workspace.ts";
 import { workspaceGeneralKo } from "./workspace-general.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
@@ -515,9 +515,7 @@ export const ko = {
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
-  ...budgetTimeZoneKo,
   ...budgetZeroKo,
-  ...slackChannelKindCheckKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
@@ -537,6 +535,7 @@ export const ko = {
   ...agentSkillsKo,
   ...skillRepositoryWaitKo,
   ...githubKo,
+  ...githubDeliveriesKo,
   ...githubUserLinkKo,
   ...agentGitHubKo,
   ...agentInstructionsKo,
@@ -548,6 +547,7 @@ export const ko = {
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,
+  ...usingAgentsKo,
   ...achievementsKo,
   ...achievementRulesKo,
   ...preferencesKo,

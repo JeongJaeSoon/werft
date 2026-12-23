@@ -60,15 +60,15 @@ export function DiskQuotaNotice() {
     <Alert variant="amber" data-slot="no-disk-quota">
       <Text className="text-foreground">
         {status.data.profile === "test"
-          ? t("shell.noDiskQuota.test")
-          : t("shell.noDiskQuota")}{" "}
+          ? t("limits.noDiskQuota.test")
+          : t("limits.noDiskQuota")}{" "}
         <Link
           underline="always"
           href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-xfs/`}
           target="_blank"
           newTabLabel={t("shell.docsNewTab")}
         >
-          {t("shell.noDiskQuota.guide")}
+          {t("limits.noDiskQuota.guide")}
         </Link>
       </Text>
     </Alert>

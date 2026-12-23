@@ -92,11 +92,6 @@ import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
-import {
-  budgetTimeZoneEn,
-  budgetTimeZoneJa,
-  budgetTimeZoneKo,
-} from "./budget-time-zone.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
@@ -207,11 +202,6 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
-import {
-  slackChannelKindCheckEn,
-  slackChannelKindCheckJa,
-  slackChannelKindCheckKo,
-} from "./slack-channel-kind-check.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
@@ -805,8 +795,6 @@ describe("i18n", () => {
         dmKo,
         rosterKo,
         executionLimitsKo,
-        budgetTimeZoneKo,
-        slackChannelKindCheckKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
@@ -878,8 +866,6 @@ describe("i18n", () => {
         dmJa,
         rosterJa,
         executionLimitsJa,
-        budgetTimeZoneJa,
-        slackChannelKindCheckJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
@@ -951,8 +937,6 @@ describe("i18n", () => {
         dmEn,
         rosterEn,
         executionLimitsEn,
-        budgetTimeZoneEn,
-        slackChannelKindCheckEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,

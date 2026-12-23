@@ -132,12 +132,9 @@ export const INSTALLATION_CONFIG = {
     default: "warn",
   },
   /**
-   * How long one turn runs before it goes on in a new one: a turn past it
-   * stops before its next tool and a turn queued for it carries it on, in
-   * the same worker. Nothing fails; a turn whose input never reached the
-   * engine in that time is the one that does. A worker is started with it
-   * and keeps the value it was started with; a change reaches the next
-   * launch.
+   * Read by nothing: a turn runs 3600 seconds before it goes on in a new
+   * one. A save is taken and changes nothing, so a web or api of the release
+   * before still reads and saves it. The stored value stays.
    */
   max_turn_seconds: {
     removedEnv: "MAX_TURN_SECONDS",
@@ -146,7 +143,7 @@ export const INSTALLATION_CONFIG = {
   },
   /**
    * Retries of a failed provider request before the turn fails; 0 fails it
-   * at the first. Fixed per worker, as the turn time is.
+   * at the first. A worker keeps the value it was started with.
    */
   provider_max_retries: {
     removedEnv: "PROVIDER_MAX_RETRIES",

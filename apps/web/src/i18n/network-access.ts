@@ -180,7 +180,7 @@ export const networkAccessKo = {
   "networkAccess.error.credential_route_host":
     "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
-    "이 주소와 포트는 세션 규칙의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+    "이 주소와 포트는 세션 규칙의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.resolves_to_private":
     "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
   "networkAccess.redirectOverlap":
@@ -188,10 +188,11 @@ export const networkAccessKo = {
   "networkAccess.redirectOverlapping":
     "워크스페이스의 허용 주소에도 있는 주소가 저장되어 있습니다: {hosts}. 에이전트가 이 주소에 바로 닿습니다. 두 목록 중 한쪽에서 지우세요.",
   "networkAccess.savedRefusals":
-    "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: {hosts}. 예전 목록에서 옮겨졌거나 그렇게 되기 전에 추가한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.",
+    "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: {hosts}. 예전 목록에서 옮겨졌거나 그렇게 되기 전에 추가한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 파일을 받아 올 주소는 이 목록에서 빼도 됩니다.",
   "networkAccess.savedRefusal.credential_route_host":
     "자격 증명이 실려 가는 주소",
-  "networkAccess.savedRefusal.packages_redirect_host": "패키지 다운로드 주소",
+  "networkAccess.savedRefusal.packages_redirect_host":
+    "패키지 파일을 받아 올 주소",
   "networkAccess.savedRefusal.resolves_to_private":
     "사설 주소로 풀리는 이름, IP 주소로 다시 추가하세요",
   "networkAccess.error.address_not_allowed":
@@ -504,7 +505,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
-    "This address and port is on the package download hosts in Session rules. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
+    "This address and port is under “Extra addresses for package files” in Session rules. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
   "networkAccess.error.resolves_to_private":
     "This name resolves to a private address, so it cannot be allowed: the address a name points to can change later. Write a private destination as its IP address and confirm allowing a private address.",
   "networkAccess.redirectOverlap":
@@ -512,10 +513,11 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.redirectOverlapping":
     "Saved hosts that are also an allowed address of a workspace: {hosts}. Agents reach them directly. Remove each from one of the two lists.",
   "networkAccess.savedRefusals":
-    "Workspaces have saved allowed addresses that are no longer accepted as one: {hosts}. They were carried from an old list or added before they became such an address, and they stay. Remove them from that workspace's allowed addresses; a package download host may instead come off this list.",
+    "Workspaces have saved allowed addresses that are no longer accepted as one: {hosts}. They were carried from an old list or added before they became such an address, and they stay. Remove them from that workspace's allowed addresses. An extra address for package files may instead come off this list.",
   "networkAccess.savedRefusal.credential_route_host":
     "a credential is carried there",
-  "networkAccess.savedRefusal.packages_redirect_host": "package download host",
+  "networkAccess.savedRefusal.packages_redirect_host":
+    "extra address for package files",
   "networkAccess.savedRefusal.resolves_to_private":
     "a name that resolves to a private address; add it again as an IP address",
   "networkAccess.error.address_not_allowed":
@@ -832,7 +834,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":
-    "このアドレスとポートはセッションルールのパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
+    "このアドレスとポートはセッションルールの「パッケージファイルの追加の取得先」にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
   "networkAccess.error.resolves_to_private":
     "この名前はプライベートアドレスに解決されるため、許可できません。名前が指すアドレスは後で変わることがあるためです。プライベートな宛先は IP アドレスで入力し、プライベートアドレスの許可を確認してください。",
   "networkAccess.redirectOverlap":
@@ -840,10 +842,10 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.redirectOverlapping":
     "ワークスペースの許可アドレスにもあるアドレスが保存されています: {hosts}。エージェントはこのアドレスに直接届きます。どちらかの一覧から消してください。",
   "networkAccess.savedRefusals":
-    "今は許可アドレスとして受け付けないアドレスが、ワークスペースの許可アドレスに保存されています: {hosts}。以前の一覧から移されたか、そうなる前に追加されたため残っています。そのワークスペースの許可アドレスから消してください。パッケージのダウンロード先はこの一覧から外してもかまいません。",
+    "今は許可アドレスとして受け付けないアドレスが、ワークスペースの許可アドレスに保存されています: {hosts}。以前の一覧から移されたか、そうなる前に追加されたため残っています。そのワークスペースの許可アドレスから消してください。パッケージファイルの取得先はこの一覧から外してもかまいません。",
   "networkAccess.savedRefusal.credential_route_host": "認証情報が送られる宛先",
   "networkAccess.savedRefusal.packages_redirect_host":
-    "パッケージのダウンロード先",
+    "パッケージファイルの取得先",
   "networkAccess.savedRefusal.resolves_to_private":
     "プライベートアドレスに解決される名前。IP アドレスで追加し直してください",
   "networkAccess.error.address_not_allowed":

@@ -14,6 +14,12 @@ import { Action } from "../components/setting-action.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 
+const DOES = {
+  invited: "loginProviders.join.does.invited",
+  open: "loginProviders.join.does.open",
+  mixed: "loginProviders.join.does.mixed",
+} as const;
+
 const open = (provider: LoginProviderView) => provider.jit_role !== null;
 /** Whether letting people in without an invitation would open this service. */
 const canOpen = (provider: LoginProviderView) =>
@@ -80,7 +86,7 @@ export function LoginJoinSettings({
         <>
           <SettingRow
             title={title}
-            description={t(`loginProviders.join.does.${join ?? "mixed"}`)}
+            description={t(DOES[join ?? "mixed"])}
             meta={error === null ? null : <FieldError>{error}</FieldError>}
             actions={
               join === null ? (

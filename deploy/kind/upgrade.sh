@@ -194,7 +194,7 @@ kind_release_key "http://127.0.0.1:${API_PORT}" "$auth" || fail "the checks' age
 #     worker the upgrade is to carry. Fixed when a worker starts, so saved
 #     before any scene launches one.
 # No scene waits for a park or an idle end; each frees a worker by pausing.
-# The rest (lease 30 s, pending_request_ttl_sec 1800, max_turn_seconds 3600,
+# The rest (lease 30 s, pending_request_ttl_sec 1800, the hour a turn runs,
 # turn_stall_after_sec 1800) are longer than any scene or not stretched by
 # a hook.
 sed -n 's/^Cookie: //p' "${auth}.approve" |

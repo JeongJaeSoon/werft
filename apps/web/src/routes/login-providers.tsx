@@ -954,7 +954,11 @@ function ProviderSettings({
               title={t("loginProviders.jit")}
               meta={
                 <span>
-                  {t(`loginProviders.jit.${provider.jit_role ?? "off"}`)}
+                  {t(
+                    provider.jit_role === null
+                      ? "loginProviders.jit.off"
+                      : "loginProviders.jit.member",
+                  )}
                   {" · "}
                   {t("loginProviders.join.elsewhere")}{" "}
                   <TextLink asChild>

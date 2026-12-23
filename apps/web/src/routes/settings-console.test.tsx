@@ -1111,7 +1111,7 @@ describe("모델 연결", () => {
       ]);
     });
 
-    test("a row says the provider, address, key, number of models, cost and state", async () => {
+    test("model connections are a table with provider and model count", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
       const table = await screen.findByRole("table", { name: "연결" });
       expect(

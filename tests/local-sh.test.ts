@@ -605,15 +605,12 @@ echo '{"status":"ready"}'
     );
   });
 
-  test("a real-model stack saves the session cost and turn time as the demo owner after the keys, the cookie on stdin alone", async () => {
+  test("a real-model stack saves the session cost as the demo owner after the keys, the cookie on stdin alone", async () => {
     await writeFile(config, rendered("local"));
     await imported("real-model");
     for (const [env, settings] of [
-      [{}, '{"session_cost_limit_usd":3,"max_turn_seconds":600}'],
-      [
-        { SESSION_COST_LIMIT_USD: "5", MAX_TURN_SECONDS: "900" },
-        '{"session_cost_limit_usd":5,"max_turn_seconds":900}',
-      ],
+      [{}, '{"session_cost_limit_usd":3}'],
+      [{ SESSION_COST_LIMIT_USD: "5" }, '{"session_cost_limit_usd":5}'],
     ] as const) {
       await rm(join(dir, "docker-calls"), { force: true });
       const result = await run(["up"], {
@@ -648,7 +645,7 @@ echo '{"status":"ready"}'
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain(
-      "saving the real model's session cost and turn time failed, so the stack was stopped rather than run on the defaults",
+      "saving the real model's session cost failed, so the stack was stopped rather than run on the default",
     );
     const docker = await calls("docker-calls");
     expect(docker.at(-1)).toBe(
@@ -662,7 +659,7 @@ echo '{"status":"ready"}'
       STUB_API: "127.0.0.1:43123",
     });
     expect(fake.exitCode).toBe(0);
-    expect(fake.stderr).not.toContain("turn time");
+    expect(fake.stderr).not.toContain("session cost");
     await imported("real-model");
     const bare = await run(["up"], {
       ...key,
@@ -671,7 +668,7 @@ echo '{"status":"ready"}'
     });
     expect(bare.exitCode).toBe(0);
     expect(bare.stderr).toContain(
-      "save the session cost (3 USD) and the turn time (600 s) on the console",
+      "save the session cost (3 USD) on the console",
     );
     expect(
       (await calls("docker-calls")).some((call) =>

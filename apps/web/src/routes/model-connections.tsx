@@ -465,7 +465,7 @@ function ConnectionSheet({
               label: t("settings.connections.address"),
               value: <Code className="wrap-anywhere">{item.endpoint}</Code>,
             },
-            { label: t("settings.connections.keyColumn"), value: credential },
+            { label: t("settings.column.credential"), value: credential },
             { label: t("settings.connections.cost"), value: t(costText(item)) },
           ]}
         />
