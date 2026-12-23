@@ -8,11 +8,15 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresMemberStore,
+  createPostgresRoutineStore,
+  createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { routineInput } from "../testing/routines.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createDatabaseAgentAuthority } from "./agent-authority.ts";
 import {
@@ -46,6 +50,7 @@ const sessionOf = new Map<string, string>();
 let client: PGlite;
 let db: Database;
 let agentId: string;
+let routineId: string;
 
 const EVERY_SCOPE: SessionShareScope[] = [
   "workspace",
@@ -150,6 +155,9 @@ beforeAll(async () => {
     kind: "dm",
     personUserId: people.starter,
   });
+  const world = { workspaceId: ws, agentId, installationId, sessionId: "" };
+  routineId = (await createPostgresRoutineStore(db).create(routineInput(world)))
+    .id;
   for (const [origin, scopes] of MADE) {
     for (const scope of scopes) {
       const id = randomUUID();
@@ -166,6 +174,22 @@ beforeAll(async () => {
         agentReleaseId: releaseId,
         // A live session needs a spec pin; no decision reads the status.
         status: "stopped",
+        title: "titled",
+        titleSource: "user",
+      });
+      await seedSessionCleanup(db, {
+        sessionId: id,
+        workspaceId: ws,
+        state: "notified",
+      });
+      const endedAt = new Date(Date.UTC(2026, 0, sessionOf.size));
+      await db.insert(schema.routineRuns).values({
+        id: randomUUID(),
+        routineId,
+        scheduledAt: endedAt,
+        endedAt,
+        state: "ended",
+        sessionId: id,
       });
       if (scope === "workspace") continue;
       await db.insert(schema.sessionShares).values({
@@ -244,6 +268,27 @@ async function listed(viewer: SessionViewer): Promise<string[]> {
     }
   }
   expect(ids.filter((id) => !candidates.has(id))).toEqual([]);
+  // Lists that keep an unseen session's row name only the seen ones.
+  const all = sessionOf.size;
+  const cleanups = await createPostgresSessionCleanupAdmin(db).list({
+    workspaceId: ws,
+    viewer,
+    list: "notified",
+    cursor: undefined,
+    limit: all,
+  });
+  expect(cleanups.items).toHaveLength(all);
+  expect(
+    named(
+      cleanups.items.flatMap((item) => (item.title ? [item.sessionId] : [])),
+    ),
+  ).toEqual(named(ids));
+  const { runs } = await createPostgresRoutineStore(db).runPage(routineId, {
+    viewer,
+    size: all,
+  });
+  expect(runs).toHaveLength(all);
+  expect(named(runs.flatMap((run) => run.sessionId ?? []))).toEqual(named(ids));
   return named(ids);
 }
 

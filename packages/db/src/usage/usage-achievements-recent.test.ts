@@ -27,8 +27,6 @@ import {
 } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
-// The recent achievements list a session the viewer may not read as a row of
-// its own, with nothing that can name the session.
 describe("recent achievements of a session the viewer may not read", () => {
   let client: PGlite;
   let db: Database;
@@ -144,14 +142,14 @@ describe("recent achievements of a session the viewer may not read", () => {
     return id;
   }
 
-  const read = (recentLimit = 20) =>
+  const read = (recentLimit = 20, userId = viewer) =>
     createPostgresUsageReader(db).usageAchievements(
       { kind: "installation" },
       {
         period,
         recentLimit,
         ownerId: workspace,
-        viewer: { userId: viewer, apiKeyId: null },
+        viewer: { userId, apiKeyId: null },
       },
     );
   const row = (
@@ -285,43 +283,38 @@ describe("recent achievements of a session the viewer may not read", () => {
     await client.close();
   });
 
-  test("a hidden row has no session id, session title or title, and nothing names the session", async () => {
-    const { recent } = await read();
-    const rows = recent.filter((entry) => entry.hidden);
-    expect(rows.map((entry) => entry.id)).toEqual([
-      ids.review,
-      ids.file,
-      ids.issue,
-      ids.hiddenPr,
+  test("the session has no row and takes no place within the limit, and counts in the totals", async () => {
+    const read20 = await read();
+    expect(read20.recent.map((entry) => entry.id)).toEqual([
+      ids.merged,
+      ids.confirmed,
+      ids.waiting,
     ]);
-    for (const entry of rows) {
-      expect(Object.keys(entry)).not.toContain("sessionId");
-      expect(Object.keys(entry)).not.toContain("sessionTitle");
-      expect(Object.keys(entry)).not.toContain("title");
-    }
-    const text = JSON.stringify(rows);
-    expect(text).not.toContain(hidden);
-    expect(text).not.toContain("Secret");
-    expect(text).not.toContain("secret");
+    expect((await read(2)).recent.map((entry) => entry.id)).toEqual([
+      ids.merged,
+      ids.confirmed,
+    ]);
+    // Two of the visible session's in force, and four of the other's.
+    expect([
+      read20.sessionCount,
+      read20.costUsd,
+      read20.achievementCount,
+      read20.needsReviewCount,
+    ]).toEqual([2, "3.750000", 6, 1]);
   });
 
-  test("a hidden row's review link is shown as its pull request's address", async () => {
-    expect(row((await read()).recent, ids.review).link).toBe(
-      "https://github.com/acme/app/pull/7",
-    );
-  });
-
-  test("a hidden row's link to a session's file is left out", async () => {
-    expect(row((await read()).recent, ids.file).link).toBeNull();
-  });
-
-  test("a hidden row's link to an issue is left out", async () => {
-    expect(row((await read()).recent, ids.issue).link).toBeNull();
+  test("its own person reads its rows as stored", async () => {
+    expect(row((await read(20, other)).recent, ids.review)).toMatchObject({
+      sessionId: hidden,
+      title: "Secret plan for acme",
+      link: "https://github.com/acme/app/pull/7#pullrequestreview-99",
+      sessionCostUsd: "2.500000",
+      sessionAchievementCount: 4,
+    });
   });
 
   test("a row the viewer may read keeps its session, titles and link as stored", async () => {
     expect(row((await read()).recent, ids.merged)).toMatchObject({
-      hidden: false,
       sessionId: shown,
       sessionTitle: `session of ${viewer}`,
       title: "acme/app#1",
@@ -330,50 +323,23 @@ describe("recent achievements of a session the viewer may not read", () => {
   });
 
   test("every row carries its type, agent, session cost and the session's achievements in force", async () => {
-    const { recent } = await read();
-    const meta = (id: string) => {
-      const entry = row(recent, id);
-      return [
-        entry.typeKey,
-        entry.typeName,
-        entry.agentId,
-        entry.agentName,
-        entry.sessionCostUsd,
-        entry.sessionAchievementCount,
-      ];
-    };
-    expect(meta(ids.review)).toEqual([
-      "pull_request",
-      "GitHub PR",
-      agentId,
-      "Bot",
-      "2.500000",
-      4,
-    ]);
     // Its needs_review row is not in force.
-    expect(meta(ids.merged)).toEqual([
-      "pull_request",
-      "GitHub PR",
+    expect(row((await read()).recent, ids.merged)).toMatchObject({
+      typeKey: "pull_request",
+      typeName: "GitHub PR",
       agentId,
-      "Bot",
-      "1.250000",
-      2,
-    ]);
+      agentName: "Bot",
+      sessionCostUsd: "1.250000",
+      sessionAchievementCount: 2,
+    });
   });
 
-  test("a pull request row carries its merge's file changes, and a hidden one keeps them", async () => {
-    const { recent } = await read();
-    expect(row(recent, ids.merged).fileChanges).toEqual({
+  test("a pull request row carries its merge's file changes", async () => {
+    expect(row((await read()).recent, ids.merged).fileChanges).toEqual({
       added: 4,
       modified: 2,
       removed: 1,
     });
-    expect(row(recent, ids.hiddenPr)).toMatchObject({
-      hidden: true,
-      link: "https://github.com/acme/app/pull/8",
-      fileChanges: { added: 1, modified: 0, removed: 3 },
-    });
-    expect(JSON.stringify(row(recent, ids.hiddenPr))).not.toContain("Secret");
   });
 
   test("a merge of no files is three zeros, apart from a pull request with none recorded", async () => {
@@ -387,7 +353,7 @@ describe("recent achievements of a session the viewer may not read", () => {
   });
 
   test("a row that is not a recorded pull request outcome has no file changes", async () => {
-    const { recent } = await read();
+    const { recent } = await read(20, other);
     expect(
       [ids.review, ids.file, ids.issue].map(
         (id) => row(recent, id).fileChanges,
@@ -395,7 +361,7 @@ describe("recent achievements of a session the viewer may not read", () => {
     ).toEqual([null, null, null]);
   });
 
-  test("a row of a session the cleanup of unused sessions hid is hidden, its figures as they were, until it is restored", async () => {
+  test("a session the cleanup of unused sessions hid has no row, the totals as they were, until it is restored", async () => {
     const before = await read();
     try {
       await seedSessionCleanup(db, {
@@ -404,18 +370,7 @@ describe("recent achievements of a session the viewer may not read", () => {
         state: "deleted",
       });
       const during = await read();
-      const entry = row(during.recent, ids.merged);
-      expect(entry).toMatchObject({
-        hidden: true,
-        link: "https://github.com/acme/app/pull/1",
-        sessionCostUsd: "1.250000",
-        sessionAchievementCount: 2,
-        fileChanges: { added: 4, modified: 2, removed: 1 },
-      });
-      expect(Object.keys(entry)).not.toContain("sessionId");
-      expect(Object.keys(entry)).not.toContain("sessionTitle");
-      expect(Object.keys(entry)).not.toContain("title");
-      expect(JSON.stringify(entry)).not.toContain(shown);
+      expect(during.recent).toEqual([]);
       expect([
         during.sessionCount,
         during.costUsd,
@@ -432,20 +387,9 @@ describe("recent achievements of a session the viewer may not read", () => {
         workspaceId: workspace,
         state: "restored",
       });
-      expect(row((await read()).recent, ids.merged)).toMatchObject({
-        hidden: false,
-        sessionId: shown,
-      });
+      expect((await read()).recent).toEqual(before.recent);
     } finally {
       await clearSessionCleanup(db, shown);
     }
-  });
-
-  test("hidden rows take their place within the limit", async () => {
-    const { recent } = await read(2);
-    expect(recent.map((entry) => [entry.id, entry.hidden])).toEqual([
-      [ids.review, true],
-      [ids.file, true],
-    ]);
   });
 });

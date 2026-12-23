@@ -2058,7 +2058,7 @@ export interface paths {
         };
         /**
          * The sessions the unused-session cleanup told, hid or put off
-         * @description Admins. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/admin/session-cleanups/{session_id}/restore` can still bring a session back. `title` is null for a session behind a private channel or a DM. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.
+         * @description Admins. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/admin/session-cleanups/{session_id}/restore` can still bring a session back. `title` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7473,7 +7473,7 @@ export interface paths {
          *
          *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.
          *
-         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them, hidden rows included since they name nothing; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.
+         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read has no row, and the 20 are filled without it; the counts and costs include that session whoever asks. `hidden` is always false. A pull request row's `file_changes` counts the files its merge `added`, `modified` and `removed`, as `GET /v1/sessions/{id}/outcomes` gives them; it is null for any other row and for a pull request not merged or not recorded, and absent from a server older than the field. The period cuts on when each session was created. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -14992,7 +14992,7 @@ export interface components {
                 achievement_count: number;
                 cost_per_achievement_usd: string | null;
             }[];
-            recent: ({
+            recent: {
                 /** Format: uuid */
                 id: string;
                 /** Format: date-time */
@@ -15019,39 +15019,12 @@ export interface components {
                 } | null;
                 /** @constant */
                 hidden: false;
-                session_id: string | null;
+                /** Format: uuid */
+                session_id: string;
                 session_title: string | null;
-                title: string | null;
-                link: string | null;
-            } | {
-                /** Format: uuid */
-                id: string;
-                /** Format: date-time */
-                created_at: string;
-                /** Format: uuid */
-                rule_id: string;
-                rule_title: string;
-                /** @enum {string} */
-                evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
-                /** @enum {string} */
-                judge: "always" | "luna";
-                /** @enum {string} */
-                review_state: "auto" | "needs_review" | "confirmed" | "rejected";
-                type_key: string;
-                type_name: string;
-                agent_id: string | null;
-                agent_name: string | null;
-                session_cost_usd: string;
-                session_achievement_count: number;
-                file_changes?: {
-                    added: number;
-                    modified: number;
-                    removed: number;
-                } | null;
-                /** @constant */
-                hidden: true;
-                link?: string;
-            })[];
+                title: string;
+                link: string;
+            }[];
         };
         UsageSeriesResponse: {
             period: {

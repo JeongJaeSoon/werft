@@ -268,16 +268,16 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
   recent: UsageRecentAchievementRecord[];
 };
 
-/**
- * A recent achievement. A session the viewer may not read gives a `hidden`
- * row without what can name the session, its link kept only as a pull
- * request's address (null otherwise).
- */
+/** A recent achievement of a session the viewer may read. */
 export type UsageRecentAchievementRecord = {
   id: string;
   createdAt: Date;
+  sessionId: string;
+  sessionTitle: string | null;
   ruleId: string;
   ruleTitle: string;
+  title: string;
+  link: string;
   evidenceKind:
     | "github_pull_request"
     | "github_review"
@@ -294,20 +294,10 @@ export type UsageRecentAchievementRecord = {
   sessionAchievementCount: number;
   /**
    * A pull request row's merge, by what it did to the files, as its outcome
-   * recorded it; null for any other row or one not recorded. Counts only, so
-   * a hidden row keeps them.
+   * recorded it; null for any other row or one not recorded.
    */
   fileChanges: { added: number; modified: number; removed: number } | null;
-} & (
-  | {
-      hidden: false;
-      sessionId: string;
-      sessionTitle: string | null;
-      title: string;
-      link: string;
-    }
-  | { hidden: true; link: string | null }
-);
+};
 
 /**
  * Conversation calls created in the period: settled cost alone, by call

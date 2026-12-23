@@ -25,6 +25,10 @@ export const sessionListKo = {
   "sessionList.agentNone": "에이전트 없음",
   "sessionList.agentHidden": "볼 수 없는 에이전트",
   "sessionList.agentArchived": "보관됨",
+  "sessionList.hidden":
+    "볼 수 없는 세션 {count}개: 남의 비공개 세션과 내가 들어가 있지 않은 비공개 채널의 세션",
+  "sessionList.hidden.one":
+    "볼 수 없는 세션 1개: 남의 비공개 세션이거나 내가 들어가 있지 않은 비공개 채널의 세션",
   "sessionList.adminTitle": "세션 관리",
   "sessionList.admin.requester": "요청자",
   "sessionList.admin.source": "시작한 곳",
@@ -130,6 +134,10 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.agentNone": "No agent",
   "sessionList.agentHidden": "Agent you can't view",
   "sessionList.agentArchived": "Archived",
+  "sessionList.hidden":
+    "{count} sessions you can't see: others' private sessions and sessions in private channels you are not in",
+  "sessionList.hidden.one":
+    "1 session you can't see: another person's private session or one in a private channel you are not in",
   "sessionList.adminTitle": "Sessions",
   "sessionList.admin.requester": "Requested by",
   "sessionList.admin.source": "Started from",
@@ -238,6 +246,10 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.agentNone": "エージェントなし",
   "sessionList.agentHidden": "表示できないエージェント",
   "sessionList.agentArchived": "アーカイブ済み",
+  "sessionList.hidden":
+    "見られないセッション {count}件: 他の人の非公開セッションと、参加していない非公開チャンネルのセッション",
+  "sessionList.hidden.one":
+    "見られないセッション 1件: 他の人の非公開セッションか、参加していない非公開チャンネルのセッション",
   "sessionList.adminTitle": "セッション管理",
   "sessionList.admin.requester": "依頼者",
   "sessionList.admin.source": "開始元",

@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -968,7 +969,9 @@ describe("routine store", () => {
     await store.finishRun(ended.id, "ended");
     await setTokens(7_000);
     const page = async (routineId: string) =>
-      (await store.runPage(routineId, { size: 10 })).runs.map((r) => [
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map((r) => [
         r.state,
         r.sessionTokensAtStart,
         r.sessionTokensAtEnd,
@@ -988,8 +991,8 @@ describe("routine store", () => {
       Promise.all(
         [open, ended].map(
           async ({ routineId }) =>
-            (await store.runPage(routineId, { size: 10 })).runs[0]
-              ?.pausedForTokens,
+            (await store.runPage(routineId, { viewer: RUN_READER, size: 10 }))
+              .runs[0]?.pausedForTokens,
         ),
       );
     const pauseAs = (admission: string, reason: string | null) =>
@@ -1044,8 +1047,8 @@ describe("routine store", () => {
       Promise.all(
         [open, ended].map(
           async ({ routineId }) =>
-            (await store.runPage(routineId, { size: 10 })).runs[0]
-              ?.pausedForInput,
+            (await store.runPage(routineId, { viewer: RUN_READER, size: 10 }))
+              .runs[0]?.pausedForInput,
         ),
       );
     expect(await paused()).toEqual([false, false]);
@@ -1065,8 +1068,8 @@ describe("routine store", () => {
     await askedAs("user", crypto.randomUUID());
     await pauseSession("paused", "awaiting_input");
     const paused = async () =>
-      (await store.runPage(open.routineId, { size: 10 })).runs[0]
-        ?.pausedForInput;
+      (await store.runPage(open.routineId, { viewer: RUN_READER, size: 10 }))
+        .runs[0]?.pausedForInput;
     expect(await paused()).toBe(false);
     // The same wait, once it is the routine's turn that asked.
     await client.query(
@@ -1128,8 +1131,9 @@ describe("routine store", () => {
           JSON.stringify({ method: "push_decision", root: asker(root) }),
         ],
       );
-      return (await store.runPage(open.routineId, { size: 10 })).runs[0]
-        ?.pausedForInput;
+      return (
+        await store.runPage(open.routineId, { viewer: RUN_READER, size: 10 })
+      ).runs[0]?.pausedForInput;
     };
     expect(await waiting("routine", "user")).toBe(false);
     expect(await waiting("user", "routine")).toBe(true);
@@ -1163,7 +1167,10 @@ describe("routine store", () => {
     const behindInput = await skipAt(3, "previous_run_open");
     const downWhilePaused = await skipAt(4, "server_down");
     await pauseSession("paused", null);
-    const page = await store.runPage(routine.id, { size: 10 });
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
     const waiting = (id: string) =>
       page.runs.find((run) => run.id === id)?.pausedForInput;
     expect({
@@ -1199,7 +1206,10 @@ describe("routine store", () => {
     );
     const claim = await store.claim(skipDue("thread_work_stopped", 1));
     if (claim?.run == null) throw new Error("no run");
-    const page = await store.runPage(routine.id, { size: 10 });
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
     expect(page.runs.find((run) => run.id === claim.run?.id)).toMatchObject({
       state: "skipped",
       reason: "thread_work_stopped",
@@ -1228,7 +1238,10 @@ describe("routine store", () => {
       });
       if (claim?.run == null) throw new Error("no run");
       expect(await runCount(routine.id)).toBe(1);
-      const page = await store.runPage(routine.id, { size: 10 });
+      const page = await store.runPage(routine.id, {
+        viewer: RUN_READER,
+        size: 10,
+      });
       return page.runs[0]?.pausedForInput;
     };
     expect(await waiting("routine")).toBe(true);
@@ -1274,7 +1287,10 @@ describe("routine store", () => {
       routineId: routine.id,
     });
     if (claim?.run == null) throw new Error("no run");
-    const page = await store.runPage(routine.id, { size: 10 });
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
     expect(page.runs[0]?.pausedForInput).toBe(true);
   });
 
@@ -1289,10 +1305,11 @@ describe("routine store", () => {
       );
     }
     const all = (await store.runs(routine.id)).map((r) => r.id);
-    const first = await store.runPage(routine.id, { size: 2 });
+    const page = { viewer: RUN_READER, size: 2 };
+    const first = await store.runPage(routine.id, page);
     if (first.nextCursor === null) throw new Error("no next page");
     const second = await store.runPage(routine.id, {
-      size: 2,
+      ...page,
       cursor: first.nextCursor,
     });
     expect([
@@ -1301,7 +1318,7 @@ describe("routine store", () => {
     ]).toEqual(all);
     expect(second.nextCursor).toBeNull();
     await expect(
-      store.runPage(routine.id, { size: 2, cursor: "x" }),
+      store.runPage(routine.id, { ...page, cursor: "x" }),
     ).rejects.toBeInstanceOf(InvalidCursorError);
   });
 

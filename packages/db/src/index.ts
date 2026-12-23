@@ -575,10 +575,7 @@ export const createPostgresSessionCleanup = (db: Database) =>
 
 /** The admin's list and restore of the sessions the cleanup told or hid. */
 export const createPostgresSessionCleanupAdmin = (db: Database) =>
-  createSessionCleanupAdminWith(db, {
-    servedTitle: sessionSources.servedTitle,
-    conversationIsDm,
-  });
+  createSessionCleanupAdminWith(db, sessionSources);
 
 /** The purge of deleted sessions, with what Slack holds of them. */
 export const createPostgresSessionPurge = (db: Database) =>

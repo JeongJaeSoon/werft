@@ -148,6 +148,8 @@ export function AchievementsScreen() {
     retry: false,
   });
   const data = figures.data;
+  // An older server also lists rows for the sessions the reader cannot see.
+  const recent = data?.recent.filter((row) => !row.hidden) ?? [];
   const value = (text: (data: UsageAchievementsResponse) => ReactNode) =>
     data ? (
       text(data)
@@ -447,7 +449,7 @@ export function AchievementsScreen() {
                     </span>
                   }
                 >
-                  {data.recent.length === 0 ? (
+                  {recent.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
                     <TableContainer label={t("achievements.recent")}>
@@ -478,7 +480,7 @@ export function AchievementsScreen() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {data.recent.map((row) => (
+                          {recent.map((row) => (
                             <RecentRow key={row.id} row={row} />
                           ))}
                         </TableBody>
@@ -533,22 +535,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
       </TableCell>
       <TableCell variant="nowrap">{status}</TableCell>
       <TableCell className="text-subtle-foreground">
-        {row.hidden ? (
-          row.link === undefined ? (
-            OPERATIONS_MESSAGES[locale].toolCalls.hidden
-          ) : (
-            <Link
-              href={row.link}
-              target="_blank"
-              rel="noreferrer"
-              variant="table"
-            >
-              {pullRequestName(row.link)}
-            </Link>
-          )
-        ) : row.title === null || row.link === null ? (
-          OPERATIONS_MESSAGES[locale].toolCalls.hidden
-        ) : github ? (
+        {github ? (
           <Link
             href={row.link}
             target="_blank"
@@ -567,9 +554,6 @@ function RecentRow({ row }: { readonly row: Recent }) {
 }
 
 function SessionName({ row }: { readonly row: Recent }) {
-  const { locale } = useI18n();
-  if (row.hidden || row.session_id === null)
-    return OPERATIONS_MESSAGES[locale].toolCalls.hidden;
   return (
     <Link asChild variant="table">
       <RouterLink
@@ -604,10 +588,4 @@ function FileChanges({
       )}
     </Text>
   );
-}
-
-// The server sends a hidden row's link only as https://github.com/<owner>/<repo>/pull/<n>.
-function pullRequestName(link: string): string {
-  const [, owner, repo, , number] = new URL(link).pathname.split("/");
-  return `${owner}/${repo}#${number}`;
 }

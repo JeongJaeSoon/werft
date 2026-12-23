@@ -1131,8 +1131,8 @@ integration("usage summary on PostgreSQL", () => {
     const shown = await read(user("admin", "admin"), agentScope);
     expect(shown).toMatchObject({ achievement_count: 3 });
     // Alice's private session: its conversation achievement carries the
-    // session's title and link, so an admin who cannot open the session gets
-    // its rows hidden, without them; the counts still include them.
+    // session's title and link. An admin who cannot open the session gets no
+    // row of it; the counts still include them.
     const secret = "Alice's private plan";
     await db.update(sessions).set({ title: secret }).where(eq(sessions.id, s2));
     await db.insert(schema.sessionShares).values({
@@ -1154,26 +1154,10 @@ integration("usage summary on PostgreSQL", () => {
     expect(hidden.achievement_count).toBe(3);
     expect(JSON.stringify(hidden)).not.toContain(s2);
     expect(JSON.stringify(hidden)).not.toContain(secret);
-    // Alice's rejected and confirmed rows keep their place, hidden: no
-    // session, no title, and their link to the session left out.
-    const alices = shown.recent
-      .filter((row) => !row.hidden && row.session_id === s2)
-      .map((row) => row.id);
-    expect(alices).toHaveLength(2);
-    expect(hidden.recent.map((row) => row.id)).toEqual(
-      shown.recent.map((row) => row.id),
-    );
-    for (const row of hidden.recent.filter((entry) =>
-      alices.includes(entry.id),
-    )) {
-      expect(row.hidden).toBe(true);
-      for (const field of ["session_id", "session_title", "title", "link"]) {
-        expect(row).not.toHaveProperty(field);
-      }
-    }
-    expect(hidden.recent.filter((row) => !alices.includes(row.id))).toEqual(
-      shown.recent.filter((row) => !alices.includes(row.id)),
-    );
+    // Alice's rejected and confirmed rows are gone; the others are as before.
+    const others = shown.recent.filter((row) => row.session_id !== s2);
+    expect(shown.recent.length - others.length).toBe(2);
+    expect(hidden.recent).toEqual(others);
     expect(
       (await read(alice, { scope: "me", ...period })).recent,
     ).toContainEqual(

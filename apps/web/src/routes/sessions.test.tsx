@@ -597,6 +597,61 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toEqual(["?limit=15"]);
   });
 
+  test.each([
+    [
+      "ko",
+      "볼 수 없는 세션 5개: 남의 비공개 세션과 내가 들어가 있지 않은 비공개 채널의 세션",
+      "볼 수 없는 세션 1개: 남의 비공개 세션이거나 내가 들어가 있지 않은 비공개 채널의 세션",
+    ],
+    [
+      "en",
+      "5 sessions you can't see: others' private sessions and sessions in private channels you are not in",
+      "1 session you can't see: another person's private session or one in a private channel you are not in",
+    ],
+    [
+      "ja",
+      "見られないセッション 5件: 他の人の非公開セッションと、参加していない非公開チャンネルのセッション",
+      "見られないセッション 1件: 他の人の非公開セッションか、参加していない非公開チャンネルのセッション",
+    ],
+  ] as const)(
+    "%s: an admin's tabs count the whole workspace, the pages the sessions listed, and a line under them the rest",
+    async (locale, many, one) => {
+      const hidden = { ...sessionCounts(1).counts, idle: 4, cut_off: 2 };
+      const user = await setupUser();
+      renderAt(
+        "/sessions",
+        {
+          "GET /v1/auth/me": () => json(200, me()),
+          "GET /v1/sessions": sessionPages(20),
+          "GET /v1/sessions/counts": () =>
+            json(200, { ...sessionCounts(20), out_of_view: hidden }),
+        },
+        locale,
+      );
+      expect(await screen.findByText(many)).toBeTruthy();
+      const numbers = () =>
+        screen
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent?.match(/\d+$/)?.[0]);
+      // All, needs input, running, idle but not cut off, cut off, stopped, failed.
+      expect(numbers().slice(0, 7)).toEqual([
+        "25",
+        "0",
+        "21",
+        "2",
+        "2",
+        "0",
+        "0",
+      ]);
+      expect(screen.getByText("1–15 / 20")).toBeTruthy();
+      await user.click(screen.getAllByRole("tab")[2] as HTMLElement);
+      expect(await screen.findByText(one)).toBeTruthy();
+      // None of this status is out of view: no line at all.
+      await user.click(screen.getAllByRole("tab")[5] as HTMLElement);
+      await waitFor(() => expect(screen.queryByText(one)).toBeNull());
+    },
+  );
+
   // The second answer is an older server's, which still says a check is on.
   test.each([
     ["this server's answer", {}],
@@ -2111,8 +2166,7 @@ describe("sessions list", () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
-      "GET /v1/sessions/counts": () =>
-        json(200, { ...sessionCounts(2), total: 9 }),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(9)),
     });
     const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
     await waitFor(() =>

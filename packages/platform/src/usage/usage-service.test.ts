@@ -1935,12 +1935,16 @@ describe("usage service", () => {
       "week",
     ]);
   });
-  test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them", async () => {
+  test("a recent achievement names its session, titles, link and file changes, never as a hidden row", async () => {
     const notRead = async () => {
       throw new Error("not read");
     };
     const shown = {
       id: crypto.randomUUID(),
+      sessionId: crypto.randomUUID(),
+      sessionTitle: null,
+      title: "acme/shop#7",
+      link: "https://github.com/acme/shop/pull/7",
       createdAt: new Date("2026-10-02T00:00:00.000Z"),
       ruleId: crypto.randomUUID(),
       ruleTitle: "Merged PR",
@@ -2000,10 +2004,7 @@ describe("usage service", () => {
               ...shown,
               evidenceKind: "github_pull_request",
               fileChanges: { added: 2, modified: 3, removed: 0 },
-              hidden: true,
-              link: "https://github.com/acme/shop/pull/7",
             },
-            { ...shown, id: crypto.randomUUID(), hidden: true, link: null },
           ],
         }),
       },
@@ -2017,47 +2018,15 @@ describe("usage service", () => {
         }),
       ),
     );
-    expect(recent.map((row) => Object.keys(row).sort())).toEqual([
-      [
-        "agent_id",
-        "agent_name",
-        "created_at",
-        "evidence_kind",
-        "file_changes",
-        "hidden",
-        "id",
-        "judge",
-        "link",
-        "review_state",
-        "rule_id",
-        "rule_title",
-        "session_achievement_count",
-        "session_cost_usd",
-        "type_key",
-        "type_name",
-      ],
-      [
-        "agent_id",
-        "agent_name",
-        "created_at",
-        "evidence_kind",
-        "file_changes",
-        "hidden",
-        "id",
-        "judge",
-        "review_state",
-        "rule_id",
-        "rule_title",
-        "session_achievement_count",
-        "session_cost_usd",
-        "type_key",
-        "type_name",
-      ],
-    ]);
-    expect(recent[0]?.link).toBe("https://github.com/acme/shop/pull/7");
-    expect(recent.map((row) => row.file_changes)).toEqual([
-      { added: 2, modified: 3, removed: 0 },
-      null,
+    expect(recent).toMatchObject([
+      {
+        hidden: false,
+        session_id: shown.sessionId,
+        session_title: null,
+        title: shown.title,
+        link: shown.link,
+        file_changes: { added: 2, modified: 3, removed: 0 },
+      },
     ]);
   });
 });

@@ -5,7 +5,7 @@ import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { achievementPeriod } from "./achievements.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const NOW = new Date("2026-11-02T02:10:00.000Z");
 const AGENT = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a";
@@ -140,39 +140,6 @@ const FIGURES = {
       session_achievement_count: 1,
       hidden: false,
     },
-    {
-      id: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a",
-      created_at: "2026-11-01T05:00:00.000Z",
-      rule_id: DESIGN,
-      rule_title: "설계 문서 작성",
-      evidence_kind: "out_file",
-      judge: "luna",
-      review_state: "rejected",
-      type_key: "pull_request",
-      type_name: "GitHub PR",
-      agent_id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
-      agent_name: "backend-fixer",
-      session_cost_usd: "0.900000",
-      session_achievement_count: 0,
-      hidden: true,
-    },
-    {
-      id: "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b",
-      created_at: "2026-11-01T04:00:00.000Z",
-      rule_id: MERGED,
-      rule_title: "머지된 PR",
-      link: "https://github.com/acme/shop/pull/409",
-      evidence_kind: "github_review",
-      judge: "always",
-      review_state: "auto",
-      type_key: "pull_request",
-      type_name: "GitHub PR",
-      agent_id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
-      agent_name: "backend-fixer",
-      session_cost_usd: "0.510000",
-      session_achievement_count: 1,
-      hidden: true,
-    },
   ],
 };
 
@@ -297,24 +264,6 @@ describe("성과", () => {
         "집계됨",
         "acme/shop#412",
       ],
-      [
-        "어제 14:00어제 14:00거절됨 · 볼 수 없는 세션",
-        "backend-fixer",
-        "볼 수 없는 세션",
-        "설계 문서 작성",
-        "Luna",
-        "거절됨",
-        "볼 수 없는 세션",
-      ],
-      [
-        "어제 13:00어제 13:00집계됨 · 볼 수 없는 세션",
-        "backend-fixer",
-        "볼 수 없는 세션",
-        "머지된 PR",
-        "바로 인정",
-        "집계됨",
-        "acme/shop#409",
-      ],
     ]);
     const recent = screen
       .getAllByRole("region", { name: "최근 성과" })
@@ -329,17 +278,12 @@ describe("성과", () => {
       ["wait", "확인 필요"],
       ["done", "집계됨"],
       ["done", "집계됨"],
-      ["idle", "거절됨"],
-      ["idle", "거절됨"],
-      ["done", "집계됨"],
-      ["done", "집계됨"],
     ]);
-    expect(recent.querySelectorAll("tbody [data-slot=badge]")).toHaveLength(4);
     expect(
       [...recent.querySelectorAll("tbody [data-slot=badge]")].map(
         (tag) => tag.textContent,
       ),
-    ).toEqual(["Luna", "바로 인정", "Luna", "바로 인정"]);
+    ).toEqual(["Luna", "바로 인정"]);
     for (const name of ["규칙별", "에이전트별", "최근 성과"])
       expect(
         (screen.getAllByRole("region", { name }).at(-1) as HTMLElement)
@@ -353,10 +297,6 @@ describe("성과", () => {
     expect(waiting?.textContent).toBe("3");
     expect(waiting?.getAttribute("data-tone")).toBe("attention");
     expect(screen.getByText("확인 필요 3건").className).toContain("sr-only");
-    // A hidden row's pull request opens on GitHub; its session is not named.
-    expect(
-      screen.getByRole("link", { name: "acme/shop#409" }).getAttribute("href"),
-    ).toBe("https://github.com/acme/shop/pull/409");
     // Number columns end, header and cells alike, in tabular figures; every
     // other header and cell starts.
     for (const [name, variants] of [
@@ -413,11 +353,6 @@ describe("성과", () => {
         .getAllByRole("link", { name: "결제 실패 시 주문이 두 번 생긴다" })[0]
         ?.getAttribute("href"),
     ).toBe(`/sessions/${SESSION}?tab=outputs`);
-    expect(
-      screen.getByText(
-        "확인 필요 성과는 어드민과 그 에이전트의 관리자가 확인합니다.",
-      ),
-    ).toBeTruthy();
     const asked = api.calls.find(
       (call) => call.path === "/v1/usage/achievements",
     );
@@ -574,24 +509,53 @@ describe("성과", () => {
   test("ja: 세션이 0개이고 미리보기 지출뿐이면 성과당 비용은 '—'이다", () =>
     expectDash("ja", "成果あたりの費用", "判定費用込み", "エージェント別"));
 
-  // The recent rows as a newer api sends them: the visible pull request with
-  // its merge's files, the hidden one a merge of no files, the rest null.
+  // An older server lists the sessions the reader cannot see as hidden rows;
+  // this one lists none. The screen is the same, its note included.
+  test.each([
+    ["ko", "볼 수 없는 세션의 비용도 합계에 들어 있습니다."],
+    ["en", "The totals also include the cost of sessions you can't see."],
+    ["ja", "閲覧できないセッションの費用も合計に含まれます。"],
+  ] as const)(
+    "%s: 볼 수 없는 세션의 성과가 있든 없든 화면이 같고 합계 안내가 늘 나온다",
+    async (locale, note) => {
+      const {
+        session_id: _id,
+        session_title: _title,
+        title: _file,
+        link: _link,
+        ...unnamed
+      } = FIGURES.recent[0] as (typeof FIGURES.recent)[number];
+      const older = { ...unnamed, id: crypto.randomUUID(), hidden: true };
+      const screens: string[] = [];
+      for (const recent of [FIGURES.recent, [...FIGURES.recent, older]]) {
+        await renderRecent(recent, {}, locale, "warn");
+        expect(document.body.textContent).toContain(note);
+        screens.push(screen.getByRole("main").textContent ?? "");
+        cleanup();
+      }
+      expect(screens[1]).toBe(screens[0] as string);
+    },
+  );
+
+  // The visible pull requests with their merge's files, one a merge of no
+  // files, the rest null.
+  const [document_, merged] = FIGURES.recent;
   const withFileChanges = {
     ...FIGURES,
-    recent: FIGURES.recent.map((row, index) =>
-      index === 1
-        ? {
-            ...row,
-            file_changes: { added: 12, modified: 1_030, removed: 4 },
-          }
-        : index === 3
-          ? {
-              ...row,
-              evidence_kind: "github_pull_request",
-              file_changes: { added: 0, modified: 0, removed: 0 },
-            }
-          : { ...row, file_changes: null },
-    ),
+    recent: [
+      { ...document_, file_changes: null },
+      {
+        ...merged,
+        file_changes: { added: 12, modified: 1_030, removed: 4 },
+      },
+      {
+        ...merged,
+        id: "3e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6c",
+        title: "acme/shop#409",
+        link: "https://github.com/acme/shop/pull/409",
+        file_changes: { added: 0, modified: 0, removed: 0 },
+      },
+    ],
   };
 
   async function evidenceCells(locale: "ko" | "en" | "ja", name: string) {
@@ -611,11 +575,10 @@ describe("성과", () => {
     return rowsOf(name).map((row) => row[6]);
   }
 
-  test("ko: 최근 성과의 PR 줄 근거 뒤 같은 줄에 파일 변경 수, 볼 수 없는 세션 줄에도 수만, 0은 0, 기록 없으면 없다", async () => {
+  test("ko: 최근 성과의 PR 줄 근거 뒤 같은 줄에 파일 변경 수, 0은 0, 기록 없으면 없다", async () => {
     expect(await evidenceCells("ko", "최근 성과")).toEqual([
       "out/payment-retry.md",
       "acme/shop#412 · 파일 추가 12 · 수정 1,030 · 삭제 4",
-      "볼 수 없는 세션",
       "acme/shop#409 · 파일 추가 0 · 수정 0 · 삭제 0",
     ]);
     // The counts sit beside the link, not in its name.
@@ -640,6 +603,7 @@ describe("성과", () => {
     recent: unknown,
     figures: Record<string, unknown> = {},
     locale: "ko" | "en" | "ja" = "ko",
+    validate: "strict" | "warn" = "strict",
   ) {
     setSystemTime(NOW);
     renderAt(
@@ -651,6 +615,7 @@ describe("성과", () => {
           json(200, { ...FIGURES, ...figures, recent }),
       },
       locale,
+      validate,
     );
     await waitFor(() =>
       expect(screen.getAllByRole("region").length).toBeGreaterThan(3),
@@ -735,9 +700,7 @@ describe("성과", () => {
   test("최근 성과 설명 글은 제목에서 4px 내려 앉고 줄 높이가 20px이다", async () => {
     await renderRecent(FIGURES.recent);
     const note = screen
-      .getAllByText(
-        "확인 필요 성과는 어드민과 그 에이전트의 관리자가 확인합니다.",
-      )
+      .getAllByText(/^확인 필요 성과는 /)
       .at(-1) as HTMLElement;
     const classes = note.className.split(/\s+/);
     expect(classes).toContain("mt-1");
@@ -811,7 +774,7 @@ describe("성과", () => {
     ]);
     expect(
       screen.getByText(
-        "Admins and the agent's admins review what needs review.",
+        "Admins and the agent's admins review what needs review. The totals also include the cost of sessions you can't see.",
       ),
     ).toBeTruthy();
     expect(
@@ -861,7 +824,7 @@ describe("성과", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "要確認の成果は、管理者とそのエージェントの管理者が確認します。",
+        "要確認の成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
       ),
     ).toBeTruthy();
     expect(
@@ -891,14 +854,19 @@ describe("성과", () => {
   ] as const)(
     "%s: 최근 성과의 판정 태그와 상태 글이 시안 글이다",
     async (locale, always, [needsReview, counted, rejected]) => {
-      await renderRecent(FIGURES.recent, {}, locale);
+      const again = {
+        ...FIGURES.recent[0],
+        id: crypto.randomUUID(),
+        review_state: "rejected",
+      };
+      await renderRecent([...FIGURES.recent, again], {}, locale);
       const recent = screen
         .getAllByRole("region")
         .find((region) => region.querySelector("tbody time")) as HTMLElement;
       const tags = [...recent.querySelectorAll("tbody [data-slot=badge]")].map(
         (tag) => tag.textContent,
       );
-      expect(tags).toEqual(["Luna", always, "Luna", always]);
+      expect(tags).toEqual(["Luna", always, "Luna"]);
       const states = [
         ...recent.querySelectorAll("tbody [data-slot=status-text]"),
       ].map((status) => status.textContent);
@@ -909,8 +877,6 @@ describe("성과", () => {
         counted,
         rejected,
         rejected,
-        counted,
-        counted,
       ]);
     },
   );
