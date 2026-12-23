@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { apiError, json, me } from "../../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -15,7 +15,7 @@ const LRI = String.fromCodePoint(0x2066);
 
 const table = () =>
   screen.findByRole("table", {
-    name: "받지 않은 기록",
+    name: "적지 않은 것",
   }) as Promise<HTMLElement>;
 
 async function rowsOf(count: number) {
@@ -91,16 +91,17 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     expect(shown.getAttribute("dir")).toBe("ltr");
   });
 
-  test("a refused read shows who may see the list, and no table", async () => {
-    renderAt(TAB, {
+  test("a member who does not manage the agent is told who sees its memory, and none of it is asked for", async () => {
+    const { api } = renderAt(TAB, {
       ...agentServer().routes,
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${REFUSALS}`]: () => apiError(403, "FORBIDDEN", "refused"),
+      "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByText(
-      "받지 않은 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
+      "기억은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
     );
-    expect(screen.queryByRole("table", { name: "받지 않은 기록" })).toBeNull();
+    expect(
+      api.calls.filter((call) => /\/memory(\/|-access)/.test(call.path)),
+    ).toEqual([]);
   });
 
   test("an api without the route says the list is not there yet, not that the agent is gone", async () => {
@@ -117,7 +118,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("에이전트를 찾을 수 없습니다")).toBeNull();
-    expect(screen.queryByRole("table", { name: "받지 않은 기록" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "적지 않은 것" })).toBeNull();
   });
 
   test("a name of 200 code points ends in an ellipsis, one of fewer does not", async () => {
@@ -320,13 +321,13 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
   test.each([
     [
       "en",
-      "Not taken into memory",
+      "Not written down",
       "The handed-in text was empty or over 32 KiB",
       "Refused before reasons were recorded (older version)",
     ],
     [
       "ja",
-      "取り込まなかった記録",
+      "書き留めなかった内容",
       "渡された本文が空、または32KiBを超えた",
       "理由を記録する前の拒否（旧版）",
     ],
@@ -413,28 +414,17 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
         });
       },
     });
-    const list = (await screen.findByRole("table", {
-      name: "따로 둔 기록",
-    })) as HTMLElement;
-    expect(screen.getByRole("heading", { name: "따로 둔 기록" })).toBeTruthy();
-    const [apart, held] = within(list).getAllByRole("row").slice(1);
+    const list = await table();
+    const [apart, held] = await rowsOf(2);
     expect(apart?.textContent).toContain("plan.md");
     expect(apart?.textContent).toContain("다른 세션의 변경과 맞출 수 없음");
-    expect(
-      within(apart as HTMLElement)
-        .getByRole("link", { name: "턴 3" })
-        .getAttribute("href"),
-    ).toBe(`/sessions/${session}`);
     expect(held?.textContent).toContain("notes/held.md");
     expect(held?.textContent).toContain(
       "지시문이나 숨은 문자로 보이는 글이 있음",
     );
-    expect(held?.textContent).toContain("없음");
-    // A stacked phone row writes the column name, or "없음" would say nothing.
-    expect(held?.querySelector('[data-label="턴"]')?.textContent).toBe("없음");
     expect(bodies).toEqual([]);
     await user.click(
-      within(list).getByRole("button", { name: "plan.md 본문 보기" }),
+      within(list).getByRole("button", { name: "plan.md 내용 보기" }),
     );
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(/# Plan/);
@@ -444,7 +434,74 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     expect(dialog.textContent).toContain(
       "버전 2의 본문입니다. 읽기만 할 수 있고, 여기서 폴더에 넣을 수는 없습니다.",
     );
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "이 글을 쓴 세션의 턴 3" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/${session}`);
     expect(bodies).toEqual(["plan.md"]);
+  });
+
+  test("refused files and texts kept apart are one list in the order they came, also when one list is read further back than the other", async () => {
+    const user = await setupUser();
+    const day = (n: number) =>
+      `2026-12-${String(n).padStart(2, "0")}T00:00:00.000Z`;
+    const refused = (n: number) => ({
+      path: `refused-${n}.md`,
+      reason: "path",
+      cause: null,
+      first_at: day(n),
+      last_at: day(n),
+    });
+    const held = (n: number) => ({
+      document_id: `019a0000-0000-7000-8000-0000000000${n}`,
+      path: `held-${n}.md`,
+      revision: 1,
+      cause: "instructions",
+      session_id: null,
+      turn_id: null,
+      created_at: day(n),
+    });
+    const { api } = renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: (request: Request) =>
+        new URL(request.url).searchParams.has("cursor")
+          ? json(200, { items: [refused(14)], next_cursor: null })
+          : json(200, {
+              items: [refused(20), refused(18)],
+              next_cursor: "older",
+            }),
+      [`GET ${HELD}`]: () =>
+        json(200, {
+          items: [held(19), held(16), held(12)],
+          next_cursor: null,
+        }),
+    });
+    const paths = (rows: HTMLElement[]) =>
+      rows.map((row) => row.querySelector("[title]")?.textContent);
+    // What was refused before the 18th is not read yet, so the older held
+    // texts wait for it.
+    expect(paths(await rowsOf(3))).toEqual([
+      "refused-20.md",
+      "held-19.md",
+      "refused-18.md",
+    ]);
+    await user.click(screen.getByRole("button", { name: "더 보기" }));
+    expect(paths(await rowsOf(6))).toEqual([
+      "refused-20.md",
+      "held-19.md",
+      "refused-18.md",
+      "held-16.md",
+      "refused-14.md",
+      "held-12.md",
+    ]);
+    expect(
+      api.calls.filter((call) => call.path.split("?")[0] === HELD).length,
+    ).toBe(1);
+    expect(screen.queryByRole("button", { name: "더 보기" }) === null).toBe(
+      true,
+    );
   });
 
   test("a held revision's text is erased only after a confirmation that says what stays; the row then names who erased it and when, with no body to open", async () => {
@@ -495,33 +552,31 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
         },
     });
     const list = (await screen.findByRole("table", {
-      name: "따로 둔 기록",
+      name: "적지 않은 것",
     })) as HTMLElement;
     await user.click(
       within(list).getByRole("button", {
-        name: "plan.md 버전 2의 내용 지우기",
+        name: "plan.md 버전 2의 내용 삭제",
       }),
     );
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain(
-      "plan.md의 이 버전 내용을 지우시겠습니까?",
+      "plan.md의 이 버전 내용을 삭제하시겠습니까?",
     );
     expect(dialog.textContent).toContain("되돌릴 수 없습니다.");
     expect(dialog.textContent).toContain(
       "이 버전을 읽은 세션의 기록에는 남아 있으니",
     );
     expect(erased).toEqual([]);
-    await user.click(
-      within(dialog).getByRole("button", { name: "내용 지우기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     await within(list).findByText("Dana 님이 내용을 지웠습니다");
     expect(erased).toEqual([document]);
     expect(
-      within(list).queryByRole("button", { name: "plan.md 본문 보기" }),
+      within(list).queryByRole("button", { name: "plan.md 내용 보기" }),
     ).toBeNull();
     expect(
       within(list).queryByRole("button", {
-        name: "plan.md 버전 2의 내용 지우기",
+        name: "plan.md 버전 2의 내용 삭제",
       }),
     ).toBeNull();
   });
@@ -552,20 +607,18 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
         () => apiError(409, "MEMORY_REVISION_CURRENT", "current"),
     });
     const list = (await screen.findByRole("table", {
-      name: "따로 둔 기록",
+      name: "적지 않은 것",
     })) as HTMLElement;
     await user.click(
       within(list).getByRole("button", {
-        name: "plan.md 버전 2의 내용 지우기",
+        name: "plan.md 버전 2의 내용 삭제",
       }),
     );
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(
-      within(dialog).getByRole("button", { name: "내용 지우기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     await within(list).findByText(/지금 버전은 지울 수 없습니다/);
     expect(
-      within(list).getByRole("button", { name: "plan.md 본문 보기" }),
+      within(list).getByRole("button", { name: "plan.md 내용 보기" }),
     ).toBeTruthy();
   });
 
@@ -613,16 +666,16 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             }),
       });
       const list = (await screen.findByRole("table", {
-        name: "따로 둔 기록",
+        name: "적지 않은 것",
       })) as HTMLElement;
       await user.click(
         within(list).getByRole("button", {
-          name: "plan.md 버전 2의 내용 지우기",
+          name: "plan.md 버전 2의 내용 삭제",
         }),
       );
       await user.click(
         within(await screen.findByRole("alertdialog")).getByRole("button", {
-          name: "내용 지우기",
+          name: "삭제",
         }),
       );
       await within(list).findByText(text);
@@ -702,7 +755,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
           index: { bytes: 72000, length: 24000, lines: 200, over: false },
         }),
     });
-    await screen.findByText("받지 않은 기록이 없습니다");
+    await screen.findByText("적지 않은 것이 없습니다");
     await waitFor(() =>
       expect(
         services.queryClient
@@ -719,19 +772,31 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     );
   });
 
-  test("a held list that fails to load says so under its own title, with a retry", async () => {
+  test("one list that fails to load says so with a retry, and the other's rows stay", async () => {
     let held = 0;
     renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            {
+              path: "a.md",
+              reason: "path",
+              cause: null,
+              first_at: "2026-12-03T00:00:00.000Z",
+              last_at: "2026-12-03T00:00:00.000Z",
+            },
+          ],
+          next_cursor: null,
+        }),
       [`GET ${HELD}`]: () => {
         held += 1;
         return apiError(503, "BACKEND_UNAVAILABLE", "down");
       },
     });
-    const title = await screen.findByRole("heading", { name: "따로 둔 기록" });
-    const section = title.closest("section") as HTMLElement;
+    await rowsOf(1);
+    const section = (await table()).closest("section") as HTMLElement;
     await within(section).findByRole("button", { name: "다시 시도" });
     expect(held).toBe(1);
   });
@@ -760,12 +825,10 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       },
     });
     await rowsOf(1);
-    await waitFor(() => expect(held).toBe(1));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("heading", { name: "따로 둔 기록" }),
-      ).toBeNull(),
-    );
-    expect(screen.queryByRole("table", { name: "따로 둔 기록" })).toBeNull();
+    expect(held).toBe(1);
+    const section = (await table()).closest("section") as HTMLElement;
+    expect(
+      within(section).queryByRole("button", { name: "다시 시도" }) === null,
+    ).toBe(true);
   });
 });
