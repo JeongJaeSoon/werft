@@ -9169,7 +9169,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Open task proposals of the agents the caller is inside",
     description:
-      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. What a proposal says comes from its thread, or was posted in its routine's channel, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. Otherwise `withheld` is true, those are null and the line keeps its agent, its routine and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
+      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. What a proposal says comes from its thread, or was posted in its routine's channel, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. Otherwise `withheld` is true, those are null and the line keeps its agent, its routine and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListTaskProposalsQuery",
     success: {
@@ -12507,7 +12507,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listSettingsConnections",
     tag: "Installation settings",
     summary: "The provider connections, from the file and the console",
-    description: `${SETTINGS_MANAGERS} ${SETTINGS_LIST}`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_LIST} \`refusals\` is what the provider refuses now, and since when: its key (\`model\` null, a 401) or one model to it (a 403). What agents do unasked (summaries, interjections, look-arounds, routines, achievement judgments) does not call it until its key is replaced, a call a person asked for is answered, or an admin has it tried again.`,
     auth: "session",
     success: {
       status: 200,
@@ -12729,6 +12729,24 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Enable a disabled provider connection again",
     description: `${SETTINGS_MANAGERS} ${SETTINGS_ENABLE_CONNECTION} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`: it may only be disabled.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SettingsChangeResponse",
+      description: "The entry's id and the change's receipt.",
+      example: SETTINGS_CHANGE_EXAMPLE("anthropic-console"),
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/installation/settings/connections/{id}/retry",
+    operationId: "retrySettingsConnection",
+    tag: "Installation settings",
+    summary: "Let agents call a connection its provider refused again",
+    description: `${SETTINGS_MANAGERS} Clears the connection's \`refusals\`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. Writes a \`retry_connection\` receipt.`,
     auth: "session",
     success: {
       status: 200,

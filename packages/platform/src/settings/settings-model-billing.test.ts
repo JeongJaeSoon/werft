@@ -85,6 +85,7 @@ function service(rows: SettingsRow[], result?: SettingsConsoleResult) {
     },
     disable: unused,
     enableConnection: unused,
+    retryConnection: unused,
   };
   const settings = createSettingsConsoleService({
     authorization: createAuthorizationPolicy({

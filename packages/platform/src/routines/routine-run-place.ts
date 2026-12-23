@@ -25,9 +25,10 @@ const IDENTITIES_READ = 20;
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
  * binding, the bot in it, and for a look-around whether another organization
- * shares it), the thread of a routine made in one, the agent's own budget. The
- * channel's listen setting and the agent's conversation switch are not asked:
- * a person turned the routine on, and nothing of it is heard in the channel.
+ * shares it), the thread of a routine made in one, the agent's own budget, its
+ * model connection. The channel's listen setting and the agent's conversation
+ * switch are not asked: a person turned the routine on, and nothing of it is
+ * heard in the channel.
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;
@@ -42,6 +43,11 @@ export function routineRunPlaces(deps: {
     place: RoutineRunPlace,
   ): Promise<RoutineRunBlock | null>;
   budgets: Pick<AgentBudgetStore, "get">;
+  /** Whether the provider's refusal of the connection or model stands. */
+  providerRefused(call: {
+    connectionId: string;
+    model: string;
+  }): Promise<boolean>;
   sharingOf: ChannelSharingNow;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
@@ -142,6 +148,15 @@ export function routineRunPlaces(deps: {
     const budget = await deps.budgets.get(workspaceId, agentId);
     if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
     if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
+    const { model } = release.runtime_config_snapshot;
+    if (
+      await deps.providerRefused({
+        connectionId: release.connection_id,
+        model: typeof model === "string" ? model : "",
+      })
+    ) {
+      return { block: "provider_refused" };
+    }
     return { block: null, place: at };
   };
 }

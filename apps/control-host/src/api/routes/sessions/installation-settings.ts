@@ -142,6 +142,14 @@ export function registerSettingsConsoleRoutes(
     return jsonWithSchema(context, settingsChangeResponseSchema, changed);
   });
 
+  apiRoute(router, "retrySettingsConnection", async (context) => {
+    const { id } = requireParams(context, settingsIdParamsSchema);
+    const changed = await mapped(() =>
+      settings.retryConnection(context.get("caller"), id),
+    );
+    return jsonWithSchema(context, settingsChangeResponseSchema, changed);
+  });
+
   apiRoute(router, "setSettingsConnectionModels", async (context) => {
     const { id } = requireParams(context, settingsIdParamsSchema);
     const body = await parseJsonBody(context, setConnectionModelsRequestSchema);

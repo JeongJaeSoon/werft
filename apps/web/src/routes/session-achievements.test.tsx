@@ -427,6 +427,9 @@ describe("session achievements", () => {
     ["failed", "judge_bad_response", "판정 실패: 판정기 답의 모양이 맞지 않음"],
     // A refusal leaves the judgment succeeded.
     ["succeeded", "judge_refused", "판정기가 답을 거부함"],
+    // Its connection is refused: not a day's budget spent.
+    ["deferred", "judge_http_error", "판정 대기"],
+    ["deferred", null, "하루 판정 예산을 넘어 다음 날 판정"],
   ] as const) {
     test(`a ${status} judgment with ${code} says so`, async () => {
       renderAt(

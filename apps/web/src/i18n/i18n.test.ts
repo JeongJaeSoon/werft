@@ -459,6 +459,7 @@ describe("i18n", () => {
     "session.release.unapplied.connectionMissing",
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
+    "agent.routines.run.reason.provider_refused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",

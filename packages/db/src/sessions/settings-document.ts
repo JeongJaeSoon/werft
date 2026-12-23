@@ -42,6 +42,10 @@ import {
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/index.ts";
+import {
+  clearProviderRefusals,
+  readProviderRefusals,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
@@ -717,6 +721,7 @@ function consoleWrites(
   | "setConnectionModelBilling"
   | "disable"
   | "enableConnection"
+  | "retryConnection"
 > {
   const sealIn = async (
     tx: Database,
@@ -848,6 +853,9 @@ function consoleWrites(
         // replica reads the settings again for it.
         if (await sealIn(tx, owner, value, actor)) {
           await raiseSettingsGeneration(tx);
+        }
+        if (owner.kind === "connection") {
+          await clearProviderRefusals(tx, owner.id);
         }
         const receiptId = await consoleReceipt(
           tx,
@@ -1075,6 +1083,19 @@ function consoleWrites(
         return { outcome: "done" as const, receiptId };
       });
     },
+
+    retryConnection(id, actor) {
+      return asWriter("connection", actor, async (tx) => {
+        if ((await heldRow(tx, "connection", id)) === null) {
+          return { outcome: "not_found" as const };
+        }
+        await clearProviderRefusals(tx, id);
+        const receiptId = await consoleReceipt(tx, actor, "retry_connection", {
+          connection_id: id,
+        });
+        return { outcome: "done" as const, receiptId };
+      });
+    },
   };
 }
 
@@ -1136,7 +1157,8 @@ function listRowsIn(
           const last4 = await storedLast4(tx, await secretOwnerWorkspace(tx));
           const value = (id: string) => last4.get(`${kind}:${id}`) ?? null;
           switch (kind) {
-            case "connection":
+            case "connection": {
+              const refusals = await readProviderRefusals(tx);
               return (
                 await tx
                   .select()
@@ -1152,7 +1174,9 @@ function listRowsIn(
                 network: row.network,
                 models: row.models,
                 billingOverrides: row.billingOverrides,
+                refusals: refusals.filter((it) => it.connectionId === row.id),
               }));
+            }
             case "repository":
               return (
                 await tx

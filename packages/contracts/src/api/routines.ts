@@ -201,6 +201,7 @@ export const routineRunSchema = z
         "thread_work_stopped",
         "budget_refused",
         "budget_zero",
+        "provider_refused",
         "membership_unconfirmed",
         "sharing_unconfirmed",
         "unchanged",

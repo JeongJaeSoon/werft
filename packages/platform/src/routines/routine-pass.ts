@@ -63,6 +63,7 @@ export type RoutineRunBlock = Extract<
   | "thread_work_stopped"
   | "budget_refused"
   | "budget_zero"
+  | "provider_refused"
   | "sharing_unconfirmed"
   | "source_unreadable"
   | "unchanged"
@@ -164,6 +165,7 @@ const SKIP_WORDS = {
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
   budget_zero: "the agent had no budget",
+  provider_refused: "the model provider refused the agent's connection",
   unchanged: "nothing it watches had changed",
   source_unreadable: "a place it watches could not be read",
   awaited_input: "the run waited for a person",
