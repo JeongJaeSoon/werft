@@ -80,6 +80,36 @@ export function budgetRefusalLog(
   ];
 }
 
+const PROVIDER_REFUSALS = new Set([
+  "authentication_error",
+  "billing_error",
+  "invalid_api_key",
+  "invalid_request_error",
+  "permission_error",
+]);
+
+/**
+ * What kind of refusal a provider's 401 or 403 is, for the log. Only words
+ * from here go to it: the answer may echo the request or the credential.
+ */
+export function refusalKindOf(answer: string | null): string {
+  if (answer === null) return "unreadable";
+  if (answer === "") return "empty";
+  let error: { code?: unknown; type?: unknown } | undefined;
+  try {
+    error = JSON.parse(answer)?.error;
+  } catch {
+    // Not JSON: a local server's own page or line.
+  }
+  // The code is the narrower of the two.
+  for (const named of [error?.code, error?.type]) {
+    if (typeof named === "string" && PROVIDER_REFUSALS.has(named)) return named;
+  }
+  return /invalid host|host header|this host\b/i.test(answer)
+    ? "host_not_allowed"
+    : "unrecognized";
+}
+
 export function isBudgetRefusal(body: unknown): body is object {
   return (
     typeof body === "object" &&
