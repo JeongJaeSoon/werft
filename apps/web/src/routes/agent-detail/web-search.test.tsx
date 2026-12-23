@@ -86,6 +86,21 @@ describe("[보안] an agent's web search", () => {
     );
   });
 
+  test("an agent manager who is no workspace admin still reads that the workspace has it off, with no link to the setting", async () => {
+    renderAt(
+      ACCESS,
+      server(
+        { web_search_off: false, workspace_web_search: false },
+        memberMe(),
+      ),
+    );
+    const box = await section();
+    await within(box).findByText(
+      "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
+    );
+    expect(within(box).queryAllByRole("link")).toHaveLength(0);
+  });
+
   test("an agent manager who is no workspace admin reads it and gets no working switch", async () => {
     const { api } = renderAt(
       ACCESS,

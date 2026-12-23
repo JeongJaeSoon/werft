@@ -5,6 +5,7 @@ import {
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnId,
+  MESSAGE_MAX_BYTES,
   newSessionGitHubPolicy,
   parseSessionId,
   type SessionId,
@@ -29,6 +30,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
@@ -116,7 +118,20 @@ export interface ConversationTaskStore {
   ): Promise<boolean>;
   /** Takes back a link this effect reserved that never got its session. */
   dropUnopenedLink(link: SessionLinkRecord): Promise<void>;
+  /**
+   * Counts a try that failed. True once that makes `limit.tries` of them over
+   * `limit.afterMs` or more and the effect was given up: recorded `failed`
+   * with its line, the link it reserved gone. False while it may still open,
+   * or when its session was made after all.
+   */
+  giveUp(
+    task: PendingConversationTask,
+    limit: { tries: number; afterMs: number },
+  ): Promise<boolean>;
 }
+
+/** When a task that keeps failing to open stops being tried. */
+export const TASK_OPEN_GIVE_UP = { tries: 3, afterMs: 2 * 60_000 } as const;
 
 /** An effect as `settle` records it: an opened one names its session. */
 export type SettledConversationTask =
@@ -211,26 +226,47 @@ export async function spawnConversationTask(
 ): Promise<ConversationTaskOutcome> {
   const task = await deps.store.pending(turnId);
   if (task === null) return "none";
+  try {
+    return await openPendingTask(deps, task, turnId);
+  } catch (error) {
+    // Its thread's replies wait while it is tried: not for good.
+    if (!(await deps.store.giveUp(task, TASK_OPEN_GIVE_UP))) throw error;
+    deps.logger.warn("Conversation task given up", {
+      turn_id: turnId,
+      agent_id: task.agentId,
+      error_name: error instanceof Error ? error.name : "UnknownError",
+    });
+    return "failed";
+  }
+}
+
+async function openPendingTask(
+  deps: Parameters<typeof spawnConversationTask>[0],
+  task: PendingConversationTask,
+  turnId: ConversationTurnId,
+): Promise<ConversationTaskOutcome> {
   const ids = { turn_id: turnId, agent_id: task.agentId };
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
+  // Records an effect that opens nothing. Not recorded, say because another
+  // pass made the session meanwhile, leaves the turn for the next pass.
+  const record = async (
+    effect: Exclude<ConversationTaskEffect, "opened">,
+    line: SlackNotice | null,
+  ): Promise<void> => {
+    if (!(await deps.store.settle(task, { effect }, line))) {
+      throw new Error("Conversation task effect not recorded");
+    }
+  };
   const told = async (
     effect: Exclude<ConversationTaskEffect, "opened">,
     line: SlackNoticeMessage | null,
     reason: string,
   ): Promise<ConversationTaskOutcome> => {
     deps.logger.info("Conversation task not started", { ...ids, reason });
-    await deps.store.settle(
-      task,
-      { effect },
-      line === null ? null : { message: line },
-    );
+    await record(effect, line === null ? null : { message: line });
     return effect;
   };
 
-  // Deleted before the task: nothing is made, and nothing is said of it.
-  if (await deps.store.sourceDeleted(task)) {
-    return told("voided", null, "source_deleted");
-  }
   // Made before a crash: it is the task, whatever the request or the right
   // since, and its link may be closed by now.
   const made = await deps.store.madeSession(task);
@@ -248,6 +284,10 @@ export async function spawnConversationTask(
       null,
     );
     return "opened";
+  }
+  // Deleted before the task: nothing is made, and nothing is said of it.
+  if (await deps.store.sourceDeleted(task)) {
+    return told("voided", null, "source_deleted");
   }
   const { thread, subject } = task;
   if (
@@ -304,11 +344,10 @@ export async function spawnConversationTask(
           { message: "connect", link_url: deps.connectUrl },
           decision.reason_code,
         );
-        await deps.store.settle(task, { effect: "refused" }, null);
+        await record("refused", null);
       } else {
-        await deps.store.settle(
-          task,
-          { effect: "refused" },
+        await record(
+          "refused",
           taskRefusalNotice(decision.reason_code, deps.connectUrl),
         );
       }
@@ -316,11 +355,7 @@ export async function spawnConversationTask(
     }
     const notice = taskRefusalNotice(decision.reason_code, deps.connectUrl);
     const heard = await deps.tellRequester(task, notice);
-    await deps.store.settle(
-      task,
-      { effect: "refused" },
-      heard ? null : { message: "taskFailed" },
-    );
+    await record("refused", heard ? null : { message: "taskFailed" });
     return "refused";
   }
 
@@ -347,7 +382,10 @@ export async function spawnConversationTask(
 
   const caller = callerOf(subject.subject, task, requestId);
   const opened = await openThreadTask(deps, caller, link, {
-    message: requestText,
+    message: withReading(requestText, task.draft, () =>
+      deps.logger.info("Conversation task's reading left out: too long", ids),
+    ),
+    titleFrom: requestText,
     ...(task.draft.repository === null
       ? {}
       : {
@@ -424,6 +462,37 @@ export async function draftRepositoryId(
 ): Promise<string> {
   const repositories = await repositoriesOf(agent.workspaceId, agent.agentId);
   return repositoryIdOf(named, repositories) ?? named;
+}
+
+/** Whether the text is within a session message's size. */
+export function fitsSessionMessage(text: string): boolean {
+  return new TextEncoder().encode(text).length <= MESSAGE_MAX_BYTES;
+}
+
+/**
+ * A draft's goal, and when it is done, as a block of material: a model wrote
+ * them, and no line of theirs passes for the person's or for a label.
+ */
+export function draftBlock(draft: { goal: string; doneWhen?: string }) {
+  const done =
+    draft.doneWhen === undefined ? "" : `\nDone when: ${draft.doneWhen}`;
+  return dataBlock(`Goal: ${draft.goal}${done}`);
+}
+
+/**
+ * The task's first message: the person's words, then how the conversation
+ * read them. The reading is left out when it would take the message past a
+ * session message's size, so the task still opens.
+ */
+function withReading(
+  requestText: string,
+  draft: ConversationTaskDraft,
+  leftOut: () => void,
+) {
+  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n${draftBlock(draft)}`;
+  if (fitsSessionMessage(message)) return message;
+  leftOut();
+  return requestText;
 }
 
 /** A task session's terms: its request, the draft read of it, the defaults. */

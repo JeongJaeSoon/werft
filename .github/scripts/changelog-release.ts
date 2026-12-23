@@ -327,6 +327,9 @@ if (import.meta.main) {
         `CHANGELOG.md: ${version} collects ${names.length} fragment(s) and "${UNRELEASED}"`,
       );
     }
+    console.log(
+      `after the ${version} tag exists, refresh the worker protocol baseline in a pull request: bun scripts/worker-protocol-baseline.ts --ref ${version}`,
+    );
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);

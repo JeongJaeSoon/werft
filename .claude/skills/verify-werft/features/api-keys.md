@@ -11,7 +11,7 @@
 
 ## How to get to it (user POV)
 
-- 웹 콘솔: 개인 설정 > API 키에서 만들고 폐기한다.
+- 웹 콘솔: 내 계정 > 개인 API 키에서 만들고 폐기한다.
 - 호출자: 아무 HTTP 클라이언트로 `Authorization: Bearer`.
 
 ## Driving it with lib.sh

@@ -11,14 +11,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   type ConversationRuntimeTurn,
+  conversationInstructions,
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
+  conversationTurnIdSchema,
+  scopeKeyOf,
 } from "@werft-ai/contracts";
 import {
   type ConversationTopicTurn,
   createTopicSessionChecks,
+  topicTurnContexts,
 } from "@werft-ai/platform";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import {
@@ -74,7 +79,11 @@ const MAX_TOKENS = 1_024;
 
 // Each exchange the permit was granted for, and the call it became; at most
 // `limit` of them, as the server's own count of a turn's calls holds it.
-type Grant = { calls: Map<string, string>; limit: number };
+type Grant = {
+  calls: Map<string, string>;
+  limit: number;
+  maxRequestBytes: number;
+};
 
 let root: string | undefined;
 let provider: FakeAnthropicServer | undefined;
@@ -151,7 +160,7 @@ async function stack(
           path: "/v1/messages",
           model: MODEL,
           max_tokens: MAX_TOKENS,
-          max_request_bytes: 96 * 1024,
+          max_request_bytes: grant.maxRequestBytes,
         },
       });
     },
@@ -204,6 +213,7 @@ async function stack(
       grants.set(token, {
         calls: new Map(),
         limit: options.calls ?? Number.POSITIVE_INFINITY,
+        maxRequestBytes: CONVERSATION_TOPIC_SESSION_MAX_BYTES,
       });
     }
     return {
@@ -791,12 +801,14 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
             outcome: "assembled",
             text: [previous?.answer ?? "", current.body].join("\n"),
             sources: { keys: [], overflow: false },
+            instructionsLeftOut: false,
           };
         },
         recordsDeletedAt: async () => null,
         anyDeleted: async () => false,
       },
       turns: { previousTurn: async () => previous },
+      instructions: async () => "",
     });
     const first = s.turn(crypto.randomUUID(), "question 1");
     const sequence = [
@@ -809,6 +821,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       const turn = await checks.handOut(
         { ...input, scope: first.scope },
         runtimeId,
+        true,
       );
       const result = await runner.run(turn, s.live);
       if (result.outcome !== "completed") throw new Error(result.outcome);
@@ -826,6 +839,151 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     expect(requests).toHaveLength(3);
     expect(requests[1]?.at(-1)).toContain("answer 1");
     expect(requests[2]?.at(-1)).toContain("answer 2");
+  }, 120_000);
+
+  test("30 KiB of the agent's instructions reach the provider whole, and changed ones reach the same session with its conversation, ahead of the next input", async () => {
+    const s = await stack(() => textReply("noted"));
+    const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    let instructions = "지".repeat(10 * 1024);
+    let previous: ConversationTopicTurn | null = null;
+    const first = s.turn(crypto.randomUUID(), "question 1");
+    const checks = createTopicSessionChecks({
+      contexts: topicTurnContexts({
+        read: async () => ({ fragments: [], unreadable: 0 }),
+        conversationOf: async () => ({
+          kind: "channel",
+          workspaceId: first.scope.workspace_id,
+          agentId: first.scope.agent_id,
+          teamId: "T1",
+          channelId: "C1",
+        }),
+        recordsDeletedAt: async () => null,
+        anyDeleted: async () => false,
+      }),
+      turns: { previousTurn: async () => previous },
+      instructions: async () => instructions,
+    });
+    const serve = async (input: ReturnType<typeof s.turn>) => {
+      const turn = await checks.handOut(
+        { ...input, scope: first.scope },
+        runtimeId,
+        true,
+      );
+      expect((await s.runner.run(turn, s.live)).outcome).toBe("completed");
+      checks.ended(turn.turn_id, true);
+      previous = {
+        turnId: turn.turn_id,
+        ended: true,
+        sources: [],
+        overflow: false,
+      };
+    };
+    await serve(first);
+    const started = `${conversationInstructions(instructions)}\n\n[now] question 1`;
+    instructions = "나".repeat(10 * 1024);
+    await serve(s.turn(first.scope.topic_id, "question 2"));
+
+    expect(turnStarts(s.provider.requests).map(userTexts)).toEqual([
+      [started],
+      [
+        started,
+        DECISION_ASKED_AGAIN,
+        `Your instructions as this agent changed. These replace the ones you were given before:\n\n${instructions}\n\nquestion 2`,
+      ],
+    ]);
+  }, 120_000);
+
+  test("40,000 Korean characters of instructions reach the provider through the proxy's size limit, once: a turn after them sends its input alone, and a permit not raised for them is refused", async () => {
+    const s = await stack(() => textReply("noted"));
+    const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const instructions = "지".repeat(40_000);
+    const earlier = "an answer given earlier";
+    let previous: ConversationTopicTurn | null = null;
+    let raises = true;
+    const first = s.turn(crypto.randomUUID(), "question 1");
+    const checks = createTopicSessionChecks({
+      contexts: topicTurnContexts({
+        read: async () => ({
+          fragments: [
+            {
+              kind: "conversation_turn",
+              scope: scopeKeyOf({
+                kind: "channel",
+                workspaceId: first.scope.workspace_id,
+                teamId: "T1",
+                channelId: "C1",
+              }),
+              sources: [
+                {
+                  inputId: null,
+                  place: { teamId: "T1", channelId: "C1", ts: "1.1" },
+                },
+              ],
+              turnId: conversationTurnIdSchema.parse(crypto.randomUUID()),
+              answer: earlier,
+              endedAt: new Date(),
+            },
+          ],
+          unreadable: 0,
+        }),
+        conversationOf: async () => ({
+          kind: "channel",
+          workspaceId: first.scope.workspace_id,
+          agentId: first.scope.agent_id,
+          teamId: "T1",
+          channelId: "C1",
+        }),
+        recordsDeletedAt: async () => null,
+        anyDeleted: async () => false,
+      }),
+      turns: { previousTurn: async () => previous },
+      instructions: async () => instructions,
+      allowRequestBytes: async (_turnId, bytes) => {
+        const grant = [...s.grants.values()].at(-1);
+        if (raises && grant !== undefined) grant.maxRequestBytes = bytes;
+      },
+    });
+    const serve = async (input: ReturnType<typeof s.turn>) => {
+      const turn = await checks.handOut(
+        { ...input, scope: first.scope },
+        runtimeId,
+        true,
+        true,
+      );
+      const result = await s.runner.run(turn, s.live);
+      checks.ended(turn.turn_id, result.outcome === "completed");
+      previous = {
+        turnId: turn.turn_id,
+        ended: true,
+        sources: [],
+        overflow: false,
+      };
+      return result.outcome;
+    };
+    expect(await serve(first)).toBe("completed");
+    expect(await serve(s.turn(first.scope.topic_id, "question 2"))).toBe(
+      "completed",
+    );
+
+    const [one, two] = turnStarts(s.provider.requests);
+    const started = userTexts(one as never)[0] ?? "";
+    expect(started).toStartWith(conversationInstructions(instructions));
+    expect(started).toContain(earlier);
+    expect(started).toEndWith("[now] question 1");
+    expect(requestText(one as never).length).toBeGreaterThan(40_000);
+    expect(userTexts(two as never)).toEqual([
+      started,
+      DECISION_ASKED_AGAIN,
+      "question 2",
+    ]);
+
+    // The proxy still holds a request to its permit.
+    const reached = s.provider.requests.length;
+    raises = false;
+    expect(await serve(s.turn(first.scope.topic_id, "question 3"))).toBe(
+      "failed",
+    );
+    expect(s.provider.requests).toHaveLength(reached);
   }, 120_000);
 
   test("a restarted runtime holds no session: its topics start anew, and run", async () => {

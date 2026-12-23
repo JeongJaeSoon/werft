@@ -200,7 +200,6 @@ describe("DELETE /v1/agents/{id} of an emergency-stopped agent, over the real po
         authorization,
         store: createPostgresAgentStore(db),
         catalog: testCatalog(),
-        credentials: { unboundRefs: async () => [] },
         runtimes: TEST_RUNTIMES,
       });
       const routes = createApiApp({
@@ -307,7 +306,6 @@ describe("GET /v1/agents/{id} of an emergency-stopped agent, over the real polic
         authorization,
         store: createPostgresAgentStore(db),
         catalog: testCatalog(),
-        credentials: { unboundRefs: async () => [] },
         runtimes: TEST_RUNTIMES,
       });
       // The routes' caller is a key; who reads stands for it.

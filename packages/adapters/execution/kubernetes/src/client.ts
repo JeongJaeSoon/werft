@@ -140,17 +140,20 @@ export class KubernetesClient {
     });
   }
 
+  /** A `null` in `labelSelector` asks for objects without that label. */
   async list<K extends Kind>(
     namespace: string,
     kind: K,
-    labelSelector?: Record<string, string>,
+    labelSelector?: Record<string, string | null>,
   ): Promise<ObjectOf<K>[]> {
     const query =
       labelSelector === undefined
         ? ""
         : `?labelSelector=${encodeURIComponent(
             Object.entries(labelSelector)
-              .map(([key, value]) => `${key}=${value}`)
+              .map(([key, value]) =>
+                value === null ? `!${key}` : `${key}=${value}`,
+              )
               .join(","),
           )}`;
     const list = await this.request<{ items: ObjectOf<K>[] }>(

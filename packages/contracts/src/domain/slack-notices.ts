@@ -158,6 +158,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
+  statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
   statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
   statusNothing: "도는 일이 없어요.",
   statusAnswering: "지금 답을 만들고 있어요.",
@@ -234,7 +235,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   sessionLimitUnknownPrice:
     "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 실행 설정에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -242,6 +243,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskChannel: "이 채널에서는 작업을 시작할 수 없어요",
   taskNoRight: "이 요청으로는 작업을 시작할 권한이 없어요",
   taskFailed: "작업을 시작하지 못했어요.",
+  // Replies that waited too long on a task still opening. {people} are their
+  // writers' mentions.
+  replyUndelivered: "{people} 메시지를 전달하지 못했어요. 다시 보내 주세요.",
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
@@ -288,10 +292,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
-  // A mention's try no runtime took for its whole wait: said once, with
-  // no try after it.
+  // A mention's try no runtime took for its whole wait: said once to its
+  // caller, with no try after it. The short one is for a guest, and for a
+  // channel another organization shares.
   mentionExpired:
-    "답을 만드는 쪽이 오래 멈춰 있어 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
+    "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
+  mentionExpiredShort: "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요.",
   // Once for a mention whose turn has waited a while for its slot.
   mentionWaiting: "앞선 요청을 처리하고 있어요. 곧 답할게요",
   // Once for a mention still waiting a while after that: no button, it
@@ -440,7 +446,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
   routineProposalNoRight:
     "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
+  routineProposalSharingUnconfirmed:
+    "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // [Block] on the notice that a repository file turned Docker on.
+  dockerBlock: "막기",
+  dockerBlockAlready: "이미 막혀 있습니다",
+  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
+  dockerBlockUnavailable:
+    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
   routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
@@ -602,6 +616,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
     statusCutOff:
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
+    statusHeld:
+      "途中のターンが途切れています。返信すると中断したところから続けます。",
     statusIdle:
       "動いている作業はありません。最後のターンは{time}に終わりました。",
     statusNothing: "動いている作業はありません。",
@@ -653,12 +669,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースの管理者に問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「実行の設定」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「セッションルール」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
     taskNoRight: "このリクエストでは作業を始める権限がありません",
     taskFailed: "作業を始められませんでした。",
+    replyUndelivered:
+      "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
     workStopped:
@@ -690,7 +708,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
     mentionExpired:
-      "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
+      "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
+    mentionExpiredShort:
+      "今はお答えできません。しばらくしてからもう一度呼んでください。",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
@@ -796,7 +816,15 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
     routineProposalNoRight:
       "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
+    routineProposalSharingUnconfirmed:
+      "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
+    dockerBlock: "ブロック",
+    dockerBlockAlready: "すでにブロックされています",
+    dockerBlockNoRight:
+      "このエージェントのDockerをブロックする権限がありません",
+    dockerBlockUnavailable:
+      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
     routineResumeNoRight: "この定期実行を再開する権限がありません",
@@ -946,6 +974,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
     statusCutOff:
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
+    statusHeld:
+      "The turn I was on was cut off. Reply and I'll go on from where I was.",
     statusIdle: "Nothing is running. The last turn ended at {time}.",
     statusNothing: "Nothing is running.",
     statusAnswering: "Writing an answer now.",
@@ -996,11 +1026,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Execution settings",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Session rules",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
     taskFailed: "The task couldn't be started.",
+    replyUndelivered:
+      "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
     workStopped:
@@ -1032,7 +1064,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
     mentionExpired:
-      "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
+      "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
+    mentionExpiredShort:
+      "I can't answer right now. Please call me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
@@ -1139,7 +1173,15 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "This scheduled run is already on",
     routineProposalNoRight:
       "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
+    routineProposalSharingUnconfirmed:
+      "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
+    dockerBlock: "Block",
+    dockerBlockAlready: "Docker is already blocked",
+    dockerBlockNoRight:
+      "You don't have permission to block Docker for this agent",
+    dockerBlockUnavailable:
+      "Docker couldn't be blocked right now. Press again in a moment",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",
     routineResumeNoRight:
@@ -1350,6 +1392,16 @@ export function listenChangedText(
   return SLACK_NOTICE_MESSAGES[locale].listenChanged
     .replaceAll("{person}", () => who.person)
     .replaceAll("{bot}", () => who.bot);
+}
+
+export function replyUndeliveredText(
+  locale: UserLocale,
+  people: readonly string[],
+): string {
+  return SLACK_NOTICE_MESSAGES[locale].replyUndelivered.replaceAll(
+    "{people}",
+    () => people.join(" "),
+  );
 }
 
 /**

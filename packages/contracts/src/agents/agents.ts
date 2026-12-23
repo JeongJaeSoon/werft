@@ -5,6 +5,7 @@ import {
   AGENT_SAVE_WARNING_VALUES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
+import { CONVERSATION_INSTRUCTIONS_MAX_BYTES } from "../shared/conversation-bounds.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -27,7 +28,6 @@ import {
   type AgentCard,
   agentCardRequestSchema,
   agentCardSchema,
-  credentialRefSchema,
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
@@ -277,6 +277,8 @@ export const repositoryConfigStatusSchema = z
         wrong_name: z.boolean(),
         /** Null if there is no usable config, including a previous one. */
         docker: z.boolean().nullable(),
+        /** Names under `env` in the usable config that no session can take. */
+        unusable_names: z.array(z.string()).optional(),
       })
       .strict()
       .nullable(),
@@ -337,7 +339,7 @@ export const saveAgentResponseSchema = agentDetailSchema
       .min(1)
       .optional()
       .meta({
-        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_past_conversation_turn\`: the card's \`agents_md\` is too long for a conversation turn (${CONVERSATION_INSTRUCTIONS_MAX_BYTES} bytes as JSON text, about ${CONVERSATION_INSTRUCTIONS_MAX_BYTES / 3} characters in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
       }),
     agents_md_secret_lines: z
       .array(z.number().int().positive())
@@ -395,7 +397,6 @@ export const agentSummarySchema = z
           .max(AGENT_SUMMARY_INSTRUCTIONS_MAX)
           .nullable(),
         mcp_servers: z.array(mcpServerIdSchema),
-        credential_refs: z.array(credentialRefSchema),
       })
       .strict(),
     /** The active release's connection, or null before any activation. */
@@ -408,8 +409,6 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
-    /** Names with a live binding on the agent. */
-    bound_credential_refs: z.array(credentialRefSchema),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**
@@ -568,6 +567,18 @@ export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
   // Only with include=summary: the sessions the summaries count.
   { private_channels_pending: privateChannelsPendingSchema },
 );
+/** The repositories whose files turned docker on for agents the reader administers. */
+export const listRepositoryDockerNoticesResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      agent_id: z.uuid(),
+      agent_name: z.string(),
+      repository_id: z.string(),
+      notified_at: z.iso.datetime(),
+    }),
+  ),
+});
+
 const agentCountSchema = z.number().int().nonnegative();
 export const countAgentsResponseSchema = z.object({
   counts: z
@@ -727,6 +738,9 @@ export type SaveRelease = z.infer<typeof saveReleaseSchema>;
 export type SaveAgentResponse = z.infer<typeof saveAgentResponseSchema>;
 export type ListAgentsQuery = z.infer<typeof listAgentsQuerySchema>;
 export type ListAgentsResponse = z.infer<typeof listAgentsResponseSchema>;
+export type ListRepositoryDockerNoticesResponse = z.infer<
+  typeof listRepositoryDockerNoticesResponseSchema
+>;
 export type CountAgentsResponse = z.infer<typeof countAgentsResponseSchema>;
 export type CreateAgentReleaseRequest = z.infer<
   typeof createAgentReleaseRequestSchema

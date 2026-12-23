@@ -78,7 +78,7 @@ Every error answers \`application/json\` with \`{"error": {"code", "message", "r
 
 export const SECURITY_SCHEME_DESCRIPTIONS = {
   bearerApiKey:
-    "For servers and scripts: an API key sent as an HTTP bearer token, `Bearer <key>`. It holds exactly the scopes it was issued with; a key issued before scopes existed holds none. It never needs the CSRF header, and it cannot manage agents, members, teams or API keys. Issue one in the web console under Settings → API keys; each operation names the scope it needs.",
+    "For servers and scripts: an API key sent as an HTTP bearer token, `Bearer <key>`. It holds exactly the scopes it was issued with; a key issued before scopes existed holds none. It never needs the CSRF header, and it cannot manage agents, members, teams or API keys. Issue one in the web console under My account > Personal API keys; each operation names the scope it needs.",
   cookieSession:
     "For the web console: the browser session cookie set by `POST /v1/auth/login`. It holds the scopes of the user's workspace role (`admin`: all; `member`: all but `sessions:recover`). Requests other than GET must also send `X-Requested-With: werft-web`.",
 } as const;
@@ -230,7 +230,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   AGENT_IDENTITY_TAKEN:
     "The Slack app and team are already pinned to another agent; revoke that identity first.",
   CREDENTIAL_REF_IN_USE:
-    "The credential name is already held by an agent identity, or bound to an agent an identity would take it from.",
+    "Another agent identity already holds the credential name.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "No longer returned: workspace MCP servers are not counted. A release before it refused a 65th server with it.",
   VERSION_MISMATCH:
@@ -241,7 +241,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   DECISION_MODEL_REQUIRED:
     "The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.",
   CREDENTIAL_UNBOUND:
-    "The agent's settings name a credential the agent has no live binding for; an agent admin must bind it first.",
+    "A worker's call to a workspace MCP server with no usable connection is refused with it. Session and message requests no longer return it. Receipts from earlier releases may carry it.",
   AGENT_NOT_RUNNABLE:
     "A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (`agent_release_id` names settings that never ran as the agent's own). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.",
   RELEASE_SPEC_UNAVAILABLE:

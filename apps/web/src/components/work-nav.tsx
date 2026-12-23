@@ -9,6 +9,7 @@ import {
   administeredAgentsQuery,
   agentSlackActionsQuery,
   answerablePendingRequestsQuery,
+  repositoryDockerNoticesQuery,
   SIDEBAR_SESSION_ROWS,
   sessionQuery,
   startedSessionCountsQuery,
@@ -45,17 +46,26 @@ export function emergencyStopped(agent: AgentListItem): boolean {
 /**
  * The addresses the work side stands for: the inbox, the conversations with
  * agents, the person's own sessions and a session opened from them, and the
- * teams page the account menu leads to. The sessions list itself is the admin
- * side's.
+ * teams and account pages the account menu leads to. The sessions list itself
+ * is the admin side's.
  */
 export function isWorkPath(pathname: string): boolean {
   return (
     /^\/(inbox|my-sessions|dm|teams)(\/|$)/.test(pathname) ||
+    isAccountPath(pathname) ||
     SESSION_PATH.test(pathname)
   );
 }
 
-const SESSION_PATH = /^\/sessions\/([^/]+)\/?$/;
+/** "My account", its pages, and where Slack and GitHub return to it. */
+export const isAccountPath = (pathname: string): boolean =>
+  /^\/(account|settings\/linked-accounts)(\/|$)/.test(pathname);
+
+/**
+ * A session's own address, with its id, also with the trailing slash the
+ * router allows. The cleanups list beside the sessions is not one.
+ */
+export const SESSION_PATH = /^\/sessions\/(?!cleanups\/?$)([^/]+)\/?$/;
 const AGENT_PATH = /^\/dm\/([^/]+)/;
 
 // What waits on a person, then what runs, then the rest in the list's order.
@@ -251,6 +261,20 @@ function useSetupRead() {
   return { setups, known };
 }
 
+/** The repositories that turned docker on; the server answers for the reader alone. */
+export function useInboxDockerNotices() {
+  return useDockerNoticeRead().notices;
+}
+
+function useDockerNoticeRead() {
+  const { client } = useWerft();
+  const read = useQuery(repositoryDockerNoticesQuery(client));
+  return {
+    notices: read.isError ? [] : (read.data?.items ?? []),
+    known: read.isSuccess,
+  };
+}
+
 /** Every line the inbox lists: the requests the reader can answer and the setup asked of them. */
 export function useInboxCount() {
   const { client } = useWerft();
@@ -260,10 +284,12 @@ export function useInboxCount() {
     select: (page) => ({ count: page.items.length, more: page.more }),
     enabled: canRead,
   }).data;
-  const { setups, known } = useSetupRead();
+  const setup = useSetupRead();
+  const docker = useDockerNoticeRead();
+  const known = setup.known && docker.known;
   // The list shows no line until the requests are read, so neither does the badge.
   if (requests === undefined) return undefined;
-  const count = requests.count + setups.length;
+  const count = requests.count + setup.setups.length + docker.notices.length;
   // Nor does it say 0 while the setups are unread; a count stops short then.
   if (!known && count === 0) return undefined;
   return { count, more: requests.more || !known };

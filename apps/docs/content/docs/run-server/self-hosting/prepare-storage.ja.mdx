@@ -146,7 +146,7 @@ DB に未回収 checkpoint 行があるのに bucket に object version が 1 �
 
 例外は `INSTALLATION_PROFILE=test`（chart `config.installation.profile: test`）かつ `AWS_ENDPOINT_URL` の先頭ホスト部が `localstack` の試用設置で `CHECKPOINT_OBJECTS_LOST=forget`（chart `config.checkpoints.objectsLost: forget`）を指定した場合のみです。この場合、API は失われた checkpoint を放棄して起動し、影響を受けた未終了セッションは `recovery_required` になり、`/readyz` の `detail.checkpoints_forgotten_on_boot` とコンソールバナーに件数が表示されます。
 
-checkpoint のバイト数は実行設定のストレージ上限に含まれません。`locked` では GC が hold を解除して削除するまで減らないため、週次 checkpoint GC と bucket サイズをあわせて監視します。
+checkpoint のバイト数はセッションルールのストレージ上限に含まれません。`locked` では GC が hold を解除して削除するまで減らないため、週次 checkpoint GC と bucket サイズをあわせて監視します。
 
 ## 確認 [#확인]
 

@@ -85,8 +85,42 @@ export function environmentStopped(
 export interface RepositoryCommands {
   readonly name: string;
   readonly moment: WerftConfigMoment;
+  /**
+   * A session start told again on a restored session, because the earlier
+   * one is not known to have finished.
+   */
+  readonly restored?: boolean;
   readonly setup: readonly WerftConfigCommand[];
   readonly start: readonly WerftConfigCommand[];
+}
+
+/**
+ * Text from a repository file as a JSON string, so it cannot end its line or
+ * reorder what is around it.
+ */
+export function quoted(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu,
+    (found) =>
+      found
+        .split("")
+        .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+        .join(""),
+  );
+}
+
+function dueAt(
+  commands: readonly WerftConfigCommand[],
+  moment: WerftConfigMoment,
+) {
+  return commands.filter(
+    ({ when }) => when !== "on_request" && when.includes(moment),
+  );
+}
+
+/** Whether any line runs by itself at this moment, so a result is expected. */
+export function hasDueCommands({ setup, start, moment }: RepositoryCommands) {
+  return dueAt(setup, moment).length + dueAt(start, moment).length > 0;
 }
 
 const MOMENT_INTRO: Record<WerftConfigMoment, string> = {
@@ -97,26 +131,23 @@ const MOMENT_INTRO: Record<WerftConfigMoment, string> = {
 };
 
 function commandList(commands: readonly WerftConfigCommand[]): string {
-  return commands
-    .map(({ run }) => `- ${run.replaceAll("\n", "\n  ")}`)
-    .join("\n");
+  return commands.map(({ run }) => `- ${quoted(run)}`).join("\n");
 }
 
 function repositoryPart(repository: RepositoryCommands): string | null {
-  const { moment } = repository;
-  const due = (commands: readonly WerftConfigCommand[]) =>
-    commands.filter(
-      ({ when }) => when !== "on_request" && when.includes(moment),
-    );
-  const setup = due(repository.setup);
-  const start = due(repository.start);
+  const { moment, restored } = repository;
+  const setup = dueAt(repository.setup, moment);
+  const start = dueAt(repository.start, moment);
   const onRequest = [...repository.setup, ...repository.start].filter(
     ({ when }) => when === "on_request",
   );
-  const parts = [`Repository "${repository.name}": ${MOMENT_INTRO[moment]}`];
+  const intro = MOMENT_INTRO[restored ? "resume" : moment];
+  const parts = [`Repository ${quoted(repository.name)}: ${intro}`];
   if (setup.length > 0) {
     const skip =
-      moment === "resume" ? ", skipping whatever is already done" : "";
+      restored || moment === "resume"
+        ? ", skipping whatever is already done"
+        : "";
     parts.push(
       `Run this repository's setup commands one after another${skip}:\n${commandList(setup)}`,
     );
@@ -137,10 +168,12 @@ function repositoryPart(repository: RepositoryCommands): string | null {
 /**
  * The line a turn's input starts with, or null when no repository has
  * anything to say: a repository whose commands are not due at its moment and
- * that has none to run on request is left out.
+ * that has none to run on request is left out. With `attached` it is the
+ * answer to attaching a repository, which no request follows.
  */
 export function environmentLine(
   repositories: readonly RepositoryCommands[],
+  attached = false,
 ): string | null {
   const parts = repositories.flatMap((repository) => {
     const part = repositoryPart(repository);
@@ -148,11 +181,13 @@ export function environmentLine(
   });
   if (parts.length === 0) return null;
   return [
-    "Before the request below:",
+    attached
+      ? "Before you work in this repository:"
+      : "Before the request below:",
     ...parts,
     ...(repositories.length > 1
       ? ["Switch the working tree to a repository before running its commands."]
       : []),
-    "Say what happened with each command, then carry on with the request.",
+    `Say what happened with each command, then carry on with the ${attached ? "task" : "request"}.`,
   ].join("\n");
 }

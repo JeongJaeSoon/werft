@@ -16,7 +16,6 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresCredentialBindingStore } from "../access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
 import {
   createPostgresSessionControl,
@@ -95,7 +94,6 @@ test("an agent whose active release runs a removed runtime stays in the summary 
     }),
     store: createPostgresAgentStore(db),
     catalog: testSessionCatalog(),
-    credentials: createPostgresCredentialBindingStore(db),
     runtimes: TEST_RUNTIMES,
   });
 

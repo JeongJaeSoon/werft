@@ -79,7 +79,7 @@ Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionI
 | Post-checkout | `W`, `I`, `T`, `U` | `2B + T + U` |
 | Fresh fetch (reuse without checkpoint) | Existing `W, I, T, U` + bare mirror `M` + `Δ` | Session usage + `M + Δ` |
 
-- **Reclamation rules and TTLs**: scheduler lists volumes first, then queries PostgreSQL for fail-safe GC. Volumes younger than Execution setting "New workspace protection" (default `3600`s) or still mounted (`409`) are skipped. `stopped` sessions (`sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (`sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) expire after `86400`s (`24`h) by default. An open session whose worker left is the same once Execution setting "Idle sessions' workspaces" (`workspace_detached_ttl_sec`, default `86400`s) has passed and its checkpoint covers its last turn. Sessions closed by task rules without recovery decision stay until `sessions.workspace_retained_until` (`14`d).
+- **Reclamation rules and TTLs**: scheduler lists volumes first, then queries PostgreSQL for fail-safe GC. Volumes younger than the session rule "New workspace protection" (default `3600`s) or still mounted (`409`) are skipped. `stopped` sessions (`sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (`sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) expire after `86400`s (`24`h) by default. An open session whose worker left is the same once the session rule "Idle sessions' workspaces" (`workspace_detached_ttl_sec`, default `86400`s) has passed and its checkpoint covers its last turn. Sessions closed by task rules without recovery decision stay until `sessions.workspace_retained_until` (`14`d).
 - **Serialization with resume**: before deletion, scheduler records a DB claim (`workspace_reclaim_id`); resume and parked answers arriving during a claim receive `503 BACKEND_UNAVAILABLE` (`retryable: true`). A mismatched byte-size label aborts replacement with `WorkspaceQuotaError` while keeping the running worker intact ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
 
 ## Shared object-store protection [#공통-object-store-보호]
@@ -92,8 +92,8 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
-| Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Execution setting "Unused session cleanup" |
-| Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Execution settings "Session archive" / "Unused session cleanup" |
+| Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Session rule "Unused session cleanup" |
+| Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Session archive" / "Unused session cleanup" |
 | Session-copied variable values | PostgreSQL | Until closed or the reconciler removes them (no new ones are made) | On close or reconciler | None |
 | Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
@@ -110,10 +110,10 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced) | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
-| Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents + open push pins | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Execution settings |
-| Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Execution setting "Unused session cleanup" |
+| Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents + open push pins | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
+| Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Unused session cleanup" |
 | Records of deleted agent memory (ids, revision numbers, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
-| Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Execution setting workspace TTLs |
+| Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | Compose `50` MB × `5` files per container | Rotation | `x-logging`, node driver |
 | Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler, operator CLI | None |
 
@@ -162,7 +162,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 
 ## Session event archive [#세션-이벤트-보관]
 
-Weekly job moving idle session events to checkpoint bucket `session-archive/<session id>/` (`locked` mode only). Controlled by Execution setting "Session archive" (default `180`d, `0` off or `30`–`3650`d, default dry-run `true`).
+Weekly job moving idle session events to checkpoint bucket `session-archive/<session id>/` (`locked` mode only). Controlled by the session rule "Session archive" (default `180`d, `0` off or `30`–`3650`d, default dry-run `true`).
 
 - Skips sessions with active turns, pending approvals/questions, or open pushes. Writes create-only JSONL.gz objects every `1000` events or `8` MiB, applies legal hold, and verifies before deleting DB rows.
 - Compose `maintenance` runs weekly (`604800`s; manual `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`); Helm runs `sessionArchive.schedule` (default `0 5 * * 0`).

@@ -267,6 +267,12 @@ describe("the proxy's question about a destination", () => {
       workspaceId,
       network: "public",
     });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      exact: { network: "public" },
+    });
     await row({ workspaceId, host: "*.example.com", kind: "block" });
     expect(await find()).toEqual({ outcome: "unlisted" });
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
@@ -311,6 +317,10 @@ describe("the proxy's question about a destination", () => {
         },
         { kind: "allow", methods: ["POST"], pathPatterns: [] },
       ],
+      exact: {
+        network: "public",
+        rules: [{ kind: "allow", methods: ["POST"], pathPatterns: [] }],
+      },
     });
     expect(
       sortedRules(await find("docs.example.com", 443, undefined, true)),
@@ -327,6 +337,21 @@ describe("the proxy's question about a destination", () => {
         },
       ],
     });
+  });
+
+  test("[보안] an agent's wildcard over the workspace's exact row is told, with what the exact row opens beside it", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await row({ workspaceId, agentId, host: "*.example.com" });
+    await row({ workspaceId, host: "api.example.com", network: "private" });
+    for (const entryRules of [false, true]) {
+      expect(await find(undefined, undefined, undefined, entryRules)).toEqual({
+        outcome: "listed",
+        workspaceId,
+        network: "public",
+        allowedBy: "*.example.com",
+        exact: { network: "private" },
+      });
+    }
   });
 
   test("[보안] the table refuses a wildcard anywhere but a leading *. over two labels, and a private wildcard", async () => {
@@ -680,6 +705,7 @@ async function forwarding(capabilities?: WorkerCapabilities) {
     recordAccess: async () => {},
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
+    modelEndpoint: async () => false,
     credentialHosts: async () => [],
     installationHosts: async () => ["db.internal"],
     recordDenial: async () => {},
@@ -1418,6 +1444,7 @@ describe("the attempts bound to the address a request without a token came from"
       recordAccess: async () => {},
       revoked: () => {},
       credentialRoute: async () => false,
+      modelEndpoint: async () => false,
       credentialHosts: async () => [],
       installationHosts: async () => [],
       recordDenial: async () => {},

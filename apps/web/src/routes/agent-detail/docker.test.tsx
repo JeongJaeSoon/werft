@@ -96,6 +96,19 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
   ]);
 });
 
+test("a repository names the env lines no session can take", async () => {
+  const { api } = routes({
+    configs: [
+      {
+        repository: "acme/web",
+        read: { ...ok, unusable_names: ["XDG_CONFIG_HOME", "PAGER"] },
+      },
+    ],
+  });
+  renderAt(page, api);
+  await screen.findByText("이 이름은 쓸 수 없음: XDG_CONFIG_HOME, PAGER");
+});
+
 test("a refused save keeps the old choice even when Docker is unavailable", async () => {
   const { api, patches } = routes({ fail: true });
   renderAt(page, api);

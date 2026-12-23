@@ -90,6 +90,18 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_limit_mode",
   "approval_checkpoint_failed",
   "repository_restore_failed",
+  // What a repository's configuration asked the agent to run, and how it went.
+  "repository_commands",
+  "repository_command_result",
+  "repository_commands_stopped",
+  "repository_environment",
+  "repository_attachment_config",
+  "repository_docker_no_recipient",
+  "isolation_lowered",
+  "worker_image_replaced",
+  "agent_release_changed",
+  // No longer written; stored sessions still hold it.
+  "model_migrated",
   "catalog_mcp_skipped",
   "no_approver",
   // Written by a worker, not the control plane: background work it stopped
@@ -114,6 +126,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // A turn stopped before a tool because its worker was told to stop; the
   // turn it names carries it on in another worker. Nothing failed.
   "turn_worker_drained",
+  // A turn drains kept cutting before any tool finished: nothing carries it
+  // on, and the next message does.
+  "turn_drain_held",
   // Written by a worker: a wakeup the engine set for itself, one that went
   // without firing, by WAKEUP_DROP_REASON_VALUES, and one that fired, right
   // before the answer it woke for. A control plane that lacks these stores

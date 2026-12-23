@@ -67,6 +67,7 @@ import {
 } from "./network-access-rules.tsx";
 import { WorkspacePublicWebRead } from "./public-web-read.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import { WebSearchSetting } from "./workspace-web-search.tsx";
 
 const LIST = "/v1/workspace/egress-destinations";
 
@@ -133,7 +134,7 @@ function useDestinationWrite<V, R>(
   );
 }
 
-/** Settings > Connections & tools > External addresses: the workspace managers'. */
+/** Settings > System > Website access: the workspace managers'. */
 export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
@@ -151,6 +152,9 @@ function NetworkAccess() {
   const destinations = useQuery(networkAccessQuery(client));
   const agents = useQuery(agentsQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [webSearchOutcome, setWebSearchOutcome] = useState<Outcome | null>(
+    null,
+  );
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [filter, setFilter] = useState("");
@@ -282,6 +286,8 @@ function NetworkAccess() {
           <AddressRequests names={names} />
         </TabsContent>
       </Tabs>
+      <OutcomeLine outcome={webSearchOutcome} />
+      <WebSearchSetting onOutcome={setWebSearchOutcome} />
       <InspectedHttps />
       <AddDestination
         open={adding}
@@ -367,7 +373,11 @@ function DestinationRow({
         <RulesLine row={destination} unnarrowed={unnarrowed} />
         {destination.notice === "credential_route" ? (
           <Text as="span" variant="meta">
-            {t("networkAccess.notice.credentialRoute")}
+            {t(
+              destination.direct_calls === true
+                ? "networkAccess.notice.directCalls"
+                : "networkAccess.notice.credentialRoute",
+            )}
           </Text>
         ) : null}
       </RowLines>

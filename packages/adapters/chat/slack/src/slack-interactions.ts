@@ -36,6 +36,7 @@ import type {
   McpAccountAskStore,
   PendingRequestService,
   RequesterCloseReason,
+  RoutineProposalStartResult,
   SurfaceBindingLookup,
   SurfaceConversationScope,
   SurfaceOutboxCards,
@@ -69,6 +70,7 @@ import {
   type SlackDecision,
   slackCallerOf,
 } from "./slack-decision.ts";
+import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -86,6 +88,7 @@ import {
   slackWerftNoticeEphemeral,
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
+import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -137,7 +140,8 @@ export type SlackInteractionDeps = {
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
-  routineProposals?: TaskProposalStarter;
+  docker?: DockerBlocker;
+  routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
@@ -165,7 +169,7 @@ export type SlackInteractionDeps = {
  * Judges the presser as the task's requester and starts it, or says why not.
  * The press is only read here; the judgment and the start are behind it.
  */
-export type TaskProposalStarter = {
+export type TaskProposalStarter<Result = TaskProposalStartResult> = {
   start(input: {
     agentId: string;
     workspaceId: string;
@@ -178,7 +182,7 @@ export type TaskProposalStarter = {
     threadTs: string;
     messageTs: string;
     proposalId: string;
-  }): Promise<TaskProposalStartResult>;
+  }): Promise<Result>;
 };
 
 // What the presser alone is told when [Start] started nothing. A refused
@@ -196,13 +200,14 @@ export const PROPOSAL_NOTICES: Record<
 
 // Told to the presser alone; a routine turned on shows on its card.
 export const ROUTINE_PROPOSAL_NOTICES: Record<
-  TaskProposalStartResult,
+  RoutineProposalStartResult,
   SlackNoticeMessage | null
 > = {
   started: null,
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
   refused: "routineProposalNoRight",
+  sharing_unconfirmed: "routineProposalSharingUnconfirmed",
   unavailable: "proposalUnavailable",
 };
 
@@ -225,19 +230,6 @@ const REQUEST_GONE_CODES = new Set([
   "IDEMPOTENCY_CONFLICT",
   "PUSH_REQUEST_RESOLVED",
 ]);
-
-type Pressed = {
-  agentId: string;
-  workspaceId: string;
-  slackAppId: string;
-  appId: string;
-  teamId: string;
-  userId: string;
-  channelId: string;
-  threadTs: string;
-  botToken: string;
-  locale: UserLocale;
-};
 
 type Allowed = { caller: Caller; pressed: Pressed };
 
@@ -312,17 +304,21 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
     tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale][message]);
 
-  const pressListen = createListenPress({
-    changer: deps.listen,
+  const pressHost: PressHost = {
     ok,
     defer,
     botToken: deps.botToken,
     localeOf,
-    channelLeftFor,
     tell,
     edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
     failed: failedQuietly,
     handled,
+  };
+  const listening = { ...pressHost, changer: deps.listen, channelLeftFor };
+  const pressListen = createListenPress(listening);
+  const pressDockerBlock = createDockerPress({
+    ...pressHost,
+    blocker: deps.docker,
   });
 
   /**
@@ -735,6 +731,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
       return pressRoutine(agentId, app, payload, action.value, "resume");
     }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
+      return pressDockerBlock(agentId, app, payload, action.value);
+    }
     if (
       action?.action_id === SLACK_INTERACTION_ACTIONS.listenMentionOnly ||
       action?.action_id === SLACK_INTERACTION_ACTIONS.listenUndo
@@ -881,13 +880,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
    * then the presser's language is read and the proposal's starter called
    * once; a press it did not start tells the presser why, in its `notices`.
    */
-  async function pressProposalStart(
+  async function pressProposalStart<Result extends string>(
     agentId: string,
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
-    starter: TaskProposalStarter | undefined,
-    notices: Record<TaskProposalStartResult, SlackNoticeMessage | null>,
+    starter: TaskProposalStarter<Result> | undefined,
+    notices: Record<NoInfer<Result> | "unavailable", SlackNoticeMessage | null>,
   ): Promise<SlackInteractionOutcome> {
     let proposalId: string;
     try {
@@ -906,7 +905,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     defer(async () => {
       const locale = await localeOf(agentId, app, input);
       const pressed = { agentId, ...app, ...input, botToken, locale };
-      let result: TaskProposalStartResult;
+      let result: Result | "unavailable";
       try {
         result =
           starter === undefined

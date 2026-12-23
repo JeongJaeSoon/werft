@@ -469,7 +469,6 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         agentReleaseId: releaseId,
         repositoryId: null,
         attachedRepositoryIds: [],
-        mcpStart: null,
         workspaceMcpStart: row?.workspaceMcpStart ?? null,
         githubPolicySource: "release",
         githubPolicyStart: null,

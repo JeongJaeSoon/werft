@@ -3,6 +3,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  SLACK_CHANNEL_INTERNAL_FRESH_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type {
@@ -10,6 +11,7 @@ import type {
   ConversationRepositoryReadRefusal,
   RepositoryReadLocation,
 } from "@werft-ai/contracts/repository-reads";
+import { readablePullRequestText } from "../action/index.ts";
 import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
 import type {
   GitHubApi,
@@ -29,7 +31,6 @@ import { MASKED } from "../text-checks.ts";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 import {
   createConversationRepositoryReads,
-  REPOSITORY_READ_SHARING_FRESH_MS,
   REPOSITORY_READ_TALLY_FAILED_EVENT,
 } from "./conversation-repository-reads.ts";
 import type {
@@ -612,6 +613,24 @@ describe("the agent's own turn reads a repository it may read", () => {
     ).toMatchObject({ state: "merged" });
   });
 
+  test("a pull request's title and body are redacted as a task's read of it is", async () => {
+    const s = setup();
+    const secret = `ghp_${sha()}`;
+    const pem = (edge: string) => `-----${edge} RSA PRIVATE KEY-----`;
+    const title = `Rotate ${secret}`;
+    const body = `Why ${secret}\n${pem("BEGIN")}\n${sha()}\n${pem("END")}\nafter`;
+    s.state.pull = { ...s.state.pull, title, body };
+    const shown = await s.data({
+      tool: "read_pull_request",
+      args: { repository: "web", number: 7 },
+    });
+    expect(shown).toMatchObject({
+      title: "Rotate [REDACTED]",
+      body_lines: readablePullRequestText(body).split("\n"),
+    });
+    expect(JSON.stringify(shown)).not.toContain(secret);
+  });
+
   test("a pull request's CI status reads its head as a pull request read, then the runs as a CI read", async () => {
     const s = setup();
     expect(
@@ -828,7 +847,7 @@ describe("only the agent's own turn in a channel reads", () => {
 
 describe("the channel is judged again at every read", () => {
   test("the sharing window is five minutes", () => {
-    expect(REPOSITORY_READ_SHARING_FRESH_MS).toBe(300_000);
+    expect(SLACK_CHANNEL_INTERNAL_FRESH_MS).toBe(300_000);
   });
 
   test("Slack's word from 4 minutes 59 seconds ago stands: Slack is not asked", async () => {

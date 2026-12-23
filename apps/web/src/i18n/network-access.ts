@@ -1,6 +1,6 @@
 export const networkAccessKo = {
-  "networkAccess.nav": "외부 접속 주소",
-  "networkAccess.title": "외부 접속 주소",
+  "networkAccess.nav": "외부 사이트 접속",
+  "networkAccess.title": "외부 사이트 접속",
   "networkAccess.description":
     "에이전트가 자격 증명 없이 닿아도 되는 주소입니다. 주소마다 워크스페이스 전체나 에이전트 하나에 허용합니다.",
   "networkAccess.add": "주소 더하기",
@@ -10,7 +10,9 @@ export const networkAccessKo = {
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
   "networkAccess.notice.credentialRoute":
-    "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
+    "이 주소는 이미 열려 있고 Werft가 처리합니다.",
+  "networkAccess.notice.directCalls":
+    "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
   "networkAccess.preset.open": "묶음 가져오기",
   "networkAccess.preset.title": "묶음 가져오기",
@@ -141,7 +143,7 @@ export const networkAccessKo = {
   "networkAccess.error.credential_route_host":
     "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
-    "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+    "이 주소와 포트는 세션 규칙의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.resolves_to_private":
     "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
   "networkAccess.redirectOverlap":
@@ -221,7 +223,7 @@ export const networkAccessKo = {
   "networkAccess.requests.allowFor": "{address} 허용",
   "networkAccess.requests.allowTitle": "{address}을(를) 허용할까요?",
   "networkAccess.requests.allowBody":
-    "주소를 더할 때와 같은 판정을 거칩니다. 자격 증명이 실려 가는 주소나 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
+    "주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
   "networkAccess.requests.allowPending": "허용하는 중…",
   "networkAccess.requests.scope.agent": "요청한 에이전트만 ({count}개)",
   "networkAccess.requests.allowed":
@@ -277,8 +279,8 @@ export const networkAccessKo = {
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "External addresses",
-  "networkAccess.title": "External addresses",
+  "networkAccess.nav": "Website access",
+  "networkAccess.title": "Website access",
   "networkAccess.description":
     "Addresses agents may reach without a credential. Each one is allowed for the whole workspace or for one agent.",
   "networkAccess.add": "Add address",
@@ -288,7 +290,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
   "networkAccess.notice.credentialRoute":
-    "This address is already open and Werft handles it. This entry does nothing on its own.",
+    "This address is already open and Werft handles it.",
+  "networkAccess.notice.directCalls":
+    "A session can call this address directly. The installation's key is not attached, and these calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
   "networkAccess.preset.open": "Import a set",
   "networkAccess.preset.title": "Import a set",
@@ -423,7 +427,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
-    "This address and port is on the package download hosts in Execution settings. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
+    "This address and port is on the package download hosts in Session rules. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
   "networkAccess.error.resolves_to_private":
     "This name resolves to a private address, so it cannot be allowed: the address a name points to can change later. Write a private destination as its IP address and confirm allowing a private address.",
   "networkAccess.redirectOverlap":
@@ -504,7 +508,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.allowFor": "Allow {address}",
   "networkAccess.requests.allowTitle": "Allow {address}?",
   "networkAccess.requests.allowBody":
-    "The address is judged as it is when you add one. An address a credential is carried to, or one that cannot be opened, is not allowed, and the request stays open.",
+    "The address is judged as it is when you add one. An address that cannot be opened is not allowed, and the request stays open.",
   "networkAccess.requests.allowPending": "Allowing…",
   "networkAccess.requests.scope.agent": "The agents that asked ({count})",
   "networkAccess.requests.allowed":
@@ -559,8 +563,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "外部接続先",
-  "networkAccess.title": "外部接続先",
+  "networkAccess.nav": "外部サイトへのアクセス",
+  "networkAccess.title": "外部サイトへのアクセス",
   "networkAccess.description":
     "エージェントが認証情報なしで届いてよいアドレスです。アドレスごとに、ワークスペース全体かエージェント1つに許可します。",
   "networkAccess.add": "アドレスを追加",
@@ -570,7 +574,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
   "networkAccess.notice.credentialRoute":
-    "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
+    "このアドレスはすでに開いていて、Werft が処理します。",
+  "networkAccess.notice.directCalls":
+    "セッションはこのアドレスを直接呼び出せます。インストールのキーは付かず、この呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
   "networkAccess.preset.open": "セットを取り込む",
   "networkAccess.preset.title": "セットを取り込む",
@@ -710,7 +716,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.credential_route_host":
     "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":
-    "このアドレスとポートは実行設定のパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
+    "このアドレスとポートはセッションルールのパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
   "networkAccess.error.resolves_to_private":
     "この名前はプライベートアドレスに解決されるため、許可できません。名前が指すアドレスは後で変わることがあるためです。プライベートな宛先は IP アドレスで入力し、プライベートアドレスの許可を確認してください。",
   "networkAccess.redirectOverlap":
@@ -792,7 +798,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.allowFor": "{address} を許可",
   "networkAccess.requests.allowTitle": "{address} を許可しますか？",
   "networkAccess.requests.allowBody":
-    "アドレスを追加するときと同じ判定を行います。認証情報が付いて送られるアドレスや開けないアドレスは許可されず、申請は未処理のまま残ります。",
+    "アドレスを追加するときと同じ判定を行います。開けないアドレスは許可されず、申請は未処理のまま残ります。",
   "networkAccess.requests.allowPending": "許可しています…",
   "networkAccess.requests.scope.agent": "申請したエージェントのみ ({count})",
   "networkAccess.requests.allowed":

@@ -14,7 +14,6 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { UUID } from "../control-shared.ts";
-import { RELEASE_CARD_REFS } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -448,33 +447,6 @@ export function agentNamedInSession(
     reachable,
     and(held, liveMember(db, workspaceId, who.userId.toLowerCase())),
   ) as SQL;
-}
-
-export function credentialsAllowed(
-  workspaceId: string | SQLWrapper,
-  userId: string | null,
-  agentId: string | SQLWrapper,
-): SQL {
-  const teams =
-    userId !== null && UUID.test(userId)
-      ? sql`l.team_id IN (
-          SELECT m.team_id FROM member_team_members m
-          JOIN member_teams t ON t.id = m.team_id
-          WHERE m.user_id = ${userId.toLowerCase()}::uuid
-            AND m.removed_at IS NULL AND t.archived_at IS NULL
-            AND t.workspace_id = ${workspaceId})`
-      : sql`false`;
-  return sql`NOT EXISTS (
-    SELECT 1 FROM agent_caller_limits l
-    WHERE l.agent_id = ${agentId}
-      AND l.workspace_id = ${workspaceId}
-      AND (l.target_kind = 'workspace' OR (l.target_kind = 'team' AND ${teams}))
-      AND l.credentials_deny && ARRAY(
-        SELECT jsonb_array_elements_text(${RELEASE_CARD_REFS})
-        FROM agents a
-        JOIN agent_releases r ON r.id = a.active_release_id
-        JOIN agent_versions v ON v.id = r.version_id
-        WHERE a.id = ${agentId}))`;
 }
 
 /** True while `userId` is an enabled member of `workspaceId`: a disabled member administers nothing. */

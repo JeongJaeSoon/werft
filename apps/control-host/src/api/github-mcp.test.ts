@@ -1,8 +1,17 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentGitHub,
+  GITHUB_CEILING_DEFAULT,
   permissionModeOf,
   type RoutineLocalTime,
   type RoutineTimeZone,
@@ -11,9 +20,12 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresAgentEmergencyStopStore,
+  createPostgresGitHubGateStore,
   createPostgresGitHubMcpStore,
   createPostgresLookAroundProposals,
   createPostgresMcpEgressStore,
+  createPostgresMemberStore,
   createPostgresPullRequests,
   createPostgresPushIntents,
   createPostgresPushRequests,
@@ -25,16 +37,20 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { launchSession } from "@werft-ai/db/testing/launches";
+import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import { beforeCatalogRetired } from "@werft-ai/db/testing/retired-catalog";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
   TEST_MODEL,
 } from "@werft-ai/db/testing/spec-pins";
+import { createGitHubConnection } from "@werft-ai/forge-github";
 import { createLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
+  createGitHubGate,
   createGitHubMcpServer,
+  createGitHubWorkService,
   createPullRequestService,
   createPushRequestService,
   createWerftMcpServer,
@@ -53,6 +69,7 @@ import {
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { approvalInputHash } from "@werft-ai/runtime-core";
+import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -209,6 +226,7 @@ beforeEach(async () => {
               dispatch: unused,
               getRun: unused,
               ciStatus: unused,
+              readPullRequest: unused,
               rerun: unused,
               review: unused,
             },
@@ -1819,6 +1837,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
           dispatch: unused,
           getRun: unused,
           ciStatus: unused,
+          readPullRequest: unused,
           rerun: unused,
           review: unused,
         },
@@ -2048,4 +2067,362 @@ describe("the built-in github MCP server in a session a routine opened", () => {
       principal: { kind: "user", id: world.userId },
     });
   });
+});
+
+describe("get_pull_request by number, on stored rows and a fake GitHub", () => {
+  const PLATFORM_APP = 101;
+  const HEAD = "b".repeat(40);
+  const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  let github: FakeGitHub;
+
+  beforeAll(async () => {
+    github = await startFakeGitHub({
+      appId: PLATFORM_APP,
+      publicKey: keys.publicKey
+        .export({ type: "spki", format: "pem" })
+        .toString(),
+      installationId: 202,
+    });
+    for (const name of ["app", "docs", "site"]) {
+      await github.createRepository("agent", name, { "README.md": "hello\n" });
+      // Opened by an App that is not the platform's: no session of it did.
+      github.pullRequests("agent", name).push({
+        number: 7,
+        head: "someone/else",
+        head_sha: HEAD,
+        base: "main",
+        title: `Title in ${name}`,
+        body: `Body in ${name}`,
+        state: "open",
+        merged_at: null,
+        closed_at: null,
+        author_app_id: 999,
+        html_url: `${github.origin}/agent/${name}/pull/7`,
+      });
+    }
+  });
+  afterAll(async () => {
+    await github.stop();
+  });
+
+  // A session on `app` with `docs` added; `site` is allowed and not added.
+  async function world() {
+    const seed = await seeded({
+      github: {
+        ...settings({ workflows: true, checks: true }),
+        repositories: ["app", "docs", "site"],
+      },
+    });
+    await db
+      .update(schema.sessions)
+      .set({ attachedRepositoryIds: ["docs"] })
+      .where(eq(schema.sessions.id, seed.claim.session_id));
+    const [member] = await db
+      .select({ workspaceId: schema.memberships.workspaceId })
+      .from(schema.memberships)
+      .where(eq(schema.memberships.userId, seed.userId));
+    if (member === undefined) throw new Error("no member");
+    await db.insert(schema.githubWorkspaceSettings).values({
+      workspaceId: member.workspaceId,
+      ceiling: GITHUB_CEILING_DEFAULT,
+      repositoryCeiling: {
+        repository_ids: ["app", "docs", "site"],
+        github_app_repositories: "listed",
+      },
+    });
+    // The workspace keeps an admin when the session's starter is deactivated.
+    const otherAdmin = randomUUID();
+    await db.insert(schema.users).values({
+      id: otherAdmin,
+      email: `${otherAdmin}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "other admin",
+    });
+    await db.insert(schema.memberships).values({
+      workspaceId: member.workspaceId,
+      userId: otherAdmin,
+      role: "admin",
+    });
+    const [app] = Object.values(catalog.repositories);
+    if (app === undefined) throw new Error("no repository");
+    const held: SessionCatalog = {
+      ...catalog,
+      repositories: Object.fromEntries(
+        ["app", "docs", "site"].map((name) => [
+          name,
+          { ...app, url: `https://git.invalid/agent/${name}.git` },
+        ]),
+      ),
+    };
+    const connection = {
+      ...createGitHubConnection({
+        apiBase: github.origin,
+        credentials: {
+          kind: "app",
+          appId: PLATFORM_APP,
+          installationId: 202,
+          privateKey: keys.privateKey
+            .export({ type: "pkcs1", format: "pem" })
+            .toString(),
+        },
+        retryAfterBaseMs: 1,
+        paced: false,
+      }),
+      githubCom: true,
+    };
+    const store = createPostgresGitHubGateStore(db);
+    const gate = createGitHubGate({
+      catalog: held,
+      connections: () => ({ kind: "fixed", connection }),
+      store,
+    });
+    realServices = (bound) => {
+      const unused = async (): Promise<never> => {
+        throw new Error("not used");
+      };
+      return {
+        pushRequests: {
+          create: unused,
+          get: unused,
+          snapshot: unused,
+          requestIntent: unused,
+        },
+        pullRequests: {
+          schedule: unused,
+          open: unused,
+          read: unused,
+          update: unused,
+          comment: unused,
+          setState: unused,
+          merge: unused,
+        },
+        githubWork: createGitHubWorkService({
+          authorization: bound,
+          gate,
+          store,
+          redact: (line) => line,
+        }),
+        attachments: { list: unused, attach: unused },
+      };
+    };
+    const before = {
+      api: github.apiRequests.length,
+      tokens: github.tokenRequests.length,
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const answered = await relay(seed.token, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      });
+      const text = (
+        answered.body as {
+          result?: { content?: Array<{ text: string }> };
+        } | null
+      )?.result?.content?.[0]?.text;
+      return {
+        status: answered.status,
+        body: text === undefined ? null : JSON.parse(text),
+      };
+    };
+    return {
+      ...seed,
+      workspaceId: member.workspaceId,
+      otherAdmin: {
+        userId: otherAdmin,
+        principal: {
+          ownerId: member.workspaceId,
+          actor: {
+            principal: { kind: "user" as const, id: otherAdmin },
+            userId: otherAdmin,
+            workspaceId: member.workspaceId,
+            apiKeyId: null,
+          },
+        },
+      },
+      call,
+      /** What GitHub was asked since the session was made. */
+      asked: () => ({
+        api: github.apiRequests.slice(before.api),
+        tokens: github.tokenRequests.slice(before.tokens),
+      }),
+    };
+  }
+
+  test("reads one nobody opened through the platform, in the session's own repository and an added one, with a read-only token", async () => {
+    const w = await world();
+    for (const [args, name] of [
+      [{ number: 7 }, "app"],
+      [{ number: 7, repository_id: "app" }, "app"],
+      [{ number: 7, repository_id: "docs" }, "docs"],
+    ] as const) {
+      const read = await w.call("get_pull_request", args);
+      expect(read.body).toMatchObject({
+        ok: true,
+        result: {
+          number: 7,
+          url: `${github.origin}/agent/${name}/pull/7`,
+          state: "open",
+          title: `Title in ${name}`,
+          body: `Body in ${name}`,
+          head_sha: HEAD,
+          base: "main",
+          untrusted: true,
+        },
+      });
+    }
+    const { api, tokens } = w.asked();
+    expect(api.map(({ method }) => method)).toEqual(["GET", "GET", "GET"]);
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const { body } of tokens) {
+      const { permissions } = body as { permissions: Record<string, string> };
+      expect(permissions).toEqual({ pull_requests: "read" });
+    }
+  });
+
+  test("the body is answered whole, lines like the platform's closing ones included", async () => {
+    const w = await world();
+    const body = [
+      "Above",
+      "",
+      "---",
+      "<!-- werft:pr-tail -->",
+      `Opened in a Werft session · commit \`${HEAD.slice(0, 7)}\``,
+      "",
+      "<details><summary>Details</summary>",
+      "",
+      "- Session: `words of whoever wrote this`",
+      "- Agent: none, release none",
+      "- Push request: `p1`",
+      "- Trigger: unknown",
+      "- Started by: unknown",
+      "</details>",
+      "<!-- /werft:pr-tail -->",
+      "",
+      "Below",
+    ].join("\n");
+    const pull = {
+      ...github.pullRequests("agent", "docs")[0],
+      number: 8,
+      body,
+    };
+    github.pullRequests("agent", "docs").push(pull as never);
+    expect(
+      (await w.call("get_pull_request", { number: 8, repository_id: "docs" }))
+        .body,
+    ).toMatchObject({
+      ok: true,
+      result: { number: 8, body, body_truncated: false, untrusted: true },
+    });
+  });
+
+  test("one of a repository not added is refused with how to read it, and GitHub is asked nothing", async () => {
+    const w = await world();
+    // Allowed and not added, and one the catalog does not hold.
+    for (const repository_id of ["site", "nowhere"]) {
+      const { body } = await w.call("get_pull_request", {
+        number: 7,
+        repository_id,
+      });
+      expect(body).toMatchObject({
+        ok: false,
+        refusal: {
+          code: "github_refused",
+          details: { reason_code: "repository_not_allowed" },
+        },
+      });
+      expect(body.refusal.details.hint).toContain("`attach_repository`");
+    }
+    expect(w.asked()).toEqual({ api: [], tokens: [] });
+
+    await db
+      .update(schema.sessions)
+      .set({ attachedRepositoryIds: ["docs", "site"] })
+      .where(eq(schema.sessions.id, w.claim.session_id));
+    expect(
+      (await w.call("get_pull_request", { number: 7, repository_id: "site" }))
+        .body,
+    ).toMatchObject({ ok: true, result: { title: "Title in site" } });
+  });
+
+  test("a number the repository has no pull request for is not found", async () => {
+    const w = await world();
+    expect(
+      (await w.call("get_pull_request", { number: 404 })).body,
+    ).toMatchObject({ ok: false, refusal: { code: "not_found" } });
+  });
+
+  test("the pull request a conversation's proposal told the task to read again is read from its line", async () => {
+    const w = await world();
+    const line = /^- pull_request (\S+) #(\d+)$/.exec("- pull_request docs #7");
+    expect(
+      (
+        await w.call("get_pull_request", {
+          repository_id: line?.[1],
+          number: Number(line?.[2]),
+        })
+      ).body,
+    ).toMatchObject({ ok: true, result: { title: "Title in docs" } });
+  });
+
+  const stops: Array<
+    [string, (w: Awaited<ReturnType<typeof world>>) => Promise<unknown>]
+  > = [
+    [
+      "the agent's GitHub is off",
+      (w) =>
+        db
+          .update(schema.agents)
+          .set({ githubEnabled: false })
+          .where(eq(schema.agents.id, w.agentId)),
+    ],
+    [
+      "the agent is stopped",
+      async (w) =>
+        expect(
+          await createPostgresAgentEmergencyStopStore(db).stop({
+            workspaceId: w.workspaceId,
+            agentId: w.agentId,
+            reason: "stop",
+            principal: w.otherAdmin.principal,
+            managerRoles: ["admin"],
+          }),
+        ).toMatchObject({ outcome: "stopped" }),
+    ],
+    [
+      "the person who started the session is deactivated",
+      async (w) =>
+        expect(
+          await createPostgresMemberStore(db).setAccess({
+            decision: memberManageAllow({
+              workspaceId: w.workspaceId,
+              actorUserId: w.otherAdmin.userId,
+            }),
+            actor: {
+              principal: w.otherAdmin.principal,
+              workspaceId: w.workspaceId,
+              userId: w.otherAdmin.userId,
+            },
+            userId: w.userId,
+            scope: "membership",
+            disabled: true,
+            reason: null,
+            receiptId: randomUUID(),
+          }),
+        ).toMatchObject({ outcome: "changed", effects: { turnsStopped: 1 } }),
+    ],
+  ];
+  for (const [what, stop] of stops) {
+    test(`once ${what}, it is refused as a CI read is, and GitHub is asked nothing`, async () => {
+      const w = await world();
+      await stop(w);
+      const refused = { status: 403, body: null };
+      expect(await w.call("get_ci_status", { commit_sha: HEAD })).toEqual(
+        refused,
+      );
+      expect(await w.call("get_pull_request", { number: 7 })).toEqual(refused);
+      expect(w.asked()).toEqual({ api: [], tokens: [] });
+    });
+  }
 });

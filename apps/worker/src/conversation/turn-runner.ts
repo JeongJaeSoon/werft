@@ -130,6 +130,12 @@ function providerMessageId(data: unknown): string | null {
     : null;
 }
 
+/** What a session that goes on is sent: its agent's new instructions first. */
+const continuedText = (turn: ConversationRuntimeTurn) =>
+  turn.instructions_notice === undefined
+    ? turn.input.text
+    : `${turn.instructions_notice}\n\n${turn.input.text}`;
+
 /** Whether a turn goes on in the topic's live session rather than a new one. */
 function goesOn(
   session: TopicSession | null,
@@ -141,7 +147,8 @@ function goesOn(
     session.startedFor === startedFor(turn) &&
     // No check, or one that could not be made, drops it.
     turn.topic_session === "keep" &&
-    session.bytes + bytesOf(turn.input.text) + TURN_OVERHEAD_BYTES <= maxBytes
+    session.bytes + bytesOf(continuedText(turn)) + TURN_OVERHEAD_BYTES <=
+      maxBytes
   );
 }
 
@@ -237,7 +244,7 @@ export function createConversationTurnRunner(deps: {
     );
   }
   const limitMs = deps.limitMs ?? CONVERSATION_TURN_LIMIT_MS;
-  const maxBytes = deps.maxBytes ?? CONVERSATION_TOPIC_SESSION_MAX_BYTES;
+  const baseBytes = deps.maxBytes ?? CONVERSATION_TOPIC_SESSION_MAX_BYTES;
   const modelCallLimit =
     deps.modelCallLimit ?? CONVERSATION_TURN_MODEL_CALL_LIMIT;
   const toolCallLimit = deps.toolCallLimit ?? CONVERSATION_TURN_TOOL_CALL_LIMIT;
@@ -249,6 +256,7 @@ export function createConversationTurnRunner(deps: {
     async run(turn, stop) {
       const topicId = turn.scope.topic_id;
       const live = await sessions.get(topicId);
+      const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
       const continued = goesOn(live, turn, maxBytes);
       const start = (
         directory: TopicSession["directory"],
@@ -327,7 +335,9 @@ export function createConversationTurnRunner(deps: {
         return { outcome: "failed", reason: "runtime_failed" };
       }
       const { run } = session;
-      const sent = continued ? turn.input : turn.fresh_input;
+      const sent = continued
+        ? { id: turn.input.id, text: continuedText(turn) }
+        : turn.fresh_input;
       deps.tools.hold(session.permitKey, turn);
       deps.relay.hold(session.permitKey, turn.provider.auth.token);
       // The first cut is the turn's reason; the abort that follows it ends

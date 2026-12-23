@@ -6,7 +6,6 @@ import {
   type AgentRelease,
   type AgentSummary,
   activateAgentResponseSchema,
-  activationCredentialUnboundDetailsSchema,
   agentDetailSchema,
   apiErrorResponseSchema,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
@@ -226,7 +225,6 @@ function app(
   options: {
     authorization?: AuthorizationPolicy;
     person?: boolean;
-    unbound?: string[];
     /** The release's connection is gone from the catalog. */
     blocked?: boolean;
     deleted?: (workspaceId: string, agentId: string) => Promise<boolean>;
@@ -259,7 +257,6 @@ function app(
     authorization: options.authorization ?? allowing,
     store: agentStore,
     catalog,
-    credentials: { unboundRefs: async () => options.unbound ?? [] },
     runtimes: TEST_RUNTIMES,
   });
   const routed: Routed =
@@ -385,12 +382,10 @@ describe("GET /v1/agents", () => {
         role: null,
         instructions: null,
         mcp_servers: [],
-        credential_refs: [],
       },
       connection_id: "codex-main",
       release_label: null,
       release_model: "gpt-5",
-      bound_credential_refs: [],
       admins: [],
       needs_input_count: 0,
       running_count: 0,
@@ -610,12 +605,6 @@ describe("GET /v1/usable-agents", () => {
     const listing = store({
       listUsable: async () => [{ agent: usable, cursor: "0" }],
     });
-    const unbound = await send(
-      app(listing, { unbound: ["GITHUB_TOKEN"] }),
-      "GET",
-      "/v1/usable-agents",
-    );
-    expect(await unbound.json()).toEqual({ items: [] });
     const blocked = await send(
       app(listing, { blocked: true }),
       "GET",
@@ -1481,26 +1470,6 @@ describe("POST /v1/agents/{id}/activate", () => {
     expect(await codeOf(response)).toBe("REVISION_CONFLICT");
   });
 
-  test("a release naming an unbound credential is 409 CREDENTIAL_UNBOUND with the names", async () => {
-    const response = await send(
-      app(store(), { unbound: ["mcp-notion", "slack_bot_token"] }),
-      "POST",
-      path,
-      body,
-    );
-    expect(response.status).toBe(409);
-    const { error } = (await response.json()) as {
-      error: { code: string; details: unknown };
-    };
-    expect(error.code).toBe("CREDENTIAL_UNBOUND");
-    expect(
-      activationCredentialUnboundDetailsSchema.parse(error.details),
-    ).toEqual({
-      reason_code: "credential_unbound",
-      missing: ["mcp-notion", "slack_bot_token"],
-    });
-  });
-
   test("another agent's or a missing release is not found", async () => {
     const elsewhere = {
       ...storedRelease(),
@@ -1566,7 +1535,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
     expect(response.status).toBe(201);
     expect(
       saveAgentResponseSchema.parse(await response.json()).warnings,
-    ).toEqual(["agents_md_long"]);
+    ).toEqual(["agents_md_long", "agents_md_past_conversation_turn"]);
     expect(stored).toBe(korean);
   });
 

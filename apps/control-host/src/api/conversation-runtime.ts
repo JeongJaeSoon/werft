@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import {
   agentIdSchema,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -45,6 +46,7 @@ import {
   PERSON_TURN_TAKE_MS,
   type SessionCatalog,
   storedRuntimeRuns,
+  UNTOLD_TURN_TAKE_MS,
   type UnaskedTurnRetryRequests,
   type UnaskedTurnRetryStart,
   type UnsolicitedTurnRequest,
@@ -79,9 +81,12 @@ export const DEFAULT_CONVERSATION_TURN_SOCKET =
 export const OPERATOR_RUNTIME_TOKENS_PATH = "/conversation-runtime-tokens";
 
 // What an operator's turn may use at most. The engine's own request (its
-// system prompt, with no tools) is about 16 KiB before the input.
+// system prompt, with no tools) is about 16 KiB before the input. What its
+// agent's instructions add is allowed as a runtime takes the turn
+// (createTopicSessionChecks).
 export const OPERATOR_TURN_MAX_TOKENS = 4_096;
-export const OPERATOR_TURN_MAX_REQUEST_BYTES = 96 * 1024;
+export const OPERATOR_TURN_MAX_REQUEST_BYTES =
+  CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // How long an operator's queued turn, or an overheard post's, waits with no
 // runtime there to take it (a person's post waits `PERSON_TURN_TAKE_MS`).
 // While one is, it waits for its place however long that is.
@@ -573,7 +578,15 @@ export function createMentionConversationTurns(deps: {
           attempt: tried.attempt,
           priorityClass: "called",
           requester: { kind: "user", id: request.requesterUserId },
-          takeBy: new Date(at.getTime() + PERSON_TURN_TAKE_MS),
+          // The line that it cannot be answered is shown to who posted the
+          // mention, or in place in a DM; with neither, it is not written.
+          takeBy: new Date(
+            at.getTime() +
+              (request.surfaceSubject !== null ||
+              request.message.channelId.startsWith("D")
+                ? PERSON_TURN_TAKE_MS
+                : UNTOLD_TURN_TAKE_MS),
+          ),
           now: at,
         },
       );
@@ -955,13 +968,13 @@ export function createUnsolicitedConversationTurns(deps: {
           // No one asked: the agent's own turn.
           requester: { kind: "agent", id: request.agentId },
           // A person's reply in a thread the agent is in, and a By The Way
-          // question in a thread of work going on, wait for a runtime as a
-          // mention does.
+          // question in a thread of work going on, wait long for a runtime:
+          // an agent's own turn that ends untaken says nothing.
           takeBy: new Date(
             at.getTime() +
               (request.priorityClass === "overheard"
                 ? OPERATOR_TURN_TAKE_MS
-                : PERSON_TURN_TAKE_MS),
+                : UNTOLD_TURN_TAKE_MS),
           ),
           now: at,
           // Nobody waits on an overheard post: an answer to it is worth

@@ -152,6 +152,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
       recordAccess: async () => {},
       revoked: (move) => moves.push(move),
       credentialRoute: async () => false,
+      modelEndpoint: async () => false,
       credentialHosts: async () => [],
       installationHosts: async () => ["db.internal"],
       recordDenial: async () => {},

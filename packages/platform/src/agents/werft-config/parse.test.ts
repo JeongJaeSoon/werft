@@ -267,6 +267,9 @@ describe("one wrong known field makes the whole file wrong", () => {
   test("a command with a control character, but a line break is fine", () => {
     wrong('version: 1\nsetup:\n  - "a\\u0007b"\n', "setup", 3);
     wrong('version: 1\nsetup:\n  - "a\\tb"\n', "setup", 3);
+    // Line and paragraph separators, a direction override, an invisible mark.
+    for (const code of ["2028", "2029", "202E", "2066", "200B", "0085"])
+      wrong(`version: 1\nsetup:\n  - "a\\u${code}b"\n`, "setup", 3);
     expect(parse('version: 1\nsetup:\n  - "a\\nb"\n').kind).toBe("ok");
   });
 

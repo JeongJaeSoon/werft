@@ -132,12 +132,10 @@ function agentItem(action: string | null, own: Partial<typeof base> = {}) {
         role: "reviewer",
         instructions: "Review.",
         mcp_servers: [],
-        credential_refs: [],
       },
       connection_id: null,
       release_label: null,
       release_model: null,
-      bound_credential_refs: [],
       admins: ["Owner"],
       needs_input_count: 0,
       running_count: 0,
@@ -630,6 +628,37 @@ describe("inbox screen", () => {
       });
       expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=slack`);
       expect(rowLinks()).toHaveLength(1);
+    });
+
+    test("a repository that turned docker on is a setup line leading to the agent's settings", async () => {
+      renderAt(
+        "/inbox?tab=setup",
+        routes(REQUESTS, {
+          "GET /v1/agents": agents(null),
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/repository-docker-notices": () =>
+            json(200, {
+              items: [
+                {
+                  agent_id: base.id,
+                  agent_name: base.name,
+                  repository_id: "acme/billing",
+                  notified_at: "2026-12-01T00:00:00.000Z",
+                },
+              ],
+            }),
+        }),
+      );
+      const panel = await screen.findByRole("complementary", {
+        name: "상세",
+      });
+      const open = await within(panel).findByRole("link", {
+        name: "설정 열기",
+      });
+      expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=settings`);
+      expect(rowLinks()).toEqual([
+        `에이전트 ‘${base.name}’가 docker를 씁니다: acme/billing`,
+      ]);
     });
 
     test("someone who manages no agent has no setup tab", async () => {

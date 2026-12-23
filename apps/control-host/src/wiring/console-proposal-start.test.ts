@@ -14,7 +14,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   lookAroundCardStage,
-  PROPOSAL_DRAFT,
+  PROPOSAL_MESSAGE,
   type ProposalPressStage,
   proposalPressStage,
   proposalRow,
@@ -92,7 +92,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect(wired.created).toHaveLength(1);
     expect(wired.created[0]?.caller).toMatchObject({ actor: { userId } });
     expect(wired.created[0]?.input).toMatchObject({
-      body: { message: PROPOSAL_DRAFT.goal },
+      body: { message: PROPOSAL_MESSAGE },
     });
     const row = await proposalRow(db, stage.proposalId);
     expect(row?.state).toBe("started");

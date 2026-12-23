@@ -2,19 +2,16 @@ import {
   type CommentPullRequestRequest,
   type CommentPullRequestResponse,
   DEFAULT_PULL_REQUEST_COMMENT_MARKER,
-  DEFAULT_USER_LOCALE,
   hasStructuredFields,
   isSessionPushBranch,
   type MergePullRequestResponse,
   type OpenPullRequestRequest,
   type OpenPullRequestResponse,
   type OpenPullRequestResult,
-  type PullRequestBodySource,
   type PullRequestRead,
   type PullRequestReceiptResult,
   type PullRequestRefusal,
   type PullRequestState,
-  type PullRequestTemplateRecord,
   type PushRequestState,
   type SetPullRequestStateResponse,
   type UpdatePullRequestRequest,
@@ -25,7 +22,7 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
+import { repositoryBinding } from "../../catalog/index.ts";
 import {
   GitHubCallError,
   type GitHubGate,
@@ -33,7 +30,6 @@ import {
   type GitHubGrant,
   GitHubUnavailableError,
 } from "../../github/ports/github-gate.ts";
-import { sessionUrlOf } from "../../sessions/index.ts";
 import type {
   Commentable,
   PullRequestMergeable,
@@ -61,24 +57,23 @@ import {
   type PullRequestStore,
   type ScheduleRef,
 } from "../ports/pull-requests.ts";
-import type { SessionAttributionStore } from "../ports/session-attribution.ts";
-import { renderPullRequestBody } from "./pull-request-body.ts";
-import { bodySha256, readablePullRequestBody } from "./pull-request-read.ts";
 import {
-  pullRequestTail,
+  createPullRequestBodyBuilder,
+  type PullRequestBodyDeps,
+} from "./pull-request-body.ts";
+import {
+  bodySha256,
+  pullRequestReadOf,
+  readablePullRequestBody,
+} from "./pull-request-read.ts";
+import {
   pushRequestMarkerOf,
-  surfaceOfChannel,
-  type TailRequester,
+  withoutPullRequestTail,
   withPullRequestTail,
 } from "./pull-request-tail.ts";
 import {
-  readRepositoryTemplate,
-  templateRecord,
-} from "./pull-request-template.ts";
-import {
   cleanBody,
   cleanTitle,
-  lineRedactor,
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import { mayDecidePush, type PushActor, receiptBy } from "./push-decision.ts";
@@ -157,131 +152,15 @@ export function commentMarker(sessionId: string, marker: string): string {
  * request is pushed. The token comes from the GitHub gate. Every attempt
  * leaves a receipt, and every entry that opens one comes through `open`.
  */
-export function createPullRequestService(deps: {
-  authorization: AuthorizationPolicy;
-  store: PullRequestStore;
-  catalog: SessionCatalog;
-  gate: GitHubGate;
-  /** Applied to each line of caller text before the forge sees it. */
-  redact: (line: string) => string;
-  /** Who the session's work is attributed to, for the body's tail. */
-  attribution: SessionAttributionStore;
-  consoleOrigin: string | null;
-  logger: {
-    warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
-  };
-}) {
+export function createPullRequestService(
+  deps: PullRequestBodyDeps & {
+    authorization: AuthorizationPolicy;
+    store: PullRequestStore;
+    gate: GitHubGate;
+  },
+) {
   const { authorization, store, catalog, gate, redact, logger } = deps;
-
-  async function tailFor(source: {
-    sessionId: string;
-    id: string;
-    gitCommit: string;
-  }): Promise<string> {
-    return pullRequestTail({
-      sessionId: source.sessionId,
-      sessionUrl: sessionUrlOf(deps.consoleOrigin, source.sessionId),
-      commit: source.gitCommit,
-      pushRequestId: source.id,
-      record: await deps.attribution.attribution(source.sessionId),
-      requester: await requesterOf(source),
-    });
-  }
-
-  async function requesterOf(source: {
-    sessionId: string;
-    id: string;
-  }): Promise<TailRequester | null> {
-    const turn = await deps.attribution.requesterOfPushRequest(
-      source.sessionId,
-      source.id,
-    );
-    if (turn === null) return null;
-    if (turn.userId === null) return { kind: "none" };
-    return {
-      kind: "person",
-      github: await deps.attribution.githubLinkOf(
-        source.sessionId,
-        turn.userId,
-      ),
-      surface: surfaceOfChannel(turn.channel),
-    };
-  }
-
-  /**
-   * The body to send, tail included, from what the agent gave. Structured
-   * fields are laid out on the platform's default template; a legacy `body`
-   * is kept as written (cleaned, engine signature lines removed) and none
-   * leaves the tail alone. Both entries that write a body come through here.
-   */
-  async function bodyFor(
-    forge: RepositoryReadable,
-    content: {
-      body?: string | undefined;
-      summary?: string | undefined;
-      changes?: string[] | undefined;
-      rationale?: string | undefined;
-      testing?: string | undefined;
-      notes?: string | undefined;
-      related?: Parameters<
-        typeof renderPullRequestBody
-      >[0]["fields"]["related"];
-    },
-    where: {
-      repositoryId: string;
-      maxLength: number;
-      tail: string;
-    },
-  ): Promise<{
-    body: string;
-    source: PullRequestBodySource;
-    template: PullRequestTemplateRecord | null;
-    /** A legacy `body` that was cut to fit. */
-    cut?: boolean;
-  }> {
-    if (hasStructuredFields(content)) {
-      const read = await readRepositoryTemplate(forge);
-      if (read.kind === "skipped" && read.error !== undefined) {
-        logger.warn("Pull request template not read", { error: read.error });
-      }
-      const rendered = renderPullRequestBody({
-        fields: content,
-        locale: DEFAULT_USER_LOCALE,
-        tail: where.tail,
-        maxLength: where.maxLength,
-        redact,
-        repository: {
-          id: where.repositoryId,
-          repositories: catalog.repositories,
-        },
-        template: read.kind === "found" ? read.template : null,
-      });
-      const record: PullRequestTemplateRecord =
-        read.kind === "found" && !rendered.templateUsed
-          ? { commit: read.commit, path: read.path, skipped: "too_large" }
-          : templateRecord(read);
-      return {
-        body: rendered.body,
-        source: {
-          kind: rendered.templateUsed ? "repository" : "platform",
-          ...(record.path === undefined ? {} : { path: record.path }),
-          ...(record.skipped === undefined ? {} : { skipped: record.skipped }),
-          ...(rendered.relatedDropped === 0
-            ? {}
-            : { related_dropped: rendered.relatedDropped }),
-        },
-        template: record,
-      };
-    }
-    const text = stripEngineSignatures(content.body ?? "");
-    const cleaned = cleanBody(text, where.maxLength - 2_000, redact);
-    return {
-      template: null,
-      body: withPullRequestTail(cleaned, where.tail),
-      source: { kind: content.body === undefined ? "platform" : "agent" },
-      cut: cleaned !== cleanBody(text, Number.POSITIVE_INFINITY, redact),
-    };
-  }
+  const { bodyFor, tailFor } = createPullRequestBodyBuilder(deps);
 
   async function begin<
     Id extends string | null,
@@ -639,11 +518,7 @@ export function createPullRequestService(deps: {
         body.title ?? `Agent session ${source.sessionId}`,
         redact,
       );
-      const written = await bodyFor(forge, body, {
-        repositoryId: source.repositoryId,
-        maxLength: forge.maxBodyLength,
-        tail,
-      });
+      const written = await bodyFor(forge, source, body, tail);
       try {
         const found = await forge.findPullRequestForBranch(head);
         // Judged again at the last moment before GitHub is written, not
@@ -881,11 +756,7 @@ export function createPullRequestService(deps: {
           found.headRepository === repository,
       );
       const open = candidates.filter((found) => found.state === "open");
-      const tail = await tailFor({
-        sessionId: job.sessionId,
-        id: job.id,
-        gitCommit: job.gitCommit,
-      });
+      const tail = await tailFor(job);
       if (open.length > 1) {
         return stop("uncertain", "duplicate_pull_request", {
           numbers: open.map((found) => found.number),
@@ -947,11 +818,7 @@ export function createPullRequestService(deps: {
         job.intent?.title ?? `Agent session ${job.sessionId}`,
         redact,
       );
-      const written = await bodyFor(forge, job.intent ?? {}, {
-        repositoryId: job.repositoryId,
-        maxLength: forge.maxBodyLength,
-        tail,
-      });
+      const written = await bodyFor(forge, job, job.intent ?? {}, tail);
       // Too little lease left to create and still record it. This attempt
       // created nothing, but the row does not say whether an earlier one
       // reached the create, so even on the last attempt this is a retry: the
@@ -1051,19 +918,7 @@ export function createPullRequestService(deps: {
       if (read.head !== pullRequest.head) {
         return await refuse("no_pull_request", fields);
       }
-      const { body, truncated } = readablePullRequestBody(read.body, redact);
-      return {
-        number: read.number,
-        url: read.url,
-        state: read.mergedAt !== null ? "merged" : read.state,
-        title: lineRedactor(redact)(read.title),
-        body,
-        body_truncated: truncated,
-        body_sha256: truncated ? null : bodySha256(read.body),
-        head_sha: read.headSha,
-        base: read.base,
-        untrusted: true,
-      };
+      return pullRequestReadOf(read, redact, withoutPullRequestTail(read.body));
     },
 
     async update(
@@ -1116,11 +971,7 @@ export function createPullRequestService(deps: {
       // A title alone leaves the body; anything else writes it again whole.
       const rewrites = body.body !== undefined || hasStructuredFields(body);
       const written = rewrites
-        ? await bodyFor(forge, body, {
-            repositoryId: source.repositoryId,
-            maxLength: forge.maxBodyLength,
-            tail: await tailFor(source),
-          })
+        ? await bodyFor(forge, source, body, await tailFor(source))
         : null;
       const expected = input.expectedBodySha256;
       // Edited against a read, a cut would drop the end of the read text.

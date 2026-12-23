@@ -420,7 +420,6 @@ domains:
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
-      - tests/egress-address-arrival.
       - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
       - tests/egress-purposes.
@@ -474,6 +473,7 @@ domains:
       - tests/agent-cleanup.test.ts
       - tests/ci-images.test.ts
       - tests/ci-static-checks.test.ts
+      - tests/docker-slot.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/kata-docker-check.test.ts
@@ -532,6 +532,7 @@ domains:
       - tests/integration-jobs.
       - tests/seat-load.
       - tests/kata-docker-check.
+      - tests/docker-slot.
       - tests/kind-smoke.
       - tests/kind-measure.
       - tests/local-sh.
@@ -560,6 +561,7 @@ domains:
       - tests/ui-release.
       - tests/unit-part.
       - tests/verify-stack.
+      - tests/worker-protocol-baseline.
       - tests/worker-protocol-compat.
     skips:
       # skipIf(no browser): the runner has neither ego lite nor Playwright's

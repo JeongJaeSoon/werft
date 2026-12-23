@@ -23,6 +23,7 @@ import {
   type IdentityReader,
   type LinkedSubject,
   type McpAccountAskForPress,
+  type RoutineProposalStartResult,
   SessionServiceError,
   type SurfaceAiLabel,
   type SurfacePostedCardKey,
@@ -30,6 +31,7 @@ import {
   type SurfacePromptCard,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock } from "./slack-ai-label.ts";
+import type { DockerBlocker } from "./slack-docker-block.ts";
 import {
   createSlackInteractionService,
   type SlackInteractionDeps,
@@ -93,9 +95,10 @@ let realTaskClose: boolean;
 // What starting a proposal answers its [Start]; an Error is thrown.
 let proposalStart: TaskProposalStartResult | Error;
 // What starting a routine draft answers its [Start]; an Error is thrown.
-let routineProposalStart: TaskProposalStartResult | Error;
+let routineProposalStart: RoutineProposalStartResult | Error;
 // What pausing a routine answers its run's [Pause]; an Error is thrown.
 let routinePause: RoutinePauseResult | Error;
+let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let routineResume: RoutineResumeResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
@@ -138,6 +141,7 @@ beforeEach(() => {
   proposalStart = "started";
   routineProposalStart = "started";
   routinePause = "paused";
+  dockerBlock = { result: "blocked", name: "Mina" };
   routineResume = "resumed";
   presserLocale = "en";
   recorded = [];
@@ -263,7 +267,6 @@ function deps(): SlackInteractionDeps {
   const authorization = createAuthorizationPolicy({
     identity,
     slackGuests: { enabled: async () => false },
-    credentials: { unboundRefs: async () => [] },
     sessions: {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
@@ -459,6 +462,13 @@ function deps(): SlackInteractionDeps {
         calls.push({ method: "routine_resume", args: [input] });
         if (routineResume instanceof Error) throw routineResume;
         return routineResume;
+      },
+    },
+    docker: {
+      block: async (input) => {
+        calls.push({ method: "docker_block", args: [input] });
+        if (dockerBlock instanceof Error) throw dockerBlock;
+        return dockerBlock;
       },
     },
     slack: {
@@ -1689,6 +1699,61 @@ describe("the [Start] button on a task the agent proposed", () => {
   });
 });
 
+describe("the [Block] button on a docker notice", () => {
+  test("a press blocks once for the presser and leaves the line without buttons", async () => {
+    const outcome = await send(press("docker.block", { a: AGENT }));
+    expect((outcome as { result: string }).result).toBe("docker:blocked");
+    expect(called("docker_block").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        teamId: TEAM,
+        slackUserId: LINKED,
+      },
+    ]);
+    expect(settledText()).toBe("Mina blocked Docker");
+    expect(JSON.stringify(called("update")[0]?.args)).not.toContain(
+      '"actions"',
+    );
+  });
+
+  test.each([
+    ["already", SLACK_NOTICE_MESSAGES.en.dockerBlockAlready],
+    ["refused", SLACK_NOTICE_MESSAGES.en.dockerBlockNoRight],
+    ["unavailable", SLACK_NOTICE_MESSAGES.en.dockerBlockUnavailable],
+  ] as const)(
+    "a press answered %s tells the presser alone and keeps the line",
+    async (result, text) => {
+      dockerBlock = { result };
+      await send(press("docker.block", { a: AGENT }));
+      expect(called("update")).toEqual([]);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(JSON.stringify(told[0]?.args)).toContain(text);
+      expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+    },
+  );
+
+  test("a blocker that throws still tells the presser it did not block", async () => {
+    dockerBlock = new Error("store down");
+    await send(press("docker.block", { a: AGENT }));
+    expect(called("update")).toEqual([]);
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.dockerBlockUnavailable,
+    );
+  });
+
+  test.each([
+    ["another agent", { a: crypto.randomUUID() }],
+    ["no uuid", { a: "builder" }],
+    ["a session beside the agent", { a: AGENT, s: SESSION }],
+  ])("a value naming %s blocks nothing", async (_name, value) => {
+    const outcome = await send(press("docker.block", value));
+    expect((outcome as { result: string }).result).toBe("ignored");
+    expect(called("docker_block")).toEqual([]);
+  });
+});
+
 describe("the [Pause] button on a routine run's first line", () => {
   const pauseButton = (routineId: string) => {
     const blocks = slackRoutineRunBlocks({
@@ -1989,6 +2054,10 @@ describe("the [Start] button on a routine draft the agent proposed", () => {
     ["expired", SLACK_NOTICE_MESSAGES.en.proposalExpired],
     ["already_started", SLACK_NOTICE_MESSAGES.en.routineProposalAlreadyStarted],
     ["refused", SLACK_NOTICE_MESSAGES.en.routineProposalNoRight],
+    [
+      "sharing_unconfirmed",
+      SLACK_NOTICE_MESSAGES.en.routineProposalSharingUnconfirmed,
+    ],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.proposalUnavailable],
   ] as const)(
     "a press the routine starter answers %s tells the presser alone, once",

@@ -53,11 +53,11 @@ export function domainsOfText(text: string): string[] {
  * What the switch does and does not cover, and, while it is off, that a new
  * workspace starts so and what turning it on opens.
  */
-export function WebSearchNotes({
+function WebSearchNotes({
   id,
   off,
 }: {
-  readonly id?: string | undefined;
+  readonly id: string;
   readonly off: boolean;
 }) {
   const { t } = useI18n();
@@ -303,34 +303,5 @@ function DomainList({
         </Button>
       </div>
     </form>
-  );
-}
-
-/** The settings as they stand, for someone who may change none of them. */
-export function WebSearchValue() {
-  const { t } = useI18n();
-  const settings = useMe()?.workspace?.settings;
-  const domains = settings?.web_search_domains ?? null;
-  return (
-    <SettingsSection title={t("workspace.webSearch")} box>
-      <div>
-        {t(
-          settings?.web_search
-            ? "workspace.webSearchValueOn"
-            : "workspace.webSearchValueOff",
-        )}
-      </div>
-      {domains === null ? null : (
-        <div>
-          {t(
-            domains.kind === "allow"
-              ? "workspace.webSearchDomainsValueAllow"
-              : "workspace.webSearchDomainsValueBlock",
-            { domains: domains.domains.join(", ") },
-          )}
-        </div>
-      )}
-      <WebSearchNotes off={!settings?.web_search} />
-    </SettingsSection>
   );
 }

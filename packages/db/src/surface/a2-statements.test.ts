@@ -111,7 +111,7 @@ describe("what the paths between Wache and Kiel leave", () => {
           { sequence: 2, sourced: true },
         ],
         delivered:
-          "The request before this one was cut off midway. It was:\n\nthe cut-off input\n\nnext",
+          "The request before this one was cut off midway. It was:\n\nthe cut-off input\n\nThe new request:\n\nnext",
       },
     );
   });

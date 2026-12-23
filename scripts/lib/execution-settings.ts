@@ -1,8 +1,8 @@
 /**
- * Saves a test stack's execution settings (Settings > Workspace > Execution
- * settings) as its owner, for what the stack needs other than the product's
- * defaults. The owner's session cookie comes on stdin, so it is in no
- * argument. Fails unless each value is saved as given.
+ * Saves a test stack's execution settings (Settings > System > Session rules)
+ * as its owner, for what the stack needs other than the product's defaults.
+ * The owner's session cookie comes on stdin, so it is in no argument. Fails
+ * unless each value is saved as given.
  *
  *   <cookie> | bun scripts/lib/execution-settings.ts <api url> '{"worker_idle_sec":120}'
  */

@@ -6,7 +6,7 @@ import { claudeRuntimeModule, claudeStartConfig } from "./contract.ts";
 import {
   buildSdkOptions,
   isWebFetchPreflightFailure,
-  WEB_FETCH_PREFLIGHT_REASON,
+  WEB_FETCH_PREFLIGHT_NOTE,
 } from "./runtime.ts";
 
 function start(
@@ -94,16 +94,20 @@ describe("the WebFetch host check", () => {
     }
   });
 
-  test("a failed check gives the model the reason to pass on", async () => {
+  test("a failed check gives the model the reason to pass on in the language it answers in, and what still limits a fetch", async () => {
     const output = await afterFailure("WebFetch", FAILED);
     expect(output).toEqual({
       hookSpecificOutput: {
         hookEventName: "PostToolUseFailure",
-        additionalContext: expect.stringContaining(
-          `"${WEB_FETCH_PREFLIGHT_REASON}"`,
-        ),
+        additionalContext: WEB_FETCH_PREFLIGHT_NOTE,
       },
     });
+    expect(WEB_FETCH_PREFLIGHT_NOTE).toContain(
+      "say in the language you answer in",
+    );
+    expect(WEB_FETCH_PREFLIGHT_NOTE).toContain(
+      "the egress allowlist still limits what can be fetched",
+    );
   });
 
   test("any other failure adds nothing", async () => {

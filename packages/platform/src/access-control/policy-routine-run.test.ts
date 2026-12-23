@@ -77,7 +77,6 @@ function policyReading(reading: Awaited<ReturnType<IdentityReader["reread"]>>) {
       },
     },
     agents,
-    credentials: { unboundRefs: async () => [] },
   });
   return { policy, read };
 }
@@ -250,7 +249,6 @@ describe("a routine's run at a private channel's door", () => {
     const policy = createAuthorizationPolicy({
       identity: { reread: async () => reading },
       agents,
-      credentials: { unboundRefs: async () => [] },
       sessions,
     });
     return { policy, read: [] as AuthorizationSubject[], viewers };

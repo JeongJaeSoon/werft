@@ -70,7 +70,7 @@ This is `POST /v1/members/{id}/disable`. This means does not withdraw the worker
 | Worker container | Present | Present | Present | Present | Present |
 | Member personal key | Refused (`401`) | Refused | Refused | Refused | Refused |
 
-The attempt stays `running`. The idle time was 120 seconds on this installation and is an execution setting. Nothing starts by itself after enabling, and revoked keys stay revoked, so the member has to sign in again and get a new one.
+The attempt stays `running`. The idle time was 120 seconds on this installation and is a session rule. Nothing starts by itself after enabling, and revoked keys stay revoked, so the member has to sign in again and get a new one.
 
 ### Execution revocation [#execution-revocation]
 

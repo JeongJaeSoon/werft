@@ -15,9 +15,48 @@ import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   type AddressClass,
   classifyAddress,
+  isCloudInternalAddress,
   isMetadataName,
   isPrivateAddress,
 } from "./ip-address.ts";
+
+test("cloud-internal addresses are those ranges, plain or carried in IPv6, and stay public to everyone else", () => {
+  for (const [address, internal] of [
+    ["161.26.0.0", true],
+    ["161.26.255.255", true],
+    ["161.25.255.255", false],
+    ["161.27.0.0", false],
+    ["166.8.0.0", true],
+    ["166.11.255.255", true],
+    ["166.7.255.255", false],
+    ["166.12.0.0", false],
+    ["199.36.153.4", true],
+    ["199.36.153.11", true],
+    ["199.36.153.3", false],
+    ["199.36.153.12", false],
+    ["199.36.152.8", false],
+    ["::ffff:161.26.0.10", true],
+    ["64:ff9b::a11a:a", true],
+    ["2600:2d00:2:1000::", true],
+    ["2600:2d00:2:20ff::1", true],
+    ["2600:2d00:2:3000::", false],
+    ["2600:2d00:2:10ff:ffff:ffff:ffff:ffff", true],
+    ["2600:2d00:2:2000::", true],
+    ["2600:2d00:2:20ff:ffff:ffff:ffff:ffff", true],
+    ["2600:2d00:2:fff::", false],
+    ["2600:2d00:2:1100::", false],
+    ["2600:2d00:2:1fff::", false],
+    ["2600:2d00:2:2100::", false],
+    ["::ffff:8.8.8.8", false],
+    ["docs.example.com", false],
+  ] as const) {
+    expect([address, isCloudInternalAddress(address)]).toEqual([
+      address,
+      internal,
+    ]);
+    if (internal) expect(classifyAddress(address)).toBe("public");
+  }
+});
 
 describe("classifyAddress", () => {
   test("an address gets the class of the first range that holds it, in any spelling", () => {

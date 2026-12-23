@@ -25,7 +25,10 @@ import {
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
-import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
+import {
+  ROUTINE_SKIP_REASON_VALUES,
+  ROUTINE_SKIP_REASONS_TO_COME,
+} from "./schema.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -332,6 +335,7 @@ describe("routine store", () => {
       "thread_work_stopped",
       "budget_refused",
       "membership_unconfirmed",
+      "sharing_unconfirmed",
       "unchanged",
       "source_unreadable",
       "awaited_input",
@@ -379,7 +383,7 @@ describe("routine store", () => {
     ]);
   });
 
-  test("the reason check holds exactly the contracts' skip reasons", async () => {
+  test("the reason check holds exactly the contracts' skip reasons and the ones named as still to come", async () => {
     // Every RoutineSkipReason is listed: a new one fails typecheck here.
     const listed: [
       Exclude<RoutineSkipReason, (typeof ROUTINE_SKIP_REASON_VALUES)[number]>,
@@ -396,7 +400,9 @@ describe("routine store", () => {
     const allowed = [...list.matchAll(/'([a-z_]+)'::text/g)].map(
       (m) => m[1] ?? "",
     );
-    expect(allowed.sort()).toEqual([...ROUTINE_SKIP_REASON_VALUES].sort());
+    expect(allowed).toEqual(
+      [...ROUTINE_SKIP_REASON_VALUES, ...ROUTINE_SKIP_REASONS_TO_COME].sort(),
+    );
   });
 
   test("each routine move on the state table goes through", async () => {
@@ -688,27 +694,35 @@ describe("routine store", () => {
     expect(await stateOf(routine.id)).toEqual(["paused", "person", 3]);
   });
 
-  test("an open run the server let pass is skipped as one down time, and the misses in a row stay", async () => {
-    const routine = await created();
-    await client.query(
-      "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
-      [routine.id],
-    );
-    const claim = await store.claim(startDue);
-    if (claim?.run == null) throw new Error("no run");
-    const skipped = await store.skipRun(claim.run.id);
-    expect(skipped).toMatchObject({
-      state: "skipped",
-      reason: "server_down",
-      missedCount: 1,
-      sessionId: null,
-    });
-    expect(typeof skipped.endedAt).toBe("number");
-    expect(
-      (await store.find(world.workspaceId, routine.id))?.consecutiveMisses,
-    ).toBe(2);
-    expect(await outcome(store.skipRun(claim.run.id))).toBe("refused");
-  });
+  test.each([
+    ["server_down", 1],
+    ["sharing_unconfirmed", 0],
+  ] as const)(
+    "an open run skipped as %s counts %i down times, and the misses in a row stay",
+    async (reason, missedCount) => {
+      const routine = await created();
+      await client.query(
+        "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
+        [routine.id],
+      );
+      const claim = await store.claim(startDue);
+      if (claim?.run == null) throw new Error("no run");
+      const skipped = await store.skipRun(claim.run.id, reason);
+      expect(skipped).toMatchObject({
+        state: "skipped",
+        reason,
+        missedCount,
+        sessionId: null,
+      });
+      expect(typeof skipped.endedAt).toBe("number");
+      expect(
+        (await store.find(world.workspaceId, routine.id))?.consecutiveMisses,
+      ).toBe(2);
+      expect(await outcome(store.skipRun(claim.run.id, reason))).toBe(
+        "refused",
+      );
+    },
+  );
 
   test("a one-time routine stays on while its run is open and is ended once it is over, however it went", async () => {
     const once = () =>
@@ -740,7 +754,7 @@ describe("routine store", () => {
     const failed = await open();
     await store.finishRun(failed.runId, "failed", "failed");
     const down = await open();
-    await store.skipRun(down.runId);
+    await store.skipRun(down.runId, "server_down");
     const stopped = await open();
     await store.pause(stopped.id, "person");
     await store.finishRun(stopped.runId, "ended");
@@ -890,9 +904,9 @@ describe("routine store", () => {
       await outcome(store.finishRun(skipped, "failed", "failed")),
       await outcome(store.attachRunSession(ended, session)),
       await outcome(store.attachRunSession(skipped, session)),
-      await outcome(store.skipRun(ended)),
-      await outcome(store.skipRun(failed)),
-      await outcome(store.skipRun(skipped)),
+      await outcome(store.skipRun(ended, "server_down")),
+      await outcome(store.skipRun(failed, "server_down")),
+      await outcome(store.skipRun(skipped, "server_down")),
     ]).toEqual(Array(11).fill("refused"));
     expect(
       (await client.query("SELECT * FROM routine_runs ORDER BY id")).rows,

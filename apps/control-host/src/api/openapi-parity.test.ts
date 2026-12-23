@@ -29,7 +29,6 @@ import type {
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
   ConversationTurnListService,
-  CredentialBindingService,
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
@@ -102,7 +101,6 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -127,6 +125,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
+import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -305,6 +304,7 @@ function apiApp() {
         service: {} as WorkspaceEmergencyStopService,
       });
       registerAgentBudgetRoutes(router, {} as AgentBudgetService);
+      registerRepositoryDockerNoticeRoutes(router, async () => []);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,
@@ -328,7 +328,6 @@ function apiApp() {
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
-      registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);

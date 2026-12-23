@@ -76,9 +76,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(facts.textContent).toContain("평일 09:00 (Asia/Seoul)");
     expect(facts.textContent).toContain("2,000,000");
     await waitFor(() => expect(facts.textContent).toContain("Kim"));
-    await waitFor(() =>
-      expect(facts.textContent).toContain("#deploys, 회차마다 새 스레드"),
-    );
+    await waitFor(() => expect(facts.textContent).toContain("#deploys 맨 위"));
     const task = within(facts).getByText(
       "어제 실패한 배포와 맡은 사람을 정리해 줘.",
     );
@@ -119,6 +117,12 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           session_id: null,
           tokens_used: null,
         }),
+        run({
+          state: "skipped",
+          reason: "sharing_unconfirmed",
+          session_id: null,
+          tokens_used: null,
+        }),
       ]),
     );
     const runs = await screen.findByRole("table", { name: "회차 기록" });
@@ -127,7 +131,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
-    const rows = await bodyRows(runs, 5);
+    const rows = await bodyRows(runs, 6);
     expect(rows[0]?.textContent).toContain("끝남");
     expect(rows[0]?.textContent).toContain("48,210");
     expect(
@@ -147,9 +151,13 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
     expect(rows[4]?.textContent).toContain("건너뜀");
     expect(rows[4]?.textContent).toContain("채널이나 스레드에 닿지 못했습니다");
+    expect(rows[5]?.textContent).toContain(
+      "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
+    );
     expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
       "done",
       "failed",
+      "idle",
       "idle",
       "idle",
       "idle",
@@ -694,6 +702,8 @@ const made = (over: Partial<NonNullable<Run["proposals"]>> = {}) => ({
   expired: 0,
   withdrawn: 0,
   unposted: 0,
+  unposted_channel_shared: 0,
+  unposted_sharing_unconfirmed: 0,
   ...over,
 });
 const watching = (over: Partial<Routine> = {}) =>
@@ -713,7 +723,9 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
             started: 2,
             expired: 3,
             withdrawn: 4,
-            unposted: 3,
+            unposted: 4,
+            unposted_channel_shared: 2,
+            unposted_sharing_unconfirmed: 1,
           }),
         }),
         run({ proposals: made({ started: 1 }) }),
@@ -743,7 +755,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       [
         "wait",
         "제안 10건 · 열림 1 · 시작됨 2 · 만료됨 3 · 거둠 4",
-        "채널에 올라가지 못한 제안 3건",
+        "채널에 올라가지 못한 제안 4건 · 채널이 다른 조직과 공유됨 2 · 채널이 다른 조직과 공유됐는지 확인하지 못함 1",
       ],
       ["done", "제안 1건 · 시작됨 1"],
       [
@@ -760,8 +772,16 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
   });
 
   for (const [locale, none, unposted] of [
-    ["en", "Nothing found", "Proposals that did not go up in the channel: 2"],
-    ["ja", "該当なし", "チャンネルに投稿できなかった提案 2件"],
+    [
+      "en",
+      "Nothing found",
+      "Proposals that did not go up in the channel: 2 · another organization shares the channel 1 · could not check whether another organization shares the channel 1",
+    ],
+    [
+      "ja",
+      "該当なし",
+      "チャンネルに投稿できなかった提案 2件 · チャンネルが他の組織と共有されている 1 · チャンネルが他の組織と共有されているか確認できず 1",
+    ],
   ] as const) {
     test(`${locale}: says the same in its own words`, async () => {
       const line = watching();
@@ -769,7 +789,14 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
         detailAt(line.id),
         page(line, [
           run({ proposals: made() }),
-          run({ proposals: made({ open: 2, unposted: 2 }) }),
+          run({
+            proposals: made({
+              open: 2,
+              unposted: 2,
+              unposted_channel_shared: 1,
+              unposted_sharing_unconfirmed: 1,
+            }),
+          }),
         ]),
         locale,
       );
