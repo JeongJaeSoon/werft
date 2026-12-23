@@ -22,6 +22,7 @@ import type {
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
+import { withoutBudgetAmounts } from "../sessions/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -477,7 +478,8 @@ export function createConversationReadTools(deps: {
       };
     }
     const steps = (await newestEvents(task)).flatMap((item) => {
-      const step = stepOf(item);
+      // Said on to a channel, whose readers may not all see the budget.
+      const step = stepOf(withoutBudgetAmounts(item));
       return step === null ? [] : [step];
     });
     const text = fittedReadResult(

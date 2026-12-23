@@ -45,17 +45,17 @@ const BASIS_TEXT: Record<SettingsModelBilling["basis"], MessageKey> = {
   admin_carried: "settings.billing.basis.admin_carried",
 };
 
-const RATE_PARTS = [
+export const RATE_PARTS = [
   "input",
   "output",
   "cache_read",
   "cache_write",
   "cache_write_long",
 ] as const;
-type RatePart = (typeof RATE_PARTS)[number];
-type RateTexts = Partial<Record<RatePart, string>>;
-type RateErrors = Partial<Record<RatePart, "required" | "invalid">>;
-type SentRates = RateTexts & { input: string; output: string };
+export type RatePart = (typeof RATE_PARTS)[number];
+export type RateTexts = Partial<Record<RatePart, string>>;
+export type RateErrors = Partial<Record<RatePart, "required" | "invalid">>;
+export type SentRates = RateTexts & { input: string; output: string };
 
 const RATE_LABEL: Record<RatePart, MessageKey> = {
   input: "settings.billing.rates.input",
@@ -78,7 +78,11 @@ export function zeroedByAdmin(entry: SettingsModelBilling): boolean {
  * it without rates and a public endpoint no `none`.
  */
 function unlisted(entry: SettingsModelBilling): boolean {
-  return entry.basis === "private_unlisted" || entry.basis === "unpriced";
+  return (
+    entry.priced === false ||
+    entry.basis === "private_unlisted" ||
+    entry.basis === "unpriced"
+  );
 }
 
 /**
@@ -121,10 +125,10 @@ function ratesEdited(
 }
 
 /**
- * The rates a `per_token` save sends, or why it cannot: none for a model the
- * snapshot prices with every field empty; `input` and `output` otherwise.
+ * The rates a save sends, or why it cannot: none for a model the snapshot
+ * prices with every field empty; `input` and `output` otherwise.
  */
-function ratesToSend(
+export function ratesToSend(
   entry: SettingsModelBilling,
   typed: RateTexts | undefined,
 ): { rates?: SentRates } | { errors: RateErrors } {
@@ -183,16 +187,16 @@ export function ModelBillingDialog({
     Readonly<Record<string, RateErrors>>
   >({});
   const entries = item?.model_billing ?? [];
-  // Typing rates for a model asks for it to be charged by them.
+  // First rates typed for a model ask for it to be charged by them; one that
+  // has rates and is not billed only counts them in the monthly budget.
   const billingOf = (entry: SettingsModelBilling): Billing =>
     picked[entry.model] ??
-    (ratesEdited(entry, typed[entry.model]) ? "per_token" : entry.billing);
+    (entry.rates === undefined && ratesEdited(entry, typed[entry.model])
+      ? "per_token"
+      : entry.billing);
   const changes = entries.filter((entry) => {
     const billing = billingOf(entry);
-    return (
-      billing !== entry.billing ||
-      (billing === "per_token" && ratesEdited(entry, typed[entry.model]))
-    );
+    return billing !== entry.billing || ratesEdited(entry, typed[entry.model]);
   });
   const zeroing = changes
     .filter((entry) => billingOf(entry) === "none" && priced(entry))
@@ -276,7 +280,10 @@ export function ModelBillingDialog({
         const refused: Record<string, RateErrors> = {};
         for (const entry of changes) {
           const billing = billingOf(entry);
-          if (billing === "none") {
+          const given = RATE_PARTS.some(
+            (part) => rateText(entry, typed[entry.model], part).trim() !== "",
+          );
+          if (billing === "none" && !given) {
             bodies.push({ model: entry.model, billing });
             continue;
           }

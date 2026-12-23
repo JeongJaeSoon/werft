@@ -15,6 +15,26 @@ export type AgentInput = {
    * part of the one message: the engine takes the whole as one turn.
    */
   attachments?: readonly AgentInputAttachment[];
+} & CarriedAnswers;
+
+/**
+ * What people answered, while a turn was parked, about calls auto mode had
+ * refused in it, for the input that carries the turn on: arguments hashes
+ * (`approvalInputHash`) of the main thread's calls. They hold for that
+ * input's turn alone, and are read only with `classifierApproval`.
+ */
+export type CarriedAnswers = {
+  /**
+   * Allowed: the run sends the next same call to the host as a
+   * `refusedBefore` ask instead of to auto mode, once; one the host does not
+   * allow there stays refused for the turn.
+   */
+  refusedCallAllows?: readonly string[];
+  /**
+   * Denied, or not answered in time: refused for the turn, asking neither
+   * auto mode nor the host. Counts over an allow for the same call.
+   */
+  refusedCalls?: readonly string[];
 };
 export type AgentInputAttachment = { title: string; text: string };
 

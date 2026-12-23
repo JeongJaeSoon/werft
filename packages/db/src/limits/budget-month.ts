@@ -73,6 +73,13 @@ const isoText = (at: SQL) =>
 export const budgetMonthStart = (at: SQL) =>
   atInZone(at, sql`cut.first_day::date::text`) as SQL<string>;
 
+/** The day `at` falls on in the zone that cuts its month, as text. */
+export const budgetDay = (at: SQL) =>
+  atInZone(
+    at,
+    sql`(clock.at AT TIME ZONE zone.name)::date::text`,
+  ) as SQL<string>;
+
 // The earliest instant `budgetMonthStart` names the month whose 1st is
 // `firstDay`. Around a change the month can begin under an earlier zone's
 // cut, so each zone's stretch gives the part of the month it cut, and the

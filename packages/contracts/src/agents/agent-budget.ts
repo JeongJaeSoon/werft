@@ -1,28 +1,27 @@
 import { z } from "zod";
-import { agentIdSchema, receiptIdSchema } from "../shared/index.ts";
+import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
+import {
+  agentIdSchema,
+  pageSchema,
+  paginationQuerySchema,
+  receiptIdSchema,
+} from "../shared/index.ts";
 
-// An agent's monthly budget limit (the agent's budget account), months cut in
-// the installation's budget time zone. Each part may be unset; with neither
-// the agent has no limit. The cost fits the ledger's numeric(14, 6).
-export const AGENT_BUDGET_COST_USD_MAX = 99_999_999;
+// An agent's monthly budget (the agent's budget account), months cut in the
+// installation's budget time zone. Every agent has one: 0 until an admin sets
+// it.
+/**
+ * `details.reason_code` of every refusal an agent's budget of 0 makes: a new
+ * session, a session's input and its resume. Apart from `BUDGET_EXCEEDED`,
+ * which a budget that was used up answers.
+ */
+export const AGENT_BUDGET_ZERO_REASON = "agent_budget_zero";
 export const agentBudgetLimitSchema = z
   .object({
-    cost_usd: z
-      .number()
-      .nonnegative()
-      .max(AGENT_BUDGET_COST_USD_MAX)
-      .nullable()
-      .meta({
-        description:
-          "USD a month, to six decimals; null leaves cost unlimited.",
-      }),
-    tokens: z
-      .number()
-      .int()
-      .nonnegative()
-      .max(Number.MAX_SAFE_INTEGER)
-      .nullable()
-      .meta({ description: "Tokens a month; null leaves tokens unlimited." }),
+    cost_usd: z.number().nonnegative().max(AGENT_BUDGET_COST_USD_MAX).meta({
+      description:
+        "USD a month, to six decimals. At 0, as it is until an admin sets one, the agent runs for no one.",
+    }),
   })
   .strict();
 // The limit row's last write: compared and sent back, never read as a number
@@ -33,23 +32,38 @@ export const putAgentBudgetLimitRequestSchema = agentBudgetLimitSchema
     expected_revision: agentBudgetRevisionSchema.nullable().optional(),
   })
   .strict();
-const agentBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
-  z
-    .object({
-      spent: amount.meta({
-        description: "Charged this month, estimates included.",
-      }),
-      reserved: amount.meta({ description: "Held by running calls." }),
-      agent_stopped: z.boolean().nullable().meta({
-        description:
-          "Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit.",
-      }),
-      stopped: z.boolean().nullable().optional().meta({
-        description:
-          "Spent and reserved together reached this part's limit: every call is refused. Null: no limit.",
-      }),
-    })
-    .strict();
+const agentBudgetCostUsageSchema = z
+  .object({
+    spent: z.number().nonnegative().meta({
+      description:
+        "Charged this month, estimates included: `billed` and `converted` together.",
+    }),
+    billed: z.number().nonnegative().optional().meta({
+      description: "What providers bill for.",
+    }),
+    converted: z.number().nonnegative().optional().meta({
+      description: "What nobody bills for, counted at the model's price.",
+    }),
+    reserved: z.number().nonnegative().meta({
+      description: "Held by running calls.",
+    }),
+    agent_stopped: z.boolean().meta({
+      description:
+        "Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused.",
+    }),
+    stopped: z.boolean().meta({
+      description:
+        "Spent and reserved together reached the budget: every call is refused.",
+    }),
+  })
+  .strict();
+const agentBudgetTokenUsageSchema = z
+  .object({
+    spent: z.number().int().nonnegative(),
+    reserved: z.number().int().nonnegative(),
+  })
+  .strict()
+  .meta({ description: "For information: tokens stop nothing." });
 export const agentBudgetUsageSchema = z
   .object({
     period_start: z.iso.date().meta({
@@ -60,13 +74,14 @@ export const agentBudgetUsageSchema = z
         "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
-      description: "Where the agent's own work stops, in percent of a limit.",
+      description:
+        "Where the agent's own work stops, in percent of the budget.",
     }),
     estimated_call_count: z.number().int().nonnegative().meta({
       description: "Calls in `spent` charged from an estimate.",
     }),
-    cost_usd: agentBudgetPartUsageSchema(z.number().nonnegative()),
-    tokens: agentBudgetPartUsageSchema(z.number().int().nonnegative()),
+    cost_usd: agentBudgetCostUsageSchema,
+    tokens: agentBudgetTokenUsageSchema,
   })
   .strict();
 const agentBudgetLimitBaseSchema = z
@@ -77,8 +92,43 @@ const agentBudgetLimitBaseSchema = z
   })
   .strict();
 export const agentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
-  .extend({ usage: agentBudgetUsageSchema })
+  .extend({
+    usage: agentBudgetUsageSchema,
+    unpriced_model: z.string().nullable().optional().meta({
+      description:
+        "The agent's current model when it has no price: its calls take nothing from the budget.",
+    }),
+  })
   .strict();
+export const listAgentBudgetsQuerySchema = paginationQuerySchema;
+/** Every agent not deleted, drafts included, by name then id. */
+export const listAgentBudgetsResponseSchema = pageSchema(
+  agentBudgetLimitResponseSchema
+    .extend({
+      name: z.string(),
+      team: z
+        .object({ id: z.uuid(), name: z.string() })
+        .strict()
+        .nullable()
+        .meta({
+          description: "Null when archived.",
+        }),
+      days: z
+        .array(
+          z
+            .object({
+              date: z.iso.date(),
+              cost_usd: z.number(),
+              tokens: z.number().int(),
+            })
+            .strict(),
+        )
+        .meta({
+          description: "This month by day, oldest first.",
+        }),
+    })
+    .strict(),
+);
 export const putAgentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
   .extend({
     /** Null when the limit already was what was asked: nothing was written. */
@@ -94,6 +144,10 @@ export type AgentBudgetLimitResponse = z.infer<
   typeof agentBudgetLimitResponseSchema
 >;
 export type AgentBudgetUsage = z.infer<typeof agentBudgetUsageSchema>;
+export type ListAgentBudgetsQuery = z.infer<typeof listAgentBudgetsQuerySchema>;
+export type ListAgentBudgetsResponse = z.infer<
+  typeof listAgentBudgetsResponseSchema
+>;
 export type PutAgentBudgetLimitResponse = z.infer<
   typeof putAgentBudgetLimitResponseSchema
 >;

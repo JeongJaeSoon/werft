@@ -5,6 +5,7 @@ import {
   type AuthorizationReason,
   type AuthorizationRequest,
   type AuthorizationSubject,
+  budgetZeroNotice,
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -17,6 +18,7 @@ import {
 import { SessionServiceError } from "../access-control/index.ts";
 import type { DecisionEntry } from "../access-control/ports/decision-log.ts";
 import type { LookAroundTargetVerdict } from "../routines/index.ts";
+import { agentBudgetZeroError } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -294,6 +296,12 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       async tellPresser(_press, notice) {
         told.push(notice);
       },
+      budgetZeroLine: async (_proposal, by) =>
+        budgetZeroNotice(
+          by.actor_user_id === PRESSER
+            ? { role: "member", admins: ["Seoyun"], more_admins: 0 }
+            : null,
+        ),
       async putUpStartPost(_press, of) {
         putUp.push(of.proposalId);
         await whilePosting();
@@ -653,6 +661,23 @@ describe("a press of a proposal's [Start]", () => {
     expect(recorded).toHaveLength(1);
   });
 
+  test("an agent with a budget of 0 starts nothing: the presser is told why and whom to ask, and the proposal is open for after", async () => {
+    openError = agentBudgetZeroError();
+    expect(await run()).toBe("refused");
+    expect(told).toEqual([
+      {
+        message: "agentBudgetZeroMember",
+        admins: { admins: ["Seoyun"], more_admins: 0 },
+      },
+    ]);
+    expect(dropped).toHaveLength(1);
+    expect(proposal.state).toBe("open");
+
+    openError = null;
+    expect(await run()).toBe("started");
+    expect(recorded).toHaveLength(1);
+  });
+
   test.each(["sandbx", "other/werft-sandbox"])(
     "a draft naming no repository the agent may use is refused and left open: %s",
     async (named) => {
@@ -856,6 +881,15 @@ describe("a press of a proposal's [Start]", () => {
       appendError = new SessionServiceError("SESSION_CLOSED", "closed");
       expect(await run()).toBe("started");
       expect(told).toEqual([{ message: "taskFailed" }]);
+      expect(recorded).toEqual([]);
+
+      // Its agent's budget went to 0 since: that is what is told.
+      told = [];
+      appendError = agentBudgetZeroError();
+      expect(await run()).toBe("started");
+      expect(told.map(({ message }) => message)).toEqual([
+        "agentBudgetZeroMember",
+      ]);
       expect(recorded).toEqual([]);
     });
 

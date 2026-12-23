@@ -101,6 +101,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
       'reserveCost', r.payload->>'reserve_cost_usd',
       'timeZone', r.payload->>'budget_time_zone',
       'liftsOn', r.payload->>'budget_lifts_on',
+      'zero', CASE WHEN r.payload->>'budget_zero' = 'true' THEN true END,
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id

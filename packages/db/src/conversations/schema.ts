@@ -590,6 +590,12 @@ export const conversationTurnPermits = pgTable(
       scale: 6,
       mode: "number",
     }),
+    // Beside that cost, what was left of the budget. Null as the cost is.
+    refusedBudgetLeftUsd: numeric("refused_budget_left_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.

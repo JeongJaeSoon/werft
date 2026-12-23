@@ -32,7 +32,8 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * is out of the channel; `thread_work_stopped`, the work in its thread waits
  * on a person or is stopped; `budget_refused`, the agent's budget takes
  * no more of the agent's own work, or a budget, its account's or a limit of
- * the run's session, refused the run's model call; `provider_refused`, the
+ * the run's session, refused the run's model call; `budget_zero`, no admin
+ * has given the agent a budget, so nothing of it runs; `provider_refused`, the
  * agent's model connection stands refused by its provider, its key or its
  * model, until an admin puts it right;
  * `membership_unconfirmed` is only on runs an earlier release recorded, which
@@ -57,6 +58,7 @@ export type RoutineSkipReason =
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
+  | "budget_zero"
   | "provider_refused"
   | "membership_unconfirmed"
   | "channel_shared"
