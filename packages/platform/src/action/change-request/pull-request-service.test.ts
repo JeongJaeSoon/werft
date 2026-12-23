@@ -1009,12 +1009,12 @@ describe("opening a pull request", () => {
           links: { "user-2": { id: "42", login: "hubot" } },
         },
       });
-      expect(body).toContain("- Requested by: hubot (Slack)");
-      expect(body).toContain(
-        "Co-authored-by: hubot <42+hubot@users.noreply.github.com>",
+      expect(body).toBe(
+        TAIL.replace(
+          "</details>",
+          "- Requested by: hubot (Slack)\n</details>",
+        ).replace("octocat <583231+octocat", "hubot <42+hubot"),
       );
-      expect(body).not.toContain("Co-authored-by: octocat");
-      expect(body).not.toContain("@hubot");
     });
 
     test("a turn nobody asked names none, and a push no turn asked keeps the starter's tail", async () => {
@@ -2267,10 +2267,16 @@ describe("the repository's pull request template", () => {
     const repository = fakeRepositoryReads({
       ".github/pull_request_template.md": TEMPLATE,
     });
-    const { service, created, receipts } = harness({ repository });
+    const getRepository = repository.reads.getRepository;
+    repository.reads.getRepository = () => {
+      calls.push("repository");
+      return getRepository();
+    };
+    const { service, created, receipts, calls } = harness({ repository });
     const opened = await service.open(actor, SESSION, PUSH, {
       readBody: async () => FIELDS,
     });
+    expect(calls).toEqual(["repository", `find ${HEAD}`, `create ${HEAD}`]);
     expect(opened.body_source).toEqual({
       kind: "repository",
       path: ".github/pull_request_template.md",
@@ -2325,10 +2331,11 @@ describe("the repository's pull request template", () => {
       "docs/PULL_REQUEST_TEMPLATE/a.md": "## A",
       "docs/PULL_REQUEST_TEMPLATE/b.md": "## B",
     });
-    const { service, created, receipts } = harness({ repository });
+    const { service, created, receipts, warnings } = harness({ repository });
     const opened = await service.open(actor, SESSION, PUSH, {
       readBody: async () => FIELDS,
     });
+    expect(warnings).toEqual([]);
     expect(opened.body_source).toEqual({
       kind: "platform",
       path: "docs/PULL_REQUEST_TEMPLATE",
