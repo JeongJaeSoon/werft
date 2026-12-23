@@ -106,6 +106,8 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
       return t("slack.error.botWerftAgent");
     if (reason === "slack_bot_other_team") return t("slack.error.botOtherTeam");
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
+    if (reason === "external_shared_channel")
+      return t("slack.proactive.shared");
   }
   if (
     code === "REVISION_CONFLICT" &&

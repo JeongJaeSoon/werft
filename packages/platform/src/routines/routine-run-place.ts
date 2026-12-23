@@ -129,8 +129,8 @@ export function routineRunPlaces(deps: {
     if (routine.kind === "look_around") {
       const sharing = await deps.sharingOf({ ...live, channelId });
       if (sharing === null) return { block: "sharing_unconfirmed" };
-      // Shared with another organization since it was made.
-      if (sharing === "external") return { block: "place_unreachable" };
+      // Shared with another organization, or one invited, since it was made.
+      if (sharing === "external") return { block: "channel_shared" };
     }
     const at: RoutineRunPlace = {
       bindingId: live.id,

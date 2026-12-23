@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { SettingsConnection } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
@@ -1297,7 +1304,15 @@ describe("모델 연결", () => {
   });
 
   describe("a connection its provider refuses says so above the table", () => {
-    const since = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    // The words name the day once it is another one: midday, so it never is.
+    const now = new Date(2026, 11, 19, 12);
+    const since = new Date(now.getTime() - 3 * 3_600_000).toISOString();
+    beforeEach(() => {
+      setSystemTime(now);
+    });
+    afterEach(() => {
+      setSystemTime();
+    });
     const refused = (
       refusals: SettingsConnection["refusals"],
       rest: Partial<SettingsConnection> = {},

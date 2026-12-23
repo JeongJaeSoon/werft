@@ -118,7 +118,13 @@ export function SessionHeadLine({
     parts.push(
       {
         key: "by",
-        node: t("session.head.by", { person: t("session.head.routine") }),
+        node: t("session.head.by", {
+          person: t(
+            session.routine_deleted
+              ? "session.head.routineDeletedBy"
+              : "session.head.routine",
+          ),
+        }),
       },
       {
         key: "from",

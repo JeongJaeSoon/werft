@@ -4849,6 +4849,32 @@ describe("architecture", () => {
     ]);
   });
 
+  // A path that lends a credential by who asked calls the one judge, and only
+  // the memory folder, which judges a turn as it is handed out, reads a turn's
+  // requester beside it. A new path adds its file to the first list.
+  test("who asked for an attempt's turns is read in one place and judged by one function", async () => {
+    const callers = async (name: string) => {
+      const found: string[] = [];
+      for (const directory of await workspacePackages()) {
+        for (const file of await sourceFiles(join(directory, "src"))) {
+          const text = await readFile(file, "utf8");
+          if (text.includes(`${name}(`)) {
+            found.push(slashed(relative(root, file)));
+          }
+        }
+      }
+      return found.sort();
+    };
+    expect(await callers("attemptRequesterRefusal")).toEqual([
+      "packages/platform/src/workers/attempt-requesters.ts",
+      "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
+    ]);
+    expect(await callers("requesterSlackKindOf")).toEqual([
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/sessions/memory-turns.ts",
+    ]);
+  });
+
   test("A3: no ports/ file imports from tools/", async () => {
     expect(await portsImportingTools(root)).toEqual([]);
   });

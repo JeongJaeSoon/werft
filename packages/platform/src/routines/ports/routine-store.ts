@@ -124,13 +124,14 @@ export type RoutineRunRead = RoutineRunRecord & {
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
-   * the channel; all 0 on a `task` one's.
+   * the channel and those Slack did not take; all 0 on a `task` one's.
    */
   proposals: Record<
     | TaskProposalState
     | "unposted"
     | "unposted_channel_shared"
-    | "unposted_sharing_unconfirmed",
+    | "unposted_sharing_unconfirmed"
+    | "unposted_refused",
     number
   >;
 };
@@ -266,7 +267,8 @@ export interface RoutineStore {
   /**
    * The marks of the routine's latest run that ended, as it kept them; null
    * before one ended with marks. A run that failed read nothing, so the next
-   * one does not compare with it.
+   * one does not compare with it. Null too while Slack did not take a proposal
+   * of that latest run: nobody saw it, so the next run looks again.
    */
   lastMarks(routineId: string): Promise<LookAroundRunMark[] | null>;
   /**
