@@ -92,6 +92,7 @@ start:
 - Werft とエンジンが設定する名前(`PATH`、`HOME`、プロキシや証明書の名前、`ANTHROPIC_`、`CLAUDE_`、`AWS_`、`GIT_` などで始まる名前)
 - プログラムにリポジトリのコードや設定を読ませる名前(`XDG_`、`NPM_CONFIG_`、`PERL5`、`SSH_`、`BASH_` で始まる名前、`PYTHONHOME`、`RUBYOPT`、`JAVA_TOOL_OPTIONS`、`RUSTC_WRAPPER`、`GOFLAGS`、`MAKEFLAGS`、`OPENSSL_CONF`、`PAGER`、`EDITOR` など)
 - エンジンの費用、圧縮、時間制限、ツールの動きを変える名前(`DISABLE_PROMPT_CACHING`、`MAX_THINKING_TOKENS`、`DISABLE_COMPACT`、`ENABLE_TOOL_SEARCH`、`API_TIMEOUT_MS`、`MCP_TIMEOUT` など)
+- シェルが特別に扱う名前(`IFS`、`UID`、`EUID`、`PPID`、`RANDOM`、`SRANDOM`、`OPTIND`、`HISTCMD`)
 
 [見回りの実行](/integrations/slack-use#routine)では使いません。見回りのターンにはコマンドと値を渡さず、渡さなかったターンは失敗に数えません。見回りの提案で**開始**して開いたセッションは通常のセッションです。
 

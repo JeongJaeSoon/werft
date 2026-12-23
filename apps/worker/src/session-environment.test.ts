@@ -36,6 +36,14 @@ test("a repository value never reaches the engine, whatever its name", () => {
     "WORKER_TOKEN",
     "bad-name",
     "__proto__",
+    "IFS",
+    "UID",
+    "EUID",
+    "PPID",
+    "RANDOM",
+    "SRANDOM",
+    "OPTIND",
+    "HISTCMD",
   ];
   expect(
     sessionEnvironments(
