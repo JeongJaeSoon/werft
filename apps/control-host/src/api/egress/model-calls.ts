@@ -1,0 +1,105 @@
+import {
+  MODEL_CALL_END_VALUES,
+  MODEL_CALL_STREAM_ERROR_VALUES,
+} from "@werft-ai/contracts";
+import { WorkerGatewayError } from "@werft-ai/platform";
+import { z } from "zod";
+import { withChargedIds } from "./billing-ref.ts";
+import type { EgressAuthorizerDeps } from "./deps.ts";
+import { problem } from "./http.ts";
+
+/**
+ * Where the egress proxy says how a model call ended, apart from the usage
+ * report that settles its cost and after it: what is lost or refused here
+ * changes no amount. On the authorizer's listener, behind the proxy's own
+ * bearer, as that report is.
+ */
+export const EGRESS_MODEL_CALLS_PATH = "/model-calls";
+
+// What fits the integer column, over eleven days.
+const ms = z.number().int().nonnegative().max(999_999_999);
+
+const streamErrors = z.enum(MODEL_CALL_STREAM_ERROR_VALUES);
+
+// Unknown fields are dropped, not refused: a newer proxy may say more.
+const seen = {
+  exchange_id: z.uuid(),
+  model: z.string().min(1).max(256),
+  ended_as: z.enum(MODEL_CALL_END_VALUES).exclude(["stopped", "unreported"]),
+  http_status: z.number().int().min(100).max(599).nullable(),
+  // A provider's own list may grow: a type not on ours is `other`.
+  stream_error: z
+    .string()
+    .nullable()
+    .transform((type) =>
+      type === null ? null : (streamErrors.safeParse(type).data ?? "other"),
+    ),
+  first_header_ms: ms.nullable(),
+  duration_ms: ms,
+  ended_ago_ms: ms,
+  // Records the proxy gave up since the last one it said this in.
+  dropped: z.number().int().nonnegative().default(0),
+};
+const reportSchema = z.preprocess(
+  withChargedIds,
+  z.union([
+    z.object({
+      ...seen,
+      session_id: z.uuid(),
+      attempt_id: z.string().min(1).max(256),
+      title: z.boolean().default(false),
+    }),
+    z.object({ ...seen, judgment_id: z.uuid() }),
+    z.object({ ...seen, conversation_call_id: z.uuid() }),
+  ]),
+);
+
+function ownerOf(report: z.infer<typeof reportSchema>) {
+  if ("session_id" in report) {
+    return {
+      sessionId: report.session_id,
+      attemptId: report.attempt_id,
+      title: report.title,
+    };
+  }
+  return "judgment_id" in report
+    ? { judgmentId: report.judgment_id }
+    : { conversationCallId: report.conversation_call_id };
+}
+
+export function answerModelCall(
+  modelCalls: NonNullable<EgressAuthorizerDeps["modelCalls"]>,
+  text: string,
+  answerWithin: (
+    work: () => Promise<unknown>,
+    fields: Record<string, string | undefined>,
+  ) => Promise<Response>,
+): Promise<Response> | Response {
+  let report: z.infer<typeof reportSchema>;
+  try {
+    report = reportSchema.parse(JSON.parse(text));
+  } catch {
+    return problem(400, "BAD_REQUEST", "Not a model call's record");
+  }
+  return answerWithin(
+    async () => {
+      const outcome = await modelCalls.record({
+        exchangeId: report.exchange_id,
+        owner: ownerOf(report),
+        model: report.model,
+        endedAs: report.ended_as,
+        httpStatus: report.http_status,
+        streamError: report.stream_error,
+        firstHeaderMs: report.first_header_ms,
+        durationMs: report.duration_ms,
+        endedAgoMs: report.ended_ago_ms,
+      });
+      if (outcome === "unknown_call") {
+        throw new WorkerGatewayError(404, "NOT_FOUND", "No such model call");
+      }
+      modelCalls.dropped(report.dropped);
+      return { outcome };
+    },
+    { purpose: "model_call" },
+  );
+}

@@ -21,6 +21,12 @@ import {
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
+  MODEL_CALL_END_VALUES,
+  MODEL_CALL_KIND_VALUES,
+  MODEL_CALL_STREAM_ERROR_VALUES,
+  type ModelCallEnd,
+  type ModelCallKind,
+  type ModelCallStreamError,
 } from "@werft-ai/contracts";
 import type {
   PricedBy,
@@ -174,6 +180,59 @@ export const providerRefusals = pgTable(
     check(
       "provider_refusals_status_check",
       sql`(${table.status} = 401 AND ${table.model} = '') OR (${table.status} = 403 AND ${table.model} <> '')`,
+    ),
+  ],
+);
+
+// How each model call that went to its provider ended, one row a try, as the
+// egress proxy saw it; `unreported` when nothing said so in its lease. Beside
+// the money, never part of it: no budget, cost or usage total reads this
+// table, and a call's report settles whether or not its row is here. Calls
+// from before the table, and an older proxy's, have no row. It holds nothing
+// of the request, the answer or the provider's words. No foreign keys, as on
+// provider_exchanges: a write must not wait on a session or a turn.
+export const modelCalls = pgTable(
+  "model_calls",
+  {
+    // The id the money's rows hold the same call by.
+    exchangeId: text("exchange_id").primaryKey(),
+    kind: text().$type<ModelCallKind>().notNull(),
+    // Null for a session of no workspace, no agent, or no connection named.
+    workspaceId: uuid("workspace_id"),
+    agentId: uuid("agent_id"),
+    connectionId: text("connection_id"),
+    // A session's call or its achievement judgment's; null for a conversation's.
+    sessionId: uuid("session_id"),
+    model: text().notNull(),
+    endedAs: text("ended_as").$type<ModelCallEnd>().notNull(),
+    // What the provider answered; null when no answer came or nothing said.
+    httpStatus: integer("http_status"),
+    streamError: text("stream_error").$type<ModelCallStreamError>(),
+    // The answer's head, not its first word, in ms from the request's going:
+    // provider_usage's first_header_ms. Null when no head came.
+    firstHeaderMs: integer("first_header_ms"),
+    // From the same instant to the answer's end, or to where it was cut off;
+    // an error answer's is to its head. Null when nothing said.
+    durationMs: integer("duration_ms"),
+    // The request's going, on the database's clock.
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "model_calls_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(MODEL_CALL_KIND_VALUES))})`,
+    ),
+    check(
+      "model_calls_ended_as_check",
+      sql`${table.endedAs} IN (${sql.raw(sqlList(MODEL_CALL_END_VALUES))})`,
+    ),
+    check(
+      "model_calls_stream_error_check",
+      sql`${table.streamError} IS NULL OR (${table.endedAs} = 'broken' AND ${table.streamError} IN (${sql.raw(sqlList(MODEL_CALL_STREAM_ERROR_VALUES))}))`,
+    ),
+    check(
+      "model_calls_times_check",
+      sql`${table.firstHeaderMs} >= 0 AND ${table.durationMs} >= 0`,
     ),
   ],
 );

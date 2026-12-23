@@ -1,6 +1,6 @@
 {
-  "id": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
-  "prevId": "3f42ce5f-945b-4c37-8390-32b0c34a8bbd",
+  "id": "822381bb-d33b-4f1d-b6e9-36ac17cc92d3",
+  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16371,6 +16371,114 @@
         "conversation_calls_nonneg_check": {
           "name": "conversation_calls_nonneg_check",
           "value": "(\"conversation_calls\".\"cost_usd\" >= 0 AND \"conversation_calls\".\"cost_usd\" <> 'NaN') AND \"conversation_calls\".\"tokens\" BETWEEN 0 AND 9007199254740991"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.model_calls": {
+      "name": "model_calls",
+      "schema": "",
+      "columns": {
+        "exchange_id": {
+          "name": "exchange_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_as": {
+          "name": "ended_as",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "http_status": {
+          "name": "http_status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stream_error": {
+          "name": "stream_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_header_ms": {
+          "name": "first_header_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "model_calls_kind_check": {
+          "name": "model_calls_kind_check",
+          "value": "\"model_calls\".\"kind\" IN ('session','session_title','m1','m2','summary','achievement_judgment')"
+        },
+        "model_calls_ended_as_check": {
+          "name": "model_calls_ended_as_check",
+          "value": "\"model_calls\".\"ended_as\" IN ('succeeded','busy','error','unreached','broken','stopped','cut','unreported')"
+        },
+        "model_calls_stream_error_check": {
+          "name": "model_calls_stream_error_check",
+          "value": "\"model_calls\".\"stream_error\" IS NULL OR (\"model_calls\".\"ended_as\" = 'broken' AND \"model_calls\".\"stream_error\" IN ('overloaded_error','rate_limit_error','api_error','timeout_error','authentication_error','permission_error','billing_error','invalid_request_error','not_found_error','request_too_large','other'))"
+        },
+        "model_calls_times_check": {
+          "name": "model_calls_times_check",
+          "value": "\"model_calls\".\"first_header_ms\" >= 0 AND \"model_calls\".\"duration_ms\" >= 0"
         }
       },
       "isRLSEnabled": false

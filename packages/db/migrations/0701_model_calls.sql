@@ -1,0 +1,22 @@
+-- How each model call ended, a row a try, beside the money's tables. A new
+-- table, empty until an API of this version runs: calls from before it have
+-- no row, and an image before it never reads or writes one.
+CREATE TABLE "model_calls" (
+	"exchange_id" text PRIMARY KEY NOT NULL,
+	"kind" text NOT NULL,
+	"workspace_id" uuid,
+	"agent_id" uuid,
+	"connection_id" text,
+	"session_id" uuid,
+	"model" text NOT NULL,
+	"ended_as" text NOT NULL,
+	"http_status" integer,
+	"stream_error" text,
+	"first_header_ms" integer,
+	"duration_ms" integer,
+	"started_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "model_calls_kind_check" CHECK ("model_calls"."kind" IN ('session','session_title','m1','m2','summary','achievement_judgment')),
+	CONSTRAINT "model_calls_ended_as_check" CHECK ("model_calls"."ended_as" IN ('succeeded','busy','error','unreached','broken','stopped','cut','unreported')),
+	CONSTRAINT "model_calls_stream_error_check" CHECK ("model_calls"."stream_error" IS NULL OR ("model_calls"."ended_as" = 'broken' AND "model_calls"."stream_error" IN ('overloaded_error','rate_limit_error','api_error','timeout_error','authentication_error','permission_error','billing_error','invalid_request_error','not_found_error','request_too_large','other'))),
+	CONSTRAINT "model_calls_times_check" CHECK ("model_calls"."first_header_ms" >= 0 AND "model_calls"."duration_ms" >= 0)
+);

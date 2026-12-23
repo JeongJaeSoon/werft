@@ -1,0 +1,527 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type ConversationCallClass,
+  type ConversationCallId,
+  type ConversationCallKey,
+  type ConversationId,
+  type ModelCallEnd,
+  modelCallResultOf,
+} from "@werft-ai/contracts";
+import type { ProviderUsage } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, getTableName, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  achievementJudgmentExchanges,
+  achievementJudgments,
+  achievementJudgmentUsage,
+  agentReleases,
+  attempts,
+  budgetReservations,
+  conversationCalls,
+  modelCalls,
+  providerExchanges,
+  providerUsage,
+  sessions,
+  turns,
+  workspaces,
+} from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  type EndedModelCall,
+  type ModelCallOwner,
+  recordModelCall,
+  recordUnreportedModelCalls,
+} from "./model-calls.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // The rows a call hangs on are not under test: no foreign keys, no triggers.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const RESERVE: ProviderUsage = {
+  model: "claude-opus-5",
+  inputTokens: 1_200,
+  outputTokens: 32_768,
+  cacheCreationInputTokens: 0,
+  cacheCreation1hInputTokens: 0,
+  cacheReadInputTokens: 0,
+  speed: "standard",
+  inferenceGeo: "unknown",
+  webSearchRequests: 0,
+  webFetchRequests: 0,
+  codeExecutionRequests: 0,
+  estimated: true,
+};
+const ago = (ms: number) => new Date(Date.now() - ms);
+const LEASE_PAST = 400_000;
+
+/** A workspace with an agent, its release and its own connection. */
+async function world() {
+  const workspaceId = randomUUID();
+  const agentId = randomUUID();
+  const releaseId = randomUUID();
+  const connectionId = `conn-${randomUUID()}`;
+  await db.insert(workspaces).values({
+    id: workspaceId,
+    slug: `ws-${workspaceId.slice(0, 8)}`,
+    name: "ws",
+  });
+  await db.insert(agentReleases).values({
+    id: releaseId,
+    agentId,
+    connectionId,
+    versionId: randomUUID(),
+    cardSha256: "",
+    runtimeConfigSnapshot: {},
+    effectiveTools: [],
+    policyPins: {},
+    instructionsSnapshot: "",
+    createdBy: randomUUID(),
+    runtimeSpec: {},
+    specSource: {},
+    specSourceDigest: "",
+    specDigest: "",
+  } as unknown as typeof agentReleases.$inferInsert);
+  return { workspaceId, agentId, releaseId, connectionId };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+async function sessionOf(it: World) {
+  const sessionId = randomUUID();
+  const attemptId = `att-${randomUUID()}`;
+  await db.insert(sessions).values({
+    id: sessionId,
+    ownerId: it.workspaceId,
+    workspaceId: it.workspaceId,
+    agentReleaseId: it.releaseId,
+    runtimeSpec: { connection: { id: it.connectionId } },
+    repoUrl: "https://github.com/acme/app.git",
+    branch: "main",
+    repositoryId: "app",
+    checkpointRevision: 1,
+  });
+  await db.insert(attempts).values({
+    id: attemptId,
+    sessionId,
+    executionId: `exec-${attemptId}`,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
+    state: "running",
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+  });
+  return { sessionId, attemptId };
+}
+
+async function sessionCall(it: World, options: { leaseMs?: number } = {}) {
+  const session = await sessionOf(it);
+  const exchangeId = randomUUID();
+  await db.insert(providerExchanges).values({
+    exchangeId,
+    ...session,
+    reserve: RESERVE,
+    openedAt: ago(LEASE_PAST),
+    leaseExpiresAt: new Date(Date.now() + (options.leaseMs ?? 60_000)),
+  });
+  return { exchangeId, owner: { ...session, title: false } };
+}
+
+async function judgmentCall(it: World, options: { leaseMs?: number } = {}) {
+  const { sessionId } = await sessionOf(it);
+  const judgmentId = randomUUID();
+  const exchangeId = randomUUID();
+  await db.insert(achievementJudgments).values({
+    id: judgmentId,
+    workspaceId: it.workspaceId,
+    ownerId: it.workspaceId,
+    sessionId,
+    trigger: "evidence",
+    status: "running",
+    nextAttemptAt: new Date(),
+  });
+  await db.insert(achievementJudgmentExchanges).values({
+    exchangeId,
+    judgmentId,
+    connectionId: it.connectionId,
+    reserve: RESERVE,
+    openedAt: ago(LEASE_PAST),
+    leaseExpiresAt: new Date(Date.now() + (options.leaseMs ?? 60_000)),
+  });
+  return { exchangeId, owner: { judgmentId }, sessionId };
+}
+
+async function conversationCall(
+  it: World,
+  callClass: ConversationCallClass,
+  options: { state?: "in_flight" | "timed_out"; startedAgoMs?: number } = {},
+) {
+  const id = randomUUID() as ConversationCallId;
+  const exchangeId = randomUUID();
+  const { state = "in_flight", startedAgoMs = 1_000 } = options;
+  const timedOut = state === "timed_out";
+  await db.insert(conversationCalls).values({
+    id,
+    workspaceId: it.workspaceId,
+    agentId: it.agentId,
+    tokenHash: randomBytes(32),
+    rootKind: "none",
+    connectionId: it.connectionId,
+    path: "/v1/messages",
+    model: RESERVE.model,
+    maxTokens: 256,
+    maxRequestBytes: 4_096,
+    state,
+    exchangeId,
+    expiresAt: new Date(Date.now() + 60_000),
+    startedAt: ago(startedAgoMs),
+    endedAt: timedOut ? new Date() : null,
+    unknownAt: timedOut ? new Date() : null,
+    conversationId: randomUUID() as ConversationId,
+    callClass,
+    callKey: `in-${id}:${callClass}` as ConversationCallKey,
+    attempt: 1,
+  });
+  await db.insert(budgetReservations).values({
+    callId: id,
+    workspaceId: it.workspaceId,
+    rootKind: "none",
+    unmetered: false,
+    costUsd: 0.01,
+    tokens: 100,
+    state: "reserved",
+    unknownAt: timedOut ? new Date() : null,
+  });
+  return { exchangeId, owner: { conversationCallId: id } };
+}
+
+const ended = (
+  call: { exchangeId: string; owner: ModelCallOwner },
+  seen: Partial<EndedModelCall> = {},
+): EndedModelCall => ({
+  exchangeId: call.exchangeId,
+  owner: call.owner,
+  model: RESERVE.model,
+  endedAs: "succeeded",
+  httpStatus: 200,
+  streamError: null,
+  firstHeaderMs: 700,
+  durationMs: 9_000,
+  endedAgoMs: 0,
+  ...seen,
+});
+const record = (...of: Parameters<typeof ended>) =>
+  recordModelCall(db, ended(...of));
+const rows = () => db.select().from(modelCalls);
+const endedAs = async (exchangeId: string) =>
+  (await rows()).find((row) => row.exchangeId === exchangeId)?.endedAs;
+const sweep = (options: { limit?: number; dryRun?: boolean } = {}) =>
+  recordUnreportedModelCalls(db, { limit: 100, dryRun: false, ...options });
+
+describe("a call's record", () => {
+  test("every kind of call names its own workspace, agent, connection and session, beside another workspace's", async () => {
+    const [here, there] = [await world(), await world()];
+    const expected: Record<string, unknown>[] = [];
+    for (const it of [here, there]) {
+      const own = {
+        workspaceId: it.workspaceId,
+        agentId: it.agentId,
+        connectionId: it.connectionId,
+      };
+      const session = await sessionCall(it);
+      const title = await sessionCall(it);
+      const titleOwner = { ...title.owner, title: true };
+      const judged = await judgmentCall(it);
+      expect(await record(session)).toBe("recorded");
+      await record({ ...title, owner: titleOwner });
+      await record(judged);
+      expected.push(
+        { ...own, kind: "session", sessionId: session.owner.sessionId },
+        { ...own, kind: "session_title", sessionId: title.owner.sessionId },
+        { ...own, kind: "achievement_judgment", sessionId: judged.sessionId },
+      );
+      for (const kind of ["m1", "m2", "summary"] as const) {
+        await record(await conversationCall(it, kind));
+        expected.push({ ...own, kind, sessionId: null });
+      }
+    }
+    const kept = (await rows()).map(
+      ({ kind, workspaceId, agentId, connectionId, sessionId }) => ({
+        workspaceId,
+        agentId,
+        connectionId,
+        kind,
+        sessionId,
+      }),
+    );
+    expect(kept).toHaveLength(12);
+    expect(kept).toEqual(expect.arrayContaining(expected));
+  });
+
+  test("a call whose money is settled already is still recorded, and its times are the proxy's on the database's clock", async () => {
+    const it = await world();
+    const call = await sessionCall(it);
+    await db.delete(providerExchanges);
+    await db.insert(providerUsage).values({
+      exchangeId: call.exchangeId,
+      sessionId: call.owner.sessionId,
+      attemptId: call.owner.attemptId,
+      ...RESERVE,
+      costUsd: 0.1,
+      pricedBy: "table",
+    });
+    const judged = await judgmentCall(it);
+    await db.delete(achievementJudgmentExchanges);
+    await db.insert(achievementJudgmentUsage).values({
+      exchangeId: judged.exchangeId,
+      judgmentId: judged.owner.judgmentId,
+      workspaceId: it.workspaceId,
+      inputTokens: 1,
+      costUsd: 0.1,
+    });
+    await record(call, { endedAgoMs: 60_000 });
+    await record(judged, { firstHeaderMs: null, httpStatus: null });
+    const [first, second] = await rows();
+    expect(first).toMatchObject({ firstHeaderMs: 700, durationMs: 9_000 });
+    const startedAgo = Date.now() - (first?.startedAt.getTime() ?? 0);
+    expect(startedAgo).toBeGreaterThanOrEqual(69_000 - 1_000);
+    expect(startedAgo).toBeLessThan(69_000 + 10_000);
+    expect(second).toMatchObject({ firstHeaderMs: null, httpStatus: null });
+  });
+
+  test("a call the owner named does not hold is refused and kept nowhere", async () => {
+    const it = await world();
+    const mine = await sessionCall(it);
+    const theirs = await sessionCall(await world());
+    const judged = await judgmentCall(it);
+    const m1 = await conversationCall(it, "m1");
+    const other = await conversationCall(it, "m1");
+    const { sessionId, attemptId } = mine.owner;
+    const claims: [string, ModelCallOwner][] = [
+      [theirs.exchangeId, mine.owner],
+      [
+        theirs.exchangeId,
+        { ...theirs.owner, sessionId } as ModelCallOwner,
+      ],
+      [mine.exchangeId, { ...theirs.owner, sessionId }],
+      [mine.exchangeId, { ...theirs.owner, attemptId }],
+      [mine.exchangeId, judged.owner],
+      [judged.exchangeId, { judgmentId: randomUUID() }],
+      [m1.exchangeId, other.owner],
+      [randomUUID(), mine.owner],
+    ];
+    for (const [exchangeId, owner] of claims) {
+      expect(await record({ exchangeId, owner })).toBe("unknown_call");
+    }
+    expect(await rows()).toEqual([]);
+  });
+
+  test("said twice it is one row, and the first word stands; only one nobody knew the end of is replaced", async () => {
+    const it = await world();
+    const call = await sessionCall(it, { leaseMs: -1_000 });
+    const lost = await sessionCall(it, { leaseMs: -1_000 });
+    await record(call, { endedAs: "error", httpStatus: 500 });
+    await record(call);
+    expect(await sweep()).toEqual({ unreported: 1 });
+    expect(await endedAs(call.exchangeId)).toBe("error");
+    expect(await endedAs(lost.exchangeId)).toBe("unreported");
+    await record(lost, { durationMs: 500_000 });
+    expect(await rows()).toHaveLength(2);
+    expect(await endedAs(call.exchangeId)).toBe("error");
+    expect(
+      (await rows()).find((row) => row.exchangeId === lost.exchangeId),
+    ).toMatchObject({ endedAs: "succeeded", durationMs: 500_000 });
+  });
+});
+
+describe("a call a person stopped", () => {
+  async function turn(
+    owner: { sessionId: string; attemptId: string },
+    sequence: number,
+    status: string,
+    startedAgoMs: number,
+  ) {
+    await db.insert(turns).values({
+      id: randomUUID(),
+      sessionId: owner.sessionId,
+      attemptId: owner.attemptId,
+      sequence,
+      message: "",
+      status,
+      startedAt: ago(startedAgoMs),
+    } as typeof turns.$inferInsert);
+  }
+
+  test("a cut session call is stopped when the turn it was for was, whatever turn came after", async () => {
+    const it = await world();
+    const stopped = await sessionCall(it);
+    await turn(stopped.owner, 1, "interrupted", 60_000);
+    await turn(stopped.owner, 2, "running", 1_000);
+    const running = await sessionCall(it);
+    await turn(running.owner, 1, "running", 60_000);
+    await record(stopped, { endedAs: "cut", endedAgoMs: 30_000 });
+    await record(running, { endedAs: "cut", endedAgoMs: 30_000 });
+    expect(await endedAs(stopped.exchangeId)).toBe("stopped");
+    expect(await endedAs(running.exchangeId)).toBe("cut");
+  });
+
+  test.each(["succeeded", "busy", "error", "unreached", "broken"] as const)(
+    "a call that ended as %s before the stop stays so",
+    async (end) => {
+      const call = await sessionCall(await world());
+      await turn(call.owner, 1, "interrupted", 60_000);
+      await record(call, { endedAs: end });
+      expect(await endedAs(call.exchangeId)).toBe(end);
+    },
+  );
+
+  test("a conversation's and a judgment's cut call is stopped in a workspace that is stopped, and in no other", async () => {
+    const [stopped, open] = [await world(), await world()];
+    await db
+      .update(workspaces)
+      .set({ settings: { kill_switch: true } })
+      .where(eq(workspaces.id, stopped.workspaceId));
+    for (const [it, end] of [
+      [stopped, "stopped"],
+      [open, "cut"],
+    ] as const) {
+      const m2 = await conversationCall(it, "m2");
+      const judged = await judgmentCall(it);
+      await record(m2, { endedAs: "cut" });
+      await record(judged, { endedAs: "cut" });
+      expect(await endedAs(m2.exchangeId)).toBe(end);
+      expect(await endedAs(judged.exchangeId)).toBe(end);
+    }
+  });
+
+  test("neither it nor one Werft cut counts as the model's failure", () => {
+    const outcomes = (["stopped", "cut", "unreported"] as ModelCallEnd[]).map(
+      (end) => modelCallResultOf({ end, httpStatus: 200 }).outcome,
+    );
+    expect(outcomes).toEqual(["stopped", "unknown", "unknown"]);
+  });
+});
+
+describe("calls nothing said the end of", () => {
+  test("each kind past its lease is recorded once as unreported, with when it went", async () => {
+    const it = await world();
+    const lapsed = [
+      await sessionCall(it, { leaseMs: -1_000 }),
+      await judgmentCall(it, { leaseMs: -1_000 }),
+      await conversationCall(it, "m2", { startedAgoMs: LEASE_PAST }),
+      await conversationCall(it, "summary", {
+        startedAgoMs: LEASE_PAST,
+        state: "timed_out",
+      }),
+    ];
+    expect(await sweep({ dryRun: true })).toEqual({ unreported: 4 });
+    expect(await rows()).toEqual([]);
+    expect(await sweep()).toEqual({ unreported: 4 });
+    expect(await sweep()).toEqual({ unreported: 0 });
+    const kept = await rows();
+    expect(new Set(kept.map((row) => row.exchangeId))).toEqual(
+      new Set(lapsed.map((call) => call.exchangeId)),
+    );
+    expect(kept.map((row) => row.kind).sort()).toEqual([
+      "achievement_judgment",
+      "m2",
+      "session",
+      "summary",
+    ]);
+    for (const row of kept) {
+      expect(row).toMatchObject({
+        workspaceId: it.workspaceId,
+        agentId: it.agentId,
+        connectionId: it.connectionId,
+        model: RESERVE.model,
+        endedAs: "unreported",
+        httpStatus: null,
+        firstHeaderMs: null,
+        durationMs: null,
+      });
+      const wentAgo = Date.now() - row.startedAt.getTime();
+      expect(Math.abs(wentAgo - LEASE_PAST)).toBeLessThan(30_000);
+    }
+  });
+
+  test("a call under way, released or already settled is left, and a pass takes no more than its limit", async () => {
+    const it = await world();
+    await sessionCall(it);
+    await judgmentCall(it);
+    await conversationCall(it, "m1");
+    await conversationCall(it, "m1", { state: "timed_out" });
+    const released = await sessionCall(it, { leaseMs: -1_000 });
+    await db
+      .update(providerExchanges)
+      .set({ releasedAt: new Date() })
+      .where(eq(providerExchanges.exchangeId, released.exchangeId));
+    const judged = await judgmentCall(it, { leaseMs: -1_000 });
+    await db
+      .update(achievementJudgmentExchanges)
+      .set({ releasedAt: new Date() })
+      .where(eq(achievementJudgmentExchanges.exchangeId, judged.exchangeId));
+    const settled = await sessionCall(it, { leaseMs: -1_000 });
+    await db.insert(providerUsage).values({
+      exchangeId: settled.exchangeId,
+      sessionId: settled.owner.sessionId,
+      attemptId: settled.owner.attemptId,
+      ...RESERVE,
+      costUsd: 0.1,
+      pricedBy: "table",
+    });
+    expect(await sweep()).toEqual({ unreported: 0 });
+    for (let call = 0; call < 3; call += 1) {
+      await sessionCall(it, { leaseMs: -1_000 });
+    }
+    expect(await sweep({ limit: 2 })).toEqual({ unreported: 2 });
+    expect(await sweep({ limit: 2 })).toEqual({ unreported: 1 });
+  });
+});
+
+test("recording failed calls changes no other table: not a cost, a budget or a usage total", async () => {
+  const it = await world();
+  const calls = [
+    await sessionCall(it),
+    await judgmentCall(it),
+    await conversationCall(it, "m2"),
+  ];
+  await sessionCall(it, { leaseMs: -1_000 });
+  const tables = rowsOf<{ name: string }>(
+    await db.execute(
+      sql`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`,
+    ),
+  ).filter(({ name }) => name !== getTableName(modelCalls));
+  const contents = async () => {
+    const all: Record<string, unknown> = {};
+    for (const { name } of tables) {
+      const [row] = rowsOf<{ rows: unknown }>(
+        await db.execute(
+          sql`SELECT json_agg(to_json(t) ORDER BY t::text) AS rows FROM ${sql.identifier(name)} t`,
+        ),
+      );
+      all[name] = row?.rows;
+    }
+    return all;
+  };
+  const before = await contents();
+  expect(before.budget_reservations).not.toBeNull();
+  for (const call of calls) {
+    await record(call, { endedAs: "error", httpStatus: 529 });
+  }
+  await sweep();
+  expect(await rows()).toHaveLength(4);
+  expect(await contents()).toEqual(before);
+});

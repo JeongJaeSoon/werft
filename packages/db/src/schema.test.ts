@@ -228,6 +228,7 @@ describe("database schema", () => {
       "memory_tombstones",
       "memory_workspace_settings",
       "mention_thread_statuses",
+      "model_calls",
       "neutral_field_progress",
       "no_approver_notices",
       "outcome_refresh_quotas",

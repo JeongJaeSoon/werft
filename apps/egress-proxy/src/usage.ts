@@ -48,6 +48,8 @@ const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_EVENT_LINE_BYTES = 256 * 1024;
 /** What a request that names no model is reported as: nothing prices it. */
 const UNKNOWN_MODEL = "unknown";
+/** A type's name; anything else could be the provider's words. */
+const ERROR_TYPE = /^[a-z][a-z_]{0,63}$/;
 /** The longest model name the API's report schema accepts. */
 const MAX_MODEL_LENGTH = 256;
 
@@ -297,6 +299,11 @@ export type UsageMeter = {
   observe(chunk: Uint8Array): void;
   /** What the answer said it used, estimated where it said too little. */
   result(request: Uint8Array | null): MessagesUsage;
+  /**
+   * Whether a stream said its last event, null for an answer that is none,
+   * and the type of the error the provider named inside it, never its words.
+   */
+  end(): { complete: boolean | null; streamError: string | null };
 };
 
 /**
@@ -313,6 +320,7 @@ export function usageMeter(
     let model: string | undefined;
     let counts: Counts = {};
     let stopped = false;
+    let streamError: string | null = null;
     let delivered = 0;
     let searched = 0;
     let line = "";
@@ -334,6 +342,12 @@ export function usageMeter(
         counts = { ...counts, ...countsOf(usage) };
       } else if (type === "message_stop") {
         stopped = true;
+      } else if (type === "error") {
+        const { error } = parsed as { error?: { type?: unknown } | null };
+        streamError =
+          typeof error?.type === "string" && ERROR_TYPE.test(error.type)
+            ? error.type
+            : "other";
       } else if (type === "content_block_start") {
         // A failed search is not billed, and its content is an error object.
         const block = (parsed as Record<string, unknown>).content_block as
@@ -367,6 +381,7 @@ export function usageMeter(
       }
     };
     return {
+      end: () => ({ complete: stopped, streamError }),
       observe(chunk) {
         const lines = decoder.decode(chunk, { stream: true }).split("\n");
         const last = lines.pop() ?? "";
@@ -430,6 +445,7 @@ export function usageMeter(
   const chunks: Uint8Array[] = [];
   let total = 0;
   return {
+    end: () => ({ complete: null, streamError: null }),
     observe(chunk) {
       total += chunk.byteLength;
       if (total <= MAX_JSON_BYTES) chunks.push(chunk);

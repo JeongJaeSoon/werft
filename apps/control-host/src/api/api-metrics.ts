@@ -99,6 +99,27 @@ export function createEgressAuthorizerRefusals(
   };
 }
 
+export const MODEL_CALL_RECORDS_DROPPED_METRIC = `${METRIC_PREFIX}_model_call_records_dropped_total`;
+
+/** How many records of a model call's end the egress proxies said they gave up. */
+export function createModelCallRecordsDropped() {
+  let dropped = 0;
+  return {
+    add(count: number) {
+      dropped += count;
+    },
+    render() {
+      const name = MODEL_CALL_RECORDS_DROPPED_METRIC;
+      return [
+        `# HELP ${name} Records of how a model call ended that an egress proxy dropped with its waiting line full, as told to this api process since it started. The calls and their cost are not affected.`,
+        `# TYPE ${name} counter`,
+        `${name} ${dropped}`,
+        "",
+      ].join("\n");
+    },
+  };
+}
+
 /** Counts the status of every answer `fetch` gives. */
 export function countingAnswers<Rest extends unknown[]>(
   counter: Pick<SlackEventResponses, "count">,
@@ -124,10 +145,15 @@ export function countingFront(
 export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const slackEventResponses = createSlackEventResponses();
   const authorizerRefusals = createEgressAuthorizerRefusals(logger);
+  const modelCallRecordsDropped = createModelCallRecordsDropped();
   return {
     slackEventResponses,
     authorizerRefusals,
-    render: () => slackEventResponses.render() + authorizerRefusals.render(),
+    modelCallRecordsDropped,
+    render: () =>
+      slackEventResponses.render() +
+      authorizerRefusals.render() +
+      modelCallRecordsDropped.render(),
   };
 }
 

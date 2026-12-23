@@ -2048,6 +2048,8 @@ const authorizerListener =
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
+                    modelCallRecordsDropped:
+                      counters.modelCallRecordsDropped.add,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}

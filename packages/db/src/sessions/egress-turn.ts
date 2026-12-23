@@ -23,11 +23,13 @@ export type LastHandedTurn = {
  * The last turn `attemptId` was handed, as one scalar subquery: read in the
  * statement that reads the attempt's fence, so both come from one snapshot.
  * The attempt's own index walks its turns from the newest; the intent check
- * reads the index of interrupts by turn.
+ * reads the index of interrupts by turn. With `startedBy`, the last one
+ * started by then.
  */
 export function lastHandedTurn(
   sessionId: AnyColumn | string,
   attemptId: AnyColumn | string,
+  startedBy?: SQL,
 ): SQL<LastHandedTurn> {
   // Aliased: drizzle leaves a column unqualified in a one-table statement,
   // where `id` would then name the nearest table's.
@@ -42,6 +44,7 @@ export function lastHandedTurn(
     FROM ${turns} last_turn
     WHERE last_turn.session_id = ${sessionId}
       AND last_turn.attempt_id = ${attemptId}
+      ${startedBy === undefined ? sql`` : sql`AND last_turn.started_at <= ${startedBy}`}
     ORDER BY last_turn.sequence DESC
     LIMIT 1)`.mapWith(parseLastHandedTurn);
 }
