@@ -6,7 +6,6 @@ import type {
   SkillRepositoryId,
   SkillRepositorySyncResult,
   SkillRepositoryTriggerKind,
-  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { RepositoryGateRecord } from "./extension-bundle-store.ts";
@@ -210,7 +209,6 @@ type Managed = {
   workspaceId: string;
   receiptId: string;
   principal: Principal;
-  managerRoles: readonly WorkspaceRole[];
 };
 type Refused = { outcome: "actor_inactive" | "outranked" };
 /**

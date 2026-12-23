@@ -453,7 +453,6 @@ describe("a key's expiry is put on it when it is issued", () => {
       scopes: ["sessions:read"],
       expiresAt,
       receiptId: randomUUID(),
-      issuerRoles: ["admin", "member"],
     });
 
   const issuedExpiry = async (expiresAt: Date | null) => {

@@ -39,6 +39,7 @@ const store: PermissionStore = {
   async directory() {
     return {
       ...snapshot,
+      previous: null,
       users: [{ id: member.id, name: "Member", role: member.role }],
       teams: [{ id: team, name: "Reviews" }],
     };

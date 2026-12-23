@@ -2590,7 +2590,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         name: "late",
         managingTeam: {
           id: await liveTeam(workspaceId, owner),
-          managerRoles: ["admin", "admin"],
         },
         card: cardWith("late"),
         contentSha256: "a".repeat(64),

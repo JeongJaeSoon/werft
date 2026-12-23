@@ -323,16 +323,26 @@ describe("the new conversation dialog", () => {
     expect(document.activeElement === trigger).toBe(true);
   });
 
-  test("without sessions:write the row is off and says why", async () => {
-    start({
-      who: me(
-        me().principal.scopes.filter((scope) => scope !== "sessions:write"),
-      ),
-    });
-    const trigger = await screen.findByRole("button", { name: "새 대화" });
-    expect(trigger.hasAttribute("disabled")).toBe(true);
-    expect(trigger.getAttribute("title")).toBe(
-      "sessions:write 권한이 있어야 할 수 있습니다.",
-    );
-  });
+  test.each([
+    [{}, "sessions:write 권한이 있어야 할 수 있습니다."],
+    [
+      { restricted: ["session.submit" as const] },
+      "워크스페이스 어드민이 이 일을 할 권한을 제한했습니다. 필요하면 어드민에게 문의하세요.",
+    ],
+  ])(
+    "without sessions:write the row is off and says why (%p)",
+    async (denied, why) => {
+      start({
+        who: {
+          ...me(
+            me().principal.scopes.filter((scope) => scope !== "sessions:write"),
+          ),
+          ...denied,
+        },
+      });
+      const trigger = await screen.findByRole("button", { name: "새 대화" });
+      expect(trigger.hasAttribute("disabled")).toBe(true);
+      expect(trigger.getAttribute("title")).toBe(why);
+    },
+  );
 });

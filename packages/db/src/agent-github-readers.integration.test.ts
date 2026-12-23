@@ -672,7 +672,6 @@ integration("the readers of an agent's GitHub settings", () => {
           : { pushAttached: input.pushAttached }),
         userId: randomUUID(),
         principal: { ownerId: workspaceId },
-        managerRoles: [],
         check: () => {},
       });
 

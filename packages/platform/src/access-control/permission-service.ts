@@ -63,20 +63,24 @@ export function createPermissionService({
 
   return {
     async get(caller: Caller): Promise<WorkspacePermissions> {
-      return { ...(await directory(caller)), matrix: permissionMatrix };
+      const { previous: _undo, ...current } = await directory(caller);
+      return { ...current, matrix: permissionMatrix };
     },
 
     async preview(
       caller: Caller,
       input: PermissionPreviewRequest,
     ): Promise<PermissionPreview> {
-      const { revision, policy, users, teams } = await directory(caller);
+      const { revision, policy, users, teams, previous } =
+        await directory(caller);
       requirePermissionRevision(revision, input.revision);
       return {
         revision,
         ...previewPermissionPolicy(policy, input.document, {
           user: new Set(users.map((u) => u.id)),
           team: new Set(teams.map((t) => t.id)),
+          primaryOwner: users.find((u) => u.primary_owner)?.id ?? null,
+          previous,
         }),
       };
     },
@@ -102,7 +106,12 @@ export function createPermissionService({
       const user = users.find((u) => u.id === userId);
       if (!user) throw NOT_FOUND();
       const teams = await store.teamIds(caller.ownerId, userId);
-      const sources = permissionSources(policy, userId, teams);
+      const sources = permissionSources(
+        policy,
+        userId,
+        teams,
+        user.primary_owner === true,
+      );
       return {
         user_id: userId,
         role: user.role,

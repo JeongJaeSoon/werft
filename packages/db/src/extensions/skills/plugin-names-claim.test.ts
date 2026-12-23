@@ -8,7 +8,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   callerFor,
-  EXTENSION_MANAGER_ROLES,
   pluginNamesApart,
   type SessionCatalog,
   sourceNamesFor,
@@ -234,7 +233,6 @@ describe("a plugin name two repositories give the engine alike", () => {
         id: randomUUID(),
         receiptId: randomUUID(),
         principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
         url: "https://github.com/acme/y",
         github: { repositoryId: 11, repository: "acme/y", ownerId: 70 },
         sourceNames: sourceNamesFor("acme/y"),
@@ -260,7 +258,6 @@ describe("a plugin name two repositories give the engine alike", () => {
           id: first.repository.id,
           receiptId: randomUUID(),
           principal: caller,
-          managerRoles: EXTENSION_MANAGER_ROLES,
         })
       ).outcome,
     ).toBe("removed");
