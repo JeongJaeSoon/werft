@@ -15,6 +15,20 @@ export const channelLeft = (installationId: SQL, channelId: SQL) => sql`EXISTS (
     AND lb.revoked_at IS NULL
 )`;
 
+/**
+ * True when binding `b` (its install `bi`) is one an emergency stop of row
+ * `row`'s channel covers: its agent's in the channel in any install of the
+ * row's Slack team, as one stop covers them all; a revoked one only while it
+ * holds a stop, which outlives its binding.
+ */
+export const stopCovers = (row: SQL) => sql`(
+  b.external_surface_id = ${row}.channel_id
+  AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
+  AND b.agent_id = ${row}.agent_id
+  AND coalesce(bi.team_id, bi.id::text) = (
+    SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
+    WHERE ri.id = ${row}.installation_id))`;
+
 /** True when the channel was last seen shared with another organization. */
 export const channelShared = (
   installationId: SQL,

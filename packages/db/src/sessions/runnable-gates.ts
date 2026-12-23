@@ -96,16 +96,15 @@ export async function workspaceStopRefusesStart(
 export async function workspaceStopRefusesInput(
   tx: Database,
   scope: IdempotencyScope,
-  sessionId: string,
-  workspaceId: string | null,
+  session: { id: string; workspaceId: string | null },
 ): Promise<string | null> {
-  if (!(await workspaceStopHolds(tx, workspaceId))) return null;
+  if (!(await workspaceStopHolds(tx, session.workspaceId))) return null;
   return recordWorkspaceStopRefusal(tx, {
     ownerId: scope.principal,
     actor: scope.actor,
     requestId: scope.requestId,
     operation: "append_message",
-    target: { sessionId },
+    target: { sessionId: session.id },
     code: "FORBIDDEN",
   });
 }

@@ -9017,7 +9017,7 @@ export interface components {
             connection_id?: string;
             /** @description Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it. */
             activate?: boolean;
-            /** @description USD a month, to six decimals; only a workspace admin may send it. Left out, it is 0 and the agent does not run until an admin sets one. */
+            /** @description USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0. */
             monthly_budget_usd?: number;
         };
         UpdateAgentRequest: {
@@ -15458,7 +15458,7 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                 awaiting_budget?: {
                     admins: string[];
                     more_admins: number;
@@ -15919,7 +15919,7 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                 awaiting_budget?: {
                     admins: string[];
                     more_admins: number;
@@ -16232,7 +16232,7 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                 awaiting_budget?: {
                     admins: string[];
                     more_admins: number;
@@ -17014,7 +17014,7 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                 awaiting_budget?: {
                     admins: string[];
                     more_admins: number;
@@ -17073,7 +17073,7 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                 awaiting_budget?: {
                     admins: string[];
                     more_admins: number;
@@ -17132,7 +17132,7 @@ export interface components {
                         } | null;
                         reason: string;
                     } | null;
-                    /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                    /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                     awaiting_budget?: {
                         admins: string[];
                         more_admins: number;
@@ -17194,7 +17194,7 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
-                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field. */
+                /** @description Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are. */
                 awaiting_budget?: {
                     admins: string[];
                     more_admins: number;

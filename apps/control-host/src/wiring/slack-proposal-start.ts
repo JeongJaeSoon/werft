@@ -1,5 +1,4 @@
 import {
-  budgetZeroNotice,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   slackNoticeText,
@@ -38,6 +37,7 @@ import {
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
+  budgetZeroNoticeTo,
   classifySlackSendResult,
   type createSlackBotApi,
   type createSlackInteractionService,
@@ -226,24 +226,19 @@ export function slackTaskProposalStarter(
             : { status: "refused", reason: decision.decision.reason_code };
         },
         tellPresser: (press, notice) => tellPresser(pressed, press, notice),
-        async budgetZeroLine({ workspaceId, agentId, thread }, presser) {
-          const channel = await deps.bindings.findLiveSlackChannel(
-            thread.installationId,
-            thread.channelId,
-          );
-          const outsider =
-            presser.surface.slack_user_kind !== "member" ||
-            channel?.externalShared === true;
-          return budgetZeroNotice(
-            outsider || !presser.actor_user_id
-              ? null
-              : await createPostgresAgentStore(db).budgetZeroReader(
-                  workspaceId,
-                  agentId,
-                  presser.actor_user_id,
-                ),
-          );
-        },
+        budgetZeroLine: ({ workspaceId, agentId, thread }, presser) =>
+          budgetZeroNoticeTo(
+            {
+              bindings: deps.bindings,
+              agentDetails: createPostgresAgentStore(db),
+            },
+            { workspaceId, agentId, installationId: thread.installationId },
+            {
+              channelId: thread.channelId,
+              userKind: presser.surface.slack_user_kind,
+              userId: presser.actor_user_id,
+            },
+          ),
         async putUpStartPost(press, proposal) {
           try {
             const botToken = await token(pressed);

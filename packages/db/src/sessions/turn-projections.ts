@@ -165,13 +165,13 @@ export const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
   END
 )`;
 
-/** The Slack kind of who asked for the turn, on their turn or its root's; null off Slack. */
-export const slackUserKindOfTurn = sql<string | null>`coalesce(
+// The Slack kind of whoever asked for the outer statement's `turns` row.
+const slackRequesterKind = sql`coalesce(
   ${turns.requesterAuth}->>'slack_user_kind',
   ${turns.requesterAuth}->'root'->'requester_auth'->>'slack_user_kind')`;
 
 /** Whether a Slack guest or a person of another organization asked for it. */
-export const turnAskedByOutsider = sql`${slackUserKindOfTurn} IN ('guest', 'external')`;
+export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'external')`;
 
 /**
  * Why the turn left the workspace's MCP servers unused: an exchange of it the

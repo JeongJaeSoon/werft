@@ -296,7 +296,6 @@ export {
   sessionOpen,
   sessionPaused,
   sessionTurnIn,
-  slackUserKindOfTurn,
   sourcedTurnsOf,
   sourcesThroughTurn,
   turnAskedByOutsider,

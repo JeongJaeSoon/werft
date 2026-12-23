@@ -966,12 +966,7 @@ export function createPostgresSessionUnitOfWork(
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
         }
-        const stopReceipt = await workspaceStopRefusesInput(
-          tx,
-          scope,
-          sessionId,
-          session.workspaceId,
-        );
+        const stopReceipt = await workspaceStopRefusesInput(tx, scope, session);
         if (stopReceipt !== null) {
           return {
             outcome: "emergency_stopped",

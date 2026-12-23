@@ -316,14 +316,24 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     ).toEqual([]);
   });
 
-  test("an unmetered m1 call is settled at its tokens and no cost", async () => {
+  test("an unmetered m1 call is settled at its list price, all of it converted", async () => {
     const call = await sizedCall({ callClass: "m1", unmetered: true });
+    const before = await accountOf(call.callId);
     await settle();
     expect(await reservationOf(call.callId)).toMatchObject({
       resolution: "estimated",
-      settledCostUsd: 0,
+      settledCostUsd: ESTIMATE_COST,
       settledTokens: ESTIMATE_TOKENS,
     });
+    const after = await accountOf(call.callId);
+    expect(after.spentCostUsd - before.spentCostUsd).toBeCloseTo(
+      ESTIMATE_COST,
+      6,
+    );
+    expect(after.spentConvertedUsd - before.spentConvertedUsd).toBeCloseTo(
+      ESTIMATE_COST,
+      6,
+    );
   });
 
   test("a call of a model only its connection's operator priced is settled at those rates", async () => {
@@ -448,7 +458,7 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     expect((await reservationOf(call.callId))?.resolution).toBe("estimated");
   });
 
-  test("a dry run says the same charge, none for an unmetered call, and changes nothing", async () => {
+  test("a dry run says the same charge, an unmetered call's at its list price, and changes nothing", async () => {
     const call = await sizedCall({ callClass: "summary" });
     const unmetered = await sizedCall({ callClass: "m1", unmetered: true });
     const before = await accountOf(call.callId);
@@ -466,7 +476,7 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     expect(lines).toContainEqual(
       expect.objectContaining({
         callId: unmetered.callId,
-        charged: { costUsd: 0, tokens: ESTIMATE_TOKENS },
+        charged: { costUsd: ESTIMATE_COST, tokens: ESTIMATE_TOKENS },
       }),
     );
     expect((await reservationOf(call.callId))?.state).toBe("reserved");

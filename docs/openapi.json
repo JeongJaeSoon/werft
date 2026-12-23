@@ -5456,7 +5456,7 @@
             "type": "boolean"
           },
           "monthly_budget_usd": {
-            "description": "USD a month, to six decimals; only a workspace admin may send it. Left out, it is 0 and the agent does not run until an admin sets one.",
+            "description": "USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0.",
             "type": "number",
             "minimum": 0,
             "maximum": 99999999
@@ -37918,7 +37918,7 @@
                   ]
                 },
                 "awaiting_budget": {
-                  "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                  "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                   "anyOf": [
                     {
                       "type": "object",
@@ -40194,7 +40194,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -41857,7 +41857,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -46029,7 +46029,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                 "anyOf": [
                   {
                     "type": "object",
@@ -46323,7 +46323,7 @@
                   ]
                 },
                 "awaiting_budget": {
-                  "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                  "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                   "anyOf": [
                     {
                       "type": "object",
@@ -46608,7 +46608,7 @@
                       ]
                     },
                     "awaiting_budget": {
-                      "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                      "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                       "anyOf": [
                         {
                           "type": "object",
@@ -46907,7 +46907,7 @@
                 ]
               },
               "awaiting_budget": {
-                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+                "description": "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
                 "anyOf": [
                   {
                     "type": "object",

@@ -155,7 +155,7 @@ export const agentSchema = z
       .optional()
       .meta({
         description:
-          "Set while the agent's monthly budget is 0: up to two workspace admins to ask, by name, and how many more there are. Absent from a server older than the field.",
+          "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
       }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
@@ -656,7 +656,7 @@ export const createAgentRequestSchema = z
       .optional()
       .meta({
         description:
-          "USD a month, to six decimals; only a workspace admin may send it. Left out, it is 0 and the agent does not run until an admin sets one.",
+          "USD a month, to six decimals. Only a workspace admin may send it. Left out, it is 0.",
       }),
   })
   .strict();

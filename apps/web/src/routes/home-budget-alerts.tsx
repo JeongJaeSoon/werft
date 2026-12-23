@@ -74,8 +74,8 @@ export function HomeBudgetAlerts() {
               <Text variant="meta">
                 {t(
                   stopped
-                    ? "home.budgetAlerts.line100"
-                    : "home.budgetAlerts.line80",
+                    ? "home.budgetAlerts.stoppedNote"
+                    : "home.budgetAlerts.agentStoppedNote",
                 )}
               </Text>
             </li>

@@ -126,9 +126,9 @@ export const homeKo = {
   "home.budgetAlerts.agentStopped": "스스로 하는 일 멈춤",
   "home.budgetAlerts.stopped": "멈춤",
   "home.budgetAlerts.toBudget": "예산 보기",
-  "home.budgetAlerts.line80":
+  "home.budgetAlerts.agentStoppedNote":
     "이번 달 예산의 80%에 닿아 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 멈췄습니다. 사람이 시킨 일은 예산에 닿을 때까지 합니다. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀립니다.",
-  "home.budgetAlerts.line100":
+  "home.budgetAlerts.stoppedNote":
     "이번 달 예산에 닿아 사람이 시킨 일도 멈췄습니다. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀립니다.",
   "home.glance.relink": "다시 연결",
   "home.overview.basis": "최근 30일 · UTC 기준",
@@ -285,9 +285,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.budgetAlerts.agentStopped": "Own work stopped",
   "home.budgetAlerts.stopped": "Stopped",
   "home.budgetAlerts.toBudget": "View budget",
-  "home.budgetAlerts.line80":
+  "home.budgetAlerts.agentStoppedNote":
     "Reached 80% of this month's budget, so its own work (routines, watched items, stepping into conversations) has stopped. Work people ask for goes on until it reaches the whole budget. Its own work starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
-  "home.budgetAlerts.line100":
+  "home.budgetAlerts.stoppedNote":
     "Reached this month's budget, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
   "home.glance.relink": "Reconnect",
   "home.overview.basis": "Last 30 days · UTC",
@@ -447,9 +447,9 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.budgetAlerts.agentStopped": "自発的な作業を停止",
   "home.budgetAlerts.stopped": "停止",
   "home.budgetAlerts.toBudget": "予算を見る",
-  "home.budgetAlerts.line80":
+  "home.budgetAlerts.agentStoppedNote":
     "今月の予算の80%に達したため、自発的な作業（ルーティン、見守り、会話への参加）を停止しました。人が依頼した作業は予算に達するまで続けます。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
-  "home.budgetAlerts.line100":
+  "home.budgetAlerts.stoppedNote":
     "今月の予算に達したため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
   "home.glance.relink": "再接続",
   "home.overview.basis": "直近30日 · UTC 基準",

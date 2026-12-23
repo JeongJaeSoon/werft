@@ -1,9 +1,14 @@
+import type { BudgetZeroReader } from "@werft-ai/contracts";
 import type { SurfaceBudgetNoticeTarget } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { budgetZeroReader } from "../access-control/index.ts";
 import { standingAgentBudgetAlerts } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
+import { linkedAccounts, sessionLinks } from "../schema.ts";
+import { budgetRefusalOfTurn, turnAskedByOutsider } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { channelShared } from "./slack-channel-left.ts";
 
 /**
  * The line each agent stands at, with the home channel to tell of it: only a
@@ -55,6 +60,29 @@ export async function untoldBudgetAlerts(
       LIMIT ${limit}`),
   );
 }
+
+/**
+ * Of the outer statement's `turns` row answered in its `session_links` thread,
+ * beside the `linked_accounts` row of who asked: what they are to an agent
+ * whose budget of 0 refused the turn. Null when it was refused for something
+ * else, and for whoever learns no reason: a guest, a person of another
+ * organization, and anyone in a channel shared with one.
+ */
+export const budgetZeroReaderOfTurn = (
+  db: Database,
+) => sql<BudgetZeroReader | null>`(
+  CASE WHEN ${budgetRefusalOfTurn} ? 'zero'
+    AND NOT coalesce(${turnAskedByOutsider}, false)
+    AND NOT ${channelShared(
+      sql`${sessionLinks.installationId}`,
+      sql`${sessionLinks.channelId}`,
+    )}
+  THEN ${budgetZeroReader(
+    db,
+    sql`${sessionLinks.workspaceId}`,
+    sql`${sessionLinks.agentId}`,
+    sql`${linkedAccounts.userId}`,
+  )} END)`;
 
 /**
  * SQL: the outbox row `row`, a `budget_notice`, may still go. The month may
