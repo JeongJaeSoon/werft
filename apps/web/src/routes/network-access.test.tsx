@@ -217,6 +217,27 @@ describe("허용 주소 화면", () => {
     expect(rows[0]?.textContent).not.toContain("좁히기가 적용되지 않습니다");
   });
 
+  test("[보안] '차단이 앞섬'은 그 차단이 덮는 호스트와 에이전트의 허용 줄에만 붙는다", async () => {
+    const OTHER = "99999999-9999-4999-8999-999999999999";
+    renderAt(
+      PAGE,
+      routes([
+        blockRow("*.blocked.example"),
+        blockRow("api.example.com"),
+        blockRow("mine.example.org", { agent_id: AGENT }),
+        destination({ host: "a.blocked.example" }),
+        destination({ host: "xapi.example.com" }),
+        destination({ host: "open.example.net" }),
+        destination({ host: "mine.example.org", agent_id: AGENT }),
+        destination({ host: "mine.example.org", agent_id: OTHER }),
+      ]),
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(
+      rows.slice(3).map((row) => row.textContent?.includes("차단이 앞섬")),
+    ).toEqual([true, false, false, true, false]);
+  });
+
   test("[보안] 차단을 고르면 호스트, 포트, 범위만 남고 kind block으로 저장하며, 자격 증명 주소면 바로 알린다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([PUBLIC]),
