@@ -187,6 +187,26 @@ async function askedBy(
     .where(eq(turns.sessionId, sessionId));
 }
 
+/** The session's turn `sequence` came as a message of the Slack channel. */
+async function fromSlack(
+  sessionId: string,
+  sequence: number,
+  channelId: string,
+) {
+  await db
+    .update(turns)
+    .set({
+      slackMessage: {
+        team_id: "T1",
+        channel_id: channelId,
+        ts: `100.00000${sequence}`,
+        thread_ts: null,
+        permalink: null,
+      },
+    })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+}
+
 async function ceiling(workspaceId: string, access: MemoryAccess) {
   await db
     .insert(memoryWorkspaceSettings)
@@ -375,6 +395,27 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await slackAsk(member, "member");
     await handOut(gateway, member);
     expect(await judged(member.sessionId)).toEqual(["read_write"]);
+  });
+
+  test("a turn from a DM, and those after it, are handed what the place table says", async () => {
+    const gateway = gatewayAt("internal");
+    const worker = await memberSession(gateway, "read_write", 2);
+    // Another session of the agent, with no DM turn.
+    const beside = await memberSession(gateway, "read_write");
+    await fromSlack(worker.sessionId, 1, "D0PERSON");
+    await fromSlack(beside.sessionId, 1, "C0TEAM");
+    const { turn_id } = await handOut(gateway, worker);
+    expect(await judged(worker.sessionId)).toEqual(["read_only", null]);
+    await finish(gateway, worker, turn_id);
+    // As an API from before DM turns were told apart left the row.
+    await db
+      .update(turns)
+      .set({ memoryAccess: "read_write" })
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
+    await handOut(gateway, worker);
+    expect(await judged(worker.sessionId)).toEqual(["read_write", "read_only"]);
+    await handOut(gateway, beside);
+    expect(await judged(beside.sessionId)).toEqual(["read_write"]);
   });
 
   test("a Slack person of another organization receives no input or memory", async () => {
@@ -734,6 +775,35 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       ],
     });
     expect(await kept(worker)).toEqual(["note.md"]);
+  });
+
+  test("the place table is read again as a turn hands its files in", async () => {
+    for (const [channelId, from, wrote] of [
+      ["C0TEAM", 1, true],
+      ["D0PERSON", 1, false],
+      ["D0PERSON", 2, false],
+    ] as const) {
+      const gateway = gatewayAt("internal");
+      const worker = await mountedSession(gateway, 2);
+      await finish(gateway, worker, (await handOut(gateway, worker)).turn_id);
+      const turnId = await ended(gateway, worker);
+      // Handed out by an API from before DM turns were told apart.
+      await fromSlack(worker.sessionId, from, channelId);
+      expect(await judged(worker.sessionId)).toEqual([
+        "read_write",
+        "read_write",
+      ]);
+      const path = `${channelId}-${from}.md`.toLowerCase();
+      const answer = await handIn(gateway, worker, turnId, [note(path)]);
+      expect({ channelId, from, answer }).toMatchObject({
+        channelId,
+        from,
+        answer: wrote
+          ? { files: [{ outcome: "accepted" }] }
+          : { refused: "turn_not_read_write" },
+      });
+      expect((await kept(worker)).includes(path)).toBe(wrote);
+    }
   });
 
   test("lowering the workspace ceiling after the turn was handed out refuses that turn's harvest, and nothing is written", async () => {

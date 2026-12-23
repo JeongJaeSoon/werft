@@ -7521,6 +7521,90 @@ describe.each(ENGINES)(
       });
     });
 
+    const setShare = async (
+      sessionId: string,
+      scope: "private" | "workspace" | "people" | "team" | "none",
+    ) => {
+      const share = eq(schema.sessionShares.sessionId, sessionId);
+      if (scope === "none") {
+        await db.delete(schema.sessionShares).where(share);
+      } else {
+        await db.update(schema.sessionShares).set({ scope }).where(share);
+      }
+    };
+    const shareOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ scope: schema.sessionShares.scope })
+          .from(schema.sessionShares)
+          .where(eq(schema.sessionShares.sessionId, sessionId))
+      )[0]?.scope;
+
+    test.each([
+      ["private", "routed", 2],
+      ["workspace", "failed", 1],
+      ["people", "failed", 1],
+      ["team", "failed", 1],
+      ["none", "failed", 1],
+    ] as const)(
+      "a DM and a standalone session, by share: %s, %s",
+      async (scope, effect, turnCount) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const task = await standaloneOf(fixture);
+        await setShare(task, scope);
+        const turn = await dmToStandalone(fixture, task);
+        await endings();
+        expect(await taskTurns(task)).toHaveLength(turnCount);
+        expect(await taskOfTurn(turn.turn_id)).toMatchObject({ effect });
+        expect(await boundTo(task)).toEqual(
+          effect === "routed" ? [["D0OWNER", "100.000100", null]] : [],
+        );
+      },
+    );
+
+    test.each(["on", "off"] as const)(
+      "a DM thread whose session's share changed, rollout %s: its next message opens another session",
+      async (rollout) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const task = await standaloneOf(fixture);
+        await dmToStandalone(fixture, task);
+        expect(await endings()).toMatchObject({ routed: 1 });
+        await setShare(task, "workspace");
+        await db
+          .update(agents)
+          .set({ conversationRollout: rollout })
+          .where(eq(agents.id, fixture.agentId));
+        await deliver(fixture, {
+          type: "message",
+          channel: "D0OWNER",
+          channel_type: "im",
+          user: PERSON,
+          ts: "100.000200",
+          thread_ts: "100.000100",
+          text: "and one more thing",
+        });
+        await drain(handler().handle);
+        await drain(handler().handle);
+        expect((await taskTurns(task)).map((row) => row.message)).toEqual([
+          "earlier work",
+          "carry on with that session",
+        ]);
+        if (rollout === "on") {
+          await spawnDecided();
+          expect(await endings()).toMatchObject({ spawned: 1 });
+        }
+        const [next, ...others] = (await sessionsOf(fixture)).filter(
+          (row) => row.id !== task,
+        );
+        expect(others).toEqual([]);
+        if (next === undefined) throw new Error("no session opened");
+        expect(await shareOf(next.id)).toBe("private");
+        expect(await boundTo(next.id)).toEqual([
+          ["D0OWNER", "100.000100", null],
+        ]);
+      },
+    );
+
     test("no session.submit on the task (G5): the requester alone is told, nothing handed", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const task = await openTask(fixture, "100.000100");
