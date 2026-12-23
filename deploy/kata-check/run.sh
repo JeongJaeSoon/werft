@@ -110,6 +110,7 @@ kubectl() { k3s kubectl "$@"; }
 pod() { cat "$POD_FILE" 2>/dev/null; }
 in_slot() { kubectl -n "$DOCKER_NS" exec -i "$(pod)" -c docker -- "$@"; }
 in_worker() { kubectl -n "$DOCKER_NS" exec -i "$(pod)" -c worker -- "$@"; }
+slot_read() { kubectl -n "$DOCKER_NS" exec "$(pod)" -c docker -- "$@" </dev/null; }
 in_ctx() { # in_ctx slot|hostnet|bridge|plain-<kind> <command...>
   local ctx=$1
   shift
@@ -623,11 +624,11 @@ scene_n12() {
   *"HTTP/1."?" 403"*) row N12 "compose container, proxy, example.org (not allowed)" compose 403 403 n12-example-org.txt ;;
   *) row N12 "compose container, proxy, example.org (not allowed)" compose 403 "$(last_line "$out")" n12-example-org.txt ;;
   esac
-  # And from outside the VM into a container dockerd started: Docker Hub's pull
-  # token (a few KB; the proxy's 403 page is only some 300 bytes), counted
-  # where it arrives.
-  local what="compose container, an answer over 1500 bytes (Docker Hub's pull token, through the proxy)"
-  size="$(last_line "$(net -e "https_proxy=http://${PROXY}:3128" net sh -c 'wget -q -T 20 -O - "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/hello-world:pull" | wc -c')")"
+  # And from outside the VM into a container dockerd started: the proxy's page
+  # refusing a CONNECT (some 3.3 KB; its GET refusal is some 300 bytes),
+  # counted where it arrives.
+  local what="compose container, an answer over 1500 bytes (the proxy's CONNECT refusal page)"
+  size="$(last_line "$(net net sh -c "printf 'CONNECT quay.io:443 HTTP/1.0\r\n\r\n' | nc -w 10 ${PROXY} 3128 | wc -c")")"
   if [ "${size:-0}" -gt 1500 ] 2>/dev/null; then
     row N12 "$what" compose "over 1500" "over 1500" "${size} bytes"
   else
@@ -637,11 +638,14 @@ scene_n12() {
 
 scene_n13() {
   local disk driver pw out got
-  in_slot sh -c 'grep -E " (/disk|/var/lib/docker) " /proc/mounts; ls -l /dev/loop* 2>&1' | tee "$OUT_DIR/n13-disk.txt"
-  note "docker disk volume, as the VM mounts it" "$(in_slot grep ' /disk ' /proc/mounts)"
+  # Read with an exec that holds no stdin: through one that does, this output
+  # came back cut in run 51293572654.
+  slot_read sh -c 'grep -E " (/disk|/var/lib/docker) " /proc/mounts; ls -l /dev/loop* 2>&1' >"$OUT_DIR/n13-disk.txt" 2>&1
+  cat "$OUT_DIR/n13-disk.txt"
+  note "docker disk volume, as the VM mounts it" "$(grep ' /disk ' "$OUT_DIR/n13-disk.txt")"
   # The loop mount lies over the volume's own mount there: the last line is it.
-  note "/var/lib/docker" "$(in_slot grep ' /var/lib/docker ' /proc/mounts | tail -n 1)"
-  disk="$(in_slot grep ' /var/lib/docker ' /proc/mounts | tail -n 1 | cut -d ' ' -f 1)"
+  note "/var/lib/docker" "$(grep ' /var/lib/docker ' "$OUT_DIR/n13-disk.txt" | tail -n 1)"
+  disk="$(grep ' /var/lib/docker ' "$OUT_DIR/n13-disk.txt" | tail -n 1 | cut -d ' ' -f 1)"
   case "$disk" in /dev/loop*) disk=loop ;; esac
   row N13 "docker disk path" slot loop "${disk:-none}"
   driver="$(in_worker docker info --format '{{.Driver}}' 2>&1)"
@@ -698,9 +702,9 @@ scene_n13() {
     echo "== dd"
     echo "$out"
     echo "== df while full"
-    in_slot df -k /var/lib/docker /disk </dev/null 2>&1
+    slot_read df -k /var/lib/docker /disk 2>&1
     echo "== guest kernel: xfs, loop, I/O"
-    in_slot dmesg </dev/null 2>&1 | grep -iE 'xfs|loop|i/o error|blk_update' | tail -n 30
+    slot_read dmesg 2>&1 | grep -iE 'xfs|loop|i/o error|blk_update' | tail -n 30
   } >"$OUT_DIR/n13-fill.txt"
   case "$out" in *"No space left"*) got="no space" ;; *) got="$(last_line "$out")" ;; esac
   row N13 "a container filling the docker disk" slot "no space" "$got" n13-fill.txt
