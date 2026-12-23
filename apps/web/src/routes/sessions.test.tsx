@@ -1652,6 +1652,53 @@ describe("sessions list", () => {
     expect(await screen.findByText("조건에 맞는 세션이 없습니다")).toBeTruthy();
   });
 
+  test("an address with an agent reads that agent's sessions and counts alone, until every agent is picked", async () => {
+    const user = await setupUser();
+    const agentId = "00000000-0000-4000-8000-0000000000a9";
+    const { api, history } = renderAt(`/sessions?agent_id=${agentId}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": (request) =>
+        json(200, {
+          items: [
+            summary(
+              new URL(request.url).searchParams.get("agent_id") === agentId
+                ? SESSION_ID
+                : OTHER_ID,
+            ),
+          ],
+          next_cursor: null,
+        }),
+      [`GET /v1/agents/${agentId}`]: () => apiError(404, "NOT_FOUND", "gone"),
+    });
+    const asked = (path: string) =>
+      api.calls.filter((call) => call.path === path).map((call) => call.search);
+    await screen.findByRole("link", { name: opener(SESSION_ID) });
+    expect(asked("/v1/sessions")).toContain(`?agent_id=${agentId}&limit=15`);
+    expect(asked("/v1/sessions")).not.toContain("?limit=15");
+    expect(asked("/v1/sessions/counts")).toContain(`?agent_id=${agentId}`);
+
+    await user.click(screen.getByRole("tab", { name: /^실패/ }));
+    await waitFor(() =>
+      expect(asked("/v1/sessions")).toContain(
+        `?status=failed&agent_id=${agentId}&limit=15`,
+      ),
+    );
+
+    const select = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "에이전트",
+    });
+    // One the reader may not see keeps its name to itself.
+    await waitFor(() =>
+      expect([...select.options].map((option) => option.textContent)).toEqual([
+        "모든 에이전트",
+        "볼 수 없는 에이전트",
+      ]),
+    );
+    await user.selectOptions(select, "모든 에이전트");
+    await screen.findByRole("link", { name: opener(OTHER_ID) });
+    expect(history.location.search).toBe("?status=failed");
+  });
+
   test("the status tabs carry the counts the API reads for the same relation and search", async () => {
     renderAt("/sessions?relation=started", {
       "GET /v1/auth/me": () => json(200, memberMe()),

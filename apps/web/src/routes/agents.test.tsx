@@ -3459,7 +3459,7 @@ describe("게시 전 에이전트", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const tab = await findReleaseSection();
-    await screen.findByText(/볼 수만 있습니다/);
+    await screen.findByText(/보기만 할 수 있습니다/);
     await within(tab).findAllByRole("row");
     expect(tab.querySelectorAll("tr[data-active]")).toHaveLength(2);
     expect(within(tab).queryByRole("button", { name: /되돌리기/ })).toBeNull();

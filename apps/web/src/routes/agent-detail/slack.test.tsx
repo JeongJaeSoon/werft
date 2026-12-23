@@ -168,10 +168,13 @@ function routes(app: typeof APP | null = null, installed = false) {
 }
 
 /** The row of the conversation section under this title. */
-const settingRow = async (title: string) =>
-  (await screen.findByText(title)).closest(
-    "[data-slot=setting-row]",
-  ) as HTMLElement;
+const settingRow = (title: string) =>
+  waitFor(() => {
+    // Its title is drawn anew as the row gains or loses its button.
+    const row = screen.getByText(title).closest("[data-slot=setting-row]");
+    expect(row === null).toBe(false);
+    return row as HTMLElement;
+  });
 
 describe("Slack management", () => {
   test("a failed read asks again for that query only and saves nothing", async () => {
@@ -3023,11 +3026,56 @@ describe("Slack management", () => {
       }
     });
   }
-  test("does not load Slack endpoints from the overview tab", async () => {
+  test("the overview tab reads where the agent is reached, none of this tab's settings", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}`, routes());
     await screen.findByRole("tab", { name: "Slack" });
-    expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(false);
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(true),
+    );
+    expect(
+      api.calls.filter((call) =>
+        /\/slack\/(app|notice|proactive|judgments)/.test(call.path),
+      ),
+    ).toEqual([]);
   });
+
+  test("the overview names the managing team's size and where the agent is connected, and says what it could not read", async () => {
+    renderAt(`/agents/${AGENT_ID}`, {
+      ...routes(APP, true),
+      [`GET ${PATH}/admins`]: () =>
+        json(200, {
+          users: [],
+          teams: [],
+          managing_team: {
+            team_id: ID,
+            name: "플랫폼 팀",
+            member_names: ["Ada", "Grace"],
+          },
+        }),
+      [`GET ${PATH}/github`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
+    });
+    await screen.findByText(/\(2명\)$/);
+    const list = await screen.findByRole("list", { name: "연결" });
+    const lines = () =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    await waitFor(() =>
+      expect(lines()).toEqual([
+        expect.stringMatching(/^Slack채널 1.*연결됨$/),
+        "GitHub불러오지 못함",
+      ]),
+    );
+    expect(
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      `/agents/${AGENT_ID}?tab=slack`,
+      `/agents/${AGENT_ID}?tab=github`,
+    ]);
+  });
+
   test("starts an existing app installation and leaves through app services", async () => {
     const { left, api } = renderAt(DETAIL, {
       ...routes(APP),
@@ -3665,7 +3713,12 @@ describe("Slack private channel states", () => {
       [`POST ${PATH}/slack-bindings/${PRIVATE_ID}/reject`]: () => {
         row = null;
         return json(200, {
-          slack_binding: { ...pending, revoked_at: AT, revision: 4 },
+          slack_binding: {
+            ...pending,
+            status: "revoked",
+            revoked_at: AT,
+            revision: 4,
+          },
           receipt_id: ID,
         });
       },

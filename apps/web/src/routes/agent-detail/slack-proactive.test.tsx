@@ -958,8 +958,8 @@ describe("How the agent converses", () => {
     await user.click(
       within(group).getByRole("button", { name: "부르면 답하기" }),
     );
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "조용히 듣기를 먼저 고르세요.",
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "다른 곳에서 먼저 바꿨습니다",
     );
     await waitFor(() => expect(picked(group)).toEqual(["끔"]));
     expect(document.body.textContent).not.toContain("internal");
