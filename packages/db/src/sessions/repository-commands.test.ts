@@ -233,13 +233,14 @@ test("a public-looking API connection name is excluded from claim and marked sec
   expect(event?.payload).toMatchObject({ skipped: ["secret_name"] });
 });
 
-test("old workers receive only safe values in the prompt, and a stale fence gets neither", async () => {
+test("old workers receive no values, only a note, and a stale fence gets neither", async () => {
   expect(await claimRepositoryEnvironment(db, scope, false, false)).toEqual({});
   const stale = { ...scope, auth_revision: 10 };
   expect(await claimRepositoryEnvironment(db, stale, true, true)).toEqual({});
   expect(await repositoryTurnInstructions(db, stale, 1)).toBeNull();
   const line = await repositoryTurnInstructions(db, scope, 1);
-  expect(line).toContain(publicValue);
+  expect(line).toContain("after the session has moved to a new worker");
+  expect(line).not.toContain(publicValue);
   expect(line).not.toContain(secret);
   expect(line).not.toContain("forbidden");
 });
