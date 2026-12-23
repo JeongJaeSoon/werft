@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import * as schema from "@werft-ai/db";
 import { formatTraceparent } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
-import type {
-  SurfaceInboundEventInput,
-  SurfaceInboundEventStore,
+import {
+  type DeletionRecord,
+  SecretKey,
+  type SurfaceInboundEventInput,
+  type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
 import { slackEventEnvelope } from "@werft-ai/testkit/fakes/slack";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   inboxWithRequestTrace,
   type SlackServicesStageDeps,
+  slackEventsStores,
+  slackRemovalStores,
   wireSlackServices,
 } from "./slack-api.ts";
 
@@ -70,6 +78,94 @@ describe("the events route's inbox", () => {
     await inbox.record(EVENT);
     expect(recorded).toEqual([EVENT]);
     expect(recorded[0]).not.toHaveProperty("traceContext");
+  });
+});
+
+describe("the events service's stores", () => {
+  test("write the record of a message deleted in Slack to the store they are given", async () => {
+    const client = await migratedPGlite();
+    const workspaceId = crypto.randomUUID();
+    const at = { teamId: "T0ACME", channelId: "C0ONE", ts: "1700000000.0001" };
+    // A message Werft answered; the rows it names are not under test.
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id)
+       VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+      [
+        workspaceId,
+        crypto.randomUUID(),
+        at.teamId,
+        at.channelId,
+        at.ts,
+        crypto.randomUUID(),
+      ],
+    );
+    const written: DeletionRecord[] = [];
+    const { sourceMarks } = slackEventsStores(
+      drizzle(client, { schema }) as unknown as schema.Database,
+      {
+        write: async (record) => {
+          written.push(record);
+          return "stored";
+        },
+        list: async () => [],
+        read: async () => "",
+      },
+    );
+    await sourceMarks?.markDeleted({ workspaceId, ...at, at: new Date() });
+    expect(written).toMatchObject([
+      { kind: "slack_message_deleted", ts: at.ts },
+    ]);
+    await client.close();
+  });
+});
+
+describe("the stores an app is removed by", () => {
+  test("write the record of a removal, by Slack's event or in the console, to the store they are given", async () => {
+    const client = await migratedPGlite();
+    const workspaceId = crypto.randomUUID();
+    const slackAppId = crypto.randomUUID();
+    const byEvent = { appId: "A0EVENT", teamId: "T0ACME" };
+    const installs = [crypto.randomUUID(), crypto.randomUUID()] as const;
+    // The workspace the rows name is not under test.
+    await client.exec(`SET session_replication_role = replica;
+      INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url)
+      VALUES ('${slackAppId}', '${workspaceId}', 'agent', gen_random_uuid(), 'created', 'A0CONSOLE', '1.2', 'https://console.example/cb');
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id, status, verified_at)
+      VALUES ('${installs[0]}', '${workspaceId}', '${byEvent.appId}', '${byEvent.teamId}', 'U0ONE', 'verified', now()),
+        ('${installs[1]}', '${workspaceId}', 'A0CONSOLE', '${byEvent.teamId}', 'U0TWO', 'verified', now());`);
+    // Nothing waits for the write, so the test waits for its call.
+    let next = Promise.withResolvers<DeletionRecord>();
+    const stores = slackRemovalStores(
+      drizzle(client, { schema }) as unknown as schema.Database,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+      {
+        write: async (record) => {
+          next.resolve(record);
+          return "stored";
+        },
+        list: async () => [],
+        read: async () => "",
+      },
+    );
+
+    await stores.installs.revokeInstallation(byEvent);
+    expect(await next.promise).toMatchObject({
+      kind: "slack_install_removed",
+      installation_id: installs[0],
+    });
+
+    next = Promise.withResolvers();
+    await stores.apps.finishDelete({
+      workspaceId,
+      slackAppId,
+      actor: null,
+    });
+    expect(await next.promise).toMatchObject({
+      kind: "slack_install_removed",
+      installation_id: installs[1],
+    });
+    await client.close();
   });
 });
 

@@ -105,7 +105,7 @@ describe("booking the delete after an uninstall", () => {
     await uninstall();
     const [booking] = await bookings();
     if (!booking) throw new Error("nothing was booked");
-    const store = createPostgresSlackUninstallPurge(db);
+    const store = createPostgresSlackUninstallPurge(db, "disabled");
     const gauge = async () =>
       (
         await readPlatformMetrics(db, {
@@ -304,7 +304,7 @@ const of = (all: string[], who: string) =>
 
 const failures: unknown[] = [];
 const purge = (now: Date) =>
-  createPostgresSlackUninstallPurge(db).run(now, (error) =>
+  createPostgresSlackUninstallPurge(db, "disabled").run(now, (error) =>
     failures.push(error),
   );
 

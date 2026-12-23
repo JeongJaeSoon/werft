@@ -22552,6 +22552,7 @@
               "purge_memory_file",
               "release_memory_file",
               "erase_memory_revision",
+              "delete_memory_again",
               "delete_inactive_session",
               "restore_inactive_session",
               "purge_inactive_session",

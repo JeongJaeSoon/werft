@@ -51,6 +51,7 @@ import {
   TERMINATE_DEADLINE_MS,
 } from "@werft-ai/platform";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { purgeFailure, withDeletionRecords } from "../api/deletion-records.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
@@ -64,6 +65,7 @@ import {
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
+import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
@@ -228,6 +230,11 @@ export async function reconcilerPass(
     dryRun,
     release: () => releaseSharedTakeoverMarks(db),
   });
+  if (!dryRun) {
+    await withDeletionRecords(logger, environment, (records) =>
+      runPendingDeletionRecords({ db, logger, records }),
+    );
+  }
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
     logger,
@@ -334,13 +341,17 @@ export function reconcileOnce(
       createPostgresTaskCloses(db).applyTimeRules(limit),
     applySessionCleanup: sessionCleanupStep(db, logger, onSettingUnread),
     purgeSlackUninstalls: () =>
-      createPostgresSlackUninstallPurge(db).run(new Date(), (error) =>
-        logger.warn("Removed Slack install purge failed", {
-          error: String(error),
-        }),
+      withDeletionRecords(logger, environment, (records) =>
+        createPostgresSlackUninstallPurge(db, records).run(
+          new Date(),
+          (error) =>
+            logger.warn(purgeFailure("Removed Slack install purge", error), {
+              error: String(error),
+            }),
+        ),
       ),
     overdueSlackUninstalls: () =>
-      createPostgresSlackUninstallPurge(db).overdue(new Date()),
+      createPostgresSlackUninstallPurge(db, "disabled").overdue(new Date()),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

@@ -69,10 +69,8 @@ import {
   createPostgresSettingsDocumentStore,
   createPostgresSkillGitSourceStore,
   createPostgresSkillRepositoryStore,
-  createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
-  createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
@@ -223,6 +221,7 @@ import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
   slackEventsStores,
+  slackRemovalStores,
   wireSlackBindings,
   wireSlackBot,
   wireSlackChannels,
@@ -716,11 +715,11 @@ const checkpoints = createApiCheckpoints(
 const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
-const slackAppStore = createPostgresSlackAppStore(db, secretKey);
+const slackStores = slackRemovalStores(db, secretKey, deletionRecords);
 const access = wireAuthorization({
   db,
   ...outbound.slack,
-  appStore: slackAppStore,
+  appStore: slackStores.apps,
   secrets: slackSecretStore,
   logger,
 });
@@ -735,7 +734,7 @@ const {
   threads: slackThreads,
 } = wireSlackBot({
   ...outbound.slack,
-  appStore: slackAppStore,
+  appStore: slackStores.apps,
   secrets: slackSecretStore,
   bindings: surfaceBindingStore,
   agents: agentStore,
@@ -747,7 +746,7 @@ const {
 // by its MCP calls once Slack's word on a channel has grown old.
 const sessionPlace = wireSlackSessionPlace({
   ...outbound.slack,
-  appStore: slackAppStore,
+  appStore: slackStores.apps,
   secrets: slackSecretStore,
   bindings: surfaceBindingStore,
   channels: createPostgresSessionPlaceChannels(db),
@@ -817,7 +816,6 @@ const members = createMemberService({
   store: createPostgresMemberStore(db),
   sessions: sessionShares,
 });
-const slackInstallStore = createPostgresSlackInstallStore(db);
 const slackIdentityStore = createPostgresAgentIdentityStore(db);
 const agentIdentities = createAgentIdentityService({
   authorization,
@@ -826,10 +824,10 @@ const agentIdentities = createAgentIdentityService({
 const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
   wireSlackChannels({
     api: slackBotApi,
-    appStore: slackAppStore,
+    appStore: slackStores.apps,
     secrets: slackSecretStore,
     identities: slackIdentityStore,
-    installs: slackInstallStore,
+    installs: slackStores.installs,
     bindings: surfaceBindingStore,
     logger,
   });
@@ -950,18 +948,18 @@ const {
 } = wireSlackServices({
   authorization,
   eventsGate: slackEventsGateOf(installationConfig),
-  appStore: slackAppStore,
+  appStore: slackStores.apps,
   secrets: slackSecretStore,
   config: { api: slackConfigApi, tokens: slackConfigTokens },
   botApi: slackBotApi,
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
   agentAuthority: createDatabaseAgentAuthority(db),
-  ...slackEventsStores(db),
+  ...slackEventsStores(db, deletionRecords),
   identities: slackIdentityStore,
-  installs: slackInstallStore,
+  installs: slackStores.installs,
   bindings: surfaceBindingStore,
-  installStates: slackInstallStore,
+  installStates: slackStores.installs,
   consoleOrigin,
   eventsPublicUrl: slackEventsBase,
   appKind: (ws, appId) => slackAppKind(db, ws, appId),

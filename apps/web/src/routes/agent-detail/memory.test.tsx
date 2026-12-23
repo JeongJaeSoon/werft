@@ -572,9 +572,9 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
   test.each([
     [
       "refused",
-      "says the text is unchanged",
+      "says the text is unchanged, but for a try before it that was not confirmed",
       "deletion_record_not_written",
-      /^지우지 못했습니다\. 내용은 그대로 있습니다\. .*객체 저장소를 확인해 달라고 하세요\.$/,
+      /^지우지 못했습니다\. 내용은 그대로 있습니다\. .*확인하지 못했다고 나온 적이 있으면 서버가 다시 시작할 때 지워질 수 있습니다\. .*객체 저장소를 확인해 달라고 하세요\.$/,
     ],
     [
       "not known to be stored",
