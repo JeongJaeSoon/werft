@@ -846,7 +846,7 @@ describe("Slack management", () => {
     const user = await setupUser();
     const list = await screen.findByRole("table", { name: "연결된 채널" });
     const use = within(list).getByRole("switch");
-    const connected = within(use.closest("[role=row]") as HTMLElement);
+    const connected = within(use.closest("tr, [role=row]") as HTMLElement);
     const tag = connected.getByText("공개");
     expect(use.parentElement?.contains(tag)).toBe(false);
     // On the name's line, in the channel cell.
@@ -1053,7 +1053,7 @@ describe("Slack management", () => {
         .queryAllByText("/invite 필요")
         .map(
           (badge) =>
-            badge.closest("[data-slot=setting-row], li, [role=row]")
+            badge.closest("[data-slot=setting-row], li, tr, [role=row]")
               ?.textContent ?? "",
         );
     expect(hinted(list).map((text) => text.match(/#[a-z-]+/)?.[0])).toEqual([
@@ -1160,7 +1160,7 @@ describe("Slack management", () => {
           each.membership.error === "is_archived" ? " (보관됨)" : "";
         said(
           (await within(list).findByText(`#trouble${archived}`)).closest(
-            "[role=row]",
+            "tr, [role=row]",
           ) as HTMLElement,
         );
         await user.click(
@@ -1809,9 +1809,10 @@ describe("Slack management", () => {
         },
       });
       try {
-        const advanced = await screen.findByRole("region", {
+        // The section first; the table's scroller inside it shares the name.
+        const [advanced] = (await screen.findAllByRole("region", {
           name: "연결된 채널",
-        });
+        })) as [HTMLElement];
         const button = within(advanced).getByRole("button", {
           name: "/invite 명령 복사",
         });
@@ -2664,9 +2665,9 @@ describe("Slack management", () => {
       DETAIL,
       subscribed({ state: "verified", checked_at: AT, url: SENT }),
     );
-    const channels = await screen.findByRole("region", {
+    const [channels] = (await screen.findAllByRole("region", {
       name: "연결된 채널",
-    });
+    })) as [HTMLElement];
     await screen.findByRole("table", { name: "앱 목록" });
     const add = await within(channels).findByRole("button", {
       name: "채널 추가",
@@ -4834,7 +4835,10 @@ describe("Slack emergency stop", () => {
       within(table).getByRole("switch", { name: "#general에서 사용" }),
     ).toBeDefined();
     // The home step still leads: its hint and button, and nothing past it.
-    const section = table.closest("section") as HTMLElement;
+    // The table's own scroller is a section too; take the one around it.
+    const section = table.parentElement?.parentElement?.closest(
+      "section",
+    ) as HTMLElement;
     expect(
       within(section).getByRole("heading", { name: "연결된 채널" }),
     ).toBeDefined();
