@@ -82,6 +82,8 @@ export function summarizeTurn(
         ? null
         : { user_id: row.actorId, display_name: creatorName },
     requester: requesterView(row),
+    // Set by the service, which knows who may read the routine.
+    routine: null,
     // A reason an engine wrote may quote what the turn read.
     terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
     prepended_turn_id:

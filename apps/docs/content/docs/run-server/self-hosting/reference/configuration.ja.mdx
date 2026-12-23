@@ -62,7 +62,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | --- | --- | --- | --- |
 | 人の応答（`PENDING_REQUEST_TTL_SEC`） | `1800` | `1`–`604800` 秒 | 未応答の非 park 要求を期限切れ終了 |
 | ターンの時間（`MAX_TURN_SECONDS`） | `3600` | `1`–`604800` 秒 | 次のツール前で `interrupted(ran_long)` となり新 `queued` ターンへ継続 |
-| 止まったターン（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)` |
+| 止まったターン（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)`。[動いているツール](/sessions/lifecycle)は除く |
 | モデル呼び出しの再試行（`PROVIDER_MAX_RETRIES`） | `2` | `0`–`10` 回 | 尽きると `failed(api_error)`（`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`） |
 | 休んでいる worker（`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`） | `120` | `60`–`7200` 秒 | 入力のない worker を終了してスロット返却 |
 | セッションの費用（`SESSION_COST_LIMIT_USD`） | `25` | `0` 超 `1000000` 以下 USD | `BUDGET_EXCEEDED`、新ターン保留・スロット返却 |
@@ -348,12 +348,13 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 会話ランタイム [#대화-런타임]
 
-会話ランタイム（`apps/worker/src/conversation/main.ts`）は会話スイッチ `on` のエージェントに対する Slack メンション・DM および運用者 CLI（`conversation-turn.ts`）ターンを処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします（単一サーバーの環境では `scripts/test-ops.sh` の `--conversation-runtime`）。
+会話ランタイム（`apps/worker/src/conversation/main.ts`）は会話スイッチ `on` のエージェントに対する Slack メンション・DM および運用者 CLI（`conversation-turn.ts`）ターンを処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。単一サーバーの環境（`scripts/test-ops.sh`）も既定で有効で、`--no-conversation-runtime` で無効にします。自分で動かす Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします。
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 任意。最小 `32` 文字の bearer（`/internal/conversation-runtime/*` 専用）。値がなくてもランタイムが登録できる設置（Kubernetes、登録ソケットを付けた Compose）では api がランタイム用ルートを開き、登録で受け取った bearer だけが通る。ランタイムは登録を知らない古い api に対してだけこの値を使う |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除）。api を再起動すると両変数から外した値は拒否され、戻して再起動すると受け付ける |
+| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 会話ランタイムのコンテナ数。コンテナごとにメモリ `2560m` を使う。`scripts/test-ops.sh` の `upgrade` と `start` は、変わったコンテナを 1 つずつ入れ替える |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者 CLI 用 unix socket パス |
 | `CONVERSATION_TOPICS_DIR` | 会話ランタイム | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 会話ランタイム | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |

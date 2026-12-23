@@ -328,7 +328,8 @@ export const INSTALLATION_CONFIG = {
    * A turn that goes this long with no model request and no tool output is
    * ended `turn_stalled`; its session takes the next input. Handed to the
    * worker with each turn, so a change reaches the next turn. Not counted
-   * while a request waits on a person.
+   * while a request waits on a person, nor ending a turn whose running tool
+   * still moves (`toolWorking` in the worker).
    */
   turn_stall_after_sec: {
     schema: z.number().int().min(60).max(MAX_TURN_SECONDS_MAX),

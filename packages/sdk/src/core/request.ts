@@ -1,4 +1,4 @@
-import { retryHints } from "@werft-ai/client";
+import { readApiError } from "@werft-ai/client";
 
 import {
   AbortedError,
@@ -93,9 +93,22 @@ export async function call<T>(
         idempotencyKey: key ?? "",
       });
       if (response.ok) return data as T;
-      const apiError = errorFromResponse(response, error, tags);
-      failure = apiError;
-      retryable = isRetryable(response.status, error, kind);
+      const fields = readApiError(response, error);
+      // Without a string code the SDK treats the entire body as a proxy response.
+      const api = fields.code === undefined ? undefined : fields;
+      failure = new APIError(
+        response.status,
+        fields.code ?? "UNKNOWN",
+        api?.message ?? (response.statusText || `HTTP ${response.status}`),
+        {
+          ...tags,
+          requestId: api?.requestId ?? response.headers.get("x-request-id"),
+          details: api?.details,
+          retryable: fields.retryable,
+          retryAfterMs: fields.retryAfterMs,
+        },
+      );
+      retryable = isRetryable(response.status, api, kind);
     } catch (cause) {
       if (signal?.aborted) throw new AbortedError(signal.reason, tags);
       failure = deadline.signal.aborted
@@ -121,21 +134,6 @@ export async function call<T>(
   }
 }
 
-interface ErrorBody {
-  error?: {
-    code?: unknown;
-    message?: unknown;
-    request_id?: unknown;
-    retryable?: unknown;
-    details?: unknown;
-  };
-}
-
-function apiErrorBody(body: unknown): ErrorBody["error"] | undefined {
-  const error = (body as ErrorBody | null | undefined)?.error;
-  return typeof error?.code === "string" ? error : undefined;
-}
-
 /** Retries after the first attempt when the caller does not say. */
 export const DEFAULT_MAX_RETRIES = 3;
 
@@ -148,11 +146,13 @@ const GATEWAY_STATUSES = new Set([502, 503, 504]);
  * is always a state conflict and 500 a server bug. A gateway status without
  * the API's error body came from a proxy in front of it.
  */
-function isRetryable(status: number, body: unknown, kind: CallKind): boolean {
+function isRetryable(
+  status: number,
+  error: { retryable: boolean } | undefined,
+  kind: CallKind,
+): boolean {
   if (kind === "unkeyed" || status === 409 || status === 500) return false;
-  const error = apiErrorBody(body);
-  if (error) return error.retryable === true;
-  return GATEWAY_STATUSES.has(status);
+  return error?.retryable ?? GATEWAY_STATUSES.has(status);
 }
 
 /** A failure `call` would have retried: worth another try on the next poll. */
@@ -164,29 +164,6 @@ export function isTransient(error: unknown): boolean {
   return (
     error.retryable ||
     (GATEWAY_STATUSES.has(error.status) && error.code === "UNKNOWN")
-  );
-}
-
-const text = (value: unknown): string | undefined =>
-  typeof value === "string" ? value : undefined;
-
-export function errorFromResponse(
-  response: Response,
-  body: unknown,
-  tags: { attempts: number; idempotencyKey: string | undefined },
-): APIError {
-  const error = apiErrorBody(body);
-  return new APIError(
-    response.status,
-    text(error?.code) ?? "UNKNOWN",
-    text(error?.message) ?? (response.statusText || `HTTP ${response.status}`),
-    {
-      ...tags,
-      requestId:
-        text(error?.request_id) ?? response.headers.get("x-request-id"),
-      details: error?.details ?? null,
-      ...retryHints(response, body),
-    },
   );
 }
 

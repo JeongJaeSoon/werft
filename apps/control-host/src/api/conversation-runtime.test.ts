@@ -14,7 +14,6 @@ import {
   conversationTurnLimitReached,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
-  PERSON_TURN_TAKE_MS,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
@@ -438,89 +437,95 @@ describe("an operator's conversation turn", () => {
     ]);
   });
 
-  test("a mention's try, first or again, is queued to wait 30 min for a runtime", async () => {
-    const at = new Date("2026-12-07T00:00:00.000Z");
-    const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
-    const mention = {
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      conversationId: CONVERSATION,
-      topicId: TOPIC,
-      installationId: "install-1",
-      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
-      requesterUserId: "user-1",
-      text: "hello there",
-      surfaceSubject: null,
-    };
-    const mentions = createMentionConversationTurns({
-      calls: {
-        issueMentionTurn: async () =>
-          ({
-            outcome: "issued",
-            token: CALL_TOKEN,
-            expiresAt: new Date(at.getTime() + 180_000),
-            place: "channel",
-          }) as never,
-        endTurn: async () => {
-          throw new Error("a queued turn is not ended here");
-        },
-      },
-      queue: {
-        async enqueue(_turn, entry) {
-          queued.push(entry);
-          return "queued";
-        },
-      },
-      statuses: { releaseReset: async () => {} },
-      agents: {
-        get: async () => ({
-          active_release: {
-            id: RELEASE,
-            connection_id: "anthropic",
-            runtime_config_snapshot: { model: "claude-haiku-5" },
+  test.each([
+    ["a channel, its poster kept", "C1", { slackUserId: "U1" }, 2 * 60_000],
+    ["a DM, no poster kept", "D1", null, 2 * 60_000],
+    ["a channel, no poster kept", "C1", null, 30 * 60_000],
+  ])(
+    "a mention's try, first or again, waits for a runtime by whether its line can be shown (%s)",
+    async (_, channelId, surfaceSubject, wait) => {
+      const at = new Date("2026-12-07T00:00:00.000Z");
+      const queued: { takeBy: Date; now?: Date; attempt: number }[] = [];
+      const mention = {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        conversationId: CONVERSATION,
+        topicId: TOPIC,
+        installationId: "install-1",
+        message: { teamId: "T1", channelId, ts: "100.000001" },
+        requesterUserId: "user-1",
+        text: "hello there",
+        surfaceSubject,
+      };
+      const mentions = createMentionConversationTurns({
+        calls: {
+          issueMentionTurn: async () =>
+            ({
+              outcome: "issued",
+              token: CALL_TOKEN,
+              expiresAt: new Date(at.getTime() + 180_000),
+              place: "channel",
+            }) as never,
+          endTurn: async () => {
+            throw new Error("a queued turn is not ended here");
           },
-        }),
-      } as never,
-      catalog: {
-        connections: {
-          anthropic: {
-            provider: {
-              kind: "anthropic",
-              endpoint: "https://api.anthropic.com",
+        },
+        queue: {
+          async enqueue(_turn, entry) {
+            queued.push(entry);
+            return "queued";
+          },
+        },
+        statuses: { releaseReset: async () => {} },
+        agents: {
+          get: async () => ({
+            active_release: {
+              id: RELEASE,
+              connection_id: "anthropic",
+              runtime_config_snapshot: { model: "claude-haiku-5" },
+            },
+          }),
+        } as never,
+        catalog: {
+          connections: {
+            anthropic: {
+              provider: {
+                kind: "anthropic",
+                endpoint: "https://api.anthropic.com",
+              },
             },
           },
+        } as never,
+        runtimeKinds: ["claude_agent_sdk"],
+        retries: {
+          requestOf: async () =>
+            ({
+              ...mention,
+              inputId: crypto.randomUUID(),
+              attempt: 1,
+            }) as never,
         },
-      } as never,
-      runtimeKinds: ["claude_agent_sdk"],
-      retries: {
-        requestOf: async () =>
-          ({
-            ...mention,
-            inputId: crypto.randomUUID(),
-            attempt: 1,
-          }) as never,
-      },
-      now: () => at,
-    });
+        now: () => at,
+      });
 
-    expect(
-      await mentions.start(mention as never, async () => {}),
-    ).toMatchObject({ outcome: "queued" });
-    expect(
-      await mentions.retry(crypto.randomUUID() as never, async () => {}),
-    ).toMatchObject({ outcome: "queued" });
+      expect(
+        await mentions.start(mention as never, async () => {}),
+      ).toMatchObject({ outcome: "queued" });
+      expect(
+        await mentions.retry(crypto.randomUUID() as never, async () => {}),
+      ).toMatchObject({ outcome: "queued" });
 
-    expect(
-      queued.map((entry) => ({
-        attempt: entry.attempt,
-        waitMs: entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN),
-      })),
-    ).toEqual([
-      { attempt: 1, waitMs: PERSON_TURN_TAKE_MS },
-      { attempt: 2, waitMs: PERSON_TURN_TAKE_MS },
-    ]);
-    expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
-  });
+      expect(
+        queued.map((entry) => ({
+          attempt: entry.attempt,
+          waitMs: entry.takeBy.getTime() - (entry.now?.getTime() ?? Number.NaN),
+        })),
+      ).toEqual([
+        { attempt: 1, waitMs: wait },
+        { attempt: 2, waitMs: wait },
+      ]);
+    },
+  );
 
   test("a mention in a channel's thread is queued with the routine draft and follow-up tools, first try or again; one in a DM with neither", async () => {
     const queuedTurns: QueuedConversationTurn[] = [];

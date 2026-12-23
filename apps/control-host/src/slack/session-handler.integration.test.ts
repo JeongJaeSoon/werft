@@ -3855,6 +3855,13 @@ describe.each(ENGINES)(
         INSERT INTO conversation_runtime_reports (id, turns_at_once, reported_at)
         VALUES (true, 1, now())
         ON CONFLICT (id) DO NOTHING`);
+      // And one is there when the pass looks.
+      await db.execute(sql`
+        INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+          reported_at)
+        VALUES (gen_random_uuid(), 'shadow-day', sha256('shadow-day'), 'env',
+          '2030-01-01')
+        ON CONFLICT DO NOTHING`);
       const fixture = await agentInSlack("main", { rollout: "shadow" });
       await db
         .update(agents)
@@ -7549,7 +7556,13 @@ describe.each(ENGINES)(
         .orderBy(asc(schema.conversationTurnQueue.attempt));
     const MINUTE_MS = 60_000;
 
-    test("with no runtime a mention waits 30 min in its queue, then ends once on the line to call again: no retry line, no failure line, no second try, its thread set back once", async () => {
+    /** What was posted for one person alone: who, the thread, the words. */
+    const toldAlone = () =>
+      slack.messages
+        .filter((posted) => posted.method === "chat.postEphemeral")
+        .map((posted) => [posted.userId, posted.threadTs, posted.text]);
+
+    test("with no runtime a mention waits 2 min in its queue, then ends once on the line to its caller that it cannot be answered: no late, retry or failure line, no second try, its thread set back once", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -7557,14 +7570,14 @@ describe.each(ENGINES)(
       const cameIn = Date.now();
       expect(statusesOf("100.000100")).toEqual(["processing"]);
 
-      for (const minutes of [1, 15, 29]) {
-        await endings(new Date(cameIn + minutes * MINUTE_MS));
+      for (const ms of [MINUTE_MS, PERSON_TURN_TAKE_MS - 10_000]) {
+        await endings(new Date(cameIn + ms));
       }
       expect(await queuedOf(fixture)).toEqual([
         { state: "queued", keptUntil: null },
       ]);
-      // The waiting line at its 10 s and the late line at its 2 min alone.
-      expect(await conversationRepliesOf(fixture)).toHaveLength(2);
+      // The waiting line at its 10 s alone.
+      expect(await conversationRepliesOf(fixture)).toHaveLength(1);
       expect(statusesOf("100.000100")).toEqual(["processing"]);
 
       const past = new Date(cameIn + PERSON_TURN_TAKE_MS + 1_000);
@@ -7597,13 +7610,14 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
-        line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
+      ]);
+      expect(toldAlone()).toEqual([
+        [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("a mention told at 10 s that it waits ends at 30 min on the line to call again alone: the waiting line is no part of the try", async () => {
+    test("a mention told at 10 s that it waits ends at 2 min on the line that it cannot be answered alone: the waiting line is no part of the try", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -7619,19 +7633,18 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
-      expect(posts).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      expect(posts).toEqual([line(SLACK_NOTICE_MESSAGES.en.mentionWaiting)]);
+      expect(toldAlone().map((told) => told[2])).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
       ]);
-      expect(posts).not.toContain(line(SLACK_NOTICE_MESSAGES.en.mentionFailed));
     });
 
-    test("a runtime back 29 min after a mention came in takes it: its answer, and no line to call again", async () => {
+    test("a runtime back 1 min 50 s after a mention came in takes it: its answer, and no line that it cannot be answered", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       await endings();
-      const back = new Date(Date.now() + 29 * MINUTE_MS);
+      const back = new Date(Date.now() + PERSON_TURN_TAKE_MS - 10_000);
       await endings(back);
 
       const turn = await queue().lease({
@@ -7663,9 +7676,9 @@ describe.each(ENGINES)(
       // Answered before a pass saw it taken: the answer says it was picked up.
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
         expect.stringContaining("Here it is."),
       ]);
+      expect(toldAlone()).toEqual([]);
       expect((await mentionTurnsOf(fixture)).map((row) => row.state)).toEqual([
         "decided",
       ]);
@@ -7683,6 +7696,10 @@ describe.each(ENGINES)(
       ).toMatchObject({ waiting: 0, late: 0 });
 
       const late = new Date(start + MENTION_TURN_LATE_LINE_MS + 100);
+      // A runtime with no room was there 20 s before: the wait started again.
+      await db.update(schema.conversationTurnQueue).set({
+        takeBy: new Date(late.getTime() - 20_000 + PERSON_TURN_TAKE_MS),
+      });
       const passes = await Promise.all([endings(late), endings(late)]);
       expect(passes.map((pass) => pass.late).sort()).toEqual([0, 1]);
       expect(await endings(new Date(late.getTime() + MINUTE_MS))).toMatchObject(
@@ -7750,8 +7767,9 @@ describe.each(ENGINES)(
       ]);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
+      expect(postsIn("100.000100")).toEqual([]);
+      expect(toldAlone()).toEqual([
+        [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
       ]);
     });
 

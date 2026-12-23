@@ -236,7 +236,7 @@ stdout に JSON が 1 行出ます。`at`（終わった時刻）、表ごとの
 - キーを変える間に api を止めると、次の turn は実行されずに終わることがあります。そうした turn は送り直します。飛ばした turn 以外は、api を止めた時間が下のそれぞれの期限より長かったかどうかで決まります。
   - どちらのキーでも開けず飛ばした turn（`skipped_turn_ids`）
   - 使える期限（カラム `usable_until`）が過ぎた turn
-  - 取る期限が過ぎて `not_taken` で終わった turn。人が送った turn は 30 分、overheard・operator・follow-up・routine の turn は 30 秒待ちます。
+  - 取る期限が過ぎて `not_taken` で終わった turn。人が送った turn は 2 分(runtime がいれば最後にいた時点から数え直します)、overheard・operator・follow-up・routine の turn は 30 秒待ちます。
   - 実行中だった turn が lease の終わりで `lease_expired` として終わった場合
 - 最後に、すべての行が新しいキーで開けるかをもう一度確かめます（飛ばしたキューの turn は除く）。開けない行があれば `stopped.reason` は `does_not_open_with_new_key`、終了コードは 1 です。たいていは api か slack が動いていました。
 
