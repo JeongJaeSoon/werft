@@ -631,8 +631,10 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
                 <TableCell
                   summary={
                     <>
-                      <AgentStateText agent={agent} />
-                      <SlackActionMark agent={agent} />
+                      <span className="inline-flex items-center gap-1.5 align-middle">
+                        <AgentStateText agent={agent} />
+                        <SlackActionMark agent={agent} />
+                      </span>
                       <SummaryDot />
                       <span>{agentTeamText(t, agent)}</span>
                       {now === null ? null : (
