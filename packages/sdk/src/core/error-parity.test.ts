@@ -1,23 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { ApiError, createApiClient, unwrap } from "@werft-ai/client";
 
 import { BASE, fakeApi, werft } from "../testing/fake-api.ts";
 import { APIError } from "./errors.ts";
 
-async function bothRead(
-  status: number,
-  body: string,
-  headers: Record<string, string> = {},
-  statusText = "",
-) {
-  const { fetch } = fakeApi(
-    () =>
-      new Response(body, {
-        status,
-        statusText,
-        headers: { "content-type": "application/json", ...headers },
-      }),
-  );
+async function bothRead(answer: () => Response) {
+  const { fetch } = fakeApi(answer);
   const api = createApiClient({ baseUrl: BASE, fetch });
   const client = await unwrap(api.GET("/v1/auth/me")).catch((e: unknown) => e);
   const sdk = await werft(fetch, { maxRetries: 0 })
@@ -29,20 +17,23 @@ async function bothRead(
 }
 
 test("a non-string code discards the body only in the SDK", async () => {
-  const body = JSON.stringify({
-    error: {
-      code: 42,
-      message: "From body",
-      request_id: "body-id",
-      details: { count: 1 },
-      retryable: true,
-    },
-  });
-  const { client, sdk } = await bothRead(
-    400,
-    body,
-    { "x-request-id": "header-id" },
-    "Bad Request",
+  const { client, sdk } = await bothRead(() =>
+    Response.json(
+      {
+        error: {
+          code: 42,
+          message: "From body",
+          request_id: "body-id",
+          details: { count: 1 },
+          retryable: true,
+        },
+      },
+      {
+        status: 400,
+        statusText: "Bad Request",
+        headers: { "x-request-id": "header-id" },
+      },
+    ),
   );
   expect(client).toMatchObject({
     code: "UNKNOWN",
@@ -61,78 +52,49 @@ test("a non-string code discards the body only in the SDK", async () => {
 });
 
 test("only the SDK supplies a message for an empty status text", async () => {
-  const { client, sdk } = await bothRead(
-    404,
-    JSON.stringify({ error: { code: "NOT_FOUND" } }),
+  const { client, sdk } = await bothRead(() =>
+    Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 }),
   );
   expect(client).toMatchObject({ code: "NOT_FOUND", message: "" });
   expect(sdk).toMatchObject({ code: "NOT_FOUND", message: "HTTP 404" });
 });
 
-const apiBody = (retryable?: boolean) =>
-  JSON.stringify({
-    error: {
+for (const [status, retryable, header, retryAfterMs] of [
+  [503, true, "3", 3000],
+  [503, false, "0", 0],
+  [503, undefined, "Wed, 21 Oct 2026 07:28:00 GMT", undefined],
+  [429, undefined, "", undefined],
+] as const) {
+  test(`both clients read retryable=${retryable} and Retry-After "${header}"`, async () => {
+    const error = {
       code: "BACKEND_UNAVAILABLE",
       message: "Storage is unavailable",
       request_id: "req-1",
-      details: null,
-      ...(retryable === undefined ? {} : { retryable }),
-    },
-  });
-
-describe("client와 sdk는 같은 오류 응답에서 같은 retryable·Retry-After를 낸다", () => {
-  test("retryable true, Retry-After 3초", async () => {
-    const read = await bothRead(503, apiBody(true), { "retry-after": "3" });
-    const expected = {
-      message: "Storage is unavailable",
-      requestId: "req-1",
-      retryable: true,
-      retryAfterMs: 3000,
+      retryable,
     };
-    expect(read.client).toMatchObject(expected);
-    expect(read.sdk).toMatchObject(expected);
+    const { client, sdk } = await bothRead(() =>
+      Response.json({ error }, { status, headers: { "retry-after": header } }),
+    );
+    const expected = {
+      message: error.message,
+      requestId: error.request_id,
+      retryable: retryable ?? false,
+      retryAfterMs,
+    };
+    expect(client).toMatchObject(expected);
+    expect(sdk).toMatchObject(expected);
   });
+}
 
-  test("retryable false, Retry-After 0초", async () => {
-    const read = await bothRead(503, apiBody(false), { "retry-after": "0" });
-    expect(read.client).toMatchObject({ retryable: false, retryAfterMs: 0 });
-    expect(read.sdk).toMatchObject({ retryable: false, retryAfterMs: 0 });
-  });
-
-  test("retryable이 없는 본문, Retry-After 날짜 꼴", async () => {
-    const read = await bothRead(503, apiBody(), {
-      "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT",
-    });
-    expect(read.client).toMatchObject({
-      retryable: false,
-      retryAfterMs: undefined,
-    });
-    expect(read.sdk).toMatchObject({
-      retryable: false,
-      retryAfterMs: undefined,
-    });
-  });
-
-  test("retryable이 없는 본문, Retry-After 빈 값", async () => {
-    const read = await bothRead(429, apiBody(), { "retry-after": "" });
-    expect(read.client).toMatchObject({
-      retryable: false,
-      retryAfterMs: undefined,
-    });
-    expect(read.sdk).toMatchObject({
-      retryable: false,
-      retryAfterMs: undefined,
-    });
-  });
-
-  test("API가 아닌 본문(프록시 페이지), Retry-After 120초", async () => {
-    const read = await bothRead(502, "<html>bad gateway</html>", {
-      "retry-after": "120",
-    });
-    expect(read.client).toMatchObject({
-      retryable: false,
-      retryAfterMs: 120000,
-    });
-    expect(read.sdk).toMatchObject({ retryable: false, retryAfterMs: 120000 });
-  });
+test("both clients keep Retry-After on a proxy page", async () => {
+  const { client, sdk } = await bothRead(
+    () =>
+      new Response("<html>bad gateway</html>", {
+        status: 502,
+        headers: { "content-type": "application/json", "retry-after": "120" },
+      }),
+  );
+  const expected = { retryable: false, retryAfterMs: 120000 };
+  expect(client).toMatchObject(expected);
+  expect(sdk).toMatchObject(expected);
 });
