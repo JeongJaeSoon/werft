@@ -20,6 +20,7 @@ import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
+import { agentSlackJa } from "./agent-slack.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
@@ -530,6 +531,7 @@ export const ja: Record<MessageKey, string> = {
   ...skillRepositorySkillsJa,
   ...skillReviewJa,
   ...agentSkillsJa,
+  ...agentSlackJa,
   ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubUserLinkJa,

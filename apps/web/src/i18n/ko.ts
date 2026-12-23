@@ -20,6 +20,7 @@ import { agentReleasesKo } from "./agent-releases.ts";
 import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
+import { agentSlackKo } from "./agent-slack.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
@@ -531,6 +532,7 @@ export const ko = {
   ...skillRepositorySkillsKo,
   ...skillReviewKo,
   ...agentSkillsKo,
+  ...agentSlackKo,
   ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubUserLinkKo,

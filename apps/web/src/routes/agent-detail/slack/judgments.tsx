@@ -1,10 +1,15 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { isApiError } from "@werft-ai/client";
+import {
+  Link as RouterLink,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
+import { type components, isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import {
   Badge,
   formatSettingLabel,
   Link,
+  MoreLink,
   NativeSelect,
   NativeSelectOption,
   RelativeTime,
@@ -19,6 +24,7 @@ import {
   TableRow,
   Text,
 } from "@werft-ai/ui";
+import { ChevronLeft } from "lucide-react";
 import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
@@ -118,22 +124,241 @@ function InstructionsLine({
   );
 }
 
+type Judgments = components["schemas"]["GetSlackJudgmentsResponse"];
+
+/** Rows the tab shows before the link to them all. */
+const LATEST = 4;
+
+function useChannelName(agentId: string, data: Judgments | undefined) {
+  const { t } = useI18n();
+  const names = useSlackChannelNames(
+    agentId,
+    data?.channels.map((channel) => channel.channel_id) ?? [],
+  );
+  return (id: string) => {
+    const found = names.data?.items.find(
+      (item) => item.id === id && item.state === "known",
+    );
+    return found ? `#${found.name}` : t("slack.channelId", { id });
+  };
+}
+
+const refused = (judgments: ReturnType<typeof useSlackJudgments>) =>
+  (judgments.error as { code?: string } | null)?.code === "FORBIDDEN";
+
+/** The judgments this viewer may see, or null when there are none to show. */
+const shownOf = (
+  judgments: ReturnType<typeof useSlackJudgments>,
+  manages: boolean,
+): Judgments | null =>
+  manages && !refused(judgments) && judgments.data?.channels.length
+    ? judgments.data
+    : null;
+
+/** Why there is no judgment to show. */
+function NoJudgments({
+  judgments,
+  manages,
+}: {
+  readonly judgments: ReturnType<typeof useSlackJudgments>;
+  readonly manages: boolean;
+}) {
+  const { t } = useI18n();
+  if (!manages || refused(judgments))
+    return <Text variant="sub">{t("slack.judgments.forbidden")}</Text>;
+  if (judgments.isPending)
+    return <Skeleton lines={3} label={t("slack.judgments.loading")} />;
+  if (judgments.data === undefined)
+    return (
+      <LoadFailure
+        error={judgments.error}
+        guidance={slackReason(judgments.error, t)}
+        kept={false}
+        onRetry={() => void judgments.refetch()}
+      />
+    );
+  return (
+    <div className="flex flex-col gap-1">
+      <Text weight="medium">{t("slack.judgments.empty")}</Text>
+      <Text variant="sub">{t("slack.judgments.emptyHint")}</Text>
+    </div>
+  );
+}
+
 /**
- * M1's shadow judgments of the agent's channels: counts per channel and the
- * newest records, each a link to its Slack message and a reason code; private
- * channels are in it like the rest.
+ * The newest judgments of whether to step into a channel's messages, on the
+ * tab. The filters, the counts and the rest are behind the link.
  */
 export function SlackJudgments({
+  agentId,
+  manages,
+}: {
+  readonly agentId: string;
+  /** Admin or the agent's admin: who the server answers. */
+  readonly manages: boolean;
+}) {
+  const { t } = useI18n();
+  const judgments = useSlackJudgments(agentId, manages);
+  const nameOf = useChannelName(agentId, judgments.data);
+  const data = shownOf(judgments, manages);
+  return (
+    <SettingsSection
+      id={SECTION.judgments}
+      tabIndex={-1}
+      className={SECTION_TARGET}
+      titleAs="h3"
+      title={t("slack.judgments")}
+      description={t("slack.judgments.hint", {
+        days: judgments.data?.window_days ?? 7,
+      })}
+      actions={
+        manages ? (
+          <MoreLink asChild size="control">
+            <RouterLink
+              to="/agents/$id"
+              params={{ id: agentId }}
+              search={{ tab: "slack", judge: "all" }}
+            >
+              {t("agentSlack.judgments.all")}
+            </RouterLink>
+          </MoreLink>
+        ) : undefined
+      }
+    >
+      {data ? (
+        <RecentJudgments items={data.recent.slice(0, LATEST)} nameOf={nameOf} />
+      ) : (
+        <NoJudgments judgments={judgments} manages={manages} />
+      )}
+    </SettingsSection>
+  );
+}
+
+/** Each judgment a link to its Slack message; `outcome` adds what became of it. */
+function RecentJudgments({
+  items,
+  nameOf,
+  outcome = false,
+}: {
+  readonly items: Judgments["recent"];
+  readonly nameOf: (id: string) => string;
+  readonly outcome?: boolean;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <TableContainer label={t("slack.judgments.recent")} framed>
+      <Table aria-label={t("slack.judgments.recent")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={0}>
+              {t("slack.judgments.when")}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {t("slack.channelColumn")}
+            </TableHead>
+            <TableHead scope="col" ratio={0}>
+              {t("slack.judgments.decision")}
+            </TableHead>
+            <TableHead scope="col" ratio={1}>
+              {t("slack.judgments.reason")}
+            </TableHead>
+            {outcome ? (
+              <TableHead scope="col" ratio={1}>
+                {t("slack.judgments.answer")}
+              </TableHead>
+            ) : null}
+            <TableHead scope="col" ratio={0} variant="actions">
+              <span className="sr-only">{t("slack.judgments.message")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => (
+            <TableRow key={item.id} className={PHONE_ROW}>
+              <TableCell className={PHONE_LINE}>
+                <RelativeTime value={item.judged_at} locale={locale} />
+              </TableCell>
+              <TableCell
+                keepOnPhone
+                className={WRAPPED}
+                data-label={t("slack.channelColumn")}
+              >
+                {nameOf(item.channel_id)}
+              </TableCell>
+              <TableCell
+                keepOnPhone
+                className={PHONE_LINE}
+                data-label={t("slack.judgments.decision")}
+              >
+                <Badge variant={item.decision === "speak" ? "green" : "gray"}>
+                  {t(
+                    item.decision === "speak"
+                      ? "slack.judgments.speak"
+                      : "slack.judgments.quiet",
+                  )}
+                </Badge>
+              </TableCell>
+              <TableCell
+                keepOnPhone
+                className={WRAPPED}
+                data-label={t("slack.judgments.reason")}
+              >
+                {t(REASON_LABEL[item.reason])}
+              </TableCell>
+              {outcome ? (
+                <TableCell
+                  keepOnPhone
+                  className={WRAPPED}
+                  data-label={t("slack.judgments.answer")}
+                >
+                  {item.proposal
+                    ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
+                    : item.answer
+                      ? t(ANSWER_LABEL[item.answer])
+                      : t("slack.judgments.answerNone")}
+                </TableCell>
+              ) : null}
+              <TableCell
+                keepOnPhone
+                variant="actions"
+                className={NUMBER}
+                data-label={t("slack.judgments.message")}
+              >
+                <Link
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  variant="table"
+                  aria-label={t("slack.judgments.openOf", {
+                    channel: nameOf(item.channel_id),
+                  })}
+                >
+                  {t("slack.judgments.open")}
+                </Link>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+/**
+ * Every judgment the server keeps for the window, in place of the tab: what
+ * the agent judges with, the counts per channel, then the list with its
+ * filters. Private channels are in it like the rest.
+ */
+export function SlackAllJudgments({
   agentId,
   activeRelease,
   manages,
 }: {
   readonly agentId: string;
   readonly activeRelease: AgentDetail["active_release"];
-  /** Admin or the agent's admin: who the server answers. */
   readonly manages: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   // The reason is in the URL, so a reload or a shared link keeps the list.
   const reason = judgmentReasonOf(
     useSearch({ from: "/authed/agents/$id" }).judgment_reason,
@@ -151,107 +376,102 @@ export function SlackJudgments({
     activeRelease?.id ?? null,
     manages && snapshot != null && "commit" in snapshot,
   );
-  const data = judgments.data;
-  // The switch is read once for the tab; this shares the rollout section's query.
   const rollout = useSlackNotice(agentId).data?.rollout;
-  const names = useSlackChannelNames(
-    agentId,
-    data?.channels.map((channel) => channel.channel_id) ?? [],
-  );
-  const nameOf = (id: string) => {
-    const found = names.data?.items.find(
-      (item) => item.id === id && item.state === "known",
-    );
-    return found ? `#${found.name}` : t("slack.channelId", { id });
-  };
-  const forbidden =
-    !manages ||
-    (judgments.error as { code?: string } | null)?.code === "FORBIDDEN";
+  const nameOf = useChannelName(agentId, judgments.data);
+  const data = shownOf(judgments, manages);
   return (
-    <SettingsSection
+    <section
       id={SECTION.judgments}
       tabIndex={-1}
-      className={SECTION_TARGET}
-      titleAs="h3"
-      title={t("slack.judgments")}
-      description={
-        <>
-          <p className="m-0">
-            {t("slack.judgments.hint", { days: data?.window_days ?? 7 })}
-          </p>
-          {rollout === undefined ? null : (
-            <p className="m-0">
-              {t(
-                rollout === "on"
-                  ? "slack.judgments.hintOn"
-                  : "slack.judgments.hintQuiet",
-              )}
-            </p>
-          )}
-          <p className="m-0">{t("slack.judgments.knobs")}</p>
-        </>
-      }
+      aria-label={t("slack.judgments")}
+      className={`flex min-w-0 flex-col gap-8 ${SECTION_TARGET}`}
     >
-      <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
-        <InstructionsLine
-          release={activeRelease}
-          newer={
-            !head.isError && head.data?.state === "read" && head.data.newer
-          }
-          headRefusal={isApiError(head.error) ? reasonCode(head.error) : null}
-        />
-        {forbidden ? (
-          <Text variant="sub">{t("slack.judgments.forbidden")}</Text>
-        ) : judgments.isPending ? (
-          <Skeleton lines={3} label={t("slack.judgments.loading")} />
-        ) : judgments.error && !data ? (
-          <LoadFailure
-            error={judgments.error}
-            guidance={slackReason(judgments.error, t)}
-            kept={false}
-            onRetry={() => void judgments.refetch()}
+      <Link asChild className="inline-flex items-center gap-1 self-start">
+        <RouterLink
+          to="/agents/$id"
+          params={{ id: agentId }}
+          search={{ tab: "slack" }}
+          hash={SECTION.judgments}
+        >
+          <ChevronLeft
+            aria-hidden="true"
+            className="size-4"
+            strokeWidth={1.5}
           />
-        ) : !data || data.channels.length === 0 ? (
-          <div className="flex flex-col gap-1">
-            <Text weight="medium">{t("slack.judgments.empty")}</Text>
-            <Text variant="sub">{t("slack.judgments.emptyHint")}</Text>
-          </div>
-        ) : (
+          {t("agent.tabs.slack")}
+        </RouterLink>
+      </Link>
+      <SettingsSection
+        titleAs="h3"
+        title={t("agentSlack.judgments.summary")}
+        description={
           <>
-            {data.proposals && data.proposals.count > 0 ? (
-              <Text variant="sub">
-                {[
-                  t("slack.judgments.proposals", {
-                    days: data.window_days,
-                    count: data.proposals.count,
-                  }),
-                  ...data.proposals.results.map((row) =>
-                    t("slack.judgments.proposalResultCount", {
-                      result: proposalResultLabel(t, row.result),
-                      count: row.count,
+            {rollout === undefined ? null : (
+              <p className="m-0">
+                {t(
+                  rollout === "on"
+                    ? "slack.judgments.hintOn"
+                    : "slack.judgments.hintQuiet",
+                )}
+              </p>
+            )}
+            <p className="m-0">{t("slack.judgments.knobs")}</p>
+          </>
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
+          <InstructionsLine
+            release={activeRelease}
+            newer={
+              !head.isError && head.data?.state === "read" && head.data.newer
+            }
+            headRefusal={isApiError(head.error) ? reasonCode(head.error) : null}
+          />
+          {!data ? (
+            <NoJudgments judgments={judgments} manages={manages} />
+          ) : (
+            <>
+              {data.proposals && data.proposals.count > 0 ? (
+                <Text variant="sub">
+                  {[
+                    t("slack.judgments.proposals", {
+                      days: data.window_days,
+                      count: data.proposals.count,
                     }),
-                  ),
-                ].join(" · ")}
-              </Text>
-            ) : null}
-            {data.shadow_speech &&
-            (data.shadow_speech.speak > 0 ||
-              data.shadow_speech.quiet_called > 0) ? (
-              <Text variant="sub">
-                {[
-                  t("slack.judgments.shadowSpeak", {
-                    count: data.shadow_speech.speak,
-                  }),
-                  t("slack.judgments.shadowSpeakCalled", {
-                    count: data.shadow_speech.speak_called,
-                  }),
-                  t("slack.judgments.shadowQuietCalled", {
-                    count: data.shadow_speech.quiet_called,
-                  }),
-                  t("slack.judgments.shadowSpeechHint"),
-                ].join(" · ")}
-              </Text>
-            ) : null}
+                    ...data.proposals.results.map((row) =>
+                      t("slack.judgments.proposalResultCount", {
+                        result: proposalResultLabel(t, row.result),
+                        count: row.count,
+                      }),
+                    ),
+                  ].join(" · ")}
+                </Text>
+              ) : null}
+              {data.shadow_speech &&
+              (data.shadow_speech.speak > 0 ||
+                data.shadow_speech.quiet_called > 0) ? (
+                <Text variant="sub">
+                  {[
+                    t("slack.judgments.shadowSpeak", {
+                      count: data.shadow_speech.speak,
+                    }),
+                    t("slack.judgments.shadowSpeakCalled", {
+                      count: data.shadow_speech.speak_called,
+                    }),
+                    t("slack.judgments.shadowQuietCalled", {
+                      count: data.shadow_speech.quiet_called,
+                    }),
+                    t("slack.judgments.shadowSpeechHint"),
+                  ].join(" · ")}
+                </Text>
+              ) : null}
+            </>
+          )}
+        </div>
+      </SettingsSection>
+      {data ? (
+        <>
+          <SettingsSection titleAs="h3" title={t("slack.judgments.byChannel")}>
             <TableContainer label={t("slack.judgments.byChannel")} framed>
               <Table aria-label={t("slack.judgments.byChannel")} stackOnPhone>
                 <TableHeader>
@@ -357,6 +577,12 @@ export function SlackJudgments({
                 </TableBody>
               </Table>
             </TableContainer>
+          </SettingsSection>
+          <SettingsSection
+            titleAs="h3"
+            title={t("slack.judgments")}
+            description={t("slack.judgments.hint", { days: data.window_days })}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor={reasonId}>
                 <Text as="span" variant="sub">
@@ -422,110 +648,11 @@ export function SlackJudgments({
             ) : (reason || answer) && data.recent.length === 0 ? (
               <Text variant="sub">{t("slack.judgments.recentNone")}</Text>
             ) : (
-              <TableContainer label={t("slack.judgments.recent")} framed>
-                <Table aria-label={t("slack.judgments.recent")} stackOnPhone>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col" ratio={0}>
-                        {t("slack.judgments.when")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={1}>
-                        {t("slack.channelColumn")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={0}>
-                        {t("slack.judgments.decision")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={1}>
-                        {t("slack.judgments.reason")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={1}>
-                        {t("slack.judgments.answer")}
-                      </TableHead>
-                      <TableHead scope="col" ratio={0} variant="actions">
-                        <span className="sr-only">
-                          {t("slack.judgments.message")}
-                        </span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.recent.map((item) => (
-                      <TableRow key={item.id} className={PHONE_ROW}>
-                        <TableCell className={PHONE_LINE}>
-                          <RelativeTime
-                            value={item.judged_at}
-                            locale={locale}
-                          />
-                        </TableCell>
-                        <TableCell
-                          keepOnPhone
-                          className={WRAPPED}
-                          data-label={t("slack.channelColumn")}
-                        >
-                          {nameOf(item.channel_id)}
-                        </TableCell>
-                        <TableCell
-                          keepOnPhone
-                          className={PHONE_LINE}
-                          data-label={t("slack.judgments.decision")}
-                        >
-                          <Badge
-                            variant={
-                              item.decision === "speak" ? "green" : "gray"
-                            }
-                          >
-                            {t(
-                              item.decision === "speak"
-                                ? "slack.judgments.speak"
-                                : "slack.judgments.quiet",
-                            )}
-                          </Badge>
-                        </TableCell>
-                        <TableCell
-                          keepOnPhone
-                          className={WRAPPED}
-                          data-label={t("slack.judgments.reason")}
-                        >
-                          {t(REASON_LABEL[item.reason])}
-                        </TableCell>
-                        <TableCell
-                          keepOnPhone
-                          className={WRAPPED}
-                          data-label={t("slack.judgments.answer")}
-                        >
-                          {item.proposal
-                            ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
-                            : item.answer
-                              ? t(ANSWER_LABEL[item.answer])
-                              : t("slack.judgments.answerNone")}
-                        </TableCell>
-                        <TableCell
-                          keepOnPhone
-                          variant="actions"
-                          className={NUMBER}
-                          data-label={t("slack.judgments.message")}
-                        >
-                          <Link
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            variant="table"
-                            aria-label={t("slack.judgments.openOf", {
-                              channel: nameOf(item.channel_id),
-                            })}
-                          >
-                            {t("slack.judgments.open")}
-                          </Link>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+              <RecentJudgments items={data.recent} nameOf={nameOf} outcome />
             )}
-          </>
-        )}
-      </div>
-    </SettingsSection>
+          </SettingsSection>
+        </>
+      ) : null}
+    </section>
   );
 }

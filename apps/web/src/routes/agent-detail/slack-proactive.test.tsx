@@ -165,9 +165,18 @@ function routes({ view, items, extra }: Setup = {}) {
   };
 }
 
-const line = () => screen.findByRole("region", { name: "먼저 제안하기" });
-const sentence = (box: HTMLElement) =>
-  box.querySelector("[data-slot=setting-row] p")?.textContent;
+/** The row, once it is read: until then another row holds its place. */
+const line = async () => {
+  const section = await screen.findByRole("region", { name: "대화 스위치" });
+  return waitFor(() => {
+    const row = within(section)
+      .getByText("먼저 제안하기")
+      .closest("[data-slot=setting-row]") as HTMLElement;
+    if (!sentence(row)) throw new Error("not read yet");
+    return row;
+  });
+};
+const sentence = (box: HTMLElement) => box.querySelector("p")?.textContent;
 const puts = (
   api: { calls: { method: string; path: string; body: unknown }[] },
   path: string,
@@ -177,24 +186,6 @@ const puts = (
     .map((call) => call.body);
 
 describe("Slack first-suggestion line", () => {
-  test("the three old handles are gone from the tab", async () => {
-    renderAt(
-      DETAIL,
-      routes({ items: () => [HOME, channel("C3", { listen: "mention" })] }),
-    );
-    const box = await line();
-    await waitFor(() => expect(within(box).getByRole("switch")).toBeDefined());
-    expect(screen.queryByRole("group", { name: "대화 방식" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "대화 스위치" })).toBeNull();
-    expect(
-      screen.queryByRole("switch", { name: "멘션했을 때만 반응" }),
-    ).toBeNull();
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
-    expect(within(table).queryByText("듣기")).toBeNull();
-    expect(within(table).queryAllByRole("columnheader")).toHaveLength(3);
-    expect(screen.queryByText("멘션했을 때만 반응")).toBeNull();
-  });
-
   const SENTENCES: readonly {
     readonly name: string;
     readonly view: Partial<Proactive>;
@@ -356,15 +347,16 @@ describe("Slack first-suggestion line", () => {
 
   test("names a channel it cannot read as its ID, and asks a reader who does not manage the agent for no names", async () => {
     const { api } = renderAt(DETAIL, {
-      ...routes({ items: () => [channel("C9", { listen: "mention" })] }),
+      ...routes({
+        items: () => [channel("C1"), channel("C9", { listen: "mention" })],
+      }),
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
     const box = await line();
-    await waitFor(() =>
-      expect(sentence(box)).toBe("지금은 모든 채널에서 부를 때만 답합니다."),
+    expect(sentence(box)).toBe(
+      "이 에이전트는 채널 ID: C1에서는 먼저 제안하고, 채널 ID: C9에서는 부를 때만 답합니다.",
     );
-    expect(within(box).getByText("채널 ID: C9")).toBeDefined();
     expect(
       api.calls.some((call) => call.path.endsWith("/slack-channels")),
     ).toBe(false);
@@ -508,7 +500,7 @@ describe("Slack first-suggestion line", () => {
       "ko",
       "warn",
     );
-    await screen.findByRole("switch");
+    await screen.findByRole("switch", { name: "먼저 제안하기" });
     await waitFor(() =>
       expect(
         other.api.calls.some(
@@ -606,7 +598,7 @@ describe("Slack first-suggestion line", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    renderAt(
+    const { services } = renderAt(
       DETAIL,
       routes({
         view: async () => {
@@ -628,8 +620,7 @@ describe("Slack first-suggestion line", () => {
     const toggle = await within(box).findByRole("switch", {
       name: "먼저 제안하기",
     });
-    await user.click(screen.getByRole("button", { name: "Slack 앱 메뉴" }));
-    await user.click(await screen.findByRole("menuitem", { name: "새로고침" }));
+    void services.queryClient.invalidateQueries();
     await waitFor(() => expect(reads).toBe(2));
     await user.click(toggle);
     await waitFor(() =>
@@ -651,7 +642,7 @@ describe("Slack first-suggestion line", () => {
     const stale = new Promise<void>((resolve) => {
       late = resolve;
     });
-    renderAt(
+    const { services } = renderAt(
       DETAIL,
       routes({
         view: async () => {
@@ -676,8 +667,7 @@ describe("Slack first-suggestion line", () => {
     });
     await user.click(toggle);
     // The refresh reads the old value while the save is still open.
-    await user.click(screen.getByRole("button", { name: "Slack 앱 메뉴" }));
-    await user.click(await screen.findByRole("menuitem", { name: "새로고침" }));
+    void services.queryClient.invalidateQueries();
     await waitFor(() => expect(reads).toBe(2));
     saved();
     expect(await screen.findByText("먼저 제안하기를 껐습니다.")).toBeDefined();
@@ -720,7 +710,40 @@ describe("Slack first-suggestion line", () => {
     expect(puts(api, "/slack/proactive")).toEqual([{ enabled: false }]);
   });
 
-  test("lists the channels that answer only when called, with who changed each and when, and nothing for a channel never changed", async () => {
+  test("off says what off does", async () => {
+    renderAt(
+      DETAIL,
+      routes({ view: () => json(200, proactive({ state: "off" })) }),
+    );
+    expect((await line()).textContent).toContain(
+      "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
+    );
+  });
+
+  test("whoever may not manage reads the sentence with nothing to press", async () => {
+    renderAt(
+      DETAIL,
+      routes({
+        view: () => json(200, proactive({ can_manage: false })),
+        items: () => [channel("C1"), channel("C3", { listen: "mention" })],
+      }),
+    );
+    const box = await line();
+    expect(sentence(box)).toBe(
+      "이 에이전트는 #team-ops에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
+    );
+    expect(within(box).queryAllByRole("switch")).toHaveLength(0);
+    expect(within(box).queryAllByRole("button")).toHaveLength(0);
+  });
+});
+
+const listenPick = async (channelId: string) =>
+  (await screen.findByRole("combobox", {
+    name: `채널 ID: ${channelId} 듣기`,
+  })) as HTMLSelectElement;
+
+describe("What a channel is listened to for", () => {
+  test("says under a channel moved to mentions who moved it and when, and nothing for one never moved", async () => {
     const recent = new Date(Date.now() - 3_600_000).toISOString();
     renderAt(
       DETAIL,
@@ -767,52 +790,29 @@ describe("Slack first-suggestion line", () => {
         ],
       }),
     );
-    const box = await line();
-    const list = await within(box).findByRole("list", {
-      name: "부를 때만 답하는 채널 6",
-    });
-    await waitFor(() =>
-      expect(
-        within(list)
-          .getAllByRole("listitem")
-          .map((item) => item.textContent?.replace(/되돌리기$/, "")),
-      ).toEqual([
-        "#team-ops지호 님이 Slack에서 바꿈 · 10월 20일",
-        "#paymentsSlack에서 바꿈 · 10월 20일",
-        "#dev지호 님이 웹에서 바꿈 · 10월 20일",
-        "#ops웹에서 바꿈 · 10월 20일",
-        "#infra",
-        expect.stringMatching(
-          /^#sales지호 님이 Slack에서 바꿈 · [월화수목금토일]요일$/,
-        ),
-      ]),
-    );
-    expect(box.textContent).toContain(
-      "채널은 Slack 제안 글의 단추로 더합니다.",
-    );
-    expect(box.textContent).toContain(
-      "이미 대화하던 스레드에서는 부르지 않아도 이어서 답합니다.",
-    );
+    const under = async (channelId: string) => {
+      const pick = await listenPick(channelId);
+      return pick
+        .closest("td, [role=cell]")
+        ?.textContent?.replace(pick.textContent ?? "", "");
+    };
+    const moved = [];
+    for (const id of ["C0HOME", "C1", "C2", "C3", "C4", "C5", "C6"])
+      moved.push(await under(id));
+    expect(moved).toEqual([
+      "",
+      "지호 님이 Slack에서 바꿈 · 10월 20일",
+      "Slack에서 바꿈 · 10월 20일",
+      "지호 님이 웹에서 바꿈 · 10월 20일",
+      "웹에서 바꿈 · 10월 20일",
+      "",
+      expect.stringMatching(
+        /^지호 님이 Slack에서 바꿈 · [월화수목금토일]요일$/,
+      ),
+    ]);
   });
 
-  test("off lists no channel and says what off does", async () => {
-    renderAt(
-      DETAIL,
-      routes({
-        view: () => json(200, proactive({ state: "off" })),
-        items: () => [HOME, channel("C3", { listen: "mention" })],
-      }),
-    );
-    const box = await line();
-    await within(box).findByRole("switch", { name: "먼저 제안하기" });
-    expect(within(box).queryByRole("list", { name: /^부를 때만/ })).toBeNull();
-    expect(within(box).queryByRole("button", { name: /되돌리기/ })).toBeNull();
-    expect(box.textContent).toContain(
-      "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
-    );
-  });
-
-  test("undo puts the channel back to free and sends every other field as it is now", async () => {
+  test("a pick saves at once with every other field as it is now, and the sentence above follows", async () => {
     let row = channel("C3", {
       listen: "mention",
       home: true,
@@ -834,16 +834,14 @@ describe("Slack first-suggestion line", () => {
         },
       }),
     );
-    const box = await line();
     const user = await setupUser();
-    await user.click(
-      await within(box).findByRole("button", { name: "#dev 되돌리기" }),
+    const pick = await listenPick("C3");
+    expect(sentence(await line())).toBe(
+      "지금은 모든 채널에서 부를 때만 답합니다.",
     );
-    await waitFor(() =>
-      expect(
-        within(box).queryByRole("list", { name: /^부를 때만/ }),
-      ).toBeNull(),
-    );
+    await user.selectOptions(pick, "free");
+    await screen.findByText("듣기를 저장했습니다.");
+    await waitFor(() => expect(pick.value).toBe("free"));
     expect(puts(api, "/slack-bindings")).toEqual([
       {
         channel_id: "C3",
@@ -853,110 +851,164 @@ describe("Slack first-suggestion line", () => {
         ceiling: CEILING,
       },
     ]);
-    expect(
-      await screen.findByText("그 채널에서 다시 먼저 제안합니다."),
-    ).toBeDefined();
-    expect(sentence(box)).toBe(
+    expect(sentence(await line())).toBe(
       "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
     );
   });
 
-  test("a channel the read says is shared with another organization has no undo from the start", async () => {
+  test("a channel shared since it was read keeps its stored pick, says why, and holds every message from then on", async () => {
+    let row = channel("C3", { listen: "mention" });
     const { api } = renderAt(
       DETAIL,
       routes({
-        items: () => [
-          channel("C3", { listen: "mention", external_shared: true }),
-          channel("C1", { listen: "mention" }),
-        ],
-      }),
-    );
-    const box = await line();
-    await within(box).findByText("다른 조직에 공유했거나 초대 중인 채널");
-    expect(
-      within(box).queryByRole("button", { name: "#dev 되돌리기" }),
-    ).toBeNull();
-    expect(
-      within(box).getByRole("button", { name: "#team-ops 되돌리기" }),
-    ).toBeDefined();
-    expect(puts(api, "/slack-bindings")).toEqual([]);
-  });
-
-  test("a channel shared with another organization loses its undo when the server refuses it", async () => {
-    const rows = [
-      channel("C3", { listen: "mention" }),
-      channel("C1", { listen: "mention" }),
-    ];
-    const { api } = renderAt(
-      DETAIL,
-      routes({
-        items: () => rows,
+        items: () => [row, channel("C1", { listen: "mention" })],
         extra: {
-          [`PUT ${PATH}/slack-bindings`]: () =>
-            apiError(400, "BAD_REQUEST", "internal message", false, {
+          [`PUT ${PATH}/slack-bindings`]: () => {
+            row = { ...row, external_shared: true };
+            return apiError(400, "BAD_REQUEST", "internal message", false, {
               reason_code: "external_shared_channel",
-            }),
+            });
+          },
         },
       }),
     );
-    const box = await line();
     const user = await setupUser();
-    await user.click(
-      await within(box).findByRole("button", { name: "#dev 되돌리기" }),
+    const pick = await listenPick("C3");
+    const every = pick.options[0] as HTMLOptionElement;
+    expect([every.textContent, every.disabled]).toEqual(["모든 글", false]);
+    await user.selectOptions(pick, "free");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "채널 ID: C3의 듣기를 저장하지 못했습니다. 다른 조직에 공유했거나 초대 중인 채널이라 멘션만 듣습니다.",
     );
-    await within(box).findByText("다른 조직에 공유했거나 초대 중인 채널");
-    expect(
-      within(box).queryByRole("button", { name: "#dev 되돌리기" }),
-    ).toBeNull();
-    expect(
-      within(box).getByRole("button", { name: "#team-ops 되돌리기" }),
-    ).toBeDefined();
-    expect(within(box).queryByRole("alert")).toBeNull();
+    expect(pick.value).toBe("mention");
+    await waitFor(() => expect(every.disabled).toBe(true));
+    expect((await listenPick("C1")).options[0]?.disabled).toBe(false);
     expect(puts(api, "/slack-bindings")).toHaveLength(1);
   });
+});
 
-  test("a refused undo names the channel and says why", async () => {
-    renderAt(
+describe("How the agent converses", () => {
+  type Rollout = "off" | "shadow" | "on";
+  /** A server that holds the switch, and refuses `on` from `off` as the API does. */
+  const server = (stored: Rollout, canApprove = true) => {
+    const state = { rollout: stored };
+    const view = () =>
+      json(200, { rollout: state.rollout, can_approve: canApprove });
+    return {
+      state,
+      extra: {
+        [`GET ${PATH}/slack/notice`]: view,
+        [`POST ${PATH}/slack/notice/rollout`]: async (request: Request) => {
+          const { rollout } = (await request.json()) as { rollout: Rollout };
+          if (rollout === "on" && state.rollout === "off")
+            return apiError(409, "REVISION_CONFLICT", "internal", false, {
+              reason_code: "rollout_on_requires_shadow",
+            });
+          state.rollout = rollout;
+          return view();
+        },
+      },
+    };
+  };
+  const picks = () => screen.findByRole("group", { name: "대화 방식" });
+  const picked = (group: HTMLElement) =>
+    within(group)
+      .getAllByRole("button")
+      .filter((one) => one.getAttribute("aria-pressed") === "true")
+      .map((one) => one.textContent);
+  const posts = (api: { calls: { method: string; body: unknown }[] }) =>
+    api.calls.filter((call) => call.method === "POST").map((call) => call.body);
+
+  test("a pick saves at once; from off, answering is held with its reason and sends nothing", async () => {
+    const { extra } = server("off");
+    const { api } = renderAt(DETAIL, routes({ extra }));
+    const user = await setupUser();
+    const group = await picks();
+    expect(picked(group)).toEqual(["끔"]);
+    const answer = within(group).getByRole("button", {
+      name: "부르면 답하기",
+    });
+    expect(answer.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      document.getElementById(answer.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("조용히 듣기를 먼저 고르세요.");
+    await user.click(answer);
+    expect(posts(api)).toEqual([]);
+
+    await user.click(
+      within(group).getByRole("button", { name: "조용히 듣기" }),
+    );
+    await waitFor(() =>
+      expect(answer.getAttribute("aria-disabled") === null).toBe(true),
+    );
+    await user.click(answer);
+    await waitFor(() => expect(group.getAttribute("aria-busy")).toBe(null));
+    expect(picked(group)).toEqual(["부르면 답하기"]);
+    expect(posts(api)).toEqual([{ rollout: "shadow" }, { rollout: "on" }]);
+  });
+
+  test("a pick refused as someone else moved the switch shows the stored value and says why", async () => {
+    const { state, extra } = server("shadow");
+    renderAt(DETAIL, routes({ extra }));
+    const user = await setupUser();
+    const group = await picks();
+    state.rollout = "off";
+    await user.click(
+      within(group).getByRole("button", { name: "부르면 답하기" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "조용히 듣기를 먼저 고르세요.",
+    );
+    await waitFor(() => expect(picked(group)).toEqual(["끔"]));
+    expect(document.body.textContent).not.toContain("internal");
+  });
+
+  test("a save left open by leaving the tab still lands, and the tab shows it on return", async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { state, extra } = server("shadow");
+    const { api, history } = renderAt(
       DETAIL,
       routes({
-        items: () => [channel("C3", { listen: "mention" })],
         extra: {
-          [`PUT ${PATH}/slack-bindings`]: () =>
-            apiError(409, "REVISION_CONFLICT", "internal message", false),
+          ...extra,
+          [`POST ${PATH}/slack/notice/rollout`]: async () => {
+            await held;
+            state.rollout = "off";
+            return json(200, { rollout: "off", can_approve: true });
+          },
         },
       }),
     );
-    const box = await line();
     const user = await setupUser();
-    await user.click(
-      await within(box).findByRole("button", { name: "#dev 되돌리기" }),
-    );
-    const alert = await within(box).findByRole("alert");
-    expect(alert.textContent).toStartWith("되돌리지 못했습니다: #dev.");
-    expect(document.body.textContent).not.toContain("internal message");
-  });
-
-  test("whoever may not manage reads the sentence and the list with nothing to press", async () => {
-    const { api } = renderAt(
-      DETAIL,
-      routes({
-        view: () => json(200, proactive({ can_manage: false })),
-        items: () => [channel("C1"), channel("C3", { listen: "mention" })],
-      }),
-    );
-    const box = await line();
+    const group = await picks();
+    const off = within(group).getByRole("button", { name: "끔" });
+    await user.click(off);
+    // Pressed again while it saves, it sends nothing more.
+    await user.click(off);
+    history.push(`/agents/${AGENT_ID}?tab=settings`);
     await waitFor(() =>
-      expect(sentence(box)).toBe(
-        "이 에이전트는 #team-ops에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
+      expect(screen.queryByRole("group", { name: "대화 방식" }) === null).toBe(
+        true,
       ),
     );
-    expect(within(box).queryAllByRole("switch")).toEqual([]);
-    expect(within(box).queryAllByRole("button")).toEqual([]);
-    expect(
-      within(
-        within(box).getByRole("list", { name: "부를 때만 답하는 채널 1" }),
-      ).getAllByRole("listitem"),
-    ).toHaveLength(1);
-    expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
+    answer();
+    history.push(DETAIL);
+    const back = await picks();
+    await waitFor(() => expect(picked(back)).toEqual(["끔"]));
+    expect(posts(api)).toEqual([{ rollout: "off" }]);
+  });
+
+  test("an agent's own admin reads the value and who can change it", async () => {
+    renderAt(DETAIL, routes({ extra: server("shadow", false).extra }));
+    const row = (
+      await screen.findByText("워크스페이스 어드민이 바꿀 수 있습니다.")
+    ).closest("[data-slot=setting-row]") as HTMLElement;
+    expect(within(row).getByText("조용히 듣기")).toBeDefined();
+    expect(within(row).queryAllByRole("button")).toHaveLength(0);
   });
 });

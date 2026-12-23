@@ -46,7 +46,9 @@ export interface AgentSearch {
   readonly notice?: "created";
   /** Absent for the overview, so a plain agent link opens it. */
   readonly tab?: Exclude<AgentTab, "overview">;
-  /** The Slack tab's judgment list, narrowed to this reason. */
+  /** Every judgment, in place of the Slack tab. */
+  readonly judge?: "all";
+  /** That list, narrowed to this reason. */
   readonly judgment_reason?: JudgmentReason;
   /** The same list, narrowed to what became of the judgments. */
   readonly judgment_answer?: JudgmentAnswer;
@@ -61,6 +63,7 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
   return {
     ...(search.notice === "created" ? { notice: "created" as const } : {}),
     ...(tab ? { tab } : {}),
+    ...(search.judge === "all" ? { judge: "all" as const } : {}),
     ...(judgment_reason ? { judgment_reason } : {}),
     ...(judgment_answer ? { judgment_answer } : {}),
   };

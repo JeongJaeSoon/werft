@@ -135,7 +135,7 @@ export function SlackHeader({
           )
         }
         summary={summary}
-        description={t("slack.cardHint")}
+        description={t("agentSlack.cardHint")}
       >
         {error ? (
           <LoadFailure

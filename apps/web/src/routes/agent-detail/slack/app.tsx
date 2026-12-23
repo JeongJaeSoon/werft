@@ -7,25 +7,18 @@ import {
   FieldError,
   RelativeTime,
   RowAction,
-  RowLines,
   RowMenu,
   RowMenuItem,
   RowMenuLink,
+  SettingRow,
   SettingsSection,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../../../auth/guard.tsx";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
-import type { RecheckSite, SlackActionSite, SlackApp } from "./actions.ts";
+import type { SlackActionSite, SlackApp } from "./actions.ts";
 import {
   SlackDangerRows,
   SlackRemovalDialog,
@@ -39,13 +32,6 @@ import {
   slackFailure,
   slackState,
 } from "./shared.ts";
-
-/*
- * The sections this tab shares with App integrations > Slack, under the same
- * names and in the same order: the token the app is made with, the address
- * Slack calls, the app the console made. There they are the workspace's
- * connection; here, what this agent uses.
- */
 
 /** The outcome of the last action, said in the section of its button. */
 export function Outcome({
@@ -88,7 +74,7 @@ export function RecheckButton({
   site,
 }: {
   readonly slack: SlackApp;
-  readonly site: RecheckSite;
+  readonly site: SlackActionSite;
 }) {
   const { t } = useI18n();
   const { recheck } = slack;
@@ -110,7 +96,7 @@ export function RecheckError({
   site,
 }: {
   readonly slack: SlackApp;
-  readonly site: RecheckSite;
+  readonly site: SlackActionSite;
 }) {
   return (
     <SaveError
@@ -175,58 +161,12 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
   );
 }
 
-/** App integrations > Slack's "Addresses for a Slack app": this agent's one. */
-export function SlackAddressSection({ slack }: { readonly slack: SlackApp }) {
-  const { t } = useI18n();
-  const { app, record, identity } = slack;
-  const url = eventUrl(slack);
-  const events = app.data?.events;
-  if (!url || !events) return null;
-  // One address, so its state and recheck sit on the section's title line.
-  return (
-    <SettingsSection
-      id={SECTION.addresses}
-      tabIndex={-1}
-      className={SECTION_TARGET}
-      titleAs="h3"
-      title={t("workspace.addressesTitle")}
-      badge={
-        // Apps checked before the URL was recorded have none.
-        events.url === null && events.state === "pending" ? (
-          <Badge variant="gray">{t("slack.eventsUrl.unsent")}</Badge>
-        ) : (
-          <Badge variant={EVENTS_BADGE[events.state]}>
-            {t(`slack.eventsUrl.${events.state}`)}
-          </Badge>
-        )
-      }
-      description={t("slack.addressesHint")}
-      actions={
-        // Slack sends the check to an installed app only.
-        identity && record?.state === "created" ? (
-          <RecheckButton slack={slack} site="address" />
-        ) : null
-      }
-    >
-      <div className="flex min-w-0 flex-col gap-1">
-        <Code className="self-start [overflow-wrap:anywhere]">{url}</Code>
-        <Text variant="meta">{t("slack.eventsUrl.hint")}</Text>
-        <RecheckError slack={slack} site="address" />
-        <Outcome slack={slack} at="address" />
-      </div>
-    </SettingsSection>
-  );
-}
-
-/**
- * The address Slack calls, once there is an app to put it in; a server that
- * cannot compute one sends none, and the section is left out with it.
- */
+/** The address Slack calls, once there is an app to put it in. */
 export function eventUrl(slack: SlackApp): string | null {
   return slack.record ? (slack.app.data?.event_url ?? null) : null;
 }
 
-/** App integrations > Slack's "Slack apps made here": the one for this agent. */
+/** The agent's one Slack app: its state, installing it, and what holds it back. */
 export function SlackAppSection({
   slack,
   name,
@@ -241,14 +181,17 @@ export function SlackAppSection({
   const tokenBlockId = useId();
   const { app, identities, identity, record, connect, busy, pending } = slack;
   const refreshing = busy || app.isFetching || identities.isFetching;
-  const section = (body: ReactNode, rest: { foot?: ReactNode } = {}) => (
+  const section = (
+    body: ReactNode,
+    rest: { rows?: ReactNode; foot?: ReactNode } = {},
+  ) => (
     <SettingsSection
       id={SECTION.app}
       tabIndex={-1}
       className={SECTION_TARGET}
       titleAs="h3"
-      title={t("workspace.slackApps")}
-      description={t("slack.appsHint")}
+      title={t("slack.app")}
+      description={t("agentSlack.appHint")}
       {...rest}
     >
       {body}
@@ -340,137 +283,145 @@ export function SlackAppSection({
     ) : (
       <Badge variant={STATE_BADGE[state]}>{t(`slack.state.${state}`)}</Badge>
     );
-  return section(
-    <TableContainer label={t("workspace.slackAppsList")} framed>
-      <Table aria-label={t("workspace.slackAppsList")}>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">{t("workspace.slackAppsApp")}</TableHead>
-            <TableHead scope="col" className="max-md:hidden">
-              {t("workspace.slackAppsState")}
-            </TableHead>
-            <TableHead scope="col" className="max-md:hidden">
-              {t("workspace.slackAppsUpdated")}
-            </TableHead>
-            <TableHead scope="col" variant="actions">
-              {t("slack.appMenu")}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow>
-            <TableCell className="whitespace-normal py-2">
-              <RowLines>
-                <Text
-                  as="span"
-                  weight="medium"
-                  className="[overflow-wrap:anywhere]"
-                >
-                  {appName}
-                </Text>
-                <Code className="text-muted-foreground">
-                  {record.app_id ?? t("workspace.slackAppsNoId")}
-                </Code>
-                {/* A phone drops the state and time columns. */}
-                <span className="flex items-center gap-2 md:hidden">
-                  {badge}
-                  <Text as="span" variant="meta">
-                    {updated}
-                  </Text>
-                </span>
-              </RowLines>
-            </TableCell>
-            <TableCell className="max-md:hidden">{badge}</TableCell>
-            <TableCell className="text-caption text-muted-foreground max-md:hidden">
-              {updated}
-            </TableCell>
-            <TableCell variant="actions">
-              <RowAction
-                disabled={busy || pending || Boolean(slack.readError)}
-                aria-describedby={`${SECTION.app}-install-hint`}
-                // Slack's consent screen cannot grant a scope its manifest lacks.
-                onClick={() =>
-                  reauthorization
-                    ? slack.reauthorize.mutate()
-                    : connect.mutate()
-                }
-              >
-                {connect.isPending || slack.reauthorize.isPending
-                  ? t("slack.working")
-                  : t(identity ? "slack.reinstall" : "slack.install")}
-              </RowAction>
-              <RowMenu label={t("slack.appMenu")}>
-                {(close) => (
-                  <>
-                    {record.app_id ? (
-                      <RowMenuLink
-                        href={`https://api.slack.com/apps/${encodeURIComponent(record.app_id)}`}
-                        newTabLabel={t("slack.newTab")}
-                        onSelect={close}
-                      >
-                        {t("slack.openInSlack")}
-                      </RowMenuLink>
-                    ) : null}
-                    <RowMenuItem
-                      onSelect={() => {
-                        close();
-                        if (!refreshing) void slack.refresh();
-                      }}
+  // Slack sends the check to an installed app only, and a server that cannot
+  // compute the address has none to send.
+  const events =
+    identity && record.state === "created" && eventUrl(slack)
+      ? app.data.events
+      : null;
+  const unchecked = events && events.state !== "verified" ? events : null;
+  return section(null, {
+    rows: (
+      <SettingRow
+        title={appName}
+        badge={badge}
+        description={
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            {record.app_id ? (
+              <>
+                {t("slack.appId")} <Code>{record.app_id}</Code>
+              </>
+            ) : (
+              t("workspace.slackAppsNoId")
+            )}
+            <span aria-hidden="true">·</span>
+            <span>
+              {t("workspace.slackAppsUpdated")} {updated}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            <RowAction
+              disabled={busy || pending || Boolean(slack.readError)}
+              aria-describedby={`${SECTION.app}-install-hint`}
+              // Slack's consent screen cannot grant a scope its manifest lacks.
+              onClick={() =>
+                reauthorization ? slack.reauthorize.mutate() : connect.mutate()
+              }
+            >
+              {connect.isPending || slack.reauthorize.isPending
+                ? t("slack.working")
+                : t(identity ? "slack.reinstall" : "slack.install")}
+            </RowAction>
+            <RowMenu label={t("slack.appMenu")}>
+              {(close) => (
+                <>
+                  {record.app_id ? (
+                    <RowMenuLink
+                      href={`https://api.slack.com/apps/${encodeURIComponent(record.app_id)}`}
+                      newTabLabel={t("slack.newTab")}
+                      onSelect={close}
                     >
-                      {t("slack.refresh")}
-                    </RowMenuItem>
-                  </>
-                )}
-              </RowMenu>
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-    </TableContainer>,
-    {
-      foot: (
-        <div className="flex flex-col gap-2">
-          {reauthorization ? (
-            <div className="flex flex-col items-start gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="amber">{t("slack.reauthorize.needed")}</Badge>
-                <RowAction
-                  disabled={busy || pending}
-                  aria-describedby={`${SECTION.app}-reauthorize`}
-                  onClick={() => slack.reauthorize.mutate()}
-                >
-                  {slack.reauthorize.isPending
-                    ? t("slack.working")
-                    : t("slack.reauthorize.action")}
-                </RowAction>
-              </div>
-              <Text id={`${SECTION.app}-reauthorize`} variant="sub">
-                {t("slack.reauthorize.body", {
-                  scopes: reauthorization.missing_scopes.join(", "),
-                })}
-              </Text>
-              <SaveError error={slack.reauthorize.error} />
+                      {t("slack.openInSlack")}
+                    </RowMenuLink>
+                  ) : null}
+                  <RowMenuItem
+                    onSelect={() => {
+                      close();
+                      if (refreshing) return;
+                      // Asking Slack also sends it the address and manifest
+                      // as they are now, and reads the app again.
+                      if (events) slack.recheck.mutate("app");
+                      else void slack.refresh();
+                    }}
+                  >
+                    {t("agentSlack.checkAgain")}
+                  </RowMenuItem>
+                </>
+              )}
+            </RowMenu>
+          </>
+        }
+      />
+    ),
+    foot: (
+      <div className="flex flex-col gap-2">
+        {reauthorization ? (
+          <div className="flex flex-col items-start gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="amber">{t("slack.reauthorize.needed")}</Badge>
+              <RowAction
+                disabled={busy || pending}
+                aria-describedby={`${SECTION.app}-reauthorize`}
+                onClick={() => slack.reauthorize.mutate()}
+              >
+                {slack.reauthorize.isPending
+                  ? t("slack.working")
+                  : t("slack.reauthorize.action")}
+              </RowAction>
             </div>
-          ) : null}
-          {unsynced ? (
-            <div className="flex flex-col items-start gap-1">
-              <div className="flex flex-wrap items-center gap-2">
+            <Text id={`${SECTION.app}-reauthorize`} variant="sub">
+              {t("slack.reauthorize.body", {
+                scopes: reauthorization.missing_scopes.join(", "),
+              })}
+            </Text>
+            <SaveError error={slack.reauthorize.error} />
+          </div>
+        ) : null}
+        {/* One recheck sends the manifest and the address both. */}
+        {unsynced || unchecked ? (
+          <div className="flex flex-col items-start gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {unsynced ? (
                 <Badge variant="amber">{t("slack.manifestSync.needed")}</Badge>
-                <RecheckButton slack={slack} site="app" />
-              </div>
-              <Text variant="sub">{t(MANIFEST_SYNC_REASON[unsynced])}</Text>
-              <RecheckError slack={slack} site="app" />
+              ) : null}
+              {unchecked ? (
+                // Apps checked before the URL was recorded have none.
+                <Badge
+                  variant={
+                    unchecked.url === null && unchecked.state === "pending"
+                      ? "gray"
+                      : EVENTS_BADGE[unchecked.state]
+                  }
+                >
+                  {t("slack.eventsUrl.title")}:{" "}
+                  {t(
+                    unchecked.url === null && unchecked.state === "pending"
+                      ? "slack.eventsUrl.unsent"
+                      : `slack.eventsUrl.${unchecked.state}`,
+                  )}
+                </Badge>
+              ) : null}
+              <RecheckButton slack={slack} site="app" />
             </div>
-          ) : null}
-          <Text id={`${SECTION.app}-install-hint`} variant="meta">
-            {t(identity ? "slack.reinstallHint" : "slack.installHint")}
-          </Text>
-          <SaveError error={connect.error} />
-          <Outcome slack={slack} at="app" />
-        </div>
-      ),
-    },
-  );
+            {unsynced ? (
+              <Text variant="sub">{t(MANIFEST_SYNC_REASON[unsynced])}</Text>
+            ) : null}
+            {unchecked ? (
+              <Text variant="sub">{t("slack.eventsUrl.hint")}</Text>
+            ) : null}
+          </div>
+        ) : null}
+        <RecheckError slack={slack} site="app" />
+        <Text id={`${SECTION.app}-install-hint`} variant="meta">
+          {t(identity ? "slack.reinstallHint" : "slack.installHint")}
+        </Text>
+        <SaveError error={connect.error} />
+        <Outcome slack={slack} at="app" />
+      </div>
+    ),
+  });
 }
 
 /** Disconnect and delete, last, while there is an app to act on. */
