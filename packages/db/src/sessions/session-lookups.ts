@@ -137,7 +137,9 @@ export async function lastCutOffTurn(
  * the turn it is on, the newest one past queued and not ended, else the
  * oldest queued; when it started, and which run of its input it is, the
  * platform's own runs again of a cut-off turn counted (1 for any other).
- * `lastEndedAt`: when its last ended turn ended.
+ * `lastEndedAt`: when its last ended turn ended. `lastInterrupted`: whether
+ * its last turn is `interrupted`, which in a cut-off session is one held
+ * after repeated shutdowns.
  */
 export async function turnsForStatus(
   db: Database,
@@ -145,6 +147,7 @@ export async function turnsForStatus(
 ): Promise<{
   on: { startedAt: Date | null; run: number } | null;
   lastEndedAt: Date | null;
+  lastInterrupted: boolean;
 }> {
   const id = sessionId.toLowerCase();
   const open = await db
@@ -171,11 +174,18 @@ export async function turnsForStatus(
     .select({ at: max(turns.endedAt) })
     .from(turns)
     .where(and(eq(turns.sessionId, id), ne(turns.status, "cancelled")));
+  const [last] = await db
+    .select({ status: turns.status })
+    .from(turns)
+    .where(and(eq(turns.sessionId, id), ne(turns.status, "cancelled")))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
   return {
     on:
       on === undefined
         ? null
         : { startedAt: on.startedAt, run: await cutTurnRuns(db, on) },
     lastEndedAt: ended?.at ?? null,
+    lastInterrupted: last?.status === "interrupted",
   };
 }

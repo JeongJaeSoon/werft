@@ -29,6 +29,7 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 import { createPostgresEgressForwardBinding } from "./egress-forward.ts";
+import { lastCutOffTurn, turnsForStatus } from "./session-lookups.ts";
 
 /**
  * A turn that drains keep cutting before any tool finishes is carried on
@@ -364,9 +365,17 @@ describe("a turn drains cut before any tool finished", () => {
 
     await drain(third);
     expect(await flags(third.sessionId)).toBe(true);
+    // What its thread's status says, and what a bare mention there takes.
+    expect(await turnsForStatus(db, third.sessionId)).toMatchObject({
+      lastInterrupted: true,
+    });
+    expect(await lastCutOffTurn(db, third.sessionId)).toBeNull();
 
     await say(third.sessionId);
     expect(await flags(third.sessionId)).toBe(false);
+    expect(await turnsForStatus(db, third.sessionId)).toMatchObject({
+      lastInterrupted: false,
+    });
   });
 
   test("a tool that finished, with an error too, starts the count over", async () => {

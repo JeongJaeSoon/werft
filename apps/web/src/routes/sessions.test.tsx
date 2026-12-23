@@ -4031,6 +4031,20 @@ describe("a turn its worker's lost lease cut off", () => {
     );
   });
 
+  test("a turn held after repeated shutdowns reads 중단됨 in the head, with no button", async () => {
+    render(
+      () => [
+        { ...lost, status: "interrupted", terminal_reason: "worker_drained" },
+      ],
+      undefined,
+      { ...resting, last_turn_cut_off: true } as SessionDetail,
+    );
+    await waitFor(async () =>
+      expect((await head()).textContent).toContain("중단됨"),
+    );
+    expect(screen.queryByRole("button", CONTINUE)).toBeNull();
+  });
+
   test("a message after the lost turn goes on in its place: no button", async () => {
     render(() => [
       lost,
