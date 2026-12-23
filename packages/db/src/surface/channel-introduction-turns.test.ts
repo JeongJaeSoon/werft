@@ -583,6 +583,27 @@ describe("an introduction's turn and post", () => {
     ]);
   });
 
+  test("a reply that took the thread first keeps the introduction's tasks", async () => {
+    const w = await world();
+    const { placed, turn } = await placedPost(w);
+    const replyTopic = randomUUID();
+    await db.insert(conversationTopics).values({
+      id: replyTopic,
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      conversationId: placed.conversationId,
+      conversationKind: "channel",
+      slackTeamId: w.teamId,
+      slackChannelId: CHANNEL,
+      slackThreadTs: POSTED_TS,
+    });
+
+    expect(await store().placedAtomic(await w.due())).toBe("posted");
+    expect((await proposalsOf(turn.turnId)).map((row) => row.topic_id)).toEqual(
+      [replyTopic, replyTopic],
+    );
+  });
+
   test("the same post placed twice writes its tasks once", async () => {
     const w = await world();
     const { turn } = await placedPost(w, { third: true });

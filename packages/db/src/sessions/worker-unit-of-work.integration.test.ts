@@ -90,6 +90,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
+import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 import {
   egressDenialsOf,
   keepEgressDenial,
@@ -4611,7 +4612,9 @@ integration("worker gateway on PostgreSQL", () => {
       scopeOf(reclaimed),
     );
     expect(redelivered.input?.turn_id).toBe("2");
-    expect(redelivered.input?.message).toBe("second input");
+    expect(redelivered.input?.message).toBe(
+      `${NEW_WORKER_LINE}\n\nsecond input`,
+    );
   });
 
   test("an execution that ends mid-turn, with no stop asked of it, fails the turn as gone, not work in progress", async () => {

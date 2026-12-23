@@ -66,6 +66,7 @@
 | `conversation_engagements` | `conversations` | Wache |
 | `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
 | `conversation_inputs` | `conversations` | Wache |
+| `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
 | `conversation_topics` | `conversations` | Wache |
@@ -244,7 +245,6 @@
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |
-| `conversation_repository_read_tallies` | `usage` | 걸침. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트 칸이 없고 지우지 않는다. 대화 읽기 도구가 쓰고(`conversations/turn-repository-reads.ts`) metrics 역할이 scrape 때 읽는다 |
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |

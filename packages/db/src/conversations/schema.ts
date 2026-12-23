@@ -49,9 +49,13 @@ import {
   SLACK_CHANNEL_NAME_MAX,
 } from "@werft-ai/contracts";
 import {
+  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
+  type ConversationRepositoryReadTool,
   REPOSITORY_PATH_CHARS,
   REPOSITORY_READ_KIND_VALUES,
+  REPOSITORY_READ_OUTCOME_VALUES,
   type RepositoryReadKind,
+  type RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationRoutineDraft,
@@ -1119,6 +1123,34 @@ export const conversationEngagements = pgTable(
     check(
       "conversation_engagements_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+  ],
+);
+
+// Counts span all agents and survive deletion, so a tally only grows.
+export const conversationRepositoryReadTallies = pgTable(
+  "conversation_repository_read_tallies",
+  {
+    tool: text().$type<ConversationRepositoryReadTool>().notNull(),
+    outcome: text().$type<RepositoryReadOutcome>().notNull(),
+    count: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "conversation_repository_read_tallies_pk",
+      columns: [table.tool, table.outcome],
+    }),
+    check(
+      "conversation_repository_read_tallies_tool_check",
+      sql`${table.tool} IN (${sql.raw(sqlList(CONVERSATION_REPOSITORY_READ_TOOL_VALUES))})`,
+    ),
+    check(
+      "conversation_repository_read_tallies_outcome_check",
+      sql`${table.outcome} IN (${sql.raw(sqlList(REPOSITORY_READ_OUTCOME_VALUES))})`,
+    ),
+    check(
+      "conversation_repository_read_tallies_count_check",
+      sql`${table.count} > 0`,
     ),
   ],
 );

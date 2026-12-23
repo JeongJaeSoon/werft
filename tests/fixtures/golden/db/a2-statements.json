@@ -620,6 +620,7 @@
     "SELECT team_id, channel_id, ts FROM deleted_sources WHERE workspace_id = $1::uuid AND (team_id, channel_id, ts) IN (($2::text, $3::text, $4::text)) LIMIT 1",
     "SELECT i.id, COALESCE(ct.input_text, i.body) AS body FROM conversation_inputs i LEFT JOIN conversation_turns ct ON ct.id = i.conversation_turn_id WHERE i.id = ANY($1::uuid[])",
     "select \"id\", \"attempt_id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"delivery_started_at\" is not null and \"turns\".\"status\" <> $3 and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($4, $5, $6, $7, $8, $9)) order by \"turns\".\"sequence\" desc limit $10",
-    "select \"attempt_id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"delivery_started_at\" is not null and \"turns\".\"status\" <> $3) order by \"turns\".\"sequence\" desc limit $4"
+    "select \"attempt_id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"sequence\" < $2 and \"turns\".\"delivery_started_at\" is not null and \"turns\".\"status\" <> $3) order by \"turns\".\"sequence\" desc limit $4",
+    "select \"attempt_id\" from \"turns\" where (\"turns\".\"session_id\" = $1 and \"turns\".\"delivery_started_at\" is not null and coalesce(\"turns\".\"terminal_reason\", '') NOT IN ($2, $3)) order by \"turns\".\"delivery_started_at\" desc limit $4"
   ]
 }
