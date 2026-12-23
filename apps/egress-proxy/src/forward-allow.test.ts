@@ -413,10 +413,14 @@ describe("judging an allowed address", () => {
       const named = await judged(asked, {});
       expect(named.judge(address)).toBeNull();
     }
-    expect((await judged(asked, { webRead: true })).judge("8.8.8.8")).toBeNull();
-    expect(forwardAnswerOf({ ...ALLOW, web_read: true }, denyOf)).toMatchObject({
-      grant: { webRead: true },
-    });
+    expect(
+      (await judged(asked, { webRead: true })).judge("8.8.8.8"),
+    ).toBeNull();
+    expect(forwardAnswerOf({ ...ALLOW, web_read: true }, denyOf)).toMatchObject(
+      {
+        grant: { webRead: true },
+      },
+    );
     expect(forwardAnswerOf({ ...ALLOW, web_read: "yes" }, denyOf)).toBeNull();
   });
 
