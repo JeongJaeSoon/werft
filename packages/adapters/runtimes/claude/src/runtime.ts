@@ -460,7 +460,7 @@ export function buildSdkOptions(
     }
     // The engine holds the refusal until this returns, and the model hears
     // of it only then: until then the call waits on a person.
-    ledger.refusalWaiting(input.tool_use_id);
+    ledger.refusalWaiting(input.tool_use_id, input.agent_id);
     const decision = await hooks.onPermission({
       input: toolInput,
       requestId: `permission-denied:${input.tool_use_id}`,
@@ -558,7 +558,10 @@ export function buildSdkOptions(
       }
       // Every permission prompt the engine raises goes to a person: what the
       // engine and its auto classifier did not let through is not judged here.
-      const admission = ledger.permissionStarting(options.toolUseID);
+      const admission = ledger.permissionStarting(
+        options.toolUseID,
+        options.agentID,
+      );
       if (!admission.allowed) return deny(admission.message, "hook_deny");
       decisions.answeredElsewhere(options.toolUseID);
       let allowed = false;

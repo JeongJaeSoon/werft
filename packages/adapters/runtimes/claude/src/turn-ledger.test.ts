@@ -702,6 +702,32 @@ describe("approval-wait checkpoint", () => {
     expect(ledger.parkable()).toEqual({ ok: false, reason: "tool_executing" });
   });
 
+  test.each(["refusalWaiting", "permissionStarting"] as const)(
+    "a subagent's call that waits (%s) neither parks nor is checkpointed though the engine lists no task, until it is answered",
+    (waits) => {
+      const ledger = new TurnLedger("s1");
+      ledger.queued("a");
+      ledger.toolStarting("toolu_main");
+      ledger[waits]("toolu_main");
+      expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+      ledger.toolStarting("toolu_inner");
+      ledger[waits]("toolu_inner", "agent_1");
+      expect(ledger.parkable()).toEqual({
+        ok: false,
+        reason: "tool_executing",
+        background: true,
+      });
+      expect(ledger.prepareCheckpoint("approval_wait")).toMatchObject({
+        status: "rejected",
+        reason: "background_writer",
+      });
+      ledger.permissionSettled("toolu_inner");
+      ledger.toolSettled("toolu_inner");
+      expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+      expect(ledger.prepareCheckpoint("approval_wait").status).toBe("ready");
+    },
+  );
+
   test("names the settled calls whose results the mirror does not hold, until it does", () => {
     const ledger = new TurnLedger("s1");
     ledger.toolStarting("toolu_1");
