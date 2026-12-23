@@ -54,11 +54,7 @@ import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
-import {
-  PHONE_LINE,
-  PHONE_ROW,
-  PhoneLabel,
-} from "../../components/stacked-cells.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   errorKey,
   type MessageKey,
@@ -856,8 +852,8 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                   keepOnPhone
                   variant="numeric"
                   className={`${PHONE_LINE} max-md:text-left`}
+                  data-label={column.tokens}
                 >
-                  <PhoneLabel>{column.tokens}</PhoneLabel>
                   {run.tokens_used === null
                     ? "—"
                     : run.tokens_used.toLocaleString(locale)}

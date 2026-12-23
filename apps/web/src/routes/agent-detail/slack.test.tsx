@@ -4006,12 +4006,18 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
         within(row)
           .getAllByRole("cell")
           .slice(1, 3)
-          .map((cell) => cell.textContent),
+          .map((cell) => [cell.dataset.label, cell.textContent]),
       );
-    // Each cell carries its column's card label, hidden from screen readers.
+    // Each cell carries its column's name, which a phone draws before it.
     expect(counts).toEqual([
-      ["판단 수8", "미룸3"],
-      ["판단 수2", "미룸0"],
+      [
+        ["판단 수", "8"],
+        ["미룸", "3"],
+      ],
+      [
+        ["판단 수", "2"],
+        ["미룸", "0"],
+      ],
     ]);
   });
 
@@ -4033,10 +4039,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       .getAllByRole("row")
       .slice(1)
       .map((row) => within(row).getAllByRole("cell")[3]?.textContent);
-    expect(dropped).toEqual([
-      "듣기 끔으로 지움(누적)5",
-      "듣기 끔으로 지움(누적)0",
-    ]);
+    expect(dropped).toEqual(["5", "0"]);
   });
 
   test("each channel's posts removed with no judgment are a column of their own; an api that sends none reads as 0", async () => {
@@ -4057,7 +4060,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       .getAllByRole("row")
       .slice(1)
       .map((row) => within(row).getAllByRole("cell")[4]?.textContent);
-    expect(dropped).toEqual(["판단 없이 지움(누적)7", "판단 없이 지움(누적)0"]);
+    expect(dropped).toEqual(["7", "0"]);
   });
 
   test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {

@@ -3,23 +3,26 @@ import { isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import {
   Badge,
-  GridTable,
-  GridTableCell,
-  GridTableColumnHeader,
-  GridTableHeader,
-  GridTableRow,
   Link,
   NativeSelect,
   NativeSelectOption,
   RelativeTime,
   SettingsSection,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
 import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
+import { PHONE_LINE, PHONE_ROW } from "../../../components/stacked-cells.ts";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import {
   proposalResultLabel,
@@ -39,9 +42,8 @@ import {
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
-// Channel, then the counts (numbers end-aligned), then the reasons.
-const CHANNEL_COLUMNS =
-  "minmax(8rem,1fr) max-content max-content max-content max-content max-content minmax(0,2fr)";
+const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
+const NUMBER = `${PHONE_LINE} max-md:text-left`;
 
 /**
  * The channel's judgments put off to a later batch: stopped before the model
@@ -52,9 +54,6 @@ const deferredOf = (channel: {
 }) =>
   channel.reasons.find((reason) => reason.reason === "concurrency_limited")
     ?.count ?? 0;
-// When, channel, decision and reason, then the link.
-const RECENT_COLUMNS =
-  "max-content minmax(6rem,1fr) max-content minmax(0,1fr) minmax(0,1fr) max-content";
 
 /**
  * The instruction file M1 judges with: the active release's snapshot, and
@@ -252,97 +251,111 @@ export function SlackJudgments({
                 ].join(" · ")}
               </Text>
             ) : null}
-            <GridTable
-              aria-label={t("slack.judgments.byChannel")}
-              columns={CHANNEL_COLUMNS}
-              align={["start", "end", "end", "end", "end", "end", "start"]}
-              narrowAt={640}
-              narrowCards={true}
-              framed
-            >
-              <GridTableHeader>
-                <GridTableColumnHeader>
-                  {t("slack.channelColumn")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("slack.judgments.count")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("slack.judgments.deferred")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("slack.judgments.unlistenedDropped")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("slack.judgments.unjudgedDropped")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("slack.judgments.speakRate")}
-                </GridTableColumnHeader>
-                <GridTableColumnHeader>
-                  {t("slack.judgments.reasons")}
-                </GridTableColumnHeader>
-              </GridTableHeader>
-              {data.channels.map((channel) => (
-                <GridTableRow
-                  key={`${channel.slack_team_id}:${channel.channel_id}`}
-                >
-                  <GridTableCell className="py-3">
-                    <Text as="span" weight="medium" className="wrap-anywhere">
-                      {nameOf(channel.channel_id)}
-                    </Text>
-                  </GridTableCell>
-                  <GridTableCell
-                    cardLabel={t("slack.judgments.count")}
-                    className="tabular-nums"
-                  >
-                    {channel.judgments}
-                  </GridTableCell>
-                  <GridTableCell
-                    cardLabel={t("slack.judgments.deferred")}
-                    className="tabular-nums"
-                  >
-                    {deferredOf(channel)}
-                  </GridTableCell>
-                  <GridTableCell
-                    cardLabel={t("slack.judgments.unlistenedDropped")}
-                    className="tabular-nums"
-                  >
-                    {/* An api before the count sends none. */}
-                    {channel.unlistened_dropped ?? 0}
-                  </GridTableCell>
-                  <GridTableCell
-                    cardLabel={t("slack.judgments.unjudgedDropped")}
-                    className="tabular-nums"
-                  >
-                    {channel.unjudged_dropped ?? 0}
-                  </GridTableCell>
-                  <GridTableCell
-                    cardLabel={t("slack.judgments.speakRate")}
-                    className="tabular-nums"
-                  >
-                    {t("slack.judgments.speakOf", {
-                      percent: Math.round(
-                        (channel.speak / Math.max(channel.judgments, 1)) * 100,
-                      ),
-                      speak: channel.speak,
-                    })}
-                  </GridTableCell>
-                  <GridTableCell cardLabel={t("slack.judgments.reasons")}>
-                    <span className="flex flex-wrap gap-1">
-                      {channel.reasons.map((reason) => (
-                        <Badge key={reason.reason} variant="gray">
-                          {t("slack.judgments.reasonCount", {
-                            reason: t(REASON_LABEL[reason.reason]),
-                            count: reason.count,
-                          })}
-                        </Badge>
-                      ))}
-                    </span>
-                  </GridTableCell>
-                </GridTableRow>
-              ))}
-            </GridTable>
+            <TableContainer label={t("slack.judgments.byChannel")} framed>
+              <Table aria-label={t("slack.judgments.byChannel")} stackOnPhone>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col" ratio={1}>
+                      {t("slack.channelColumn")}
+                    </TableHead>
+                    {(
+                      [
+                        "slack.judgments.count",
+                        "slack.judgments.deferred",
+                        "slack.judgments.unlistenedDropped",
+                        "slack.judgments.unjudgedDropped",
+                        "slack.judgments.speakRate",
+                      ] as const
+                    ).map((key) => (
+                      <TableHead
+                        key={key}
+                        scope="col"
+                        ratio={0}
+                        variant="numeric"
+                      >
+                        {t(key)}
+                      </TableHead>
+                    ))}
+                    <TableHead scope="col" ratio={2}>
+                      {t("slack.judgments.reasons")}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.channels.map((channel) => (
+                    <TableRow
+                      key={`${channel.slack_team_id}:${channel.channel_id}`}
+                      className={PHONE_ROW}
+                    >
+                      <TableCell className={WRAPPED}>
+                        <Text as="span" weight="medium">
+                          {nameOf(channel.channel_id)}
+                        </Text>
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="numeric"
+                        className={NUMBER}
+                        data-label={t("slack.judgments.count")}
+                      >
+                        {channel.judgments}
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="numeric"
+                        className={NUMBER}
+                        data-label={t("slack.judgments.deferred")}
+                      >
+                        {deferredOf(channel)}
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="numeric"
+                        className={NUMBER}
+                        data-label={t("slack.judgments.unlistenedDropped")}
+                      >
+                        {/* An api before the count sends none. */}
+                        {channel.unlistened_dropped ?? 0}
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="numeric"
+                        className={NUMBER}
+                        data-label={t("slack.judgments.unjudgedDropped")}
+                      >
+                        {channel.unjudged_dropped ?? 0}
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="numeric"
+                        className={NUMBER}
+                        data-label={t("slack.judgments.speakRate")}
+                      >
+                        {t("slack.judgments.speakOf", {
+                          percent: Math.round(
+                            (channel.speak / Math.max(channel.judgments, 1)) *
+                              100,
+                          ),
+                          speak: channel.speak,
+                        })}
+                      </TableCell>
+                      <TableCell keepOnPhone className={WRAPPED}>
+                        <span className="flex flex-wrap gap-1">
+                          {channel.reasons.map((reason) => (
+                            <Badge key={reason.reason} variant="gray">
+                              {t("slack.judgments.reasonCount", {
+                                reason: t(REASON_LABEL[reason.reason]),
+                                count: reason.count,
+                              })}
+                            </Badge>
+                          ))}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor={reasonId}>
                 <Text as="span" variant="sub">
@@ -408,83 +421,106 @@ export function SlackJudgments({
             ) : (reason || answer) && data.recent.length === 0 ? (
               <Text variant="sub">{t("slack.judgments.recentNone")}</Text>
             ) : (
-              <GridTable
-                aria-label={t("slack.judgments.recent")}
-                columns={RECENT_COLUMNS}
-                align={["start", "start", "start", "start", "start", "end"]}
-                narrowAt={640}
-                narrowCards={true}
-                framed
-              >
-                <GridTableHeader>
-                  <GridTableColumnHeader>
-                    {t("slack.judgments.when")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("slack.channelColumn")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("slack.judgments.decision")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("slack.judgments.reason")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    {t("slack.judgments.answer")}
-                  </GridTableColumnHeader>
-                  <GridTableColumnHeader>
-                    <span className="sr-only">
-                      {t("slack.judgments.message")}
-                    </span>
-                  </GridTableColumnHeader>
-                </GridTableHeader>
-                {data.recent.map((item) => (
-                  <GridTableRow key={item.id}>
-                    <GridTableCell className="py-3">
-                      <RelativeTime value={item.judged_at} locale={locale} />
-                    </GridTableCell>
-                    <GridTableCell cardLabel={t("slack.channelColumn")}>
-                      <span className="wrap-anywhere">
-                        {nameOf(item.channel_id)}
-                      </span>
-                    </GridTableCell>
-                    <GridTableCell cardLabel={t("slack.judgments.decision")}>
-                      <Badge
-                        variant={item.decision === "speak" ? "green" : "gray"}
-                      >
-                        {t(
-                          item.decision === "speak"
-                            ? "slack.judgments.speak"
-                            : "slack.judgments.quiet",
-                        )}
-                      </Badge>
-                    </GridTableCell>
-                    <GridTableCell cardLabel={t("slack.judgments.reason")}>
-                      {t(REASON_LABEL[item.reason])}
-                    </GridTableCell>
-                    <GridTableCell cardLabel={t("slack.judgments.answer")}>
-                      {item.proposal
-                        ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
-                        : item.answer
-                          ? t(ANSWER_LABEL[item.answer])
-                          : t("slack.judgments.answerNone")}
-                    </GridTableCell>
-                    <GridTableCell cardLabel={t("slack.judgments.message")}>
-                      <Link
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        variant="table"
-                        aria-label={t("slack.judgments.openOf", {
-                          channel: nameOf(item.channel_id),
-                        })}
-                      >
-                        {t("slack.judgments.open")}
-                      </Link>
-                    </GridTableCell>
-                  </GridTableRow>
-                ))}
-              </GridTable>
+              <TableContainer label={t("slack.judgments.recent")} framed>
+                <Table aria-label={t("slack.judgments.recent")} stackOnPhone>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col" ratio={0}>
+                        {t("slack.judgments.when")}
+                      </TableHead>
+                      <TableHead scope="col" ratio={1}>
+                        {t("slack.channelColumn")}
+                      </TableHead>
+                      <TableHead scope="col" ratio={0}>
+                        {t("slack.judgments.decision")}
+                      </TableHead>
+                      <TableHead scope="col" ratio={1}>
+                        {t("slack.judgments.reason")}
+                      </TableHead>
+                      <TableHead scope="col" ratio={1}>
+                        {t("slack.judgments.answer")}
+                      </TableHead>
+                      <TableHead scope="col" ratio={0} variant="actions">
+                        <span className="sr-only">
+                          {t("slack.judgments.message")}
+                        </span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.recent.map((item) => (
+                      <TableRow key={item.id} className={PHONE_ROW}>
+                        <TableCell className={PHONE_LINE}>
+                          <RelativeTime
+                            value={item.judged_at}
+                            locale={locale}
+                          />
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={WRAPPED}
+                          data-label={t("slack.channelColumn")}
+                        >
+                          {nameOf(item.channel_id)}
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={PHONE_LINE}
+                          data-label={t("slack.judgments.decision")}
+                        >
+                          <Badge
+                            variant={
+                              item.decision === "speak" ? "green" : "gray"
+                            }
+                          >
+                            {t(
+                              item.decision === "speak"
+                                ? "slack.judgments.speak"
+                                : "slack.judgments.quiet",
+                            )}
+                          </Badge>
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={WRAPPED}
+                          data-label={t("slack.judgments.reason")}
+                        >
+                          {t(REASON_LABEL[item.reason])}
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          className={WRAPPED}
+                          data-label={t("slack.judgments.answer")}
+                        >
+                          {item.proposal
+                            ? `${t("agent.conversations.decision.propose_task")} · ${proposalStatus(t, item.proposal)}`
+                            : item.answer
+                              ? t(ANSWER_LABEL[item.answer])
+                              : t("slack.judgments.answerNone")}
+                        </TableCell>
+                        <TableCell
+                          keepOnPhone
+                          variant="actions"
+                          className={NUMBER}
+                          data-label={t("slack.judgments.message")}
+                        >
+                          <Link
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            variant="table"
+                            aria-label={t("slack.judgments.openOf", {
+                              channel: nameOf(item.channel_id),
+                            })}
+                          >
+                            {t("slack.judgments.open")}
+                          </Link>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
           </>
         )}

@@ -44,11 +44,7 @@ import {
   useCursorPage,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import {
-  PHONE_LINE,
-  PHONE_ROW,
-  PhoneLabel,
-} from "../../components/stacked-cells.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { TurnDetailDialog, toolLabel } from "./conversation-turn-detail.tsx";
 import { DmSetting } from "./dm-setting.tsx";
@@ -363,8 +359,11 @@ function TurnTable({
                     </Text>
                   </RowLines>
                 </TableCell>
-                <TableCell keepOnPhone className={WRAPPED}>
-                  <PhoneLabel>{column.requester}</PhoneLabel>
+                <TableCell
+                  keepOnPhone
+                  className={WRAPPED}
+                  data-label={column.requester}
+                >
                   {requesterLabel(t, row, nameOf)}
                 </TableCell>
                 <TableCell keepOnPhone className={WRAPPED}>
@@ -425,8 +424,11 @@ function TurnTable({
                     ) : null}
                   </RowLines>
                 </TableCell>
-                <TableCell keepOnPhone className={WRAPPED}>
-                  <PhoneLabel>{column.model}</PhoneLabel>
+                <TableCell
+                  keepOnPhone
+                  className={WRAPPED}
+                  data-label={column.model}
+                >
                   <Text
                     as="span"
                     className="wrap-anywhere"
@@ -437,8 +439,12 @@ function TurnTable({
                       : t("agent.conversations.noModel")}
                   </Text>
                 </TableCell>
-                <TableCell keepOnPhone variant="numeric" className={NUMBER}>
-                  <PhoneLabel>{column.tokens}</PhoneLabel>
+                <TableCell
+                  keepOnPhone
+                  variant="numeric"
+                  className={NUMBER}
+                  data-label={column.tokens}
+                >
                   <RowLines>
                     <span>
                       {t("agent.conversations.tokensIn", {
@@ -452,8 +458,12 @@ function TurnTable({
                     </Text>
                   </RowLines>
                 </TableCell>
-                <TableCell keepOnPhone variant="numeric" className={NUMBER}>
-                  <PhoneLabel>{column.cost}</PhoneLabel>
+                <TableCell
+                  keepOnPhone
+                  variant="numeric"
+                  className={NUMBER}
+                  data-label={column.cost}
+                >
                   <RowLines>
                     <span>{format.usd(row.cost_usd)}</span>
                     {/* The sums can still grow while a call has no usage report. */}

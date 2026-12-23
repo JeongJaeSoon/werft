@@ -1,0 +1,7 @@
+// For a stacked Table whose phone row keeps every cell, each on a line of its
+// own: the row takes PHONE_ROW, every cell PHONE_LINE, and every cell but the
+// first `keepOnPhone`.
+export const PHONE_ROW = "max-md:flex-wrap max-md:gap-y-1";
+// A phone has no column heading, so a cell with `data-label` names itself.
+export const PHONE_LINE =
+  "max-md:group-data-[stack]/table:basis-full max-md:whitespace-normal max-md:data-[label]:before:mr-1.5 max-md:data-[label]:before:text-muted-foreground max-md:data-[label]:before:content-[attr(data-label)]";
