@@ -354,10 +354,16 @@ describe("the viewer of a read across conversations", () => {
       answer?: "pending" | "unconfirmed";
       storageUnavailable?: boolean;
       ownerScope?: string;
+      identity?: IdentityReader;
     } = {},
   ) =>
     createAuthorizationPolicy({
-      identity: plain,
+      identity: options.identity ?? plain,
+      logger: {
+        warn: (message) => {
+          throw new Error(message);
+        },
+      },
       agents,
       conversations: access(
         options.storageUnavailable
@@ -414,7 +420,21 @@ describe("the viewer of a read across conversations", () => {
     }
   });
 
-  test("a key, another workspace and a Slack event are given none", async () => {
+  test("a person who is disabled is given none, decided and not failed", async () => {
+    expect(
+      await seenBy(userSubject("member"), {
+        identity: { reread: async () => ({ status: "disabled" }) },
+      }),
+    ).toEqual(NOBODY);
+  });
+
+  test("a key, an agent, another workspace and a Slack event are given none", async () => {
+    expect(
+      await seenBy({
+        ...userSubject("member"),
+        agent: { agent_id: AGENT, release_id: "release-1" },
+      }),
+    ).toEqual(NOBODY);
     const key: Principal = {
       kind: "api_key",
       id: USERS.owner,

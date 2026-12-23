@@ -1,7 +1,7 @@
 import type { ConversationViewer } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
-import { channelKindOf } from "./session-shares.ts";
+import { channelKindOf, uuidOrNull } from "./session-shares.ts";
 
 const uuidIn = (column: SQL, ids: readonly string[]): SQL => {
   const known = ids.filter((id) => UUID.test(id));
@@ -23,8 +23,8 @@ export function conversationSeenBy(
   viewer: ConversationViewer,
   conversation: SQL,
 ): SQL {
-  const { userId } = viewer;
-  if (userId === null || !UUID.test(userId)) return sql`false`;
+  const userId = uuidOrNull(viewer.userId);
+  if (userId === null) return sql`false`;
   return sql`((${conversation}.kind = 'dm'
       AND ${conversation}.person_user_id = ${userId}::uuid)
     OR (${conversation}.kind = 'channel' AND (

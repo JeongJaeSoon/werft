@@ -89,7 +89,7 @@ export const behindPrivateChannel = sql`(coalesce((SELECT ${sessionShares.scope}
 // memberships), the session, the named teams, then the share row; the whole
 // order is in requester-locks.ts.
 
-const uuidOrNull = (value: string | null) =>
+export const uuidOrNull = (value: string | null) =>
   value !== null && UUID.test(value) ? value.toLowerCase() : null;
 
 // The creator branches of sessionVisibleTo: the caller holds the session

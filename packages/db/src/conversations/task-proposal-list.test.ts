@@ -289,6 +289,17 @@ describe("open task proposals across agents", () => {
         userId: await w.person("member"),
       }),
     ).toEqual([]);
+    // An owner from before workspaces has no id of that shape.
+    const userId = await w.person("admin");
+    expect(
+      await store().openAgentIds({ workspaceId: "local", userId }),
+    ).toEqual([]);
+    expect(
+      await store().openAgentIds({
+        workspaceId: w.workspaceId,
+        userId: "local",
+      }),
+    ).toEqual([]);
   });
 
   test("another workspace's proposals are never listed", async () => {
