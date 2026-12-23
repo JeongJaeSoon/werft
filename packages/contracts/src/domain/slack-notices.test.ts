@@ -66,8 +66,8 @@ describe("slackNoticeFor", () => {
       ),
     ).toEqual([
       "이 스레드에는 글을 올리지 않을게요. 일이 실패하거나 취소되거나 답이 필요할 때만 알려요.",
-      "I won't post in this thread. I'll only tell you if the work fails or needs your answer.",
-      "このスレッドには投稿しません。作業が失敗したときと、回答が必要なときだけお知らせします。",
+      "I won't post in this thread. I'll only tell you if the work fails, is cancelled or needs your answer.",
+      "このスレッドには投稿しません。作業が失敗したとき、取り消されたとき、回答が必要なときだけお知らせします。",
     ]);
   });
 

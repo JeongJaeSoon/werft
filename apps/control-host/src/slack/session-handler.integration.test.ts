@@ -15666,19 +15666,35 @@ describe.each(ENGINES)(
         .where(eq(agents.id, fixture.agentId));
       return { fixture, handle, sessionId: session.id };
     }
-    /** Every line said, in order: the thread's, and a person's alone. */
-    const told = async (fixture: Fixture) =>
+    /**
+     * Every line said to its posts, in order: the thread's, and a person's
+     * alone. The lines of the web's own stops (94S-3649) are `saidOfStops`.
+     */
+    const lines = async (fixture: Fixture) =>
       (
         await db
           .select({
             kind: schema.slackOutbox.kind,
             to: schema.slackOutbox.slackUserId,
             body: schema.slackOutbox.body,
+            key: schema.slackOutbox.dedupeKey,
           })
           .from(schema.slackOutbox)
           .where(eq(schema.slackOutbox.agentId, fixture.agentId))
           .orderBy(asc(schema.slackOutbox.seq))
-      ).map((row) => ({ kind: row.kind, to: row.to, text: row.body.text }));
+      ).map(({ key, body, ...row }) => ({
+        ...row,
+        text: body.text,
+        outside: key.startsWith("outside_stop:"),
+      }));
+    const told = async (fixture: Fixture) =>
+      (await lines(fixture))
+        .filter((line) => !line.outside)
+        .map(({ outside: _, ...line }) => line);
+    const saidOfStops = async (fixture: Fixture) =>
+      (await lines(fixture))
+        .filter((line) => line.outside)
+        .map((line) => line.text);
     /** A turn's text with the replies under it, all written by PERSON. */
     const withHeld = (
       message: string,
@@ -15709,6 +15725,7 @@ describe.each(ENGINES)(
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "terminate");
       expect((await rowOf(sessionId)).admission).toBe("stopped");
+      expect(await saidOfStops(fixture)).toEqual(["This task was ended."]);
       await deliver(fixture, reply(1, "and the next step"));
       // No judgment is waited for: the reply ends at once.
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
