@@ -477,7 +477,8 @@ if helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
   fail "the upgrade passed with a class no node has a handler for"
 fi
 cat "$log"
-grep -q "^FAIL     the handler of RuntimeClass werft-no-handler is not on node " "$log" ||
+# helm wraps a hook's line in one of its own.
+grep -q "FAIL     the handler of RuntimeClass werft-no-handler is not on node " "$log" ||
   fail "helm's output does not say the handler is missing"
 took="$(k get job "${fullname}-isolation-vm" -o json |
   jq '(.status.conditions[] | select(.type == "Failed") | .lastTransitionTime | fromdate) - (.status.startTime | fromdate)')"
