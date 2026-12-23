@@ -94,6 +94,7 @@ import {
   pinnedLimitOf,
   recordCallerLimited,
   requesterAuthOf,
+  sessionCostSeenBy,
   sessionReach,
   sessionVisibilityBranches,
   startReach,
@@ -1495,6 +1496,21 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
+    const costSeen =
+      viewer &&
+      new Set(
+        (
+          await executor
+            .select({ id: sessions.id })
+            .from(sessions)
+            .where(
+              and(
+                inArray(sessions.id, ids),
+                sessionCostSeenBy(executor, viewer),
+              ),
+            )
+        ).map((row) => row.id),
+      );
     const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
@@ -1552,7 +1568,9 @@ export function createPostgresSessionReader(
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
-        cost_usd: row.costUsd.toFixed(6),
+        ...(costSeen?.has(row.id) === false
+          ? {}
+          : { cost_usd: row.costUsd.toFixed(6) }),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),

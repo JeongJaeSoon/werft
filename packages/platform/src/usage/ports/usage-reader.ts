@@ -458,6 +458,8 @@ export interface UsageReader extends LimitsReader {
     ownerId: string,
     sessionId: string,
   ): Promise<SessionUsageRecord | null>;
+  /** Whether `viewer`, who may see the session, is told what it cost. */
+  sessionCostSeen(sessionId: string, viewer: SessionViewer): Promise<boolean>;
   usageSummary(
     filter: UsageTotalsFilter,
     period: { since: Date; until?: Date },

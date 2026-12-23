@@ -16,7 +16,10 @@ import {
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  sessionCostSeenBy,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -878,6 +881,14 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             }
           : null,
       };
+    },
+
+    async sessionCostSeen(sessionId, viewer) {
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.id, sessionId), sessionCostSeenBy(db, viewer)));
+      return row !== undefined;
     },
 
     async usageSummary(filter, period) {

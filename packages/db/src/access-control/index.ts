@@ -85,6 +85,7 @@ export {
   ownerPrivateChannels,
   requestPlace,
   sessionAudienceCount,
+  sessionCostSeenBy,
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,

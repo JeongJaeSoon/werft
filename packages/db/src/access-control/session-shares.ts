@@ -58,7 +58,7 @@ import {
   sessionCleanedUpAt,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { administers, insideAgent } from "./administers.ts";
+import { administers, insideAgent, workspaceManager } from "./administers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -163,6 +163,25 @@ function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
           sql`EXISTS (SELECT 1 FROM ${agentReleases} iar WHERE iar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, userId, sql`iar.agent_id`)})`,
         ]),
   ];
+}
+
+/**
+ * Whether `viewer`, who sees the session row the enclosing query reads from
+ * `sessions`, is also told what it cost: the people inside its agent, as they
+ * read the agent's usage, and whoever started it, whose own usage it is.
+ * Everyone else it is open to sees the session without a cost.
+ */
+export function sessionCostSeenBy(db: Database, viewer: SessionViewer): SQL {
+  const userId = uuidOrNull(viewer.userId);
+  return anyOf([
+    sql`${sessions}.workspace_id IS NULL`,
+    // Of a session with no agent to be inside of, too.
+    ...(userId === null
+      ? []
+      : [workspaceManager(db, sql`${sessions}.workspace_id`, userId)]),
+    ...insideSessionAgent(db, viewer),
+    ...startedBy(viewer),
+  ]);
 }
 
 /**

@@ -701,7 +701,7 @@ export const sessionSummarySchema = z.object({
   }),
   cost_usd: costUsdSchema.optional().meta({
     description:
-      "What the session has cost so far. Absent from a server older than the field.",
+      "What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field.",
   }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
@@ -1115,7 +1115,7 @@ export const countSessionsResponseSchema = z.object({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
   }),
   cost_usd: costUsdSchema.optional().meta({
-    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
+    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost, of those whose own \`cost_usd\` the caller is told. Absent when the caller is told none of theirs, and from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
     description:

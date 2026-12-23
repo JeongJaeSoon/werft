@@ -224,7 +224,8 @@ export function ownerlessNow(db: Database) {
 const managerRow = alias(memberships, "manager_membership");
 const publishedAgent = alias(agents, "published_agent");
 
-function workspaceManager(
+/** `userId` is an admin of `workspaceId`. */
+export function workspaceManager(
   db: Database,
   workspaceId: string | SQLWrapper,
   userId: string | SQLWrapper,

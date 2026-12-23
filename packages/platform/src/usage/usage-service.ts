@@ -44,7 +44,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
-import { pendingField, viewerFor } from "../sessions/index.ts";
+import { pendingField, viewerFor, viewerOf } from "../sessions/index.ts";
 import type {
   AdminZeroedUsageRecord,
   SessionByRequesterRecord,
@@ -880,6 +880,14 @@ export function createUsageService(deps: {
       // tell, the same answer every session read gives.
       if (!usage) {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      }
+      if (!(await reader.sessionCostSeen(sessionId, viewerOf(actor)))) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "What a session cost is read by whoever started it and the people of its agent",
+          undefined,
+          { reason_code: "role" },
+        );
       }
       const limits = await limitsNow();
       const unknownPrice = await reader.unknownPriceUsage({ sessionId });
