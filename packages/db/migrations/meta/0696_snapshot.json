@@ -1,5 +1,5 @@
 {
-  "id": "6c1416ae-015e-4a44-bcce-4cb51aaa19be",
+  "id": "48f8626c-6313-42ed-9aa3-f52535067968",
   "prevId": "8e18cc03-feb4-4d1d-ae7a-5c3b46b2cdce",
   "version": "7",
   "dialect": "postgresql",
@@ -10336,7 +10336,7 @@
         },
         "conversation_follow_ups_end_reason_check": {
           "name": "conversation_follow_ups_end_reason_check",
-          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','channel_shared','sharing_unconfirmed','conversation_off','budget_refused','waits_for_person','server_down','thread_quiet')"
+          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','channel_shared','sharing_unconfirmed','conversation_off','budget_refused','provider_refused','waits_for_person','server_down','thread_quiet')"
         },
         "conversation_follow_ups_asked_by_check": {
           "name": "conversation_follow_ups_asked_by_check",
