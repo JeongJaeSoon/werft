@@ -63,14 +63,23 @@ async function woken(how: How, sessionId = world.sessionId, method = "wait") {
       requesterAuth: { method } as never,
     })
     .returning({ id: turns.id });
-  if (typeof how === "string") return;
-  await db.insert(events).values({
-    sessionId,
-    turnId: turn?.id as number,
-    type: "error",
-    payload: { code: "BUDGET_EXCEEDED", ...how },
-  });
+  const turnId = turn?.id as number;
+  if (typeof how !== "string") await refused(turnId, how, sessionId);
+  return turnId;
 }
+
+const refused = (
+  turnId: number,
+  payload: Record<string, string>,
+  sessionId = world.sessionId,
+  type: "error" | "text" = "error",
+) =>
+  db.insert(events).values({
+    sessionId,
+    turnId,
+    type,
+    payload: { code: "BUDGET_EXCEEDED", ...payload },
+  });
 
 const hold = (reason: "same_failure" | "budget" = "same_failure") =>
   moveWait(db, world.workspaceId, id, {
@@ -126,8 +135,8 @@ test.each<[string, How[], string | null]>([
 
 test("only turns a wait woke in its own session, before it was held", async () => {
   const other = await waitSession(db, world);
-  for (const _ of [1, 2, 3]) await woken(LIMIT, other);
   for (const _ of [1, 2, 3]) await woken(BUDGET);
+  for (const _ of [1, 2, 3]) await woken(LIMIT, other);
   await woken("worked", world.sessionId, "push_decision");
   await hold();
   expect(await cause()).toBe("budget" as never);
@@ -135,8 +144,43 @@ test("only turns a wait woke in its own session, before it was held", async () =
   expect(await cause()).toBe("budget" as never);
 });
 
-test("a wait held for the budget, or no longer held, has none", async () => {
+test("only a refusal that says of what, and the first of a turn's", async () => {
+  for (const _ of [1, 2, 3]) {
+    const turnId = await woken("failed");
+    await refused(turnId, BUDGET, world.sessionId, "text");
+    await refused(turnId, { ...BUDGET, code: "PROVIDER_ERROR" });
+    await refused(turnId, {});
+  }
+  await hold();
+  expect(await cause()).toBeNull();
+  for (const _ of [1, 2, 3]) await refused(await woken(BUDGET), LIMIT);
+  await db.execute(`UPDATE agent_waits SET held_at = now()`);
+  expect(await cause()).toBe("budget");
+});
+
+test("a wait held for the budget has none", async () => {
   for (const _ of [1, 2, 3]) await woken(BUDGET);
   await hold("budget");
   expect(await cause()).toBeNull();
+});
+
+test("a wait that went on or ended after the hold has none", async () => {
+  for (const _ of [1, 2, 3]) await woken(BUDGET);
+  await hold();
+  const listed = async () =>
+    (await createPostgresWaitListStore(db).find(world.workspaceId, id))
+      ?.heldCause;
+  expect(await listed()).toBe("budget");
+  const now = new Date();
+  await moveWait(db, world.workspaceId, id, {
+    to: "waiting",
+    nextCheckAt: now,
+  });
+  expect(await listed()).toBeNull();
+  await moveWait(db, world.workspaceId, id, {
+    to: "ended",
+    reason: "expired",
+    now,
+  });
+  expect(await listed()).toBeNull();
 });

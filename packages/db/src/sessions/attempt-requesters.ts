@@ -169,7 +169,7 @@ export async function attemptRequestersOf(
     .orderBy(asc(turns.sequence));
   const own = rows.filter((turn) => turn.attemptId === input.attemptId);
   const running = own.find((turn) => turn.status === "running");
-  const latest = running ?? own.at(-1);
+  const latest = own.at(-1);
   const all = async (): Promise<AttemptRequesters> => {
     if (latest === undefined) return "none";
     if (rows.some((turn) => outside(turnRequesterKindOf(turn)))) {

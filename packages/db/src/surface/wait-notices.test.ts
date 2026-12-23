@@ -307,6 +307,33 @@ describe("a wait that goes no further", () => {
       expect(line?.text).not.toContain("$");
     });
 
+    test("where who reads the channel is not known, it says so all the same: no one is known to be an outsider", async () => {
+      await membersAlone();
+      await db.delete(slackChannelMemberCache);
+      await refusedThrice(
+        await armedWait(db, world),
+        Array(3).fill(BUDGET_REFUSAL),
+      );
+      expect((await lines())[0]?.text).toContain(
+        "The agent's budget for this month ran short",
+      );
+    });
+
+    test("held for the budget itself after that, it says when that opens", async () => {
+      await membersAlone();
+      const id = await armedWait(db, world);
+      await refusedThrice(id, Array(3).fill(BUDGET_REFUSAL));
+      await sendInput(db, world.asker, world.sessionId, "try again");
+      await endLast("completed");
+      await wake();
+      await setWaitBudget(db, world, null);
+      await read(id);
+      expect((await wake()).held).toBe(1);
+      expect((await lines()).slice(1).map(({ text }) => text)).toEqual([
+        `<@${ASKER}> ${HELD_BUDGET}`,
+      ]);
+    });
+
     test("three failures alone are the same failure, as before", async () => {
       await membersAlone();
       await refusedThrice(await armedWait(db, world), [null, null, null]);
@@ -378,6 +405,10 @@ describe("a wait that goes no further", () => {
       expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
       const wait = await getWait(db, world.workspaceId, id);
       expect([wait?.state, wait?.endReason]).toEqual(["ended", "needs_person"]);
+      const events = await db.select().from(schema.inboundEvents);
+      expect(events.map(({ state, reason }) => [state, reason])).toEqual([
+        ["dropped", "needs_person"],
+      ]);
     });
 
     test.each([
@@ -397,6 +428,17 @@ describe("a wait that goes no further", () => {
       await wake();
       expect((await lines()).map((line) => line.text)).toEqual([
         `<@${ASKER}> ${text} Write here and I'll carry on.`,
+      ]);
+    });
+
+    test("a push that did not go through is told as that", async () => {
+      await read(await afterGuest(), {
+        ...checksSeen(),
+        facts: { push_failure: "head_moved" },
+      });
+      await wake();
+      expect((await lines()).map((line) => line.text)).toEqual([
+        `<@${ASKER}> The push for PR #412 did not go through. Write here and I'll carry on.`,
       ]);
     });
 
