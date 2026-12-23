@@ -202,7 +202,7 @@ const RETRY_CASES: ReadonlyArray<{
   },
   {
     name: "초대 링크의 로그인 확인",
-    path: `/invite/${"t".repeat(43)}`,
+    path: `/invite#token=${"t".repeat(43)}`,
     routes: {},
     failingKey: "GET /v1/auth/me",
     answer: () => apiError(401, "UNAUTHORIZED", "Authentication required"),
@@ -421,7 +421,7 @@ describe("화면별 오류 문구", () => {
   });
 
   test("형식이 틀린 초대 token은 비밀번호를 받지 않고 링크가 올바르지 않다고 한다", async () => {
-    renderAt("/invite/bogus", {
+    renderAt("/invite#token=bogus", {
       "GET /v1/auth/me": () =>
         apiError(401, "UNAUTHORIZED", "Authentication required"),
     });
@@ -432,7 +432,7 @@ describe("화면별 오류 문구", () => {
   });
 
   test("형식이 맞는 token의 400은 입력 문제라 폼을 남긴다", async () => {
-    renderAt(`/invite/${"t".repeat(43)}`, {
+    renderAt(`/invite#token=${"t".repeat(43)}`, {
       "GET /v1/auth/me": () =>
         apiError(401, "UNAUTHORIZED", "Authentication required"),
       "POST /v1/invites/accept": () =>

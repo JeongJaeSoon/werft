@@ -324,6 +324,7 @@ describe("the thread's task a By The Way turn reads", () => {
         await taskIn(turnIn(ts), {
           userId,
           apiKeyId: null,
+          agentIds: [],
           privateChannels: [],
         })
       )?.sessionId,
@@ -334,7 +335,12 @@ describe("the thread's task a By The Way turn reads", () => {
     const ts = newThread();
     const id = await session();
     await link(id, ts);
-    const viewer = { userId, apiKeyId: null, privateChannels: [] };
+    const viewer = {
+      userId,
+      apiKeyId: null,
+      agentIds: [],
+      privateChannels: [],
+    };
     expect((await taskIn(turnIn(ts), viewer))?.sessionId).toBe(id);
     for (const state of ["deleted", "purging", "purged"] as const) {
       await seedSessionCleanup(db, { sessionId: id, workspaceId: ws, state });

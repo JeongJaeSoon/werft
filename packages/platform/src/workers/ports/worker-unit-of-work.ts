@@ -240,9 +240,6 @@ export type ClaimInput = {
   // names a remote base is not bound to one that did not: that worker could
   // not open the bundles, which leave out what the remote has.
   remoteBaseRestore?: true;
-  // The worker announced `egress_start_bind`: its `egress_report` token waits
-  // for the worker's own bind, and no `/forward` question binds it.
-  egressStartBind?: true;
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;

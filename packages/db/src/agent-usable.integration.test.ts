@@ -570,6 +570,7 @@ integration("agent_usable on PostgreSQL", () => {
       userId: idOf(caller),
       apiKeyId: null,
       keyAgentId: null,
+      agentIds: [],
     });
 
     const seenBy = async (caller: Caller) => {
@@ -596,9 +597,12 @@ integration("agent_usable on PostgreSQL", () => {
     expect(hidden.agent_hidden).toBe(true);
     expect(open.agent?.id).toBe(w.other.agentId);
     expect(open.agent_hidden).toBe(false);
+    // Inside the open one's agent alone, so told that one's cost alone.
+    const { cost_usd: cost, ...rest } = open;
+    expect(cost).toBe("0.000000");
     // Nothing else tells hidden from open: the same fields, the same types.
-    expect(Object.keys(hidden).sort()).toEqual(Object.keys(open).sort());
-    for (const key of Object.keys(open) as (keyof typeof open)[]) {
+    expect(Object.keys(hidden).sort()).toEqual(Object.keys(rest).sort());
+    for (const key of Object.keys(rest) as (keyof typeof rest)[]) {
       if (key === "agent" || key === "agent_hidden") continue;
       expect(typeof hidden[key]).toBe(typeof open[key]);
     }

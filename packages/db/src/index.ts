@@ -96,6 +96,7 @@ export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
 export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
+export { createPostgresLinkedSlackAccountStore } from "./access-control/linked-slack-accounts.ts";
 export * from "./access-control/login-methods.ts";
 export * from "./access-control/login-providers.ts";
 export * from "./access-control/login-sessions.ts";
@@ -271,11 +272,8 @@ export {
   createPostgresEgressDestinationStore,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
-export {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-  SOURCE_ADDRESS_CHANGED,
-} from "./sessions/egress-forward.ts";
+export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
+export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
@@ -589,10 +587,7 @@ export const createPostgresSessionCleanup = (db: Database) =>
 
 /** The admin's list and restore of the sessions the cleanup told or hid. */
 export const createPostgresSessionCleanupAdmin = (db: Database) =>
-  createSessionCleanupAdminWith(db, {
-    servedTitle: sessionSources.servedTitle,
-    conversationIsDm,
-  });
+  createSessionCleanupAdminWith(db, sessionSources);
 
 /** The purge of deleted sessions, with what Slack holds of them. */
 export const createPostgresSessionPurge = (

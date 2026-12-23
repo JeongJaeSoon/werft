@@ -321,7 +321,7 @@ test("a session of a deleted agent is read as before", async () => {
   const detail = await createPostgresSessionReader(db).getSession(
     workspaceId,
     sessionId,
-    { userId: idOf(member), apiKeyId: null },
+    { userId: idOf(member), apiKeyId: null, agentIds: [] },
   );
   expect(detail).toMatchObject({
     id: sessionId,

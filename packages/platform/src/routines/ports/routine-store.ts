@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
@@ -342,10 +343,13 @@ export interface RoutineStore {
   runs(routineId: string): Promise<RoutineRunRecord[]>;
   /** The agent's routines not deleted, newest first. */
   list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
-  /** A page of the routine's runs, `size` at most. */
+  /**
+   * A page of the routine's runs, `size` at most. A run whose session `viewer`
+   * may not see is there, its `sessionId` null.
+   */
   runPage(
     routineId: string,
-    page: { cursor?: string; size: number },
+    page: { viewer: SessionViewer; cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
   /** The routine's runs scheduled at `since` or after, summed. */
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;

@@ -43,6 +43,7 @@ describe("the fleet reads a session the cleanup hid", () => {
   const viewer: SessionViewer = {
     userId: requester,
     apiKeyId: null,
+    agentIds: [],
     privateChannels: [],
   };
 

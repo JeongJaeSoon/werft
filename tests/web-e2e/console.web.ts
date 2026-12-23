@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { Page, Request, Route } from "playwright-core";
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
+import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
@@ -20,8 +22,9 @@ import {
  * What the console does when the API answers other than the fixtures do, in
  * a real browser: the later of two tabs is told someone changed it first, a
  * 401 sends the reader to sign in, a 500 and a dropped connection say so and
- * a retry recovers, and a confirm pressed twice sends one request. Messages
- * are the i18n tables' own entries, in English.
+ * a retry recovers, a confirm pressed twice sends one request, and an invite's
+ * token stays out of every request address. Messages are the i18n tables' own
+ * entries, in English.
  */
 
 const GUIDANCE = ERROR_GUIDANCE_BY_LOCALE.en;
@@ -181,6 +184,121 @@ scene("a confirm pressed twice sends one request", async (open) => {
   await confirm.dblclick();
   await page.getByText(madeAdmin).waitFor();
   expect(sent).toHaveLength(1);
+});
+
+const PROVIDER = {
+  id: "0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d",
+  display_name: "Keycloak",
+};
+const viewer = (
+  fixtures.responses["/v1/auth/me"] as {
+    json: { user: { id: string }; workspace: unknown };
+  }
+).json;
+
+/**
+ * A signed-out page on an invite link. `asked` holds the address and the
+ * Referer of each request it makes, `sent` the body of each POST; accepting,
+ * by either way in, signs it in.
+ */
+async function invitePage(page: Page) {
+  const asked: string[] = [];
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    asked.push(`${request.url()} ${request.headers().referer ?? ""}`);
+    if (request.method() === "POST") sent.push(request.postData() ?? "");
+  });
+  let joined = false;
+  const answer = (route: Route, body: unknown) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  await page.route("**/v1/auth/me", (route) =>
+    joined ? route.fallback() : apiError(route, 401, "UNAUTHORIZED"),
+  );
+  await page.route("**/v1/auth/login-methods", (route) =>
+    answer(route, { password: "on", providers: [PROVIDER] }),
+  );
+  await page.route(
+    `**/v1/auth/providers/${PROVIDER.id}/invite/start`,
+    (route) =>
+      answer(route, {
+        // The provider's own page is left out: it sends the browser back here.
+        authorization_url: `${site.url}/auth/callback/${PROVIDER.id}?code=c1&state=s1`,
+      }),
+  );
+  const accepted = { user_id: viewer.user.id, workspace: viewer.workspace };
+  await page.route("**/v1/invites/accept", (route) => {
+    joined = true;
+    return answer(route, { ...accepted, role: "member" });
+  });
+  await page.route("**/v1/auth/oidc/callback", (route) => {
+    joined = true;
+    return answer(route, { outcome: "signed_in", ...accepted, role: "member" });
+  });
+  return { asked, sent };
+}
+
+scene(
+  "an invite link opens and is accepted by password and by provider",
+  async (open) => {
+    const token = `apv_${randomBytes(32).toString("base64url")}`;
+    const holding = (texts: string[]) =>
+      texts.filter((text) => text.includes(token)).length;
+
+    const byPassword = await open();
+    const first = await invitePage(byPassword);
+    await byPassword.goto(`${site.url}/invite#token=${token}`);
+    await byPassword
+      .getByRole("button", { name: authEn["invite.account.new"] })
+      .click();
+    await byPassword.locator("input[type=password]").waitFor();
+    // The step is in the address by now; a reload has to find the token again.
+    await byPassword.reload();
+    const field = byPassword.locator("input[type=password]");
+    await field.fill(randomBytes(16).toString("hex"));
+    await byPassword
+      .getByRole("button", { name: authEn["invite.submit"] })
+      .click();
+    await byPassword.waitForURL((url) => url.pathname === "/");
+    expect({
+      posted: holding(first.sent),
+      addresses: holding(first.asked),
+    }).toEqual({ posted: 1, addresses: 0 });
+
+    const byProvider = await open();
+    const second = await invitePage(byProvider);
+    await byProvider.goto(`${site.url}/invite#token=${token}`);
+    await byProvider
+      .getByRole("button", {
+        name: authEn["invite.provider.submit"].replace(
+          "{name}",
+          PROVIDER.display_name,
+        ),
+      })
+      .click();
+    await byProvider.waitForURL((url) => url.pathname === "/");
+    expect({
+      posted: holding(second.sent),
+      addresses: holding(second.asked),
+    }).toEqual({ posted: 1, addresses: 0 });
+  },
+);
+
+scene("an invite link sent before v0.6.17 opens", async (open) => {
+  const token = `apv_${randomBytes(32).toString("base64url")}`;
+  const page = await open();
+  const { asked } = await invitePage(page);
+  await page.goto(`${site.url}/invite/${token}`);
+  await page
+    .getByRole("button", { name: authEn["invite.account.new"] })
+    .waitFor();
+  expect(new URL(page.url()).pathname).toBe("/invite");
+  const urls = asked.map((line) => line.split(" ")[0] ?? "");
+  expect(urls.length).toBeGreaterThan(1);
+  expect(urls.slice(1).filter((url) => url.includes(token)).length).toBe(0);
 });
 
 const AXE_SCRIPT = Bun.resolveSync("axe-core/axe.min.js", import.meta.dir);

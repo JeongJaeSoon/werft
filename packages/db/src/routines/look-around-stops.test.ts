@@ -14,6 +14,7 @@ import {
 } from "../surface/look-around-posts.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
@@ -162,6 +163,7 @@ describe("look-around runs as the console reads them", () => {
        WHERE id = (SELECT id FROM task_proposals WHERE state = 'open' LIMIT 1)`,
     );
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
       size: 10,
     });
     expect(page.runs.map((r) => [r.id, r.proposals])).toMatchObject([
@@ -185,6 +187,7 @@ describe("look-around runs as the console reads them", () => {
       }
       for (const [state, card] of proposals) await propose(runId, state, card);
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
         size: 1,
       });
       // None was held back for who shares the channel.
@@ -251,7 +254,10 @@ describe("look-around runs as the console reads them", () => {
          expires_at = now() - interval '1 minute'`,
     );
     const [last] = (
-      await createPostgresRoutineStore(db).runPage(routine.id, { size: 1 })
+      await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
+        size: 1,
+      })
     ).runs;
     expect(last?.proposals.unposted).toBe(2);
   });
@@ -266,6 +272,7 @@ describe("look-around runs as the console reads them", () => {
       [refused],
     );
     const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+      viewer: RUN_READER,
       size: 1,
     });
     expect(page.runs[0]?.proposals).toMatchObject({
@@ -291,6 +298,7 @@ describe("look-around runs as the console reads them", () => {
       );
       await client.query("UPDATE slack_outbox SET error_code = $1", [code]);
       const page = await createPostgresRoutineStore(db).runPage(routine.id, {
+        viewer: RUN_READER,
         size: 1,
       });
       expect(page.runs[0]?.proposals).toMatchObject({
