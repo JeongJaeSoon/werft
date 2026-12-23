@@ -60,6 +60,7 @@ import {
 import {
   admissionState,
   bytea,
+  type PersonKind,
   receiptStatus,
   sessionStatus,
   sqlList,
@@ -1287,6 +1288,9 @@ export const pendingRequests = pgTable(
     // named. No FK on the decision: audit retention prunes authz_decisions
     // and the approval row outlives it. Null on rows answered before 0137.
     answeredBy: jsonb("answered_by"),
+    // Who that person was to the workspace then. Null on an answer from
+    // before it was kept.
+    answeredByKind: text("answered_by_kind").$type<PersonKind>(),
     answerSurface: text("answer_surface"),
     answerDecisionId: uuid("answer_decision_id"),
     // The authorization subject of whoever allowed this request for the

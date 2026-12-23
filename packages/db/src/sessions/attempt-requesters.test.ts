@@ -2,12 +2,21 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { surfaceBindings, turns } from "../schema.ts";
+import {
+  linkedAccounts,
+  memberships,
+  pendingRequests,
+  sessions,
+  slackInstallations,
+  surfaceBindings,
+  turns,
+  users,
+} from "../schema.ts";
 import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
@@ -620,6 +629,152 @@ describe("turns of another session at the same places", () => {
   test("do not count beside a turn here", async () => {
     await turn(1, { status: "running", ...person("member") });
     await turn(1, { ...other, ...person("guest") });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+});
+
+describe("whoever answers what a turn asked", () => {
+  const earlier = randomUUID();
+  const answered = async (
+    sequence: number,
+    answeredByKind: typeof pendingRequests.$inferInsert.answeredByKind,
+    set: Partial<typeof pendingRequests.$inferInsert> = {},
+  ) => {
+    const [asker] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, sequence)),
+      );
+    if (!asker) throw new Error("no turn asked");
+    await db.insert(pendingRequests).values({
+      requestId: randomUUID(),
+      sessionId: world.sessionId,
+      turnId: asker.id,
+      attemptId: attempt,
+      kind: "question",
+      payload: { kind: "question", questions: [] },
+      inputHash: "hash",
+      expiresAt: new Date(),
+      answeredAt: new Date(),
+      answeredByKind,
+      ...set,
+    });
+  };
+  /** The turn that goes on from `sequence`, asked for by the same person. */
+  const goesOn = (
+    sequence: number,
+    reason: string,
+    from = person("member"),
+  ) => ({
+    ...from,
+    requesterAuth: {
+      ...from.requesterAuth,
+      carried_from: { turn: String(sequence), reason },
+    },
+  });
+
+  test("counts beside the turn's requester, with the others who answered", async () => {
+    for (const [kind, expected] of [
+      ["member", "inside"],
+      ["guest", "outside"],
+      ["external", "outside"],
+      ["unknown", "outside"],
+      // Neither the kind nor the person was kept.
+      [null, "outside"],
+    ] as const) {
+      await db.delete(pendingRequests);
+      await turn(1, { status: "running", ...person("member") });
+      await answered(1, "member");
+      await answered(1, kind);
+      expect(await read()).toEqual({
+        turnId: "1",
+        requesterSlackKind: "member",
+        attemptRequesters: expected,
+      });
+    }
+  });
+
+  test("an answer that kept no kind counts its answerer by what they are now", async () => {
+    const id = randomUUID();
+    await db
+      .insert(users)
+      .values({ id, email: `${id}@example.invalid`, displayName: "p" });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: world.workspaceId, userId: id, role: "member" });
+    await db
+      .update(sessions)
+      .set({ workspaceId: world.workspaceId })
+      .where(eq(sessions.id, world.sessionId));
+    await turn(1, { status: "running", ...person("member") });
+    await answered(1, null, {
+      answeredBy: { actor_user_id: id },
+      answerSurface: "web",
+      answerDecisionId: randomUUID(),
+    });
+    expect((await read()).attemptRequesters).toBe("inside");
+    const here = eq(memberships.userId, id);
+    await db.update(memberships).set({ disabledAt: new Date() }).where(here);
+    expect((await read()).attemptRequesters).toBe("outside");
+    await db.update(memberships).set({ disabledAt: null }).where(here);
+    const [install] = await db
+      .select({ teamId: slackInstallations.teamId })
+      .from(slackInstallations)
+      .where(eq(slackInstallations.id, world.installationId));
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      userId: id,
+      provider: "slack",
+      externalTenant: install?.teamId ?? "",
+      externalUserId: "U0ANSWERER",
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    await db.insert(slackPeopleKinds).values({
+      installationId: world.installationId,
+      slackUserId: "U0ANSWERER",
+      kind: "guest",
+      seenAt: new Date(),
+    });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("a question nobody answered counts nobody", async () => {
+    await turn(1, { status: "running", ...person("member") });
+    await answered(1, null, { answeredAt: null });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  for (const reason of ["continuation", "boundary_stop"]) {
+    test(`counts for the turns that go on from it (${reason}), however many`, async () => {
+      await turn(1, { attemptId: earlier, ...person("member") });
+      await turn(2, { attemptId: earlier, ...goesOn(1, reason) });
+      await turn(3, { status: "running", ...goesOn(2, reason) });
+      await answered(1, "member");
+      expect((await read()).attemptRequesters).toBe("inside");
+      await answered(1, "guest");
+      expect((await read()).attemptRequesters).toBe("outside");
+    });
+  }
+
+  test("a turn that goes on from another counts what that one was delivered with", async () => {
+    await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
+    await turn(2, {
+      attemptId: earlier,
+      ...person("member"),
+      prependedTurn: 1,
+      prependSkipReason: null,
+    });
+    await turn(3, { status: "running", ...goesOn(2, "continuation") });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("an answer to an earlier turn nothing here goes on from does not count", async () => {
+    await turn(1, { attemptId: earlier, ...person("member") });
+    await answered(1, "guest");
+    await turn(2, { status: "running", ...person("member") });
     expect((await read()).attemptRequesters).toBe("inside");
   });
 });

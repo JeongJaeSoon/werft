@@ -44,6 +44,7 @@ import {
 } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import {
+  callerKindOf,
   lockApprover,
   lockPreviewFeed,
   lockRequester,
@@ -1182,6 +1183,7 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
+        const answererKind = await callerKindOf(tx, input.principal);
         if (isRequestStopReason(pending.settledReason)) {
           return {
             outcome: "emergency_stopped",
@@ -1362,6 +1364,7 @@ export function createPostgresPendingRequests(
             // turn carrying it on reports.
             ...(held ? { settledAt: null, settledOutcome: null } : {}),
             answeredBy: scope.actor,
+            answeredByKind: answererKind,
             answerSurface: input.approval.surface,
             answerDecisionId: input.approval.decisionId,
             sessionAllowSubject:

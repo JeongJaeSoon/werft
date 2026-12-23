@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { heldRequesterKind } from "../access-control/index.ts";
+import { heldRequesterKind, userKindNow } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 
@@ -83,15 +83,16 @@ const ROOTED = sql.join(
 );
 
 /**
- * Who asked for the turns an attempt has run: the running one's requester,
- * and all of them together. The turns are read in one statement. What a turn started may
- * outlive it, so a call is judged on every turn of its attempt. Three of them
- * count a turn that may be of an earlier attempt too: the agent's own counts
- * the last input before it that was not the agent's (`causeOfTurn`), one
+ * Who asked for the turns an attempt has run, the turns read in one statement:
+ * the running one's requester, and all of them together. What a turn started
+ * may outlive it, so a call is judged on every turn of its attempt. Three of
+ * them count a turn that may be of an earlier attempt too: the agent's own
+ * counts the last input before it that was not the agent's (`causeOfTurn`), one
  * that goes on from another (`carried_from`) counts that turn with all it was
  * delivered with, and one delivered with a cut-off turn's input first
  * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it.
+ * was put before it. Whoever answered a counted turn's question is counted with
+ * its requester: the answer is input to it, or to the turn that goes on from it.
  */
 export async function attemptRequestersOf(
   db: Database,
@@ -149,6 +150,22 @@ export async function attemptRequestersOf(
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
+      answeredOutside: sql<boolean>`EXISTS (
+        SELECT 1 FROM pending_requests answered
+        WHERE answered.session_id = ${turns.sessionId}
+          AND answered.turn_id = ${turns.id}
+          AND answered.kind = 'question'
+          AND answered.answered_at IS NOT NULL
+          AND answered.answered_by_kind <> 'member')`,
+      // Answered on an image that kept no kind: the answerers' user ids.
+      answeredUnkept: sql<(string | null)[]>`COALESCE((
+        SELECT json_agg(DISTINCT answered.answered_by->>'actor_user_id')
+        FROM pending_requests answered
+        WHERE answered.session_id = ${turns.sessionId}
+          AND answered.turn_id = ${turns.id}
+          AND answered.kind = 'question'
+          AND answered.answered_at IS NOT NULL
+          AND answered.answered_by_kind IS NULL), '[]')`,
       // An old session names no workspace: its agent's is where its tools are.
       workspaceId: sql<
         string | null
@@ -176,10 +193,29 @@ export async function attemptRequestersOf(
     return kind;
   };
   const all = await Promise.all(rows.map(kindOf));
+  const anyOutside =
+    all.some(outside) ||
+    rows.some((turn) => turn.answeredOutside) ||
+    (await anyOutsideNow(db, rows));
   return {
     turnId: running === undefined ? null : String(running.sequence),
     requesterSlackKind: running === undefined ? null : await kindOf(running),
     attemptRequesters:
-      own.length === 0 ? "none" : all.some(outside) ? "outside" : "inside",
+      own.length === 0 ? "none" : anyOutside ? "outside" : "inside",
   };
+}
+
+/** Whether one whose answer kept no kind is, by what is stored now, no member. */
+async function anyOutsideNow(
+  db: Database,
+  rows: readonly {
+    workspaceId: string | null;
+    answeredUnkept: (string | null)[];
+  }[],
+): Promise<boolean> {
+  const workspaceId = rows[0]?.workspaceId ?? null;
+  for (const id of new Set(rows.flatMap((turn) => turn.answeredUnkept))) {
+    if ((await userKindNow(db, workspaceId, id)) !== "member") return true;
+  }
+  return false;
 }

@@ -1,6 +1,6 @@
 {
-  "id": "2d81d5c0-c277-4329-93b1-0b4a07fecc55",
-  "prevId": "c6be8981-71ed-47de-b5e0-3426a83fee48",
+  "id": "94bea5e7-a012-420b-b1b7-49a0da76f49b",
+  "prevId": "2d81d5c0-c277-4329-93b1-0b4a07fecc55",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20041,6 +20041,12 @@
         "answered_by": {
           "name": "answered_by",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_by_kind": {
+          "name": "answered_by_kind",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
