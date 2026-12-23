@@ -1,5 +1,6 @@
 import { routineScheduleText } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
@@ -25,7 +26,11 @@ export async function readStartingRoutines(
     })
     .from(routines)
     .where(
-      and(eq(routines.workspaceId, workspaceId), inArray(routines.id, ids)),
+      // A stored requester id is not always a routine's: only a uuid is.
+      and(
+        eq(routines.workspaceId, workspaceId),
+        inArray(routines.id, ids.filter(isUuid)),
+      ),
     );
   return rows.map(({ schedule, timeZone, state, ...routine }) => ({
     ...routine,
