@@ -537,7 +537,7 @@ if [ -n "$FROM_RELEASE" ]; then
   if ! jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0
     and (.ends.lease_expired // 0) == 0' <<<"$tally" >/dev/null; then
     grep -v '"decision":"reply"' "$work/dm-turns.jsonl" | head -5 || true
-    grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report\|serve_failed\|runner_failed' "$work"/runtime-*.log | head -10 || true
+    grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed' "$work"/runtime-*.log | head -10 || true
     fail "a DM sent during the upgrade was not answered exactly once: ${tally}"
   fi
   pass
