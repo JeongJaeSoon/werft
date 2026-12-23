@@ -250,6 +250,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   finishTurnRepositoryCommands,
+  sessionStartCommands,
   withRepositoryInstructions,
   withSessionEnvironment,
 } from "./repository-commands.ts";
@@ -2171,6 +2172,8 @@ export function createPostgresWorkerUnitOfWork(
     ): Promise<ProviderUsageResult> {
       return db.transaction((tx) => recordProviderUsageIn(tx, input));
     },
+
+    startCommands: (sessionId) => sessionStartCommands(db, sessionId),
 
     nextInputAtomic(input: NextInputInput): Promise<NextInputResult> {
       const { fence, now } = input;

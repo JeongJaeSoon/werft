@@ -7,6 +7,7 @@ import type {
   CheckpointPreparation,
   ParkReadiness,
 } from "@werft-ai/runtime-core";
+import { BackgroundCommands } from "./background-commands.ts";
 import type { NativeSdkMessage } from "./driver.ts";
 
 /**
@@ -45,6 +46,7 @@ import type { NativeSdkMessage } from "./driver.ts";
  */
 export class TurnLedger {
   private backgroundTasks: LiveTask[] = [];
+  private readonly commands = new BackgroundCommands();
   private consumed = false;
   private lease: object | undefined;
   private mirrorError: string | undefined;
@@ -136,6 +138,7 @@ export class TurnLedger {
     if (typeof message.session_id === "string") {
       this.sessionId = message.session_id;
     }
+    this.commands.observe(message);
     if (message.type === "system" && message.subtype === "mirror_error") {
       this.mirrorError ??= mirrorErrorDetail(message);
     }
@@ -291,11 +294,21 @@ export class TurnLedger {
     return this.backgroundTasks.map((task) => task.description);
   }
 
-  /** The live background tasks that are shell commands, not subagents. */
-  backgroundShellTaskIds(): string[] {
-    return this.backgroundTasks.flatMap((task) =>
-      task.shell ? [task.id] : [],
+  /** For each live background task the command of its shell; null for none. */
+  backgroundTaskCommands(): (string | null)[] {
+    return this.backgroundTasks.map((task) =>
+      task.shell ? this.commands.of(task.id) : null,
     );
+  }
+
+  /** The live background tasks that are shell commands, not subagents. */
+  backgroundShellTaskIds(only?: (command: string) => boolean): string[] {
+    return this.backgroundTasks.flatMap((task) => {
+      if (!task.shell) return [];
+      if (only === undefined) return [task.id];
+      const command = this.commands.of(task.id);
+      return command !== null && only(command) ? [task.id] : [];
+    });
   }
 
   /** What PreToolUse awaits before it admits a call, while a host holds one. */

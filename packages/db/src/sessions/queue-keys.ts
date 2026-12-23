@@ -6,6 +6,7 @@ import {
 import { and, desc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
+import { routines } from "../routines/schema.ts";
 import { sessions, turns } from "../schema.ts";
 
 type Requester = {
@@ -102,6 +103,17 @@ export const personWaitsOnTurn = or(
   eq(turns.sentByPerson, true),
   eq(turns.fromPersonMessage, true),
 ) as SQL<boolean>;
+
+/**
+ * A routine's turn, of `turns` as the query names it: it too asks an idle
+ * worker for its seat, or it would wait out that worker's background work. A
+ * look-around run can wait.
+ */
+export const routineAsksForSeat = sql<boolean>`(
+  ${turns.requesterKind} = 'routine' AND NOT EXISTS (
+    SELECT 1 FROM ${routines}
+    WHERE ${routines.id}::text = ${turns.requesterId}
+      AND ${routines.kind} = 'look_around'))`;
 
 /**
  * turnPersonFlags of the turn the attempt runs now, and whose share of the

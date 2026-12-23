@@ -31,6 +31,7 @@ import {
   finishRepositoryCommands,
   finishTurnRepositoryCommands,
   repositoryTurnInstructions,
+  sessionStartCommands,
 } from "./repository-commands.ts";
 
 let client: PGlite;
@@ -147,6 +148,11 @@ async function seed(db: Database) {
 
 afterEach(async () => {
   await client.close();
+});
+
+test("the worker is told every start line, whatever its moment, and nothing of setup", async () => {
+  expect(await sessionStartCommands(db, id)).toEqual(["restart"]);
+  expect(await sessionStartCommands(db, crypto.randomUUID())).toEqual([]);
 });
 
 test("only names cross the API connection boundary and history holds no commands or variable values", async () => {

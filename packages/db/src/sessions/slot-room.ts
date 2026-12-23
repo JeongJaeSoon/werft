@@ -48,7 +48,11 @@ import {
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import type { AttemptRow } from "./fence.ts";
-import { personWaitsOnTurn, turnQueueRead } from "./queue-keys.ts";
+import {
+  personWaitsOnTurn,
+  routineAsksForSeat,
+  turnQueueRead,
+} from "./queue-keys.ts";
 import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
 import {
   seatHandoverComing,
@@ -180,7 +184,7 @@ export function seatHandoverStore(
 ): Pick<
   SchedulerStore,
   | "backgroundWaits"
-  | "personInLine"
+  | "seatAskerInLine"
   | "requestSeatHandover"
   | "withdrawSeatHandover"
 > {
@@ -256,7 +260,7 @@ export function seatHandoverStore(
       };
     },
 
-    async personInLine(): Promise<boolean> {
+    async seatAskerInLine(): Promise<boolean> {
       const [row] = await db
         .select({ found: sql<number>`1` })
         .from(turns)
@@ -267,7 +271,7 @@ export function seatHandoverStore(
         .where(
           and(
             eq(turns.status, "queued"),
-            personWaitsOnTurn,
+            or(personWaitsOnTurn, routineAsksForSeat),
             // Reserved a slot and not claimed yet: no longer in line.
             sql`NOT EXISTS (
               SELECT 1 FROM ${workerLaunches}

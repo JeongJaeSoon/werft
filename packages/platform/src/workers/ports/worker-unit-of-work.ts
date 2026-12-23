@@ -914,6 +914,8 @@ export interface WorkerUnitOfWork {
     input: ProviderUsageInput,
   ): Promise<ProviderUsageResult>;
   nextInputAtomic(input: NextInputInput): Promise<NextInputResult>;
+  // Every `start` line of the session's repositories.
+  startCommands?(sessionId: string): Promise<readonly string[]>;
   // Whether nextInputAtomic would now answer anything but "nothing yet",
   // read without a lock for a poll that is waiting. Nothing is handed out on
   // it: true only sends the poll back to the fenced read. So it errs towards

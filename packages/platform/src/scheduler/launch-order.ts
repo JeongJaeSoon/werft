@@ -155,6 +155,11 @@ export type WaitingSession = {
    * bot, routine or the agent's own work, and no turn carried on.
    */
   awaitedByPerson?: boolean;
+  /**
+   * A queued turn of it is a routine's, look-around runs aside: it asks an
+   * idle worker for its seat as a person's does, and changes no order.
+   */
+  awaitedByRoutine?: boolean;
 };
 
 /**

@@ -13,9 +13,11 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { turns, workerLaunches } from "../schema.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { routineInput, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
@@ -654,10 +656,32 @@ describe("whether a person waits on a session in line", () => {
     expect(await entryOf(held)).toBeUndefined();
   });
 
-  test("a person is in line only while a session in line has a queued turn they wait on", async () => {
-    const inLine = () => seatHandoverStore(db).personInLine();
+  test("a routine's turn asks for a seat, but no person waits on it", async () => {
+    const session = await queuedFrom({ kind: "routine" }, "agent:a");
+
+    expect(await seatHandoverStore(db).seatAskerInLine()).toBe(true);
+    expect(await awaitedByPerson(session)).toBe(false);
+    const line = await lineRead(3, 1);
+    expect(line.waiting.map((w) => w.awaitedByRoutine)).toEqual([true]);
+
+    // A look-around run can wait.
+    const world = await routineWorld(db);
+    const look = await createPostgresRoutineStore(db).create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      }),
+    );
+    await db
+      .update(turns)
+      .set({ requesterId: look.id })
+      .where(eq(turns.sessionId, session.sessionId));
+    expect(await seatHandoverStore(db).seatAskerInLine()).toBe(false);
+  });
+
+  test("a seat is asked for only while a session in line has a queued turn that asks", async () => {
+    const inLine = () => seatHandoverStore(db).seatAskerInLine();
     expect(await inLine()).toBe(false);
-    await queuedFrom({ kind: "routine" }, "agent:a");
     await queuedFrom({ kind: "api_key", method: "api_key" }, "key:k1");
     expect(await inLine()).toBe(false);
 

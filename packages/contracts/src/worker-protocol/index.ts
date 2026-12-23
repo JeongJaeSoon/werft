@@ -783,6 +783,9 @@ export const nextInputResponseSchema = z.object({
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
   stop_background: z.literal(true).optional(), // a person waits for the slot
+  // The `start` lines of the session's repositories: a background shell that
+  // runs one is a server to stop, not work to wait for.
+  start_commands: z.array(z.string()).optional(),
 });
 
 // The worker's view of its transcript mirror, reported with each heartbeat.

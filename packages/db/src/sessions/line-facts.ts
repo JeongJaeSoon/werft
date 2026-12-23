@@ -44,7 +44,11 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { launchable } from "./launch-gate.ts";
-import { personWaitsOnTurn, turnQueueRead } from "./queue-keys.ts";
+import {
+  personWaitsOnTurn,
+  routineAsksForSeat,
+  turnQueueRead,
+} from "./queue-keys.ts";
 import { gaveSlotBackForRoom } from "./room-wait.ts";
 
 const date = (value: Date | string | null) =>
@@ -224,7 +228,16 @@ export function lineEntries(
           AND ${turns.status} = 'queued'
           AND ${personWaitsOnTurn})`
           : sql`false`
-      } AS person_waits`
+      } AS person_waits,
+      ${
+        awaited
+          ? sql`EXISTS (
+        SELECT 1 FROM ${turns}
+        WHERE ${turns.sessionId} = ${sessions.id}
+          AND ${turns.status} = 'queued'
+          AND ${routineAsksForSeat})`
+          : sql`false`
+      } AS routine_waits`
       }
     FROM ${unassignedSessions}
     JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
@@ -345,6 +358,7 @@ export async function readLineFacts(
     carries_yield: boolean;
     gave_slot_by_yield: boolean;
     person_waits: boolean;
+    routine_waits: boolean;
     line_rank: number | string;
     person_seat: boolean;
     person_rank: number | string;
@@ -353,8 +367,8 @@ export async function readLineFacts(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
         waited_ms, returned_for_room, long_work, carries_yield,
-        gave_slot_by_yield, person_waits, line_rank, person_seat, person_rank,
-        entrusted
+        gave_slot_by_yield, person_waits, routine_waits, line_rank, person_seat,
+        person_rank, entrusted
       FROM (
         SELECT w_line.*,
           count(*) FILTER (WHERE ${YIELDED_JUST_NOW}) OVER () AS entrusted,
@@ -412,6 +426,7 @@ export async function readLineFacts(
       ...(row.carries_yield === true ? { carriesYield: true } : {}),
       ...(row.gave_slot_by_yield === true ? { gaveSlotByYield: true } : {}),
       ...(row.person_waits === true ? { awaitedByPerson: true } : {}),
+      ...(row.routine_waits === true ? { awaitedByRoutine: true } : {}),
     }));
   // Who runs what: a held slot is the owner's whose turn comes first on its
   // session. A worker with no turn left counts for no one.

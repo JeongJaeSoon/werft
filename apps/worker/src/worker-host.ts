@@ -1075,6 +1075,7 @@ export class WorkerHost {
       // gateway answer the poll empty, so waiting costs one poll interval.
       const next = await this.untilAbandoned(this.nextInput());
       if (next === undefined || next === null || this.ownerLost) return;
+      this.owedCapture.startLines = next.start_commands ?? [];
       // Pausing hands out no input; the idle clock must not end the attempt
       // before the pause is committed or refused.
       if (next.input === null && this.pauseControl !== undefined) continue;

@@ -2708,7 +2708,9 @@ export function createWorkerGateway(deps: {
                 ? await turnCoAuthor(fence.sessionId, result.input.actorId)
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
+              const starts = await work.startCommands?.(fence.sessionId);
               return {
+                ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
                   ? {
                       turn_id: result.input.turnId,
