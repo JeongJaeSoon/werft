@@ -7673,6 +7673,97 @@ describe.each(ENGINES)(
       ]);
     });
 
+    describe("the line a DM thread gets as its next message opens another session", () => {
+      const en = SLACK_NOTICE_MESSAGES.en;
+      const outboxSink = () =>
+        createOutboxSlackNoticeSink(schema.createPostgresSlackOutboxStore(db));
+      const via = (sink: ReturnType<typeof createOutboxSlackNoticeSink>) =>
+        handler(
+          undefined,
+          logger,
+          undefined,
+          { ...LIMITS, CONSOLE_ORIGIN: "https://console.example" },
+          undefined,
+          sink,
+        ).handle;
+      const said = async () =>
+        (await db.select().from(schema.slackOutbox))
+          .filter((row) => row.dedupeKey.includes(":moved_on:"))
+          .map((row) => [row.channelId, row.threadTs, row.body]);
+
+      test("two messages at once: one line, with a link to the session before", async () => {
+        const { task, say, others } = await boundDm();
+        await setShare(task, "workspace");
+        await say("100.000200", "the second thing");
+        await say("100.000300", "the third thing");
+        const handle = via(outboxSink());
+        const claims = await claimSideBySide(1);
+        expect(claims).toHaveLength(2);
+        await Promise.allSettled(claims.map((claim) => handle(claim)));
+        await Bun.sleep(5);
+        await drain(handle);
+        await drain(handle);
+        expect(await others()).toEqual([
+          ["the second thing", "the third thing"],
+        ]);
+        expect(await said()).toEqual([
+          [
+            "D0OWNER",
+            "100.000100",
+            {
+              text: en.threadMovedOn,
+              locale: "en",
+              link_url: `https://console.example/sessions/${task}`,
+            },
+          ],
+        ]);
+      });
+
+      test("a writer who may not read the session before is told of the new one alone", async () => {
+        const { task, say, others } = await boundDm();
+        await setShare(task, "people");
+        const stranger = randomUUID();
+        await db.insert(users).values({
+          id: stranger,
+          email: `${stranger}@example.invalid`,
+          passwordHash: "argon2id$placeholder",
+          displayName: "stranger",
+        });
+        await db
+          .update(sessions)
+          .set({ createdByUserId: stranger })
+          .where(eq(sessions.id, task));
+        await say("100.000200", "the second thing");
+        const handle = via(outboxSink());
+        await drain(handle);
+        await drain(handle);
+        expect(await others()).toEqual([["the second thing"]]);
+        expect(await said()).toEqual([
+          [
+            "D0OWNER",
+            "100.000100",
+            { text: en.threadMovedOnAlone, locale: "en" },
+          ],
+        ]);
+      });
+
+      test("the line cannot be written: the message still opens its session", async () => {
+        const { task, say, others } = await boundDm();
+        await setShare(task, "workspace");
+        await say("100.000200", "the second thing");
+        const handle = via({
+          ...outboxSink(),
+          recordInThread: async () => {
+            throw new Error("the outbox is down");
+          },
+        });
+        await drain(handle);
+        await drain(handle);
+        expect(await others()).toEqual([["the second thing"]]);
+        expect(await said()).toEqual([]);
+      });
+    });
+
     test("a DM link closes once, and keeps the reason and the report mode it closed with", async () => {
       const { task } = await boundDm();
       await db.update(agents).set({ conversationRollout: "on" });
