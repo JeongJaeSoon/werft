@@ -398,12 +398,14 @@ type WorkspaceCaptureInput = {
 /** A capture's `fingerprint` alone, under the same refusals. */
 export async function workspaceFingerprint(
   input: Omit<WorkspaceCaptureInput, "bundlePath" | "fingerprintOnly">,
+  // The capture a checkpoint is taken with, where that is another.
+  capture: typeof captureWorkspace = captureWorkspace,
 ): Promise<
   | { status: "captured"; fingerprint: string }
   | { status: "refused"; reason: string }
 > {
   // Never written: nothing is bundled.
-  const result = await captureWorkspace({
+  const result = await capture({
     ...input,
     bundlePath: join(input.root, ".git", "werft-unwritten.bundle"),
     fingerprintOnly: true,

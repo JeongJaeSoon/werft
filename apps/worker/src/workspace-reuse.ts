@@ -180,18 +180,21 @@ export async function resumeSealedVolume(
       signal,
     );
   }
-  const { limits } = options;
-  const now = await workspaceFingerprint({
-    root,
-    signal,
-    ...(limits === undefined ? {} : { limits }),
-    ...(current?.pins.pin === undefined
-      ? {}
-      : { instructions: current.pins.pin }),
-    ...(repository === null ? { markNewFiles: true } : {}),
-    keepBranches: true,
-    instructionFiles,
-  });
+  const { captureWorkspace: capture, limits } = options;
+  const now = await workspaceFingerprint(
+    {
+      root,
+      signal,
+      ...(limits === undefined ? {} : { limits }),
+      ...(current?.pins.pin === undefined
+        ? {}
+        : { instructions: current.pins.pin }),
+      ...(repository === null ? { markNewFiles: true } : {}),
+      keepBranches: true,
+      instructionFiles,
+    },
+    capture,
+  );
   if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
     return declined("the workspace changed since it was sealed");
   }

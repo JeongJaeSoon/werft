@@ -490,6 +490,88 @@ describe("a light checkpoint", () => {
   });
 });
 
+describe("a sealed volume of a repository session", () => {
+  const nonce = "ab".repeat(32);
+
+  /** A checkpointed volume left in place, sealed as the exit leaves it. */
+  async function sealed() {
+    const objects = createMemoryCheckpointObjectStore();
+    const gateway = new Gateway(true);
+    const { port, preparer } = worker(gateway, objects);
+    await commit(other, { "CLAUDE.md": "rules\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    await preparer.prepare({
+      descriptor: descriptor(),
+      restore: null,
+      signal: signal(),
+    });
+    const plan = await port.restorePlan(await claimOf(gateway), signal());
+    await (plan.sessionStore as TranscriptMirror).append(
+      { projectKey: "-workspace", sessionId: resume },
+      [{ type: "user", uuid: "u1", message: "hi" }],
+    );
+    await writeFile(join(workspace, ".git", "info", "exclude"), "kept.log\n");
+    await writeFile(join(workspace, "kept.log"), "installed\n");
+    const from = await publish(port, gateway, objects);
+    const offer = await port.workspaceSeal();
+    if (offer === undefined) throw new Error("nothing to seal");
+    await writeFile(join(workspace, ".git", "werft-workspace-stamp"), nonce);
+    return { from: { ...from, objects }, offer };
+  }
+
+  async function reopen({ from, offer }: Awaited<ReturnType<typeof sealed>>) {
+    const gateway = new Gateway(true, () => planOf(from), from.ref);
+    const { port } = worker(gateway, from.objects);
+    const claim = await claimOf(gateway, 2);
+    const plan = await port.restorePlan(
+      {
+        ...claim,
+        workspace_reuse: {
+          nonce,
+          fingerprint: offer.fingerprint,
+          ...(offer.instructions_commit === undefined
+            ? {}
+            : { instructions_commit: offer.instructions_commit }),
+        },
+      },
+      signal(),
+    );
+    return { gateway, port, plan };
+  }
+
+  test("is taken as it is, its instructions from the remote and not the disk", async () => {
+    const volume = await sealed();
+    // What the disk says of the remote is not what the next save builds on.
+    const planted = (
+      await git(workspace, "commit-tree", "HEAD^{tree}", "-m", "planted")
+    ).trim();
+    await git(workspace, "update-ref", "refs/remotes/origin/main", planted);
+
+    const { gateway, port, plan } = await reopen(volume);
+
+    expect(await read("kept.log")).toBe("installed\n");
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toContain("rules");
+    expect(plan.restoredRevision).toBe(volume.from.ref.revision);
+    const next = await publish(port, gateway, volume.from.objects, 2);
+    expect(next.manifest.workspace.baseBundles).toBeUndefined();
+    expect(next.manifest.workspace.remoteBase?.commits ?? []).not.toContain(
+      planted,
+    );
+  });
+
+  test("is restored over where the instructions commit was never sealed", async () => {
+    const volume = await sealed();
+
+    await reopen({
+      ...volume,
+      offer: { ...volume.offer, instructions_commit: undefined },
+    });
+
+    expect(existsSync(join(workspace, "kept.log"))).toBe(false);
+  });
+});
+
 describe("a light checkpoint whose base commit is gone", () => {
   const rewritten = {
     "both.txt": lines("ONE", "two", "three", "four", "five"),
