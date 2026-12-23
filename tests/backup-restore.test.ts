@@ -342,6 +342,10 @@ case "$1" in
     [[ "$at $keys" =~ ${failing} ]] && exit 1
     echo "$at $keys" >> "${fake}/steps"
     echo "$keys" | wc -w ;;
+  repin) echo "$at" >> "${fake}/steps" ;;
+  restart-cleanups)
+    echo "$at" >> "${fake}/steps"
+    echo 4 ;;
 esac
 `,
         { mode: 0o755 },
@@ -400,8 +404,13 @@ esac
     expect(result.steps).toEqual([
       "claude-sessions@http://original download deletions/",
       "fresh@http://target upload deletions/memory/1.json",
+      "fresh@http://target repin",
       "fresh@http://target upload deletions/memory/2.json deletions/memory/3.json",
+      "fresh@http://target restart-cleanups",
     ]);
+    expect(result.stderr).toContain(
+      "4 sessions the cleanup had told or hidden are shown again and told anew",
+    );
   }, 30_000);
 
   test("reads the deletion records of an original on its own LocalStack from there, on the port it has now, and writes them to the store the restore goes into", async () => {
@@ -416,7 +425,9 @@ esac
     expect(result.steps).toEqual([
       "claude-sessions@http://127.0.0.1:4599 download deletions/",
       "fresh@http://target upload",
+      "fresh@http://target repin",
       "fresh@http://target upload deletions/memory/1.json",
+      "fresh@http://target restart-cleanups",
     ]);
   }, 30_000);
 
@@ -441,7 +452,7 @@ esac
         args: "--allow-missing-deletions",
       });
       expect(allowed.stderr).toMatch(
-        /warning — going on without the original bucket's deletion records: agent memory deleted since the backup may come back/,
+        /warning — going on without the original bucket's deletion records: what was deleted since the backup may come back/,
       );
       expect(allowed.exitCode).toBe(0);
     },
@@ -1698,14 +1709,18 @@ esac
     expect(refused.exitCode).toBe(5);
   }, 60_000);
 
-  test("verify-restore.sh prints its whole usage", async () => {
+  test.each([
+    [
+      "verify-restore.sh",
+      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
+    ],
+    ["restore.sh", "[--allow-missing-deletions]\n"],
+  ])("%s prints its whole usage", async (script, end) => {
     const result = await bash(
-      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --help`,
+      `bash "${join(repoRoot, "scripts", script)}" --help`,
       repoRoot,
     );
     expect(result.exitCode).toBe(2);
-    expect(result.stderr).toEndWith(
-      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
-    );
+    expect(result.stderr).toEndWith(end);
   });
 });
