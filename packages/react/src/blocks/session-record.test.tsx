@@ -296,6 +296,47 @@ describe("the activity tab's record", () => {
     expect(state([set])).toEqual(["멈춤", ""]);
   });
 
+  test("a past watch does not borrow who asked for the one still set", () => {
+    const set = wakeup("e2", "2026-12-19T01:02:00.000Z", "wakeup_set");
+    const earlier = (id: string, at: string, subtype: "wakeup_set") => {
+      const value = wakeup(id, at, subtype);
+      const data = (value.payload as { data: Record<string, unknown> }).data;
+      return {
+        ...value,
+        payload: {
+          event: "system",
+          data: { ...data, at: "2026-12-19T00:30:00.000Z" },
+        },
+      } as SessionEventFrame;
+    };
+    const { rows } = record({
+      session: pending("next"),
+      events: [earlier("e1", "2026-12-19T00:10:00.000Z", "wakeup_set"), set],
+    });
+    expect(rows.map((row) => row.under.includes("김도현"))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  test("an opened line repeats who and when only if they did not fit", () => {
+    const opened = (cut: boolean) => {
+      const { view } = record({ requests: [request({})] });
+      const button = view.container.querySelector("button") as HTMLElement;
+      const who = button.querySelector(
+        "[data-slot=session-record-under]",
+      ) as HTMLElement;
+      if (cut)
+        Object.defineProperty(who, "scrollHeight", { get: () => 36 });
+      act(() => button.click());
+      const again = view.container.querySelector("button + p");
+      view.unmount();
+      return again?.textContent ?? null;
+    };
+    expect(opened(false)).toBeNull();
+    expect(opened(true)).toBe("12분째");
+  });
+
   test("an answer to a wakeup is a reminder, not a reply", () => {
     const { rows } = record({
       events: [
