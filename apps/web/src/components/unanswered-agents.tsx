@@ -58,7 +58,7 @@ export function UnansweredAlert({
   );
 }
 
-function Unanswered() {
+function Unanswered({ agentId }: { agentId: string | undefined }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const servers = useQuery({ ...responseServersQuery(client), retry: false });
@@ -73,12 +73,18 @@ function Unanswered() {
     );
   }
   const unanswered = servers.data?.unanswered;
-  return unanswered ? <UnansweredAlert unanswered={unanswered} /> : null;
+  if (!unanswered) return null;
+  if (agentId && !unanswered.agents.some((agent) => agent.id === agentId))
+    return null;
+  return <UnansweredAlert unanswered={unanswered} />;
 }
 
-/** For the management overview: the same line the response servers screen shows. */
-export function UnansweredAgentsNotice() {
+/**
+ * The response servers screen's line, for the management overview and, with
+ * `agentId`, for that agent's own switch.
+ */
+export function UnansweredAgentsNotice({ agentId }: { agentId?: string }) {
   return useHasPermission("installation.settings.manage") ? (
-    <Unanswered />
+    <Unanswered agentId={agentId} />
   ) : null;
 }
