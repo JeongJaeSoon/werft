@@ -172,9 +172,9 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 Turning it on makes the chart create a read-only ClusterRole for Nodes (`nodes` get and list) and bind it to the scheduler. An installer with namespace-only permissions cannot create a ClusterRole, and the install fails, so the default is off. Off creates no such ClusterRole. If the scheduler cannot read the nodes, it skips the warning, logs only `Node capacity check skipped`, and keeps running.
 
-#### Conversation runtime Pod
+#### Response server Pod
 
-In an installation with `conversationRuntime.enabled: true`, the conversation runtime Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. On a single node, this much comes out of the workers' share.
+In an installation with `conversationRuntime.enabled: true`, the response server Pod also counts as "other Pod requests" above. The default `conversationRuntime.resources` is 2560Mi for both request and limit. On a single node, this much comes out of the workers' share.
 
 `conversationRuntime.replicas` (default 1) sets how many of these Pods run, and each requests the memory above. An upgrade replaces them one at a time without starting an extra one, so with 1 no runtime answers while its Pod is replaced. With 2 or more they are spread over zones and nodes, and a PodDisruptionBudget lets a node drain evict only one at a time.
 

@@ -139,8 +139,7 @@ export const conversationRuntimesJa: Record<
     "切断の理由: 別のプロセスが接続を使った",
   "conversationRuntimes.reason.envDropped":
     "切断の理由: API の env の値からなくなった",
-  "conversationRuntimes.reason.unknown":
-    "切断の理由: この画面が知らない理由",
+  "conversationRuntimes.reason.unknown": "切断の理由: この画面が知らない理由",
   "conversationRuntimes.revoke": "接続を切る",
   "conversationRuntimes.revokeFor": "{seat} の接続を切る",
   "conversationRuntimes.revokeTitle": "この応答サーバーの接続を切りますか?",

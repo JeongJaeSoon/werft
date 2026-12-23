@@ -103,7 +103,7 @@ function tokenServer(
   return { routes };
 }
 
-const list = () => screen.findByRole("list", { name: "런타임 자리 목록" });
+const list = () => screen.findByRole("list", { name: "응답 서버 목록" });
 const rows = async () =>
   within(await list()).getAllByRole("listitem") as HTMLElement[];
 const at = (iso: string) => formatTimestamp(iso, "ko");
@@ -172,7 +172,9 @@ describe("응답 서버", () => {
     expect(top.getByText("연결됨")).toBeDefined();
     expect(top.getByText("등록 방식: Kubernetes")).toBeDefined();
     expect(top.getByText(`등록한 때: ${at(CREATED)}`)).toBeDefined();
-    expect(top.getByText(`마지막으로 요청한 때: ${at(REPORTED)}`)).toBeDefined();
+    expect(
+      top.getByText(`마지막으로 요청한 때: ${at(REPORTED)}`),
+    ).toBeDefined();
     expect(top.getByText("동시 턴 수: 30")).toBeDefined();
     expect(top.getByText("처리 중인 턴: 2")).toBeDefined();
     expect(top.queryByText(/끊은 까닭/) === null).toBe(true);
@@ -252,9 +254,7 @@ describe("응답 서버", () => {
       ),
     ).toBeDefined();
     expect(calls(api, "POST", `${LIST}/${target.id}/revoke`)).toHaveLength(0);
-    await user.click(
-      within(dialog).getByRole("button", { name: "연결 끊기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
     expect(await toastSaid()).toBe(
       "runtime-a의 연결을 끊었습니다. 끝낸 턴은 2개입니다.",
     );
@@ -278,9 +278,7 @@ describe("응답 서버", () => {
         "API의 env 값으로 연결한 응답 서버가 있습니다. 응답 서버가 스스로 등록하기 전부터 쓰던 방식입니다. 스스로 등록하는 판으로 올리면 이 연결은 더 쓰이지 않습니다.",
       ),
     ).toBeDefined();
-    await user.click(
-      screen.getByRole("button", { name: "default 연결 끊기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "default 연결 끊기" }));
     const dialog = await screen.findByRole("dialog", {
       name: "이 응답 서버의 연결을 끊을까요?",
     });
@@ -330,9 +328,7 @@ describe("응답 서버", () => {
       name: "이 응답 서버를 목록에서 지울까요?",
     });
     await user.click(within(dialog).getByRole("button", { name: "지우기" }));
-    expect(await toastSaid()).toBe(
-      "dead-node-seat을(를) 목록에서 지웠습니다.",
-    );
+    expect(await toastSaid()).toBe("dead-node-seat을(를) 목록에서 지웠습니다.");
     expect(calls(api, "DELETE", `${LIST}/${dead.id}`)).toHaveLength(1);
     expect(calls(api, "DELETE", `${LIST}/${live.id}`)).toHaveLength(0);
     await waitFor(async () => expect(await rows()).toHaveLength(2));
@@ -403,9 +399,7 @@ describe("응답 서버", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "이 응답 서버의 연결을 끊을까요?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "연결 끊기" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
     expect(await toastSaid()).toBe(
       "설치 설정 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );

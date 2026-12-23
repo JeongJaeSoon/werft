@@ -73,14 +73,14 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. If a conversation runtime is running now, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
+3. If a response server is running now, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
   && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
-4. Upgrade the control plane. Leave the conversation runtime out here (`--set conversationRuntime.enabled=false`), and step `2` starts it on the new worker image.
+4. Upgrade the control plane. Leave the response server out here (`--set conversationRuntime.enabled=false`), and step `2` starts it on the new worker image.
 
 ```bash
 KNOWN='{}'
@@ -245,9 +245,9 @@ The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seco
 
 In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
 
-### Release where the conversation runtime is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
+### Release where the response server is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 
-`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new conversation runtime Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). The step order above already upgrades the api (the control plane) before the runtime.
+`conversationRuntime.enabled` now defaults to `true`. An installation that does not set it gets a new response server Pod when it upgrades. The runtime enrols with the api as it starts and gets a bearer of its own ([Enrolment in the configuration reference](/run-server/self-hosting/reference/configuration#대화-런타임)). The step order above already upgrades the api (the control plane) before the runtime.
 
 - The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
 - There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working.

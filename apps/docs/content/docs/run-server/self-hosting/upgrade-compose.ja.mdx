@@ -161,9 +161,9 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 ### `v0.6.15` へ上げるとき
 
 <a id="대화-런타임이-등록으로-bearer를-받는-릴리스" />
-#### 会話ランタイムが登録で bearer を受け取るリリース
+#### 応答サーバーが登録で bearer を受け取るリリース
 
-このリリースから会話ランタイムは起動時に api へ登録し、自分用の bearer を受け取る。`CONVERSATION_RUNTIME_TOKEN` はこのリリースでも api とランタイムにそのまま置き、次のリリースで外す。会話ランタイムを使っていない設置では何も変わらない。
+このリリースから応答サーバーは起動時に api へ登録し、自分用の bearer を受け取る。`CONVERSATION_RUNTIME_TOKEN` はこのリリースでも api とランタイムにそのまま置き、次のリリースで外す。応答サーバーを使っていない設置では何も変わらない。
 
 - **api をランタイムより先に上げる。** 登録を知らない古い api に対しては、ランタイムは `CONVERSATION_RUNTIME_TOKEN` で動き、警告を一行残す。
 - **`infra/compose.conversation-runtime.yml` を使うなら何もしなくてよい。** そのファイルがメモリボリューム `conversation-runtime-enroll` を作り、api の `/run/werft-conversation-runtime` と、ランタイムの同じパスに読み取り専用で付ける。自前の compose ファイルでは、同じボリューム（`type: tmpfs`、`o: uid=1000,gid=1000,mode=0700`）をこの二つのサービスにだけ付け、ランタイムに `depends_on: api: condition: service_healthy` を置く。ほかのサービスに付けると、そのサービスがランタイムになりすまして登録できる。

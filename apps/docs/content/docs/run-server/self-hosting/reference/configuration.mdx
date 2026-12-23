@@ -153,7 +153,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 사설 주소의 연결·저장소를 쓰는 동안 둔다 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; 실행 설정 `packages_redirect_hosts` 사용) |
-| `INTERNAL_API_PORT` | `3200` | 없음 | worker·대화 런타임용 `/internal` listener 포트 |
+| `INTERNAL_API_PORT` | `3200` | 없음 | worker·응답 서버용 `/internal` listener 포트 |
 | `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | 없음 | API authorizer listener 주소 |
 | `EGRESS_AUTHORIZER_PORT` | Compose·chart `3100` | 자동 생성 | API authorizer 포트(토큰과 짝으로 필수) |
 | `EGRESS_AUTHORIZER_URL` | Compose `http://api:3100` | 자동 생성 | proxy가 워크스페이스 [허용 주소](/agents/network-access)를 묻는 주소 |
@@ -263,7 +263,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | checkpoint GC / session archive CronJob | 주 `1`회 | `checkpointGc.schedule`, `sessionArchive.schedule`(`0 5 * * 0`) |
 | NetworkPolicy / Ingress / ExternalSecret | `5` / 선택 | `networkPolicy.enabled`, `ingress.enabled`, `secrets.externalSecret.enabled` |
 | metrics Deployment + Service(`9464`) | 선택 `1` (`Recreate`) | `metrics.enabled`([지표 수집](/run-server/self-hosting/collect-metrics)) |
-| conversation-runtime Deployment | 선택 `1` (`Recreate`) | `conversationRuntime.enabled`([대화 런타임](#대화-런타임)) |
+| conversation-runtime Deployment | 선택 `1` (`Recreate`) | `conversationRuntime.enabled`([응답 서버](#대화-런타임)) |
 
 ## Secret과 AWS values
 
@@ -346,18 +346,18 @@ TRACE_INGEST_URL=http://api:4319
 
 세션 생성 시 제목이 없으면 첫 메시지 `80`자로 설정하고, 첫 turn 완료 시 `max_tokens` `64` 이하 호출(`25`초 타임아웃, redirect 금지)로 제목을 한 번 갱신한다. 사용자가 지정하거나 수정한 제목은 덮어쓰지 않는다.
 
-## 대화 런타임
+## 응답 서버 [#대화-런타임]
 
-대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. 단일 서버 설치(`scripts/test-ops.sh`)도 기본으로 켜져 있고 `--no-conversation-runtime`으로 끈다. 직접 돌리는 Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
+응답 서버(conversation runtime, `apps/worker/src/conversation/main.ts`)는 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. 단일 서버 설치(`scripts/test-ops.sh`)도 기본으로 켜져 있고 `--no-conversation-runtime`으로 끈다. 직접 돌리는 Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 선택. 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용). 없어도 런타임이 등록할 수 있는 설치(Kubernetes, 등록 소켓을 붙인 Compose)는 api가 런타임 경로를 열고, 등록으로 받은 bearer만 통한다. 런타임은 등록을 모르는 옛 api일 때만 이 값을 쓴다 |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 응답 서버 | 없음 | 선택. 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용). 없어도 런타임이 등록할 수 있는 설치(Kubernetes, 등록 소켓을 붙인 Compose)는 api가 런타임 경로를 열고, 등록으로 받은 bearer만 통한다. 런타임은 등록을 모르는 옛 api일 때만 이 값을 쓴다 |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
-| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 대화 런타임 컨테이너 수. 컨테이너마다 메모리 `2560m`를 쓴다. `scripts/test-ops.sh`의 `upgrade`와 `start`는 바뀐 컨테이너를 하나씩 바꾼다 |
+| `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 응답 서버 컨테이너 수. 컨테이너마다 메모리 `2560m`를 쓴다. `scripts/test-ops.sh`의 `upgrade`와 `start`는 바뀐 컨테이너를 하나씩 바꾼다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
-| `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
-| `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
+| `CONVERSATION_TOPICS_DIR` | 응답 서버 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
+| `CONVERSATION_STATUS_FILE` | 응답 서버 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
 
 - **등록**: 런타임은 시작할 때 api에 등록해 자기 bearer를 받고, 그 값은 프로세스 메모리에만 둔다. Kubernetes는 chart가 Pod에 붙이는 서비스 계정 토큰(쓰임 `werft-conversation-runtime`, `/var/run/secrets/werft/conversation-runtime/token`)으로, Compose는 api와 런타임만 붙는 메모리 볼륨의 등록 소켓(`/run/werft-conversation-runtime/enroll.sock`, 런타임은 읽기 전용으로 붙임)으로 등록한다. api가 판단해 거절하면(`details.reason_code`가 `conversation_runtime_enrollment_refused`) 런타임은 `30`초 뒤 종료하고, 다시 뜬 프로세스가 새 `runtime_id`로 다시 등록한다. 운영자가 거둔 자리나 같은 토큰을 다른 `runtime_id`로 쓴 자리도 이렇게 끝난다. api가 판단했다는 코드 없이 일시 장애도 아닌 답이 오면(등록 경로를 모르는 옛 api의 답, 중간 장치의 `403` 포함) `CONVERSATION_RUNTIME_TOKEN`이 있으면 그 값으로 돌고 경고 한 줄을 남기며, 없으면 계속 다시 등록을 시도한다. 정상 종료는 진행 중 턴을 모두 보고한 뒤 bearer를 돌려준다.
 - **목록과 연결 끊기**: 이상한 런타임은 API 컨테이너 안의 운영자 CLI로 연결을 끊는다. 로그인이나 API 키는 필요 없다. 같은 일을 하는 API(`GET /v1/conversation-runtime-tokens`, `POST /v1/conversation-runtime-tokens/{token_id}/revoke`)는 로그인한 관리자 세션만 받고 API 키는 403이다.
