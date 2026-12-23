@@ -50,6 +50,7 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresPendingRequests,
+  createPostgresProfileStore,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -327,6 +328,7 @@ import {
   createGitHubWebhookSettingsAdmin,
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
+import { createGooglePhotoSync } from "./google-photo.ts";
 import {
   carryOperatorPrivateOnStart,
   componentHostNames,
@@ -2130,7 +2132,14 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
   authorization,
   store: loginSettingsStore,
 });
+const profiles = createPostgresProfileStore(db);
 const auth = {
+  profiles,
+  syncGooglePhoto: createGooglePhotoSync({
+    profiles,
+    request: outbound.oidc.request,
+    logger,
+  }),
   identity,
   permissionReader: access.permissionReader,
   authorization,
