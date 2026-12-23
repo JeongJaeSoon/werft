@@ -659,6 +659,7 @@ export function createPostgresJudgmentBufferStore(
       return {
         rollout: row.rollout,
         agentActive: row.status === "active",
+        ...(row.status === "archived" ? { agentDeleted: true } : {}),
         channelState: row.channel_state ?? "active",
         ...(row.workspace_stopped ? { workspaceStopped: true } : {}),
         // A person's choice of the switch leaves no `since`.

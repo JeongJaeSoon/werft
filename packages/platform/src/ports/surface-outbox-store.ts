@@ -254,7 +254,9 @@ export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
  * What each progress edit an install begins adds to the wait before its next
  * one, from every replica, so its edits average one per this long; edits
  * begun side by side are paid for after. Slack takes about 50 chat.update a
- * minute per app and workspace (Tier 3).
+ * minute per app and workspace (Tier 3). It is the ceiling, not the pace: an
+ * edit held back by it is taken by a later pass, once woken or on the pass
+ * loop's interval.
  */
 export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
 /** A progress update a newer one overtook before it went: never sent. */
@@ -331,6 +333,11 @@ export type SurfaceRoutineProposalCard = {
  */
 export type SurfaceOutboxBody = {
   text: string;
+  /**
+   * The last lines of `text`, Werft's own, kept whole where a long `text` is
+   * cut. `text` still holds them: a sender that reads no `tail` sends it all.
+   */
+  tail?: string;
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -362,6 +369,8 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
+  alone_in_channel?: true;
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
@@ -610,7 +619,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     zero?: true;
   } | null;
   /**
-   * What the person who asked is to the agent, read when `budgetRefusal.zero`;
+   * What the person who asked is to the agent, read when `budgetRefusal`;
    * null for a guest, for someone who left, and in a channel shared with
    * another organization.
    */

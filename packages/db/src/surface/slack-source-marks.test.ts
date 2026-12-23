@@ -176,6 +176,28 @@ describe("Slack source marks", () => {
     ]);
   });
 
+  test("an admin's delete mark stays until Slack says the message is gone", async () => {
+    const where = await workspace();
+    const ts = "1792800000.000800";
+    await db.insert(deletedSources).values({
+      ...where,
+      ts,
+      deletedAt: AT,
+      reason: "admin_deleted",
+    });
+    const purge = () =>
+      purgeUnknownSlackSourceMarks(db, { limit: 100, dryRun: false });
+
+    await markedMinutesAgo(deletedSources, where.workspaceId, ts, 71);
+    await purge();
+    expect((await deletedOf(where.workspaceId)).map((m) => m.ts)).toEqual([ts]);
+
+    await marks.markDeleted({ ...where, ts, at: AT });
+    await markedMinutesAgo(deletedSources, where.workspaceId, ts, 71);
+    await purge();
+    expect(await deletedOf(where.workspaceId)).toEqual([]);
+  });
+
   test("without a judgment every old mark is unknown", async () => {
     const where = await workspace();
     await marks.markDeleted({ ...where, ts: "1792800000.000700", at: AT });

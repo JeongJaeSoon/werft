@@ -421,7 +421,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return { agentId, ...app, ...input, botToken, locale };
   }
 
-  /** The presser's language; the default one when it cannot be read. */
+  /** The presser's language, else the agent card's. */
   async function localeOf(
     agentId: string,
     app: { workspaceId: string },
@@ -433,6 +433,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           workspaceId: app.workspaceId,
           teamId: input.teamId,
           surfaceUserId: input.userId,
+          agentId,
         })) ?? DEFAULT_USER_LOCALE
       );
     } catch (error) {
