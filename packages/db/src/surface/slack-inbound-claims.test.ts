@@ -276,6 +276,20 @@ describe("claiming the Slack inbox", () => {
     );
   });
 
+  test("posts of one second go as they were written, whichever Slack delivered first", async () => {
+    const app = await agentApp();
+    const thread = "1792800000.000100";
+    const later = await mention(app, { ts: "1792800000.900000", thread });
+    const earlier = await mention(app, { ts: "1792800000.100000", thread });
+
+    const [first, ...none] = await inbox.claim({ limit: 10, ...LEASE });
+    expect([first?.eventId, none]).toEqual([earlier, []]);
+    if (first) await inbox.complete(first);
+    const [second] = await inbox.claim({ limit: 10, ...LEASE });
+    expect(second?.eventId).toBe(later);
+    await settle();
+  });
+
   test("a late retry of an older event waits while its channel has one in flight", async () => {
     await settle();
     const app = await agentApp();
