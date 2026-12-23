@@ -290,7 +290,12 @@ describe("ConfirmDialog", () => {
         }}
       >
         <DialogFooter>
-          <button type="button" onClick={() => (confirmed += 1)}>
+          <button
+            type="button"
+            onClick={() => {
+              confirmed += 1;
+            }}
+          >
             확인
           </button>
           <button type="submit">저장</button>
