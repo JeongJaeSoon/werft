@@ -287,7 +287,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "This console makes the account linking app and a Slack app for each agent. Making them takes a Slack App Configuration Token.",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
-  "workspace.slackOverdue.title": "A Slack record deletion is past its deadline",
+  "workspace.slackOverdue.title":
+    "A Slack record deletion is past its deadline",
   "workspace.slackOverdue.agent": "{agent} app · Slack workspace {team}",
   "workspace.slackOverdue.team": "Slack workspace {team}",
   "workspace.slackOverdue.note":
@@ -517,7 +518,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
   "workspace.slackOverdue.title": "Slack の記録の削除が期限を過ぎています",
-  "workspace.slackOverdue.agent": "{agent} アプリ · Slack ワークスペース {team}",
+  "workspace.slackOverdue.agent":
+    "{agent} アプリ · Slack ワークスペース {team}",
   "workspace.slackOverdue.team": "Slack ワークスペース {team}",
   "workspace.slackOverdue.note":
     "{install} · 期限 {date}。Werft が自動で再試行します。表示が残り続ける場合は、サーバーの運用担当者に知らせてください。",

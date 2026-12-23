@@ -143,7 +143,10 @@ describe("GET /v1/workspaces/{id}/slack/overdue-purges", () => {
     ],
     ["no sign-in", () => ({}), WORKSPACE, 401],
   ])("refuses %s", async (_, headers, workspaceId, status) => {
-    const response = await get(headers() as Record<string, string>, workspaceId);
+    const response = await get(
+      headers() as Record<string, string>,
+      workspaceId,
+    );
     expect(response.status).toBe(status);
     apiErrorResponseSchema.parse(response.json);
   });

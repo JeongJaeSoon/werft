@@ -612,29 +612,32 @@ describe("a press of a proposal's [Start]", () => {
   test.each([
     ["who may read it", "https://app.example/sessions/x"],
     ["who may not read it", undefined],
-  ])("a thread whose work another message opened since starts nothing, the work linked only for a presser %s", async (_name, url) => {
-    readableUrl = url;
-    held = linkOf({
-      workspaceId: WORKSPACE,
-      installationId: INSTALL,
-      surfaceBindingId: BINDING,
-      surfaceRef: `${CHANNEL}:${THREAD}`,
-      channelId: CHANNEL,
-      threadId: THREAD,
-      openedByTs: "1761300000.000500",
-      agentId: AGENT,
-      releaseId: RELEASE,
-      createdBy: null,
-    });
-    expect(await run()).toBe("refused");
-    expect(starts).toEqual([]);
-    expect(told).toStrictEqual([
-      {
-        message: "proposalThreadTaken",
-        ...(url === undefined ? {} : { link_url: url }),
-      },
-    ]);
-  });
+  ])(
+    "a thread whose work another message opened since starts nothing, the work linked only for a presser %s",
+    async (_name, url) => {
+      readableUrl = url;
+      held = linkOf({
+        workspaceId: WORKSPACE,
+        installationId: INSTALL,
+        surfaceBindingId: BINDING,
+        surfaceRef: `${CHANNEL}:${THREAD}`,
+        channelId: CHANNEL,
+        threadId: THREAD,
+        openedByTs: "1761300000.000500",
+        agentId: AGENT,
+        releaseId: RELEASE,
+        createdBy: null,
+      });
+      expect(await run()).toBe("refused");
+      expect(starts).toEqual([]);
+      expect(told).toStrictEqual([
+        {
+          message: "proposalThreadTaken",
+          ...(url === undefined ? {} : { link_url: url }),
+        },
+      ]);
+    },
+  );
 
   test("a final session refusal takes the link back, tells the presser and leaves the proposal open, the reason on the audit log", async () => {
     openError = new SessionServiceError(
@@ -732,7 +735,12 @@ describe("a press of a proposal's [Start]", () => {
       "callerLimitedRepository",
     ],
     ["the storage limit", "STORAGE_LIMIT_EXCEEDED", {}, "storageLimit"],
-    ["any other final refusal", "UNSUPPORTED_CAPABILITY", {}, "proposalNotStarted"],
+    [
+      "any other final refusal",
+      "UNSUPPORTED_CAPABILITY",
+      {},
+      "proposalNotStarted",
+    ],
   ] as const)(
     "a session refused by %s tells the presser why",
     async (_name, code, details, message) => {

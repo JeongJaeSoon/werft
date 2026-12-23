@@ -213,7 +213,9 @@ describe("a conversation reply row", () => {
       );
       const text = posted[0]?.text ?? "";
       expect(text.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-      expect(text).toContain(`…\n\n${tail}\n\n<https://app.example/sessions/x|`);
+      expect(text).toContain(
+        `…\n\n${tail}\n\n<https://app.example/sessions/x|`,
+      );
     },
   );
 
