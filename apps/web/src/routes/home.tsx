@@ -22,6 +22,7 @@ import {
 import { useHasPermission, useMe, useRole } from "../auth/guard.tsx";
 import { AdministeredAgents } from "../components/agent-admins.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
+import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { HomeDayResult } from "./home-day-result.tsx";
 import { HomeCost, HomeNow } from "./home-figures.tsx";
@@ -200,6 +201,7 @@ export function HomeScreen() {
       {/* Mounted from the start, so each section's own read is the one
           already on its way rather than a second one asked when it shows. */}
       <div hidden={!settled} className="contents">
+        <UnansweredAgentsNotice />
         {checklistShown ? <Checklist steps={steps} /> : null}
         <HomeDayResult />
         <HomeNow now={now} />

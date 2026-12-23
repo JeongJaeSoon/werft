@@ -81,6 +81,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
 import {
@@ -584,6 +585,7 @@ export function OperationsOverviewScreen() {
       }
       className="flex min-w-0 flex-col gap-8"
     >
+      <UnansweredAgentsNotice />
       <SessionCounts
         // The whole installation's for its operator; a server older than
         // those figures, or anyone else, gets the ones they can see.

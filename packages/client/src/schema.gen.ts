@@ -1630,7 +1630,7 @@ export interface paths {
         };
         /**
          * The conversation runtimes' tokens
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned. `unanswered` is there only once no runtime is there, none has asked for two minutes (one that stopped without saying so counts as there for 200 seconds after it last asked, so it shows about 3 minutes 20 seconds after), and the workspace has an agent whose conversation switch is `on`: those agents' ids and names, and `since`, when a runtime last asked (null when none ever did).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -14164,6 +14164,14 @@ export interface components {
                 revoke_reason: ("reenrolled" | "left" | "operator" | "misuse") | null;
                 held_turns: number;
             }[];
+            unanswered?: {
+                since: string | null;
+                agents: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                }[];
+            };
         };
         RevokeConversationRuntimeTokenResponse: {
             token: {
